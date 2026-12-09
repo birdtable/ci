@@ -22,7 +22,7 @@ first, before any caller picks it up at `@main`.
                                                   with gragas as its validate
                                        │
                                        ▼
-                       canary ──► actions/verdict: red unless all eight are green
+                       canary ──► actions/verdict: red unless all nine are green
 ```
 
 The shared units callers use are public-text, setup-go-lib, `go-lib.yml`, `go-nightly.yml`,
