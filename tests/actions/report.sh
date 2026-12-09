@@ -31,7 +31,9 @@ report() { # $1 result, $@ more NAME=value
 }
 calls() { tr '\n' '|' <"$stub/calls"; }
 want_calls() { # $1 the calls, each ending in |, with the listing's call as L
-  local want=${1//L/api --paginate repos/birdtable/go-proc/issues?state=all&creator=github-actions%5Bbot%5D&per_page=100 --jq }
+  # The listing is quoted: bash 5.2 reads an unquoted & in the replacement as the matched text.
+  local listing='api --paginate repos/birdtable/go-proc/issues?state=all&creator=github-actions%5Bbot%5D&per_page=100 --jq '
+  local want=${1//L/"$listing"}
   # shellcheck disable=SC2254 # want is a pattern
   case $(calls) in $want) ;; *) fail "gh calls: want '$1', got '$(calls)'" ;; esac
 }
