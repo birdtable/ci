@@ -7,7 +7,7 @@ check() {
 	want full false
 	want os '["ubuntu-latest","macos-latest","windows-latest"]'
 	want_set pkgs ./cli
-	want_reason "label ci:os: macOS and Windows, over the same packages"
+	want_reason "label ci:os: adds macos-latest windows-latest, over the same packages"
 }
-break_from='has "$labels" ci:os && add_mac=true'
-break_to=':'
+break_from='		for o in $os_label; do has "$os_list$nl" "$o" || os_list="$os_list${os_list:+$nl}$o"; done'
+break_to='		:'

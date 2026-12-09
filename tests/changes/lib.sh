@@ -171,12 +171,15 @@ for c in "${cases[@]}"; do
 		broken=$(break_action "$name") || exit 1
 		failed=0
 		run_case "$c" "$broken" broken >/dev/null 2>&1 || { echo "    setup failed in the broken run"; exit 1; }
-		check >/dev/null
+		check >"$tmp/$name.red"
 		if [ "$failed" -eq 0 ]; then echo "    the planted break stays green"; exit 1; fi
+		# The red line: the first check the break turned red, shown beside "ok".
+		IFS= read -r line <"$tmp/$name.red" || true
+		printf '%s' "${line#    }"
 		exit 0
 	) && status=0 || status=$?
 	if [ "$status" -eq 0 ]; then
-		printf 'ok    %s\n' "$name"
+		printf 'ok    %-28s red under its break: %s\n' "$name" "$result"
 	else
 		printf 'FAIL  %s\n%s\n' "$name" "$result"
 		red=1

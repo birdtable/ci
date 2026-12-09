@@ -6,6 +6,9 @@
 #
 # It needs the repository checked out at the head, with the base commit present or fetchable, and Go
 # on PATH for the built-in selector. Without either, it runs everything; it never narrows on a doubt.
+# Go 1.24 is the floor (graph/go.mod): the helper is built with the caller's Go, so a caller with
+# GOTOOLCHAIN=auto and an older Go may download a newer toolchain to build it. CI tests it at the
+# version standard-test pins.
 name: changes
 description: Decide which packages, domains, jobs and systems a pull request's diff reaches.
 
@@ -55,6 +58,9 @@ inputs:
   os-pr:
     description: JSON list of runners for a pull request that reaches code.
     default: '["ubuntu-latest", "windows-latest"]'
+  os-label:
+    description: JSON list of runners the label ci:os adds to os, over the same packages.
+    default: '["macos-latest", "windows-latest"]'
   macos:
     description: always, auto, label or never.
     default: always
@@ -165,6 +171,7 @@ runs:
         INPUT_GOLDEN_PATHS: ${{ inputs.golden-paths }}
         INPUT_E2E_PATHS: ${{ inputs.e2e-paths }}
         INPUT_OS_PR: ${{ inputs.os-pr }}
+        INPUT_OS_LABEL: ${{ inputs.os-label }}
         INPUT_MACOS: ${{ inputs.macos }}
         INPUT_BUILD_TARGETS: ${{ inputs.build-targets }}
         INPUT_BATCH_BRANCH: ${{ inputs.batch-branch }}

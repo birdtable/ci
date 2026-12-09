@@ -151,7 +151,15 @@ modules=''
 for m in $(json_list modules "${INPUT_MODULES:-[\".\"]}"); do modules="$modules$(clean_path "$m")$nl"; done
 [ -n "$modules" ] || refuse "modules is empty"
 os_pr=$(json_list os-pr "${INPUT_OS_PR:-[\"ubuntu-latest\", \"windows-latest\"]}")
+os_label=$(json_list os-label "${INPUT_OS_LABEL:-[\"macos-latest\", \"windows-latest\"]}")
 build_targets=$(json_list build-targets "${INPUT_BUILD_TARGETS:-[]}")
+# The graph is read once per system and joined (graph/main.go): the three a run tests, and each target.
+GRAPH_SYSTEMS=linux/amd64,windows/amd64,darwin/arm64
+for t in $build_targets; do
+	[[ $t =~ ^[a-z0-9]+/[a-z0-9]+$ ]] || refuse "build-targets entry is not goos/goarch"
+	GRAPH_SYSTEMS="$GRAPH_SYSTEMS,$t"
+done
+export GRAPH_SYSTEMS
 # Each list ends in a newline, as has() reads it: $(...) drops the last one.
 labels="$(json_list labels "${INPUT_LABELS:-[]}")$nl"
 
@@ -163,7 +171,10 @@ default_checks="lint .golangci*${nl}api api/**"
 
 settings_files="$domains_file$nl"
 [ -n "$race_file" ] && settings_files="$settings_files$race_file$nl"
-# select-command needs no entry here: it runs from the base commit, so a pull request cannot change it.
+# select-command needs no entry here, but not because it runs at the base: the base holds the selector's
+# files, while the command string is read from the caller's workflow at the head. What stops a pull
+# request from changing that string is .github/** in default_tree_wide: such a change runs everything
+# before any selector runs. Never drop that entry on the belief that the base holds the command.
 
 tree_wide_list="$default_tree_wide$nl$(list_from "${INPUT_TREE_WIDE:-}")$nl$settings_files"
 tree_wide_re=$(list_re "$(list_from "$tree_wide_list")")
@@ -856,10 +867,13 @@ if $full || $code_reached; then
 	case $macos in
 	always) add_mac=true ;;
 	auto) { $full || [ -n "$darwin_files" ]; } && add_mac=true ;;
+	label) has "$labels" ci:os && add_mac=true ;;
 	esac
-	has "$labels" ci:os && add_mac=true
 	$add_mac && ! has "$os_list$nl" macos-latest && os_list="$os_list${os_list:+$nl}macos-latest"
-	has "$labels" ci:os && ! has "$os_list$nl" windows-latest && os_list="$os_list${os_list:+$nl}windows-latest"
+	# ci:os adds the os-label runners, over the same packages: it only widens.
+	if has "$labels" ci:os; then
+		for o in $os_label; do has "$os_list$nl" "$o" || os_list="$os_list${os_list:+$nl}$o"; done
+	fi
 fi
 
 targets=''
@@ -914,7 +928,11 @@ else
 	say "changed: $shown"
 fi
 has "$labels" ci:full && say "label ci:full: everything runs"
-has "$labels" ci:os && say "label ci:os: macOS and Windows, over the same packages"
+if has "$labels" ci:os; then
+	os_label_shown=""
+	for o in $os_label; do os_label_shown="$os_label_shown${os_label_shown:+ }$o"; done
+	say "label ci:os: adds ${os_label_shown:-nothing (os-label is empty)}, over the same packages"
+fi
 has "$labels" ci:race-all && say "label ci:race-all: race on every domain with a reached package"
 
 for dom in $domain_names; do

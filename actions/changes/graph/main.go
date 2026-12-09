@@ -4,8 +4,12 @@
 //
 //	graph <module dir> [<package dir>...]
 //
-// It runs `go list -deps -test -json ./...` in the module directory and prints, one record a line, with
-// tab-separated fields and every path relative to the module directory ("." for the module root):
+// It runs `go list -deps -test -json ./...` in the module directory once for each system, and prints
+// the union, one record a line, with tab-separated fields and every path relative to the module
+// directory ("." for the module root). go list keeps only the files that build for its GOOS, GOARCH
+// and cgo setting, so one system alone would miss an importer that lives in a _windows.go file or
+// behind a build line. The systems are GRAPH_SYSTEMS (goos/goarch, comma-separated), or by default
+// linux/amd64, windows/amd64 and darwin/arm64; each is read with cgo on and with cgo off.
 //
 //	P <dir> <import path>   every package of the module
 //	E <dir> <file>          a file that package embeds, in its build or its tests
@@ -61,12 +65,12 @@ func run(args []string, w io.Writer) error {
 	if modDir, err = filepath.EvalSymlinks(modDir); err != nil {
 		return err
 	}
-	modPath, err := goOut(modDir, "list", "-m")
+	modPath, err := goOut(modDir, nil, "list", "-m")
 	if err != nil {
 		return err
 	}
 	modPath = strings.TrimSpace(modPath)
-	raw, err := goOut(modDir, "list", "-deps", "-test", "-json", "./...")
+	systems, err := systemsFrom(os.Getenv("GRAPH_SYSTEMS"))
 	if err != nil {
 		return err
 	}
@@ -80,38 +84,47 @@ func run(args []string, w io.Writer) error {
 	}
 	var variants []variant
 
-	dec := json.NewDecoder(strings.NewReader(raw))
-	for {
-		var p pkg
-		if err := dec.Decode(&p); err == io.EOF {
-			break
-		} else if err != nil {
-			return fmt.Errorf("go list output: %w", err)
-		}
-		if p.Standard || p.Module == nil || p.Module.Path != modPath {
-			continue
-		}
-		owner := p.ForTest
-		if owner == "" {
-			owner = strip(p.ImportPath)
-		}
-		if strings.HasSuffix(p.ImportPath, ".test") {
-			continue // the generated test main
-		}
-		rel, err := filepath.Rel(modDir, p.Dir)
-		if err != nil || strings.HasPrefix(rel, "..") {
-			return fmt.Errorf("%s is outside the module (%s)", p.ImportPath, p.Dir)
-		}
-		rel = filepath.ToSlash(rel)
-		if p.ForTest == "" && !strings.Contains(p.ImportPath, " [") {
-			dirOf[p.ImportPath] = rel
-		}
-		for _, list := range [][]string{p.EmbedFiles, p.TestEmbedFiles, p.XTestEmbedFiles} {
-			for _, f := range list {
-				embeds[rel] = append(embeds[rel], pathJoin(rel, f))
+	for _, sys := range systems {
+		for _, cgo := range []string{"1", "0"} {
+			raw, err := goOut(modDir, []string{"GOOS=" + sys.goos, "GOARCH=" + sys.goarch, "CGO_ENABLED=" + cgo},
+				"list", "-deps", "-test", "-json", "./...")
+			if err != nil {
+				return err
+			}
+			dec := json.NewDecoder(strings.NewReader(raw))
+			for {
+				var p pkg
+				if err := dec.Decode(&p); err == io.EOF {
+					break
+				} else if err != nil {
+					return fmt.Errorf("go list output: %w", err)
+				}
+				if p.Standard || p.Module == nil || p.Module.Path != modPath {
+					continue
+				}
+				owner := p.ForTest
+				if owner == "" {
+					owner = strip(p.ImportPath)
+				}
+				if strings.HasSuffix(p.ImportPath, ".test") {
+					continue // the generated test main
+				}
+				rel, err := filepath.Rel(modDir, p.Dir)
+				if err != nil || strings.HasPrefix(rel, "..") {
+					return fmt.Errorf("%s is outside the module (%s)", p.ImportPath, p.Dir)
+				}
+				rel = filepath.ToSlash(rel)
+				if p.ForTest == "" && !strings.Contains(p.ImportPath, " [") {
+					dirOf[p.ImportPath] = rel
+				}
+				for _, list := range [][]string{p.EmbedFiles, p.TestEmbedFiles, p.XTestEmbedFiles} {
+					for _, f := range list {
+						embeds[rel] = append(embeds[rel], pathJoin(rel, f))
+					}
+				}
+				variants = append(variants, variant{owner, p.Imports})
 			}
 		}
-		variants = append(variants, variant{owner, p.Imports})
 	}
 	for _, v := range variants {
 		if _, ok := dirOf[v.owner]; !ok {
@@ -144,6 +157,7 @@ func run(args []string, w io.Writer) error {
 	sort.Strings(dirs)
 	for _, d := range dirs {
 		seen := map[string]bool{}
+		sort.Strings(embeds[d])
 		for _, f := range embeds[d] {
 			if !seen[f] {
 				seen[f] = true
@@ -202,10 +216,33 @@ func pathJoin(dir, f string) string {
 	return dir + "/" + f
 }
 
-func goOut(dir string, args ...string) (string, error) {
+type system struct{ goos, goarch string }
+
+// systemsFrom reads "goos/goarch,goos/goarch"; empty means the three systems a run tests by default.
+func systemsFrom(v string) ([]system, error) {
+	if strings.TrimSpace(v) == "" {
+		v = "linux/amd64,windows/amd64,darwin/arm64"
+	}
+	var out []system
+	seen := map[system]bool{}
+	for _, f := range strings.Split(v, ",") {
+		goos, goarch, ok := strings.Cut(strings.TrimSpace(f), "/")
+		if !ok || goos == "" || goarch == "" || strings.ContainsAny(goos+goarch, "/ =") {
+			return nil, fmt.Errorf("GRAPH_SYSTEMS: %q is not goos/goarch", f)
+		}
+		s := system{goos, goarch}
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}
+
+func goOut(dir string, env []string, args ...string) (string, error) {
 	cmd := exec.Command("go", args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=-mod=readonly")
+	cmd.Env = append(append(os.Environ(), "GOWORK=off", "GOFLAGS=-mod=readonly"), env...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
