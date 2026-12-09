@@ -141,6 +141,7 @@ as the first row says. The rest are go-lib.yml's own:
 | `package-line` | seconds, or a JSON object of runner label to seconds with an optional `default` | empty: no line | A library that holds each package's `go test` to a time. A package over its line fails the unit, os-leg, os-report, race or live job that ran it ([test-counts.md](test-counts.md#inputs)); os-report blocks nothing. A hunt has no line. The line holds under `-race` too, which is several times slower, so size it from a `-race` run where the caller has one. | `package-line: '{"default": 45, "macos-latest": 15}'` |
 | `lint-new-from-rev` | a full commit sha of the library | empty: every line | A library whose own lint reports from a baseline commit, older findings standing. Where `golangci-lint` would report every finding (a whole-tree run, or `lint-scope: all`), it reports only those newer than this commit. The weekly sweep lists every caller that sets it. | `lint-new-from-rev: 965ff36b5a5e4d88508b2211d3e67c72a6fd65b7` |
 | `lint-modules` | JSON list of module folders, each listed in `modules` | empty: every module | A module that golangci-lint does not read, such as a tool module of its own that is vetted and tidied but held to no lint configuration. `go vet` and `gofmt` still read it. | `lint-modules: '["."]'` |
+| `lint-task` | a Taskfile target's name, or empty | empty | Empty: the static job runs `golangci-lint` itself. A library that lints with a golangci-lint it builds, or with steps of its own, names its target; the target replaces the `golangci-lint` step and runs once in each static job, while `gofmt` and `go vet` still run. It reads `CI_PKGS` and `CI_LINT_NEW_FROM_REV`. `prepare` does not run in a static job, so the target builds what it needs. `lint-modules` and `lint-goos` cannot be set with it. | `lint-task: lint` |
 | `lint-goos` | JSON list of GOOS values go knows, each once | empty: the runner's own system | A library with code for more than one system: the Linux static job runs `golangci-lint` once for each listed system, with `CGO_ENABLED=0` for all but `linux`, so a finding in a `_windows.go` or `_darwin.go` file is red on the pull request. A static job on another runner of `checks-os` lints its own system only. | `lint-goos: '["linux", "darwin", "windows"]'` |
 | `secrets-range` | boolean | `true` | As content.yml's: `false` leaves out [the leak scan](#leaks) for a repository that runs one of its own. Say why in a comment. | `secrets-range: false` |
 | `api` | boolean | `true` | `false` only before a library's first tag. | `api: false` |
@@ -286,6 +287,7 @@ repository's.
 | `CI_TEST_TIMEOUT` | Go duration | `test-timeout`, scaled by `deadline-scale` on macOS. |
 | `CI_TEST_JSON` | a file path | Where the job reads the `go test -json` events from. A `task` target appends its events there. |
 | `CI_JOB_DEADLINE` | RFC 3339 time | When the job's time runs out: two minutes short of `timeout-minutes` from the job's start. go-lib.yml stops `go test` at it; a task that runs other long steps may read it too. |
+| `CI_LINT_NEW_FROM_REV` | 40 hex, or empty | A static job's `lint-task` alone: report only findings newer than this commit, as the `golangci-lint` step would have (the base with `lint-scope: changed`, else `lint-new-from-rev`). Empty means every finding. |
 
 ## Failure messages, and what to do about each
 
@@ -314,6 +316,9 @@ Every message starts with the job's name, so a search of the log finds it.
 | `unit: deadline: <job> ran out of job time (<minutes>m): <packages still running>` | The job reached its own deadline, two minutes short of `timeout-minutes`, while its packages ran in turns. | Split the domain: its packages together take longer than one job. |
 | `os: <runner> is report-only: gate does not read this job` | Not a failure: the line an Intel macOS leg prints first. | Nothing; read its result if it matters to you. |
 | `static: gofmt: <file>` | A file is not formatted. | `gofmt -w <file>`. |
+| `static: lint-task <task>: the findings are above` | The `lint-task` target exited non-zero. | Read its output above the line; `task <target>` runs it on any machine. |
+| `static: lint-task <task>: no task runner: put task on PATH (tools.lock) or pin it in tools/task.mod` | `lint-task` is set and the repository pins no task runner. | Pin one, or leave `lint-task` empty. |
+| `go-lib: refused: lint-task is not a task's name` · `lint-modules and lint-goos are the golangci-lint step's, which lint-task replaces` | The value is a flag or holds a space or `=`, or a setting of the replaced step is set with it. | Name one target, and unset the other two. |
 | `static: go vet: module <m>: the findings are above` · `static: golangci-lint: module <m>: the findings are above` · `static: golangci-lint: module <m>: GOOS=<goos>: the findings are above` | vet or lint found something in the domain's packages; with a GOOS, in that system's build of them (`lint-goos`). | Fix the findings above the line. `GOOS=<goos> golangci-lint run` shows a system's findings on any machine. |
 | `static: golangci-lint: <command> could not be built for this system: the error is above` · `static: golangci-lint: <module@version> could not be installed: the error is above` | With `lint-goos` set, the pinned golangci-lint could not be built before the lint. | Read the go error above the line; it is the same build `go tool` runs. |
 | `static: lint-goos is read by the Linux job of <domain>: this job lints its own system` | A note, not a failure: a static job on a runner of `checks-os` other than Linux. | Nothing. |
@@ -368,7 +373,7 @@ Each script under `go-lib/` has cases in `tests/go-lib` (and `tests/deadline`, `
 `tests/os`), each green on the repository and red under its planted break: `bash tests/run.sh go-lib`.
 standard-test runs them on every pull request; `tests/go-lib/api.sh` holds a release's cases (the tag before, a new major version). The canary calls `go-lib.yml` on go-run's main
 ([canary.md](canary.md)), so the workflow itself runs on a real caller before it merges, with
-`lint-goos` set to go-run's three systems. The canary's run has no range, so `leaks` does not run there;
+`lint-goos` set to go-run's three systems, and once more with `lint-task: lint`. The canary's run has no range, so `leaks` does not run there;
 its scripts are content.yml's, which standard-test's `content` job runs red and green with the real
 tools.
 
