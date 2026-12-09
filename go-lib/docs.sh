@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # docs: every relative link of the changed Markdown files (every tracked one on a whole-tree run)
 # leads to a file or folder of the tree. A web link, a mail link and an anchor on the same page are
-# passed over. A changie source's links lead from its changelog's folder. The docs-tests packages run in the unit job, which changes orders for them; checking
+# passed over, and so is code: a fenced block and a `span`, where `x[T](err)` is Go and no link.
+# A changie source's links lead from its changelog's folder. The docs-tests packages run in the unit job, which changes orders for them; checking
 # generated text against its source is not built yet. Its page: docs/go-lib.md, "Jobs" and "Failure
 # messages".
 #
@@ -29,6 +30,22 @@ for c in .changie.yaml .changie.yml; do
   changelog_dir=$(dirname "${log:-CHANGELOG.md}")
   break
 done
+# prose prints a Markdown file without its code: the lines of a fenced block (``` or ~~~, closed by
+# a fence of the same mark at least as long) and each code span of a line.
+prose() {
+  awk '
+    { sub(/\r$/, ""); s = $0; sub(/^([ \t]*>)*[ \t]*/, "", s) }
+    fence != "" {
+      if (index(s, fence) == 1) { rest = s; gsub(substr(fence, 1, 1), "", rest); if (rest ~ /^[ \t]*$/) fence = "" }
+      next
+    }
+    match(s, /^(```+|~~~+)/) {
+      mark = substr(s, 1, RLENGTH)
+      if (!(mark ~ /^`/ && index(substr(s, RLENGTH + 1), "`"))) { fence = mark; next }
+    }
+    { gsub(/`[^`]+`/, ""); print }
+  ' "$1"
+}
 n=0
 while IFS= read -r f; do
   [ -n "$f" ] && [ -f "$f" ] || continue
@@ -50,7 +67,7 @@ while IFS= read -r f; do
     *) resolved=$dir/$target ;;
     esac
     [ -e "$resolved" ] || bad "docs: $f: the link $target leads nowhere"
-  done < <(grep -o '\]([^)]*)' "$f" | tr -d '\r')
+  done < <(prose "$f" | grep -o '\]([^)]*)')
 done <<<"$files"
 echo "docs: read the links of $n Markdown file(s)"
 echo "docs: generated text against its source: not checked yet"
