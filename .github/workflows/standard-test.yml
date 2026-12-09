@@ -582,7 +582,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fixture: [all-green, build-failure, chosen-tests, command-in-output, empty, exit-status, failure, forged-name, goroutine-panic, no-passing-test, not-a-stream, os-exit, skip, subtest-skip, testmain-exit, truncated, zero-passes]
+        fixture: [all-green, build-failure, chosen-tests, command-in-output, empty, exit-status, failure, forged-name, goroutine-panic, no-passing-test, no-test-files, not-a-stream, os-exit, skip, subtest-skip, testmain-exit, truncated, zero-passes]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -593,8 +593,11 @@ jobs:
         env:
           WANT: tests/test-counts/${{ matrix.fixture }}.want
         run: |
-          echo "exit-status=$(jq -r '."exit-status" // ""' "$WANT")" >> "$GITHUB_OUTPUT"
-          echo "every-package=$(jq -r '."every-package" // "true"' "$WANT")" >> "$GITHUB_OUTPUT"
+          {
+            echo "exit-status=$(jq -r '."exit-status" // ""' "$WANT")"
+            echo "every-package=$(jq -r '."every-package" // "true"' "$WANT")"
+            echo "no-test-packages=$(jq -r '."no-test-packages" // "" | if type == "string" then . else tojson end' "$WANT")"
+          } >> "$GITHUB_OUTPUT"
       - name: test-counts on the fixture
         id: c
         continue-on-error: true
@@ -603,6 +606,7 @@ jobs:
           json: tests/test-counts/${{ matrix.fixture }}.jsonl
           exit-status: ${{ steps.in.outputs.exit-status }}
           every-package: ${{ steps.in.outputs.every-package }}
+          no-test-packages: ${{ steps.in.outputs.no-test-packages }}
       - name: the result and counts are the fixture's
         shell: bash
         env:

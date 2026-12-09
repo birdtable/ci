@@ -2,16 +2,17 @@
 # test-counts' judge of one go test -json stream. See docs/test-counts.md.
 #
 # In (environment): JSON, the path of the file go test -json wrote; EXIT_STATUS, go test's exit
-# status, or empty when the caller does not pass it; EVERY_PACKAGE, true (the default) or false.
+# status, or empty when the caller does not pass it; EVERY_PACKAGE, true (the default) or false;
+# NO_TEST_PACKAGES, a JSON list of import paths that EVERY_PACKAGE does not count, or empty.
 # Out: passed, failed, skipped and unfinished counts to $GITHUB_OUTPUT; the counts and a table of
 # every test or package that made it red to $GITHUB_STEP_SUMMARY (each is stdout when unset); the
 # output of each such test, and of a package that failed with no failed test, to the log, read as
 # text alone; and exit 1 with ::error lines when red.
 #
-# Red on: a failed test or package, a skipped test (a package with no test files is not a test),
-# a build failure, a test or package that started and never ended (a panic outside the test's own
-# goroutine, a killed binary, a cut stream), a package with no passing test (unless EVERY_PACKAGE is
-# false), a non-zero EXIT_STATUS when nothing else is red, and no test passed.
+# Red on: a failed test or package, a skipped test, a build failure, a test or package that started
+# and never ended (a panic outside the test's own goroutine, a killed binary, a cut stream), a package
+# with no passing test, its test files none (unless EVERY_PACKAGE is false or NO_TEST_PACKAGES names
+# it), a non-zero EXIT_STATUS when nothing else is red, and no test passed.
 #
 # Starting text: go-proc's "test counts" step in .github/workflows/test.yml (the jq counts and the
 # failed and skipped tests' output), with hatch's rules for an unfinished test and a build failure.
@@ -36,6 +37,11 @@ if [ -n "${EXIT_STATUS:-}" ] && ! [[ $EXIT_STATUS =~ ^[0-9]{1,3}$ ]]; then
   say "exit-status is not a number: pass the exit status of the step that ran go test"
   exit 1
 fi
+exempt=${NO_TEST_PACKAGES:-[]}
+if ! jq -e 'type == "array" and all(.[]; type == "string")' >/dev/null 2>&1 <<<"$exempt"; then
+  say "no-test-packages is not a JSON list of import paths"
+  exit 1
+fi
 
 summary=${GITHUB_STEP_SUMMARY:-/dev/stdout}
 output=${GITHUB_OUTPUT:-/dev/stdout}
@@ -48,7 +54,7 @@ jq -R -c 'fromjson? | select(type == "object")' "$JSON" >"$events"
 
 # Each name is shown as printable ASCII alone, so a test's name cannot carry a line break or a
 # control character into the log, an annotation or the summary.
-report=$(jq -s -c '
+report=$(jq -s -c --argjson exempt "$exempt" '
   def ended: .Action == "pass" or .Action == "fail" or .Action == "skip";
   def shown: tostring | gsub("[^ -~]"; "?");
   def key: [(.Package // "" | shown), (.Test // "" | shown)];
@@ -69,9 +75,10 @@ report=$(jq -s -c '
              | unique),
       pfailed: [$p[] | select(.Action == "fail" and (.FailedBuild // "") == "") | .Package | shown] | unique,
       punfinished: ($pstarted - $pdone),
-      # A package that ended green and no test of its own passed: all skipped, or none matched. A
-      # package with no test files ends as skip, and is not a test.
-      nopass: (([$p[] | select(.Action == "pass") | .Package | shown] | unique) - $ppassed)
+      # A package that ended green and no test of its own passed: all skipped, none matched, or
+      # no test files (such a package ends as skip), less the packages no-test-packages names.
+      nopass: (([$p[] | select(.Action == "pass" or .Action == "skip") | .Package | shown] | unique)
+               - $ppassed - ($exempt | map(shown)))
     }
   # A package that failed with no failed, unfinished or unbuilt test of its own is named alone.
   | .plone = (.pfailed - ([.failed[], .unfinished[]] | map(.[0])) - .build)
@@ -112,7 +119,7 @@ red=0
 [ "$plone" = 0 ] || { say "package failed with no failed test ($plone): $(names plone)"; red=1; }
 [ "$passed" != 0 ] || { say "no test passed: is this go test -json's output, and did any test run?"; red=1; }
 if [ "${EVERY_PACKAGE:-true}" = true ] && [ "$passed" != 0 ] && [ "$nopass" != 0 ]; then
-  say "package with no passing test ($nopass), its tests skipped or none run: $(names nopass)"
+  say "package with no passing test ($nopass), no test files or its tests skipped or none run: $(names nopass)"
   red=1
 fi
 if [ "$red" = 0 ] && [ -n "${EXIT_STATUS:-}" ] && [ "$EXIT_STATUS" != 0 ]; then

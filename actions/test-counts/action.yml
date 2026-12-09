@@ -17,11 +17,17 @@ inputs:
     default: ''
   every-package:
     description: >-
-      true: a package with no passing test (all its tests skipped, or none matched) is red; a
-      package with no test files is not counted. false only on a run of chosen tests, such as a
-      hunt, where most packages hold none.
+      true: a package with no passing test (no test files, all its tests skipped, or none matched)
+      is red, unless no-test-packages names it. false only on a run of chosen tests, such as a hunt,
+      where most packages hold none.
     required: false
     default: 'true'
+  no-test-packages:
+    description: >-
+      A JSON list of import paths: the packages that have no tests, which every-package does not
+      count. Empty: none.
+    required: false
+    default: ''
 
 outputs:
   passed:
@@ -47,4 +53,5 @@ runs:
         JSON: ${{ inputs.json }}
         EXIT_STATUS: ${{ inputs.exit-status }}
         EVERY_PACKAGE: ${{ inputs.every-package }}
+        NO_TEST_PACKAGES: ${{ inputs.no-test-packages }}
       run: bash "$GITHUB_ACTION_PATH/run.sh"

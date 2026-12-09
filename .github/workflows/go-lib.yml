@@ -82,6 +82,9 @@ on:
       lint-modules:
         type: string
         default: ''
+      no-test-packages:
+        type: string
+        default: ''
       api:
         type: boolean
         default: true
@@ -270,6 +273,7 @@ jobs:
           TARGET_REF: ${{ inputs.target-ref }}
           MODULES: ${{ inputs.modules }}
           LINT_MODULES: ${{ inputs.lint-modules }}
+          NO_TEST_PACKAGES: ${{ inputs.no-test-packages }}
           OS_PR: ${{ inputs.os-pr }}
           CHECKS_OS: ${{ inputs.checks-os }}
           RACE: ${{ inputs.race }}
@@ -424,7 +428,8 @@ jobs:
           CI_FULL: ${{ needs.changes.outputs.full }}
         run: bash .birdtable-ci/go-lib/test.sh
       # The counts over the events: red on a failed, skipped or unfinished test, a package with no
-      # passing test (not on a hunt, which runs chosen tests), and a non-zero exit with every package green.
+      # passing test (not on a hunt, which runs chosen tests, nor one no-test-packages names), and a
+      # non-zero exit with every package green.
       - name: test counts
         if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
         uses: ./.birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
@@ -432,6 +437,7 @@ jobs:
           json: ${{ runner.temp }}/go-lib-test.json
           exit-status: ${{ steps.test.outputs.status }}
           every-package: ${{ inputs.run == '' }}
+          no-test-packages: ${{ inputs.no-test-packages }}
       - name: cleanup
         if: always() && inputs.cleanup != ''
         env:
@@ -517,7 +523,8 @@ jobs:
           CI_FULL: ${{ needs.changes.outputs.full }}
         run: bash .birdtable-ci/go-lib/test.sh
       # The counts over the events: red on a failed, skipped or unfinished test, a package with no
-      # passing test (not on a hunt, which runs chosen tests), and a non-zero exit with every package green.
+      # passing test (not on a hunt, which runs chosen tests, nor one no-test-packages names), and a
+      # non-zero exit with every package green.
       - name: test counts
         if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
         uses: ./.birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
@@ -525,6 +532,7 @@ jobs:
           json: ${{ runner.temp }}/go-lib-test.json
           exit-status: ${{ steps.test.outputs.status }}
           every-package: ${{ inputs.run == '' }}
+          no-test-packages: ${{ inputs.no-test-packages }}
       - name: cleanup
         if: always() && inputs.cleanup != ''
         env:
@@ -615,7 +623,8 @@ jobs:
           CI_FULL: ${{ needs.changes.outputs.full }}
         run: bash .birdtable-ci/go-lib/test.sh
       # The counts over the events: red on a failed, skipped or unfinished test, a package with no
-      # passing test (not on a hunt, which runs chosen tests), and a non-zero exit with every package green.
+      # passing test (not on a hunt, which runs chosen tests, nor one no-test-packages names), and a
+      # non-zero exit with every package green.
       - name: test counts
         if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
         uses: ./.birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
@@ -623,6 +632,7 @@ jobs:
           json: ${{ runner.temp }}/go-lib-test.json
           exit-status: ${{ steps.test.outputs.status }}
           every-package: ${{ inputs.run == '' }}
+          no-test-packages: ${{ inputs.no-test-packages }}
       - name: cleanup
         if: always() && inputs.cleanup != ''
         env:
@@ -708,7 +718,8 @@ jobs:
           CI_FULL: ${{ needs.changes.outputs.full }}
         run: bash .birdtable-ci/go-lib/test.sh
       # The counts over the events: red on a failed, skipped or unfinished test, a package with no
-      # passing test (not on a hunt, which runs chosen tests), and a non-zero exit with every package green.
+      # passing test (not on a hunt, which runs chosen tests, nor one no-test-packages names), and a
+      # non-zero exit with every package green.
       - name: test counts
         if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
         uses: ./.birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
@@ -716,6 +727,7 @@ jobs:
           json: ${{ runner.temp }}/go-lib-test.json
           exit-status: ${{ steps.test.outputs.status }}
           every-package: ${{ inputs.run == '' }}
+          no-test-packages: ${{ inputs.no-test-packages }}
       - name: cleanup
         if: always() && inputs.cleanup != ''
         env:
@@ -1148,7 +1160,8 @@ jobs:
           CI_FULL: ${{ needs.changes.outputs.full }}
         run: bash .birdtable-ci/go-lib/test.sh
       # The counts over the events: red on a failed, skipped or unfinished test, a package with no
-      # passing test (not on a hunt, which runs chosen tests), and a non-zero exit with every package green.
+      # passing test (not on a hunt, which runs chosen tests, nor one no-test-packages names), and a
+      # non-zero exit with every package green.
       - name: test counts
         if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
         uses: ./.birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
@@ -1156,6 +1169,7 @@ jobs:
           json: ${{ runner.temp }}/go-lib-test.json
           exit-status: ${{ steps.test.outputs.status }}
           every-package: ${{ inputs.run == '' }}
+          no-test-packages: ${{ inputs.no-test-packages }}
       - name: cleanup
         if: always() && inputs.cleanup != ''
         env:
@@ -1231,7 +1245,8 @@ jobs:
           CI_FULL: ${{ needs.changes.outputs.full }}
         run: bash .birdtable-ci/go-lib/test.sh
       # The counts over the events: red on a failed, skipped or unfinished test, a package with no
-      # passing test (not on a hunt, which runs chosen tests), and a non-zero exit with every package green.
+      # passing test (not on a hunt, which runs chosen tests, nor one no-test-packages names), and a
+      # non-zero exit with every package green.
       - name: test counts
         if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
         uses: ./.birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
@@ -1239,6 +1254,7 @@ jobs:
           json: ${{ runner.temp }}/go-lib-test.json
           exit-status: ${{ steps.test.outputs.status }}
           every-package: ${{ inputs.run == '' }}
+          no-test-packages: ${{ inputs.no-test-packages }}
       - name: cleanup
         if: always() && inputs.cleanup != ''
         env:

@@ -3,9 +3,9 @@
 # red line and not a job that misbehaves later. Its page: docs/go-lib.md, "Settings" and "Failure
 # messages". The selection settings are the changes action's to check.
 #
-# In (environment): SELF_REPOSITORY (github.repository), TARGET_REPOSITORY, TARGET_REF, MODULES, LINT_MODULES, OS_PR,
-# CHECKS_OS, RACE, LINT_SCOPE, GRAGAS, CACHE, DRAFT, API, PROOF_FROM_LABEL, TEST_TIMEOUT,
-# DEADLINE_SCALE, LIVE_TAGS, PREPARE, CLEANUP, RUN, COUNT, HUNT_OS, UNTIL, TODAY (YYYY-MM-DD, the run's date).
+# In (environment): SELF_REPOSITORY (github.repository), TARGET_REPOSITORY, TARGET_REF, MODULES,
+# LINT_MODULES, NO_TEST_PACKAGES, OS_PR, CHECKS_OS, RACE, LINT_SCOPE, GRAGAS, CACHE, DRAFT, API,
+# PROOF_FROM_LABEL, TEST_TIMEOUT, DEADLINE_SCALE, LIVE_TAGS, PREPARE, CLEANUP, RUN, COUNT, HUNT_OS, UNTIL, TODAY (YYYY-MM-DD, the run's date).
 # PREPARE and CLEANUP are checked against the working directory, the caller's checkout.
 # Out: exit 1 with one "go-lib: refused: ..." line on the first wrong value.
 set -euo pipefail
@@ -44,6 +44,28 @@ if [ -n "${LINT_MODULES:-}" ]; then
   while IFS= read -r m; do
     grep -qxF -- "$m" < <(json_lines "${MODULES:-[\".\"]}") || refuse "lint-modules names $m, which modules does not list"
   done < <(json_lines "$LINT_MODULES")
+fi
+
+# no-test-packages: each entry is the import path of a package in one of the modules, found by the
+# go.mod whose module path is its longest prefix, and a folder holding a .go file that is not a test.
+is_package() { # $1 an import path
+  local m mp rel best='' dir=''
+  while IFS= read -r m; do
+    [ -f "$m/go.mod" ] || continue
+    mp=$(awk '$1 == "module" { v = $2; gsub(/"/, "", v); print v; exit }' "$m/go.mod")
+    [ -n "$mp" ] || continue
+    if [ "$1" = "$mp" ]; then rel=''; elif [[ $1 == "$mp/"* ]]; then rel=${1#"$mp/"}; else continue; fi
+    [ "${#mp}" -gt "${#best}" ] || continue
+    best=$mp dir=$m${rel:+/$rel}
+  done < <(json_lines "${MODULES:-[\".\"]}")
+  [ -n "$dir" ] && [ -d "$dir" ] || return 1
+  [ -n "$(find "$dir" -maxdepth 1 -type f -name '*.go' ! -name '*_test.go' -print -quit)" ]
+}
+if [ -n "${NO_TEST_PACKAGES:-}" ]; then
+  json_lines "$NO_TEST_PACKAGES" >/dev/null || refuse "no-test-packages is not a JSON list of strings"
+  while IFS= read -r p; do
+    is_package "$p" || refuse "no-test-packages names $p, which is no package of modules"
+  done < <(json_lines "$NO_TEST_PACKAGES")
 fi
 
 dur_secs "${TEST_TIMEOUT:-10m}" >/dev/null || refuse "test-timeout is not a Go duration of h, m and s, such as 10m"

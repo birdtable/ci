@@ -56,6 +56,15 @@ jq -e 'type == "object"' >/dev/null 2>&1 <<<"${RUN:-}" || {
   finish
 }
 
+# A job among gate's needs that the plan leaves out reads its if: as null and is skipped, unjudged.
+unplanned=$(jq -r --argjson run "$RUN" 'keys[] | select(. != "changes") | select(. as $k | $run | has($k) | not)' <<<"$NEEDS") || {
+  reds+=("gate: needs and changes' plan could not be read together")
+  finish
+}
+while IFS= read -r job; do
+  [ -n "$job" ] && reds+=("gate: $job is among gate's needs, and changes' plan does not name it")
+done < <(tr -d '\r' <<<"$unplanned")
+
 # why names the changes output that orders a job.
 why() {
   case $1 in

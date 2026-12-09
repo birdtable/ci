@@ -1,7 +1,7 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2154
 # (A case is sourced by tests/cases.sh; its break strings are text of break_file, taken literally.)
 # Each setting with named values refuses any other, in one line naming the setting and its values,
-# before any job runs.
+# before any job runs; so does a list that is not JSON, and a test-timeout that is no duration or zero.
 check() {
   run go-lib/settings.sh RACE=sometimes
   want_exit 1
@@ -14,6 +14,16 @@ check() {
   want_says 'deadline-scale is not a number of 1 or more'
   run go-lib/settings.sh TEST_TIMEOUT=10
   want_exit 1
+  want_says 'go-lib: refused: test-timeout is not a Go duration of h, m and s, such as 10m'
+  run go-lib/settings.sh TEST_TIMEOUT=0s
+  want_exit 1
+  want_says 'go-lib: refused: test-timeout is zero'
+  run go-lib/settings.sh 'MODULES=.'
+  want_exit 1
+  want_says 'go-lib: refused: modules is not a JSON list of strings'
+  run go-lib/settings.sh 'OS_PR=["ubuntu-latest", 1]'
+  want_exit 1
+  want_says 'go-lib: refused: os-pr is not a JSON list of strings'
   run go-lib/settings.sh 'CHECKS_OS=[]'
   want_exit 1
   want_says 'checks-os is empty'

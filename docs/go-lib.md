@@ -136,6 +136,7 @@ Every selection setting of [the `changes` action](selection.md#inputs) is accept
 | `macos` | `always` · `auto` · `label` · `never` | `always` | A library with no system-specific code that wants macOS only when a pull request is labelled `ci:os` sets `label`. Nothing refuses another value. | `macos: label` |
 | `race` | `linux` · `all` · `off` | `linux` | `all` runs race on every `os` leg; `off` only for a library whose race run cannot work (say why in a comment). | `race: all` |
 | `lint-scope` | `changed` · `all` | `changed` | `all` lints every package of each reached domain, not only new findings in the changed lines. | `lint-scope: all` |
+| `no-test-packages` | JSON list of import paths, each a package of `modules` | empty: none | A package with no tests by design, such as a `main` or a tool. A package with no test files is red in the test jobs unless it is listed here. Each entry must be a package that exists, or the call is refused, and the weekly sweep lists every entry. | `no-test-packages: '["example.com/lib/cmd/probe"]'` |
 | `lint-modules` | JSON list of module folders, each listed in `modules` | empty: every module | A module that golangci-lint does not read, such as a tool module of its own that is vetted and tidied but held to no lint configuration. `go vet` and `gofmt` still read it. | `lint-modules: '["."]'` |
 | `api` | boolean | `true` | `false` only before a library's first tag. | `api: false` |
 | `task` | string: a Taskfile target, or empty | empty | Empty: each test job runs `go test -json` itself. A library whose tests need its own steps names its target; the target tests `CI_PKGS` and appends its `go test -json` events to `CI_TEST_JSON`. | `task: ci` |
@@ -289,13 +290,14 @@ Every message starts with the job's name, so a search of the log finds it.
 | `go-lib: refused: target-repository is only for birdtable/ci's own canary` | A caller other than this repository set `target-repository` or `target-ref`. | Remove both. A caller tests its own tree. |
 | `go-lib: refused: <setting> is not one of <values>` | A setting has a value it does not allow. | Use a listed value. |
 | `go-lib: refused: prepare script <path> does not exist` | `prepare` or `cleanup` names a missing file. | Fix the path; it is relative to the repository root. |
-| `go-lib: refused: <setting> is not a JSON list of strings` · `checks-os is empty` · `lint-modules names <m>, which modules does not list` | `modules`, `lint-modules`, `os-pr` or `checks-os` is not a list, `checks-os` lists nothing, or `lint-modules` names a module `modules` does not. | Write a JSON list, such as `'["ubuntu-latest"]'`. |
-| `go-lib: refused: test-timeout is not a Go duration of h, m and s, such as 10m` · `deadline-scale is not a number of 1 or more` · `live-tags is not a comma-separated list of build tags` | The setting's value is not of its type. | Fix the value, as the message says. |
+| `go-lib: refused: <setting> is not a JSON list of strings` · `checks-os is empty` · `lint-modules names <m>, which modules does not list` | `modules`, `lint-modules`, `no-test-packages`, `os-pr` or `checks-os` is not a list, `checks-os` lists nothing, or `lint-modules` names a module `modules` does not. | Write a JSON list, such as `'["ubuntu-latest"]'`. |
+| `go-lib: refused: no-test-packages names <path>, which is no package of modules` | No module of `modules` holds that import path as a folder with a `.go` file that is not a test: the package is gone, holds tests alone, or the path is misspelt. | Remove the entry, or fix the path. |
+| `go-lib: refused: test-timeout is not a Go duration of h, m and s, such as 10m` · `test-timeout is zero` · `deadline-scale is not a number of 1 or more` · `live-tags is not a comma-separated list of build tags` | The setting's value is not of its type. | Fix the value, as the message says. |
 | `go-lib: refused: <prepare or cleanup> script <path> is not a path inside the repository` | The path is absolute, climbs out with `..`, or holds a backslash. | Give a path from the repository root. |
 | `go-lib: refused: count is not a whole number of 1 or more` · `hunt-os is not a runner label` · `until is not a date, YYYY-MM-DD` · `the hunt's until date <date> has passed` | A hunt's settings are wrong, or the hunt is over. | Fix the dispatch's inputs; a hunt past its date is not run. |
 | `go-lib cannot name its own commit: …` | `job.workflow_repository` is not birdtable/ci, or `job.workflow_sha` is not a commit. | The workflow was loaded from another repository, or GitHub gave no commit: report it here with the run's link. |
 | `changes: refused: …` | A selection setting is wrong. | See [selection.md, Failure messages](selection.md#failure-messages). |
-| `test-counts`: `failed (N): …` · `skipped (N), …` · `package with no passing test (N), …` · `go test exited <n>, and every package reads green: …` · `no test passed: …` and the rest | The test step's events or exit status are red. A hunt (`run` set) passes `every-package: false`, so a package that holds none of the hunted tests is not red there. | [test-counts.md, failure messages](test-counts.md#failure-messages). |
+| `test-counts`: `failed (N): …` · `skipped (N), …` · `package with no passing test (N), …` · `go test exited <n>, and every package reads green: …` · `no test passed: …` and the rest | The test step's events or exit status are red. A package with no test files is red unless `no-test-packages` names it. A hunt (`run` set) passes `every-package: false`, so a package that holds none of the hunted tests is not red there. | [test-counts.md, failure messages](test-counts.md#failure-messages). |
 | `unit: task <task>: no task runner: put task on PATH (tools.lock) or pin it in tools/task.mod` | `task` is set and the repository pins no task runner. | Pin one, or leave `task` empty. |
 | `unit: deadline: <job> passed <duration> (<test-timeout> × <scale> on <runner>): <packages>` | `go test` hit its timeout. | Find the slow test in the log above. If the system is simply slower, raise `deadline-scale`; otherwise fix the test. |
 | `unit: deadline: <job> ran out of job time (<minutes>m): <packages still running>` | The job reached its own deadline, two minutes short of `timeout-minutes`, while its packages ran in turns. | Split the domain: its packages together take longer than one job. |
@@ -316,6 +318,7 @@ Every message starts with the job's name, so a search of the log finds it.
 | `gate: <job> was skipped, but changes said <output>=true` | A job did not run that selection ordered. | A condition in a workflow is wrong; report it here with the run's link. |
 | `gate: <job> was cancelled` | A newer push cancelled the run, or a runner was lost. | A newer run is on its way; if not, re-run the job. |
 | `gate: <job> failed` | A job of the call failed. | Read that job's message. |
+| `gate: <job> is among gate's needs, and changes' plan does not name it` | The plan's run object has no key for a job gate needs, so that job's `if:` read null and it was skipped unjudged. | The plan and the workflow disagree: report it here with the run's link. |
 | `gate: changes was skipped, and the pull request is not a draft` · `gate: changes failed` · `gate: changes gave no plan` | changes did not run, or gave nothing to read. | Read the changes job's log. |
 | `gate: hunt: a hunt's verdict is always red` | The run was a flake hunt (`run` set). | Read the hunt's counts in its summary. A hunt never proves a change. |
 | `budget: <job> took <duration> (budget 10m)` | Not a failure: a job ran over its budget (summary only). | Split the job, as [the budget](#the-10-minute-job-budget-and-how-a-caller-meets-it) says. |
@@ -327,7 +330,8 @@ workflow that breaks one is red in this repository before any caller runs it:
 
 - no `concurrency:` (a group set in a called workflow can cancel its caller);
 - `permissions: contents: read`, once, at the top; no job sets its own, nothing is `write`, no secret is read;
-- each job's first step prints `birdtable/ci at <sha>`, and each checkout of go-lib is at `job.workflow_sha`;
+- each job's first step refuses a commit it cannot name (its `if` line and `exit 1`) and prints
+  `birdtable/ci at <sha>`, and each checkout of go-lib is at `job.workflow_sha`;
 - no cache save, and every setup-go-lib is given `cache: ${{ inputs.cache }}`;
 - a job that runs the tests takes its `timeout-minutes` from its matrix entry, as the budget computes it;
 - a job that runs the tests runs `actions/test-counts` from go-lib's own checkout after them;

@@ -4,7 +4,8 @@
 #
 #   no concurrency          a group set in a called workflow can cancel its caller.
 #   the token               permissions is contents: read, once, at the top; no secret; no write.
-#   its own commit          each job's first step prints "birdtable/ci at", and each checkout of
+#   its own commit          each job's first step refuses a commit it cannot name (the refusal's if:
+#                           line and exit 1) and prints "birdtable/ci at", and each checkout of
 #                           go-lib is at job.workflow_sha.
 #   the cache               read only: no cache save, and every setup-go-lib passes cache: inputs.cache.
 #   the deadline            a job that runs test.sh takes its timeout from matrix.minutes.
@@ -50,6 +51,8 @@ injobs && job != "" {
   if (code ~ /^    timeout-minutes:/) { v = code; sub(/^    timeout-minutes:[ \t]*/, "", v); tmo[job] = v }
   if (code ~ /^      - /) steps++
   if (steps == 1 && code ~ /echo "birdtable\/ci at \$WORKFLOW_SHA"/) first[job] = 1
+  if (steps == 1 && index(code, "if [ \"$WORKFLOW_REPOSITORY\" != birdtable/ci ] || ! [[ \"$WORKFLOW_SHA\" =~ ^[0-9a-f]{40}$ ]]; then")) refuses[job] = 1
+  if (steps == 1 && refuses[job] && code ~ /^[ \t]+exit 1$/) exits[job] = 1
   if (code ~ /go-lib\/test\.sh/) tests[job] = 1
   if (code ~ /uses:[ \t]*\.\/\.birdtable-ci\/actions\/test-counts[ \t]*$/) counts[job] = 1
   if (code ~ /uses:.*\/save([@ ]|$)/ || code ~ /uses:.*cache\/save/) bad(NR, "a cache save; the call reads the cache and never writes it")
@@ -66,6 +69,7 @@ END {
   for (i = 1; i <= njobs; i++) {
     j = jobs[i]
     if (!first[j]) bad(jobline[j], "job " j ": its first step does not print birdtable/ci at its commit")
+    if (!refuses[j] || !exits[j]) bad(jobline[j], "job " j ": its first step does not refuse a commit it cannot name")
     if (tests[j] && tmo[j] != "${{ matrix.minutes }}") bad(jobline[j], "job " j ": runs test.sh, and its timeout is not matrix.minutes")
     if (tests[j] && !counts[j]) bad(jobline[j], "job " j ": runs test.sh, and not actions/test-counts")
     if (j == "changes" || j == "proof" || j == "os-report") continue
