@@ -1,0 +1,9 @@
+{
+  "why": "needs is not an object",
+  "needs": [],
+  "expect": "red",
+  "rules": {
+    "exit": 1,
+    "says": "needs is not a JSON object"
+  }
+}

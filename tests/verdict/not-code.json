@@ -1,0 +1,35 @@
+{
+  "why": "changes says not code and the rest are skipped",
+  "needs": {
+    "changes": {
+      "result": "success",
+      "outputs": {
+        "code": "false"
+      }
+    },
+    "test": {
+      "result": "skipped",
+      "outputs": {}
+    },
+    "checks": {
+      "result": "skipped",
+      "outputs": {}
+    }
+  },
+  "may-skip": [
+    "test",
+    "checks"
+  ],
+  "skip": [
+    "test",
+    "checks"
+  ],
+  "expect": "green",
+  "rules": {
+    "allowed-skips": [
+      "test",
+      "checks"
+    ],
+    "says": "checks: skipped, allowed: in may-skip, and changes ordered it skipped"
+  }
+}

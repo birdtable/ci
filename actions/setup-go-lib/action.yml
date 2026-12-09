@@ -6,6 +6,7 @@
 # Each phase's seconds go to the log and the job summary.
 #
 # Every value reaches the shell through env, never through an expression in a script.
+# Its page: docs/setup-go-lib.md.
 name: setup-go-lib
 description: Go, a cache read on every run and written only from main, and tools pinned by sha256.
 

@@ -1,7 +1,9 @@
 # This repository's own caller of public-text, as every public repository has one: a workflow file of
 # its own, so an edit to a pull request's title or body runs this check again and nothing else. It
-# calls the copy in this tree, so a pull request here is checked by public-text as that pull request
-# leaves it.
+# calls main's copy, as every other caller does, and not the copy in this tree: a pull request that
+# edits public-text.yml or public-text/ is checked by the check it would replace, so it cannot make
+# its own required check pass. The edited copy is proved by standard-test.yml's public-text-test job.
+# Its page: docs/public-text.md.
 name: public-text
 
 on:
@@ -17,4 +19,4 @@ permissions:
 
 jobs:
   public-text:
-    uses: ./.github/workflows/public-text.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+    uses: birdtable/ci/.github/workflows/public-text.yml@main # zizmor: ignore[unpinned-uses] main's copy on purpose: see the header

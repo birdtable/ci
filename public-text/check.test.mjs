@@ -374,6 +374,18 @@ test("run: a body signed with a lent session's label is 1, in each form, and a n
   assert.equal(check(r, { PR_TITLE: "t", PR_BODY: `Fixes it.\n\n${near}` }).code, 0);
 });
 
+test("run: each ci team agent name is 1, and a near miss is 0", () => {
+  const r = repo({ "a.txt": "x\n" }, "m");
+  for (const name of [j("ci-", "lead"), j("ci-", "review"), j("ci-", "lander"), j("ci-", "2"), j("ci-", "17")]) {
+    const { code, out } = check(r, { PR_TITLE: "t", PR_BODY: `Fixes it.\n\nas ${name} asked` });
+    assert.equal(code, 1, `${name}: ${out}`);
+    assert.match(out, /::error title=public-text agent::the pull request's body, line 3: an agent name/);
+    assert.ok(!out.includes(name), `the log holds ${name}`);
+  }
+  const near = [j("ci-", "private"), j("ci-", "leader"), j("pci-", "2"), j("ci-", "2b"), j("ci", "2"), "birdtable/ci"].join(" ");
+  assert.equal(check(r, { PR_TITLE: "t", PR_BODY: `Fixes it.\n\n${near}` }).code, 0);
+});
+
 test("run: in Actions the pull request comes from the event's file, never from the environment", () => {
   const r = repo({ "a.txt": "x\n" }, "m");
   const dir = mkdtempSync(join(tmpdir(), "public-text-test-"));

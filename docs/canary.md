@@ -1,0 +1,71 @@
+# canary
+
+`.github/workflows/canary.yml` runs this repository's shared units, as a pull request leaves them,
+against the public callers at their main. A change that would turn a caller red is red here
+first, before any caller picks it up at `@main`.
+
+```
+  pull request's head ─┬─► public-text-workflow   head's public-text.yml on this pull request
+                       ├─► public-text-go-run     head's check.mjs + patterns.json over
+                       │                          go-run main's last change
+                       └─► go-run (3 systems)     head's setup-go-lib on go-run's main,
+                                                  then go-run's build, vet and tests
+                                       │
+                                       ▼
+                       canary ──► actions/verdict: red unless all three are green
+```
+
+Until a shared `go-lib.yml` exists, the shared units callers use are public-text and setup-go-lib,
+and the caller is go-run. Each new caller or shared workflow becomes a job here, and a need of the
+`canary` job.
+
+## Jobs and when
+
+All on `pull_request`, every pull request.
+
+| Job | Runner | What it proves |
+|---|---|---|
+| `public-text-workflow` | `ubuntu-latest` | this head's `public-text.yml` runs on a pull request as a caller runs it, and passes this pull request. The required public-text check is main's copy; this is the copy a merge would publish. |
+| `public-text-go-run` | `ubuntu-latest` | this head's `check.mjs` and `patterns.json` find nothing in the last change go-run's main took: its patch, its commit's message and identities, and its subject and body as the title and body. A hit means the new patterns would turn go-run red on text go-run already publishes. gitleaks is not run here: its pin is proved by `public-text-test`. |
+| `go-run` | Ubuntu, Windows, macOS | this head's setup-go-lib sets go-run's main up as go-run's own test job does, and go-run's two modules (`.` and `tools/gate`) build, vet and pass their tests. |
+| `canary` | `ubuntu-latest` | `actions/verdict` over the three: the one check a ruleset requires, by this name. |
+
+Each go-run job prints the go-run commit it ran on, as `canary: go-run at <sha>`.
+
+## Inputs and outputs
+
+None. It is not called: it runs on this repository's pull requests. go-run is always its main.
+
+## What it needs
+
+`permissions: contents: read`, and nothing more: no secret, and no checkout keeps a credential.
+It runs nothing from a caller's pull request: go-run is checked out at its main, which go-run's
+own required checks guard. setup-go-lib's cache is read and never written, since no job runs the
+save.
+
+A pull request from a fork runs `public-text-workflow` red: public-text refuses a workflow loaded
+from any repository but birdtable/ci.
+
+## The private canary
+
+Callers that are not public are checked by a canary of their own, outside this repository, which
+calls this repository's workflows at a given ref. It is started by `workflow_dispatch` with the
+pull request's head sha, by whoever lands the pull request, before it lands. Nothing in this
+repository starts it, and no token for it is given to a pull request.
+
+## Failure messages
+
+| Message | Job | What to do |
+|---|---|---|
+| any public-text message (`docs/public-text.md`) | `public-text-workflow` | This pull request's own text, or the edited workflow, is red: read the message. |
+| `public-text <class>::<place>: <what>` | `public-text-go-run` | A pattern this head adds or changes matches go-run's published text. Narrow the pattern, or, if go-run's text is truly private, fix go-run first. |
+| `the check could not run, so nothing was checked: ...` | `public-text-go-run` | Re-run; go-run's clone or check.mjs failed. |
+| any `setup-go-lib::` message (`docs/setup-go-lib.md`) | `go-run` | The edited setup-go-lib fails on a real caller. |
+| a build, vet or test failure | `go-run` | Read the log. If go-run's main is red by itself (its own last run on main), the canary is red for every pull request here until go-run is fixed: say so on the pull request, and do not land around it. |
+| `❌ <job> → 🔴 failure` (verdict) | `canary` | Read that job's log. |
+
+## Tests
+
+The canary is its own test: each of its jobs runs the real units on a real caller. A planted
+break, a pattern that matches go-run's last title, turns `public-text-go-run` red with exit 1;
+a broken setup-go-lib turns `go-run` red as standard-test's `wrong-sha` shows.

@@ -1,0 +1,15 @@
+{
+  "why": "a hunt dispatch",
+  "needs": {
+    "test": {
+      "result": "success",
+      "outputs": {}
+    }
+  },
+  "hunt": "TestStart",
+  "expect": "red",
+  "rules": {
+    "exit": 1,
+    "says": "a hunt dispatch gives no verdict"
+  }
+}

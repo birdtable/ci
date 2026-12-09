@@ -32,6 +32,7 @@
 # prints. A hit names its place (a file and line, the title, a line of the body, or a commit) and its
 # class, never the text it matched, so the log doesn't publish that text a second time. The public
 # repository is cloned without a credential, so a private caller's run goes red.
+# Its page: docs/public-text.md.
 name: public-text
 
 on:

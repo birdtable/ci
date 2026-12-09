@@ -1,0 +1,17 @@
+{
+  "why": "may-skip names a job that is not in needs",
+  "needs": {
+    "test": {
+      "result": "success",
+      "outputs": {}
+    }
+  },
+  "may-skip": [
+    "tset"
+  ],
+  "expect": "red",
+  "rules": {
+    "exit": 1,
+    "says": "may-skip names a job that is not in needs: tset"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "why": "every job green",
+  "needs": {
+    "lint": {
+      "result": "success",
+      "outputs": {}
+    },
+    "test": {
+      "result": "success",
+      "outputs": {}
+    }
+  },
+  "expect": "green",
+  "rules": {
+    "allowed-skips": []
+  }
+}

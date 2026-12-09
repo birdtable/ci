@@ -1,0 +1,17 @@
+{
+  "why": "one job failed",
+  "needs": {
+    "lint": {
+      "result": "success",
+      "outputs": {}
+    },
+    "test": {
+      "result": "failure",
+      "outputs": {}
+    }
+  },
+  "expect": "red",
+  "rules": {
+    "allowed-skips": []
+  }
+}

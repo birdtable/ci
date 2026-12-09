@@ -39,7 +39,7 @@
     {
       "name": "agent",
       "what": "an agent name",
-      "pattern": "(?<![-\\w])(?:platform-h[u]b|review-f[a]ble|f[a]ble-[a-z]+|files-r[e]view-\\d+|(?:process|files|console)-(?:lead|review|lander|\\d+)|L-[a-z]+-\\d+|W-\\d+|L-(?:h[e]avy|pr[o]ver|sp[a]re))\\b",
+      "pattern": "(?<![-\\w])(?:platform-h[u]b|review-f[a]ble|f[a]ble-[a-z]+|files-r[e]view-\\d+|(?:process|files|console|ci)-(?:lead|review|lander|\\d+)|L-[a-z]+-\\d+|W-\\d+|L-(?:h[e]avy|pr[o]ver|sp[a]re))\\b",
       "flags": ""
     },
     {

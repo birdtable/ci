@@ -1,0 +1,22 @@
+{
+  "why": "one job cancelled",
+  "needs": {
+    "lint": {
+      "result": "success",
+      "outputs": {}
+    },
+    "test": {
+      "result": "cancelled",
+      "outputs": {}
+    }
+  },
+  "may-skip": [
+    "test"
+  ],
+  "expect": "red",
+  "rules": {
+    "allowed-skips": [
+      "test"
+    ]
+  }
+}

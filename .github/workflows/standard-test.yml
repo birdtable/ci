@@ -20,7 +20,11 @@
 #   zizmor            every workflow, action and the dependabot file, its online audits included.
 #   changes           the changes action's fixtures (tests/run.sh changes): every case green, and
 #                     each case's planted break red.
-#   verdict           green only when every job above is green: the one check a ruleset requires.
+#   script-tests      tests/run.sh verdict: verdict's rules over each fixture of tests/verdict, and
+#                     that verdict-fixtures and verdict's needs name everything they should.
+#   verdict-fixtures  the whole verdict action on each fixture, which must end as it expects.
+#   verdict           actions/verdict at this commit: green only when every job above is green, the
+#                     one check a ruleset requires. Its page: docs/verdict.md.
 #
 # Each tool is a release binary, refused unless its sha256 is the one pinned here. To move one, take
 # the new release's line from its checksums file, or the asset's digest on its release page.
@@ -302,25 +306,39 @@ jobs:
           echo "${SHELLCHECK_SHA256}  shellcheck.tar.xz" | sha256sum -c -
           tar -xJf shellcheck.tar.xz --strip-components=1 "shellcheck-v${SHELLCHECK_VERSION}/shellcheck"
           ./shellcheck --version
+      # yq as its release binary, refused unless its checksum is the one pinned here, not the
+      # runner image's copy, which moves with the image. To move it, take the yq_linux_amd64 line's
+      # SHA-256 column (checksums_hashes_order names it) from the new release's checksums file.
+      - name: fetch yq
+        env:
+          YQ_VERSION: 4.54.3
+          YQ_SHA256: 129534601871538efe0ba4c5e62a34fb1d5f469bcb975c4fddeb467d82974973
+        run: |
+          cd "$RUNNER_TEMP/lint"
+          curl -fsSL --retry 3 -o yq \
+            "https://github.com/mikefarah/yq/releases/download/v${YQ_VERSION}/yq_linux_amd64"
+          echo "${YQ_SHA256}  yq" | sha256sum -c -
+          chmod +x yq
+          ./yq --version
       # Every tracked *.sh file, and each run: block of every composite action, which actionlint
       # does not read: yq writes each block to a file of its own, named for its action and step,
       # after an export of each name its step's env sets, as the runner sets them. Each is read as
       # bash, the shell every one of them is run with.
       - name: shellcheck
         run: |
-          sc="$RUNNER_TEMP/lint/shellcheck"
+          sc="$RUNNER_TEMP/lint/shellcheck" yq="$RUNNER_TEMP/lint/yq"
           mapfile -t files < <(git ls-files '*.sh')
           blocks="$RUNNER_TEMP/blocks"
           mkdir "$blocks"
           while IFS= read -r action; do
-            n=$(yq '.runs.steps | length' "$action")
+            n=$("$yq" '.runs.steps | length' "$action")
             for ((i = 0; i < n; i++)); do
-              if [ "$(yq ".runs.steps[$i] | has(\"run\")" "$action")" = true ]; then
+              if [ "$("$yq" ".runs.steps[$i] | has(\"run\")" "$action")" = true ]; then
                 f="$blocks/$(echo "$action" | tr / _)-step$((i + 1)).sh"
                 {
                   echo '#!/usr/bin/env bash'
-                  yq ".runs.steps[$i].env // {} | keys | .[]" "$action" | sed 's/^/export /'
-                  yq ".runs.steps[$i].run" "$action"
+                  "$yq" ".runs.steps[$i].env // {} | keys | .[]" "$action" | sed 's/^/export /'
+                  "$yq" ".runs.steps[$i].run" "$action"
                 } > "$f"
                 files+=("$f")
               fi
@@ -393,28 +411,80 @@ jobs:
           go version
           bash tests/run.sh changes
 
-  # The one check a ruleset requires. Green only when every job above is green: a failed, cancelled
-  # or skipped job is red here, by name.
-  verdict:
-    if: ${{ always() }}
-    needs: [public-text-test, go-proc, wrong-sha, other-sha, actionlint, shellcheck, zizmor, changes]
+  # The verdict suite (tests/run.sh verdict, from tests/verdict/lib.sh): verdict's rules over every
+  # fixture, and the two drift checks of this file.
+  script-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    defaults:
-      run:
-        shell: bash
     steps:
-      - name: every job is green
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: tests/run.sh verdict
+        shell: bash
+        run: bash tests/run.sh verdict
+
+  # The whole verdict action, alls-green included, on each fixture of tests/verdict: the action must
+  # end as the fixture's expect says. A red fixture is a planted break, so its own step is red in the
+  # log while this job stays green. tests/verdict/lib.sh checks that this list names every fixture.
+  verdict-fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        fixture: [all-green, cancelled, empty-needs, failure, hunt, may-skip-not-ids, may-skip-unknown, needs-not-object, not-code, skipped-not-in-may-skip, skipped-not-ordered]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: read the fixture
+        id: f
+        shell: bash
         env:
-          NEEDS: ${{ toJSON(needs) }}
+          FIXTURE: tests/verdict/${{ matrix.fixture }}.json
         run: |
-          red=$(jq -r 'to_entries[] | select(.value.result != "success") | "\(.key): \(.value.result)"' <<< "$NEEDS")
-          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
-          if [ -n "$red" ]; then
-            while IFS= read -r line; do
-              [ -n "$line" ] && echo "::error title=verdict::$line"
-            done <<< "$red"
-            echo "::error title=verdict::not every job is green"
-            exit 1
-          fi
-          echo "verdict: every job is green"
+          {
+            echo "needs=$(jq -c '.needs' "$FIXTURE")"
+            echo "may-skip=$(jq -c '.["may-skip"] // []' "$FIXTURE")"
+            echo "skip=$(jq -r 'if has("skip") then (.skip | tojson) else "" end' "$FIXTURE")"
+            echo "hunt=$(jq -r '.hunt // ""' "$FIXTURE")"
+            echo "expect=$(jq -r '.expect' "$FIXTURE")"
+            echo "why=$(jq -r '.why' "$FIXTURE")"
+          } >> "$GITHUB_OUTPUT"
+      - name: verdict on the fixture
+        id: v
+        continue-on-error: true
+        uses: ./actions/verdict # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+        with:
+          needs: ${{ steps.f.outputs.needs }}
+          may-skip: ${{ steps.f.outputs.may-skip }}
+          skip: ${{ steps.f.outputs.skip }}
+          hunt: ${{ steps.f.outputs.hunt }}
+      - name: the verdict is the fixture's expect
+        shell: bash
+        env:
+          OUTCOME: ${{ steps.v.outcome }}
+          EXPECT: ${{ steps.f.outputs.expect }}
+          WHY: ${{ steps.f.outputs.why }}
+        run: |
+          want=success
+          [ "$EXPECT" = red ] && want=failure
+          echo "$WHY: verdict $OUTCOME, want $want"
+          [ "$OUTCOME" = "$want" ]
+
+  # The one check a ruleset requires, by the verdict action at this same commit: green only when
+  # every job above is green, and red on a failed, cancelled or skipped one, by name. No job here
+  # may be skipped. tests/verdict/lib.sh checks that needs names every job.
+  verdict:
+    if: ${{ always() }}
+    needs: [public-text-test, go-proc, wrong-sha, other-sha, actionlint, shellcheck, zizmor, changes, script-tests, verdict-fixtures]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./actions/verdict # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+        with:
+          needs: ${{ toJSON(needs) }}

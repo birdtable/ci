@@ -1,0 +1,8 @@
+{
+  "why": "an empty needs object",
+  "needs": {},
+  "expect": "red",
+  "rules": {
+    "allowed-skips": []
+  }
+}
