@@ -51,7 +51,9 @@ before)
     if grep -q 'HTTP 404' "$err"; then
       red "$REPO has no commit $sha (or no branch main)"
     fi
-    red "could not ask GitHub whether $sha is on main: $(head -c 300 "$err" | tr '\n' ' ')"
+    # GitHub's text, cut and made printable, as tree-proof's asked() does: no control character
+    # reaches the log, so it can start no line of its own.
+    red "could not ask GitHub whether $sha is on main: $(head -c 300 "$err" | LC_ALL=C tr -c ' -~' ' ')"
   fi
   status=$(jq -r '.status // empty' <<<"$body" 2>/dev/null || true)
   case "$status" in

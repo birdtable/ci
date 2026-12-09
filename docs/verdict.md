@@ -132,6 +132,8 @@ job runs each through the whole action. A fixture that should be red is a plante
 action must end red on it.
 
 `verdict-planted` puts a `normalize_needed_jobs_status.py` in the working directory. Bare
-alls-green must run it, which shows the plant is real. The verdict action must not run it, and
-must stay red on a failed job. `tests/verdict/lib.sh` checks that action.yml keeps
+alls-green must run it, which shows the plant is real. The verdict action must not run it: it
+must stay red on a failed job, and be green on jobs that all succeeded. Green comes only from
+alls-green's own answer, so the second case shows alls-green ran beside the plant, which red alone
+would not. `tests/verdict/lib.sh` checks that action.yml keeps
 `PYTHONSAFEPATH: '1'` on alls-green's step and the `python -P` step before it.

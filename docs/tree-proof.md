@@ -108,13 +108,17 @@ reads `proved=false`, never an empty value.
 The sources are:
 
 - `batch`: a pull request run whose branch matches `batch-branch`.
-- `push`: a push to `main`. A tag's push is not a push to main.
+- `push`: a push to `main`. A tag's push is not a push to main, except that GitHub gives a tag's
+  run the tag's name as its branch, so a tag named `main` reads as one. Whoever pushes that tag
+  runs their own commit's workflow, and the proven tree holds it. Even so, a release pairs
+  tree-proof with validate-sha's `on-main: true` check of `tag-sha`, so a release never rests on
+  the run's branch name alone.
 - `nightly`: a schedule run on `main`.
 - `merge_group`: a merge queue's run for `main` (its branch starts `gh-readonly-queue/main/`).
 - `label`: any other pull request run, from this repository's own branch. Only a `ci:full` run
   whose caller sets `proof-from-label: true` uploads the artifact, so the artifact still decides.
-  It is never a default: a `ci:full` run tests a pull request's head, a tree main holds only if that
-  pull request merges as it is.
+  It is never a default: a `ci:full` run tests the merge of a pull request with main as it was
+  then, a tree main holds only if that pull request merges as it is, onto that main.
 ## Outputs
 
 | Output | Value |

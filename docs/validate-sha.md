@@ -79,6 +79,10 @@ takes about a second.
 
 - The job's token, which it uses by itself. To ask whether the sha is on main it needs
   `contents: read`, and nothing more. With `on-main: false` it asks GitHub nothing.
+- With `on-main: false`, only the sha's form is checked, and the checkout fetches whatever GitHub
+  serves for that sha, which can be a commit pushed only to a fork of the repository. That is
+  what a pull request's head needs. Never pass `on-main: false` for an input of a job that
+  releases or publishes.
 - No secret. The checkout keeps no credentials (`persist-credentials: false`).
 - The workspace: the checkout is at its root, as a job's own checkout would be.
 
@@ -98,7 +102,7 @@ to be 40 hex digits.
 | `<repo> has no commit <sha> (or no branch main)` | GitHub answered 404 | Check the sha is this repository's, and pushed. |
 | `<sha> is not on main (ahead): this job proves a commit on main alone` | the commit is on main's head plus commits main does not have, such as an open pull request | Land it first, then dispatch at the merged commit. |
 | `<sha> is not on main (diverged): this job proves a commit on main alone` | the commit is on another line than main | Dispatch at a commit on main. |
-| `could not ask GitHub whether <sha> is on main: <gh's error>` | the API refused or failed: a rate limit, a token without `contents: read`, an outage | Fix the cause gh names and re-run. It is never passed over. |
+| `could not ask GitHub whether <sha> is on main: <gh's error, its first 300 bytes, each control character a space>` | the API refused or failed: a rate limit, a token without `contents: read`, an outage | Fix the cause gh names and re-run. It is never passed over. |
 | `GitHub's compare answer has no status this action knows: '<status>'` | GitHub's answer changed | Report it: the action needs to learn the new status. |
 | `the checkout is at <head>, not <sha>` | the checkout ended at another commit | Report it: actions/checkout did not do what it was asked. |
 
@@ -107,7 +111,9 @@ to be 40 hex digits.
 `tests/validate-sha/<name>.json` holds one case per rule: the input, `on-main`, and GitHub's answer
 to the compare call. The answers were recorded from birdtable/go-proc: its head, a commit 5 behind,
 an open pull request's head (ahead), an older pull request's head (diverged), a sha it does not
-have (404), and a rate-limit refusal with its user and request ids replaced.
+have (404), and a rate-limit refusal with its user and request ids replaced. One answer is made:
+an error holding escapes, a bell, a CR and a line of its own, each of which must reach the log
+as a space.
 `bash tests/run.sh validate-sha` (`tests/validate-sha/lib.sh`) runs `run.sh before` on each, with
 a `gh` on PATH that gives the recorded answer. It checks the exit, the line, and that GitHub was
 asked exactly once with the right path, or not at all when the input is refused or `on-main` is
