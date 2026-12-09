@@ -70,6 +70,9 @@ on:
       os-pr:
         type: string
         default: '["ubuntu-latest", "windows-latest"]'
+      unit:
+        type: boolean
+        default: true
       macos:
         type: string
         default: always
@@ -300,6 +303,7 @@ jobs:
           MACOS: ${{ inputs.macos }}
           CHECKS_OS: ${{ inputs.checks-os }}
           RACE: ${{ inputs.race }}
+          UNIT: ${{ inputs.unit }}
           LINT_SCOPE: ${{ inputs.lint-scope }}
           GRAGAS: ${{ inputs.gragas }}
           CACHE: ${{ inputs.cache }}
@@ -365,6 +369,7 @@ jobs:
           TARGETS: ${{ steps.changes.outputs.targets }}
           LIVE: ${{ steps.changes.outputs.live }}
           RACE: ${{ inputs.race }}
+          UNIT: ${{ inputs.unit }}
           API: ${{ inputs.api }}
           CHECKS_OS: ${{ inputs.checks-os }}
           TEST_TIMEOUT: ${{ inputs.test-timeout }}

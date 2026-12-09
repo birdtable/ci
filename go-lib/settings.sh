@@ -5,7 +5,7 @@
 #
 # In (environment): SELF_REPOSITORY (github.repository), TARGET_REPOSITORY, TARGET_REF, MODULES,
 # LINT_MODULES, LINT_NEW_FROM_REV, LINT_GOOS, NO_TEST_PACKAGES, PACKAGE_LINE, OS_PR, OS_LABEL, MACOS (these
-# two read for leg-script's runners), OS_EXTRA, FUZZTIME,
+# two read for leg-script's runners), OS_EXTRA, UNIT, FUZZTIME,
 # ONLY_IF_MOVED (these three go-nightly.yml's), CHECKS_OS, RACE, LINT_SCOPE, GRAGAS, CACHE, DRAFT, API,
 # PROOF_FROM_LABEL, TEST_TIMEOUT, DEADLINE_SCALE, LIVE_TAGS, PREPARE, CLEANUP, LEG_SCRIPT, RUN, COUNT, HUNT_OS, UNTIL, TODAY (YYYY-MM-DD, the run's date).
 # PREPARE, CLEANUP and LEG_SCRIPT's scripts are checked against the working directory, the caller's checkout.
@@ -29,6 +29,7 @@ one_of() { # $1 setting, $2 value, $3... allowed
   refuse "$name is not one of $*"
 }
 one_of race "${RACE:-linux}" linux all legs off
+one_of unit "${UNIT:-true}" true false
 one_of lint-scope "${LINT_SCOPE:-changed}" changed all
 [[ ${LINT_NEW_FROM_REV:-} =~ ^([0-9a-f]{40})?$ ]] || refuse "lint-new-from-rev is not a full commit sha"
 one_of gragas "${GRAGAS:-advisory}" off advisory blocking
