@@ -10,20 +10,27 @@ check() {
   put .github/workflows/ci.yml 'uses: birdtable/ci/.github/workflows/go-lib.yml@main'
   put .github/ci/domains.txt 'app ...'
   put scripts/prepare.sh 'echo prepared'
+  put scripts/leg.sh 'echo leg'
   put tools.lock
   moved=$(commit_work move)
 
-  # The head cut before the move: its tree holds none of the three.
+  # The head cut before the move: its tree holds none of them.
   in_work git update-ref HEAD "$before"
-  in_work rm .github/ci/domains.txt scripts/prepare.sh tools.lock
+  in_work rm .github/ci/domains.txt scripts/prepare.sh scripts/leg.sh tools.lock
   run go-lib/settings.sh "CI_BASE=$moved" BASE_REF=main PREPARE=scripts/prepare.sh
   want_exit 1
   want_says "go-lib: this pull request's tree predates the repository's move (.github/ci/domains.txt is on main, not here): merge main into the branch"
   put .github/ci/domains.txt 'app ...'
+  run go-lib/settings.sh "CI_BASE=$moved"
+  want_exit 1
+  want_says "(tools.lock is on main, not here)"
   put tools.lock
   run go-lib/settings.sh "CI_BASE=$moved" PREPARE=scripts/prepare.sh
   want_exit 1
   want_says "(scripts/prepare.sh is on main, not here): merge main into the branch"
+  run go-lib/settings.sh "CI_BASE=$moved" 'LEG_SCRIPT={"windows-latest":"scripts/leg.sh"}'
+  want_exit 1
+  want_says "(scripts/leg.sh is on main, not here): merge main into the branch"
 
   # A head that holds the move and deletes the files itself.
   in_work git update-ref HEAD "$moved"

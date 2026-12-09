@@ -121,6 +121,9 @@ on:
       cleanup:
         type: string
         default: ''
+      leg-script:
+        type: string
+        default: ''
       gragas:
         type: string
         default: advisory
@@ -300,6 +303,8 @@ jobs:
           NO_TEST_PACKAGES: ${{ inputs.no-test-packages }}
           PACKAGE_LINE: ${{ inputs.package-line }}
           OS_PR: ${{ inputs.os-pr }}
+          OS_LABEL: ${{ inputs.os-label }}
+          MACOS: ${{ inputs.macos }}
           CHECKS_OS: ${{ inputs.checks-os }}
           RACE: ${{ inputs.race }}
           UNIT: ${{ inputs.unit }}
@@ -314,6 +319,7 @@ jobs:
           LIVE_TAGS: ${{ inputs.live-tags }}
           PREPARE: ${{ inputs.prepare }}
           CLEANUP: ${{ inputs.cleanup }}
+          LEG_SCRIPT: ${{ inputs.leg-script }}
           BASE_REF: ${{ github.base_ref }}
           DOMAINS_FILE: ${{ inputs.domains-file }}
           RUN: ${{ inputs.run }}
@@ -376,6 +382,7 @@ jobs:
           DEADLINE_SCALE: ${{ inputs.deadline-scale }}
           RUN: ${{ inputs.run }}
           HUNT_OS: ${{ inputs.hunt-os }}
+          LEG_SCRIPT: ${{ inputs.leg-script }}
           LEAKS: ${{ inputs.secrets-range }}
           TARGET_REPOSITORY: ${{ inputs.target-repository }}
           EVENT: ${{ github.event_name }}
@@ -583,6 +590,13 @@ jobs:
           no-test-packages: ${{ inputs.no-test-packages }}
           package-line: ${{ inputs.package-line }}
           runner: ${{ matrix.runner }}
+      # leg-script's script for this runner, in its first leg only (plan.sh puts it on that entry),
+      # after the suite and its counts are green: a caller's step on that system, in this job.
+      - name: leg script
+        if: matrix.script != ''
+        env:
+          LEG_SCRIPT: ${{ matrix.script }}
+        run: bash "$LEG_SCRIPT"
       - name: cleanup
         if: always() && inputs.cleanup != ''
         env:
