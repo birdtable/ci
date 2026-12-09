@@ -14,7 +14,7 @@ workflow is wrong. What is not built yet is listed [at the end](#not-built-yet).
  on: pull_request, labeled …               changes ─┬─▶ unit <domain> ──▶ os-leg <runner> <domain>
  concurrency: (the caller's)                        ├─▶ race <domain>
  jobs:                                              ├─▶ static <domain>
-   ci:  uses: …/go-lib.yml@main ──────────▶         ├─▶ workflow-lint · deps · docs · api
+   ci:  uses: …/go-lib.yml@main ──────────▶         ├─▶ workflow-lint · leaks · deps · docs · api
    (extra jobs of its own)                          ├─▶ build-matrix <target> · live
    verdict: needs [ci, …] ◀──────────────── gate ◀──┘
 ```
@@ -141,6 +141,8 @@ as the first row says. The rest are go-lib.yml's own:
 | `no-test-packages` | JSON list of import paths, each a package of `modules` | empty: none | A package with no tests by design, such as a `main` or a tool. A package with no test files is red in the test jobs unless it is listed here. Each entry must be a package that exists, or the call is refused, and the weekly sweep lists every entry. | `no-test-packages: '["example.com/lib/cmd/probe"]'` |
 | `lint-new-from-rev` | a full commit sha of the library | empty: every line | A library whose own lint reports from a baseline commit, older findings standing. Where `golangci-lint` would report every finding (a whole-tree run, or `lint-scope: all`), it reports only those newer than this commit. The weekly sweep lists every caller that sets it. | `lint-new-from-rev: 965ff36b5a5e4d88508b2211d3e67c72a6fd65b7` |
 | `lint-modules` | JSON list of module folders, each listed in `modules` | empty: every module | A module that golangci-lint does not read, such as a tool module of its own that is vetted and tidied but held to no lint configuration. `go vet` and `gofmt` still read it. | `lint-modules: '["."]'` |
+| `lint-goos` | JSON list of GOOS values go knows, each once | empty: the runner's own system | A library with code for more than one system: the Linux static job runs `golangci-lint` once for each listed system, with `CGO_ENABLED=0` for all but `linux`, so a finding in a `_windows.go` or `_darwin.go` file is red on the pull request. A static job on another runner of `checks-os` lints its own system only. | `lint-goos: '["linux", "darwin", "windows"]'` |
+| `secrets-range` | boolean | `true` | As content.yml's: `false` leaves out [the leak scan](#leaks) for a repository that runs one of its own. Say why in a comment. | `secrets-range: false` |
 | `api` | boolean | `true` | `false` only before a library's first tag. | `api: false` |
 | `task` | string: a Taskfile target, or empty | empty | Empty: each test job runs `go test -json` itself. A library whose tests need its own steps names its target; the target tests `CI_PKGS` and appends its `go test -json` events to `CI_TEST_JSON`. | `task: ci` |
 | `checks-os` | JSON list of runners | `["ubuntu-latest"]` | A library whose static checks must also run on Windows. | `checks-os: '["ubuntu-latest", "windows-latest"]'` |
@@ -196,11 +198,12 @@ version, and a result that changed with no change in the library can be traced t
 | `os-leg <runner> <domain>` | `test`, for each runner of `os` other than Linux | The unit job on that system, over the same packages (under `-race` with `race: all` or `legs`, a `windows` arm runner apart). | Windows, macOS, and any runner added to `os-pr` |
 | `os-report <runner> <domain>` | an Intel macOS runner is among `os` | The unit job there, report-only: it prints `os: <runner> is report-only`, never fails the call (`continue-on-error`), and is not among `gate`'s needs. | Intel macOS |
 | `race <runner> <domain>` | `test`, one job per entry of `race-parts`, unless `race: off` or `legs` | The domain's packages under `-race`. The race file chooses which domains race; within a domain, every reached package races. | Linux (every `os` runner with `race: all`) |
-| `static <runner> <domain>` | `static`, one job per entry of `domains` and runner of `checks-os` | `gofmt` on the changed Go files (every tracked one on a whole-tree run; not on Windows), `go vet` over the domain's reached packages, `golangci-lint` over the modules of `lint-modules` (only findings new since the base with `lint-scope: changed`). When `checks.lint` is true (the lint configuration changed), whole files and every package, and by itself no unit job. The first static job also runs `gragas`, unless `gragas: off`. | `checks-os` |
+| `static <runner> <domain>` | `static`, one job per entry of `domains` and runner of `checks-os` | `gofmt` on the changed Go files (every tracked one on a whole-tree run; not on Windows), `go vet` over the domain's reached packages, `golangci-lint` over the modules of `lint-modules` (only findings new since the base with `lint-scope: changed`), on the Linux job once per system of `lint-goos`. Run through `go tool` or `go run`, golangci-lint is built for the runner first and then run with the GOOS set, so only the lint reads it. When `checks.lint` is true (the lint configuration changed), whole files and every package, and by itself no unit job. The first static job also runs `gragas`, unless `gragas: off`. | `checks-os` |
 | `workflow-lint` | `full` (a file under `.github/` is tree-wide, so it sets `full`) | `actionlint`, with `shellcheck` over each `run:` block, over the caller's workflows, and `zizmor --offline` over `.github/workflows/`. A caller with no `zizmor.yml` of its own gets go-lib's (`go-lib/zizmor.yml`): birdtable's own workflows and actions may be used by branch, every other action by commit. The pins are standard-test.yml's. | Linux |
+| <a id="leaks"></a>`leaks` | a pull request or a push, whatever `changes` answered (a secret in a file that reaches no code is still out), unless `secrets-range: false`; never in a hunt or the canary, whose run has no range of its own | hatch and gitleaks over the commits the pull request or the push brings, by the `.gitleaks.toml` of the base the pull request goes into, so a pull request cannot loosen its own scan. `go-lib/leaks.sh` runs the content preset's own scripts, `content/tools.sh` (the pinned tools, each checked) and `content/secrets.sh`, at `job.workflow_sha`: one scan, in one form, for both presets ([content.md](content.md)). | Linux |
 | `deps` | `deps` | `go mod verify`, `go mod tidy -diff` and `govulncheck ./...` in each module. Licences are not checked yet. | Linux |
 | `docs` | `docs` | The relative links of the changed Markdown files (every tracked one on a whole-tree run) lead to a file; a link inside a fenced block or a code span is code, and is not read. A file under changie's `changesDir` (from `.changie.yaml`) is copied into its changelog, so its links lead from the changelog's folder. The `docs-tests` packages run in the `unit` job, which `docs-tests` selects. | Linux |
-| `api` | `api`, and the `api` setting is true | Each module's exported API (`apidiff -m -incompatible`) against its newest tag by version: `v*` for the root module, `<folder>/v*` for a module in a folder. A module with no tag yet says so and passes. | Linux |
+| `api` | `api`, and the `api` setting is true | Each module's exported API (`apidiff -m -incompatible`) against its newest tag by version that HEAD does not hold: `v*` for the root module, `<folder>/v*` for a module in a folder, so a release run at a tag compares it with the tag before. A module with no such tag says so and passes; at a release (`RELEASE_TAG`, go-release-proof.yml's) of a new major version, the API is new by design and passes. | Linux |
 | `build-matrix <target>` | `targets` is not empty | `go vet` and `go build` of the reached packages for each `GOOS/GOARCH`, cross-compiled with `CGO_ENABLED=0`. A library whose own task vets and builds for each system (`GOOS=… go vet ./...` over a list of targets) passes that list as `build-targets` and drops the loop: this job is that check, over every module `modules` names. | Linux |
 | `live` | `live` | After `prepare`, `go test -tags <live-tags>` over the whole of each module (or the `task` target, with `CI_PKGS` empty). | Linux |
 | `hunt <runner>` | a dispatch with `run` set | `run`, `count` times, on `hunt-os`, and nothing else runs. | `hunt-os` |
@@ -223,16 +226,15 @@ first test, and on a small change that step is most of the run.
 - **A pull request reads the cache by default** (`cache: read`): the module cache and the build cache, keyed
   by the runner's system, the Go version and `go.sum`, falling back to the newest entry of the same system
   and Go version.
-- **A pull request never writes the cache.** The only writer is the `cache-write` job, on the merge to main
-  or the nightly, so a pull request cannot poison what the next one reads, and branches do not fill the
-  repository's cache quota.
+- **A pull request never writes the cache.** The only writer is the nightly's `cache-write` job
+  ([go-nightly.md](go-nightly.md#the-cache)), on main by schedule or dispatch, so a pull request cannot
+  poison what the next one reads, and branches do not fill the repository's cache quota.
 - `cache: off` builds cold, for a library that suspects its cache.
 
 This default is part of the design under review. Until it is confirmed it stays as stated here, and the
 `cache-write` job is built so it can be switched off in this repository without changing any caller: it has
-no caller setting. `cache` is the only cache setting a caller has, and it is the reader's. The
-`cache-write` job is not built yet: until it is, no run of `go-lib.yml` writes the cache, and a caller
-reads only what another workflow of its own saved.
+no caller setting. `cache` is the only cache setting a caller has, and it is the reader's. No run of
+`go-lib.yml` writes the cache.
 
 ## The 10-minute job budget, and how a caller meets it
 
@@ -307,7 +309,10 @@ Every message starts with the job's name, so a search of the log finds it.
 | `unit: deadline: <job> ran out of job time (<minutes>m): <packages still running>` | The job reached its own deadline, two minutes short of `timeout-minutes`, while its packages ran in turns. | Split the domain: its packages together take longer than one job. |
 | `os: <runner> is report-only: gate does not read this job` | Not a failure: the line an Intel macOS leg prints first. | Nothing; read its result if it matters to you. |
 | `static: gofmt: <file>` | A file is not formatted. | `gofmt -w <file>`. |
-| `static: go vet: module <m>: the findings are above` · `static: golangci-lint: module <m>: the findings are above` | vet or lint found something in the domain's packages. | Fix the findings above the line. |
+| `static: go vet: module <m>: the findings are above` · `static: golangci-lint: module <m>: the findings are above` · `static: golangci-lint: module <m>: GOOS=<goos>: the findings are above` | vet or lint found something in the domain's packages; with a GOOS, in that system's build of them (`lint-goos`). | Fix the findings above the line. `GOOS=<goos> golangci-lint run` shows a system's findings on any machine. |
+| `static: golangci-lint: <command> could not be built for this system: the error is above` · `static: golangci-lint: <module@version> could not be installed: the error is above` | With `lint-goos` set, the pinned golangci-lint could not be built before the lint. | Read the go error above the line; it is the same build `go tool` runs. |
+| `static: lint-goos is read by the Linux job of <domain>: this job lints its own system` | A note, not a failure: a static job on a runner of `checks-os` other than Linux. | Nothing. |
+| `leaks: gitleaks and hatch could not be fetched: the error is above` · the messages of `content/secrets.sh` | The leak scan's tools did not check out, or the scan found a secret, or the range could not be read. | The messages, and what to do about each, are on [content.md](content.md): the scan is the same one. |
 | `static: gragas: the findings are above (gragas: <mode>)` · `static: gragas: gragas fetch failed` | The repository's rule checks found something, or could not fetch their rulebook. With `advisory`, the step is red and the job is not. | Fix the findings, or set `gragas: advisory`. |
 | `static: gragas: gragas is blocking, and the repository pins no gragas (tools.lock or tools/gragas.mod)` | `gragas: blocking` with nothing to run. | Pin gragas, or set `gragas: advisory` or `off`. |
 | `workflow-lint: actionlint: the findings are above` · `workflow-lint: zizmor: the findings are above` | A workflow file has a finding. | Fix it; a zizmor finding the repository accepts goes in its own `zizmor.yml`. |
@@ -329,11 +334,15 @@ Every message starts with the job's name, so a search of the log finds it.
 
 ## The workflow's own rules
 
-`go-lib/rules.sh` reads `go-lib.yml`'s text and is red when it breaks one of these, so a change to the
-workflow that breaks one is red in this repository before any caller runs it:
+`go-lib/rules.sh` reads a workflow's text and is red when it breaks one of these, so a change to the
+workflow that breaks one is red in this repository before any caller runs it. It reads `go-lib.yml`
+by the rules below, and `go-nightly.yml` and `go-release-proof.yml` by the same rules with the
+differences their pages list ([go-nightly.md](go-nightly.md#the-workflows-own-rules),
+[go-release-proof.md](go-release-proof.md#the-workflows-own-rules)); the profile is the file's name.
+For `go-lib.yml`:
 
 - no `concurrency:` (a group set in a called workflow can cancel its caller);
-- `permissions: contents: read`, once, at the top; no job sets its own, nothing is `write`, no secret is read;
+- `permissions: contents: read`, once, at the top; no job sets its own, nothing is `write`, no secret is read (the text `secrets.` or a `secrets:` key, anywhere in the file: so the leak scan's job is `leaks` and its step runs `go-lib/leaks.sh`, which names `content/secrets.sh` where this rule does not read);
 - each job's first step refuses a commit it cannot name (its `if` line and `exit 1`) and prints
   `birdtable/ci at <sha>`, and each checkout of go-lib is at `job.workflow_sha`;
 - no cache save, and every setup-go-lib is given `cache: ${{ inputs.cache }}`;
@@ -351,13 +360,15 @@ workflow that breaks one is red in this repository before any caller runs it:
 
 Each script under `go-lib/` has cases in `tests/go-lib` (and `tests/deadline`, `tests/proof`,
 `tests/os`), each green on the repository and red under its planted break: `bash tests/run.sh go-lib`.
-standard-test runs them on every pull request. The canary calls `go-lib.yml` on go-run's main
-([canary.md](canary.md)), so the workflow itself runs on a real caller before it merges.
+standard-test runs them on every pull request; `tests/go-lib/api.sh` holds a release's cases (the tag before, a new major version). The canary calls `go-lib.yml` on go-run's main
+([canary.md](canary.md)), so the workflow itself runs on a real caller before it merges, with
+`lint-goos` set to go-run's three systems. The canary's run has no range, so `leaks` does not run there;
+its scripts are content.yml's, which standard-test's `content` job runs red and green with the real
+tools.
 
 ## Not built yet
 
 - **Licences** in `deps`.
 - **Generated text against its source** in `docs`.
-- **The `cache-write` job.** No run writes the cache yet ([the cache](#the-cache)).
 - **Stopping a Windows job's tests at the job deadline** (`taskkill /T`) is untested until it runs on a
   Windows runner.

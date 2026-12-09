@@ -15,10 +15,11 @@ scans the commits the run brings for secrets.
 ```
 
 `changes` reads the diff with `select: paths` ([selection.md](selection.md)). A pull request that
-touches only non-code files (an image, `CHANGELOG.md`) runs nothing but `changes` and `gate`, and
-`gate` is green on `changes`' word. Any other pull request runs `validate`, `links` and `secrets`
-over the whole tree, each switched off only by its own setting: a content repository's checks read
-the whole tree in a minute or two, so there is nothing to select among them.
+touches only non-code files (an image, `CHANGELOG.md`) runs `secrets` alone, beside `changes` and
+`gate`: a secret can sit in any file, so selection never skips the scan, and only `secrets-range`
+turns it off. Any other pull request runs `validate`, `links` and `secrets` over the whole tree,
+each switched off only by its own setting: a content repository's checks read the whole tree in a
+minute or two, so there is nothing to select among them.
 
 A Markdown file is a document to `changes`, and documents come before domains. So a pull request
 that changes `README.md` runs all three checks, whatever the domains file says. The domains `changes`
@@ -94,7 +95,7 @@ and the caller's `verdict` then needs `[ci, checkers]`, with `may-skip: '["check
 
 | Output | Meaning |
 |---|---|
-| `skip` | `true` when only non-code files changed and nothing ran but `changes` and `gate`. |
+| `skip` | `true` when only non-code files changed, and nothing ran but `changes`, `secrets` and `gate`. |
 | `full` | `true` when `changes` ran everything. |
 | `domains` | JSON list of the domains the change reaches, in the domains file's order. |
 | `docs` | `true` when a document changed. |
@@ -107,7 +108,7 @@ and the caller's `verdict` then needs `[ci, checkers]`, with `may-skip: '["check
 | `changes` | the pull request is not a draft | Reads the diff, and decides which checks run. | `ubuntu-latest` |
 | `validate` | `skip` is false | Checks the repository out at the commit under test, with its whole history; runs `prepare`, then `validate`. `CI_BASE` is the commit the change is read against (a pull request's base, a push's earlier commit, or empty) and `CI_FULL` whether `changes` ran everything. | `ubuntu-latest`, 30 minutes |
 | `links` | `skip` is false and `links` is true | lychee 0.24.2, `--offline --include-fragments`, over every Markdown file git tracks, each given as `./<path>` after `--`. A web link is not followed; a relative link must name a file that exists, and an anchor a heading or id in it. | `ubuntu-latest`, 10 minutes |
-| `secrets` | `skip` is false and `secrets-range` is true | hatch v0.19.0's `secrets --range` with gitleaks 8.30.1, over a pull request's commits from its base to its head, or a push's from the earlier commit to the pushed one (the pushed commit alone when no earlier one is named). The rules are the `.gitleaks.toml` of the base the pull request goes into, or gitleaks's own when there is none. | `ubuntu-latest`, 15 minutes |
+| `secrets` | `secrets-range` is true, on every change, whatever `changes` answered | hatch v0.19.0's `secrets --range` with gitleaks 8.30.1, over a pull request's commits from its base to its head, or a push's from the earlier commit to the pushed one (the pushed commit alone when no earlier one is named). The rules are the `.gitleaks.toml` of the base the pull request goes into, or gitleaks's own when there is none. | `ubuntu-latest`, 15 minutes |
 | `gate` | always | `actions/verdict` over the four: red unless each is green, or skipped where `changes` ordered it. On a draft, red with a message. | `ubuntu-latest`, 5 minutes |
 
 The tools are fetched by `content/tools.sh` at their pins: lychee and gitleaks as release archives
@@ -171,8 +172,10 @@ one version. Each moves that checkout out of the caller's tree before the caller
   - secrets green, and red on a token it plants at run time. The token is caught in a pull request,
     in a push, and in a push with no earlier commit; and, in a pull request or a push of several
     commits, after a later commit removes it. The scan uses the base's rules and not gitleaks's
-    alone, and is red on a changed and on an added `.gitleaks.toml`. An event it does not take, a
-    short sha and a commit not in the clone are refused;
+    alone, and is red on a changed and on an added `.gitleaks.toml`. A token in a change to
+    `CHANGELOG.md` alone is caught. An event it does not take, a short sha and a commit not in the
+    clone are refused;
+  - plan.sh ordering `secrets` when `changes` says skip, and leaving it out only by `secrets-range`;
   - tools.sh refusing a pin it cannot match: lychee's archive by its sha256, and hatch's module by
     its sum, with nothing unpacked or built.
 - The canary's `content-workflow` job ([canary.md](canary.md)) calls this head's content.yml on each

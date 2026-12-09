@@ -1,0 +1,23 @@
+# .github/workflows/release.yml: the go-lib preset's release.
+# What each job does and every setting: birdtable/ci docs/go-release-proof.md
+name: release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  proof:
+    uses: birdtable/ci/.github/workflows/go-release-proof.yml@main
+    with:
+      workflow-paths: '[".github/workflows/test.yml", ".github/workflows/nightly.yml"]'
+  publish:
+    needs: proof
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag
+        env:
+          GH_TOKEN: ${{ github.token }}

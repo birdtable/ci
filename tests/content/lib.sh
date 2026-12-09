@@ -191,7 +191,35 @@ else
   printf 'token = "%s"\n' "$token" >"$r/b.txt"
   commit allow
   expect secrets-rules-added red "with no --config" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
+
+  # A change to CHANGELOG.md alone, which changes reads as non-code, is scanned like any other.
+  new_repo
+  printf '# Changelog\n' >"$r/CHANGELOG.md"
+  commit base
+  base=$c
+  printf -- '- deploy with token %s\n' "$token" >>"$r/CHANGELOG.md"
+  commit changelog
+  expect secrets-changelog-only red ":CHANGELOG.md:github-pat:" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
 fi
+
+# ---------------------------------------------------------------------------------------------------
+# plan.sh: secrets runs on every change, even when changes says skip; only secrets-range turns it off.
+
+plan="$here/content/plan.sh"
+new_repo
+# plan_case <case> <want: validate links secrets skipped, one line> <NAME=value...>
+plan_case() {
+  local name=$1 want=$2 got
+  shift 2
+  got=$(cd "$r" && env -u GITHUB_OUTPUT "$@" bash "$plan" 2>&1 | awk -F= '/^(validate|links|secrets|skipped)=/ { printf "%s%s", sep, $2; sep = " " }') || true
+  if [ "$got" = "$want" ]; then pass "content/$name"; else fail "content/$name" "want '$want', got '$got'"; fi
+}
+plan_case plan-code 'true true true []' SKIP=false LINKS=true SECRETS=true VALIDATE=v
+plan_case plan-non-code 'false false true ["validate","links"]' SKIP=true LINKS=true SECRETS=true VALIDATE=v
+plan_case plan-secrets-off 'false false false ["validate","links","secrets"]' SKIP=true LINKS=true SECRETS=false VALIDATE=v
+plan_case plan-links-off 'true false true ["links"]' SKIP=false LINKS=false SECRETS=true VALIDATE=v
+expect plan-no-validate red "the validate setting is empty" -- env SKIP=false LINKS=true SECRETS=true VALIDATE=' ' bash "$plan"
+expect plan-bad-skip red "changes gave skip 'maybe'" -- env SKIP=maybe LINKS=true SECRETS=true VALIDATE=v bash "$plan"
 
 # ---------------------------------------------------------------------------------------------------
 # tools.sh: a download that is not its pin is refused. Each case runs a copy of tools.sh with one
