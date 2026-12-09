@@ -8,6 +8,8 @@
 # ONLY_IF_MOVED (these three go-nightly.yml's), CHECKS_OS, RACE, LINT_SCOPE, GRAGAS, CACHE, DRAFT, API,
 # PROOF_FROM_LABEL, TEST_TIMEOUT, DEADLINE_SCALE, LIVE_TAGS, PREPARE, CLEANUP, RUN, COUNT, HUNT_OS, UNTIL, TODAY (YYYY-MM-DD, the run's date).
 # PREPARE and CLEANUP are checked against the working directory, the caller's checkout.
+# CI_BASE (a pull request's base commit, else empty), BASE_REF (its branch) and DOMAINS_FILE tell a head
+# cut before the repository's move from a missing file.
 # Out: exit 1 with one "go-lib: refused: ..." line on the first wrong value.
 set -euo pipefail
 # shellcheck source=go-lib/lib.sh
@@ -115,11 +117,27 @@ fi
 [[ ${LIVE_TAGS:-live} =~ ^[A-Za-z0-9_.]+(,[A-Za-z0-9_.]+)*$ ]] ||
   refuse "live-tags is not a comma-separated list of build tags"
 
+# predates is red when $1, a file the call reads from this tree, is on the base and not here because the
+# head was cut before the repository moved onto go-lib: the caller comes from the merge ref, the tree is
+# the head's. The move is the base's first commit that wrote a call of go-lib.yml into a workflow.
+predates() {
+  local p=$1 base=${BASE_REF:-main} moves move
+  [ -n "${CI_BASE:-}" ] && [ ! -f "$p" ] && git cat-file -e "$CI_BASE:$p" 2>/dev/null || return 0
+  moves=$(git log --reverse --format=%H -Sbirdtable/ci/.github/workflows/go-lib.yml@ "$CI_BASE" -- .github/workflows)
+  move=${moves%%$'\n'*}
+  [ -z "$move" ] || git merge-base --is-ancestor "$move" HEAD ||
+    red "go-lib: this pull request's tree predates the repository's move ($p is on $base, not here): merge $base into the branch"
+}
+# The two files no setting has to name: a head that deletes one of its own is not refused.
+predates "${DOMAINS_FILE:-.github/ci/domains.txt}"
+predates tools.lock
+
 for s in prepare:PREPARE cleanup:CLEANUP; do
   var=${s#*:}
   p=${!var:-}
   [ -n "$p" ] || continue
   case $p in /* | ../* | */../* | *\\*) refuse "${s%%:*} script $p is not a path inside the repository" ;; esac
+  predates "$p"
   [ -f "$p" ] || refuse "${s%%:*} script $p does not exist"
 done
 

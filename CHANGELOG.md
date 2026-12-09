@@ -4,6 +4,7 @@ Callers use `@main`, so each entry is in effect from the commit that merges it.
 
 ## Unreleased
 
+- go-lib says `merge main into the branch` when a pull request cut before its repository moved onto go-lib lacks a file the call reads (`prepare`, `cleanup`, the domains file, `tools.lock`), in place of failing on the missing file. Callers change nothing.
 - go-nightly.yml takes `fetch-depth`, as go-lib.yml does: how many commits each checkout of the caller takes, `0` for all, for a library whose tests read history or tags. The default, 1, is what those jobs took before. Callers that do not set it change nothing.
 - New go-lib setting `unit` (default `true`): `false` runs no unit job, for a caller whose own jobs run
   its tests on Linux and are needs of its `verdict`. Callers change nothing.

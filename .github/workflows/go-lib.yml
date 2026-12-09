@@ -314,6 +314,8 @@ jobs:
           LIVE_TAGS: ${{ inputs.live-tags }}
           PREPARE: ${{ inputs.prepare }}
           CLEANUP: ${{ inputs.cleanup }}
+          BASE_REF: ${{ github.base_ref }}
+          DOMAINS_FILE: ${{ inputs.domains-file }}
           RUN: ${{ inputs.run }}
           COUNT: ${{ inputs.count }}
           HUNT_OS: ${{ inputs.hunt-os }}
