@@ -4,6 +4,7 @@ Callers use `@main`, so each entry is in effect from the commit that merges it.
 
 ## Unreleased
 
+- New go-lib setting `leg-script`: a JSON object of runner to a script in the caller's repository. The script runs in the first of that runner's os legs, after the suite and its counts are green, so a library's own step on one system (memory tests under Rosetta on macOS, a database on macOS) no longer needs a second caller job on that runner. Refused, before any job runs, for `ubuntu-latest`, an Intel macOS runner, a runner no os leg of the call can run on (in neither `os-pr` nor `os-label`, nor `macos-latest` with `macos` other than `never`), or a path that is outside the repository or missing. Callers that do not set it change nothing.
 - go-nightly.yml takes `fetch-depth`, as go-lib.yml does: how many commits each checkout of the caller takes, `0` for all, for a library whose tests read history or tags. The default, 1, is what those jobs took before. Callers that do not set it change nothing.
 - New go-lib setting `unit` (default `true`): `false` runs no unit job, for a caller whose own jobs run
   its tests on Linux and are needs of its `verdict`. Callers change nothing.
