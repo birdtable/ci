@@ -3,7 +3,7 @@
 # red line and not a job that misbehaves later. Its page: docs/go-lib.md, "Settings" and "Failure
 # messages". The selection settings are the changes action's to check.
 #
-# In (environment): SELF_REPOSITORY (github.repository), TARGET_REPOSITORY, TARGET_REF, MODULES, OS_PR,
+# In (environment): SELF_REPOSITORY (github.repository), TARGET_REPOSITORY, TARGET_REF, MODULES, LINT_MODULES, OS_PR,
 # CHECKS_OS, RACE, LINT_SCOPE, GRAGAS, CACHE, DRAFT, API, PROOF_FROM_LABEL, TEST_TIMEOUT,
 # DEADLINE_SCALE, LIVE_TAGS, PREPARE, CLEANUP, RUN, COUNT, HUNT_OS, UNTIL, TODAY (YYYY-MM-DD, the run's date).
 # PREPARE and CLEANUP are checked against the working directory, the caller's checkout.
@@ -39,6 +39,12 @@ for s in modules:MODULES os-pr:OS_PR checks-os:CHECKS_OS; do
   json_lines "${!var:-[]}" >/dev/null || refuse "${s%%:*} is not a JSON list of strings"
 done
 [ -n "$(json_lines "${CHECKS_OS:-[\"ubuntu-latest\"]}")" ] || refuse "checks-os is empty"
+if [ -n "${LINT_MODULES:-}" ]; then
+  json_lines "$LINT_MODULES" >/dev/null || refuse "lint-modules is not a JSON list of strings"
+  while IFS= read -r m; do
+    json_lines "${MODULES:-[\".\"]}" | grep -qxF -- "$m" || refuse "lint-modules names $m, which modules does not list"
+  done < <(json_lines "$LINT_MODULES")
+fi
 
 dur_secs "${TEST_TIMEOUT:-10m}" >/dev/null || refuse "test-timeout is not a Go duration of h, m and s, such as 10m"
 [ "$(dur_secs "${TEST_TIMEOUT:-10m}")" -gt 0 ] || refuse "test-timeout is zero"

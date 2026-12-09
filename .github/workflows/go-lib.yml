@@ -79,6 +79,9 @@ on:
       lint-scope:
         type: string
         default: changed
+      lint-modules:
+        type: string
+        default: ''
       api:
         type: boolean
         default: true
@@ -266,6 +269,7 @@ jobs:
           TARGET_REPOSITORY: ${{ inputs.target-repository }}
           TARGET_REF: ${{ inputs.target-ref }}
           MODULES: ${{ inputs.modules }}
+          LINT_MODULES: ${{ inputs.lint-modules }}
           OS_PR: ${{ inputs.os-pr }}
           CHECKS_OS: ${{ inputs.checks-os }}
           RACE: ${{ inputs.race }}
@@ -785,6 +789,7 @@ jobs:
           BASE: ${{ env.CI_BASE }}
           WHOLE: ${{ needs.changes.outputs.full == 'true' || fromJSON(needs.changes.outputs.checks).lint == true }}
           LINT_SCOPE: ${{ inputs.lint-scope }}
+          LINT_MODULES: ${{ inputs.lint-modules }}
         run: bash .birdtable-ci/go-lib/static.sh
       - name: gragas
         if: inputs.gragas != 'off' && strategy.job-index == 0

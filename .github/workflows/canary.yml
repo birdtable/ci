@@ -123,6 +123,8 @@ jobs:
       target-repository: birdtable/go-run
       target-ref: main
       modules: '[".", "tools/gate"]'
+      # go-run lints its root module alone: tools/gate is its tool module, vetted and tidied, not linted.
+      lint-modules: '["."]'
 
   # The check a ruleset requires, by this name: red unless every job above is green.
   canary:

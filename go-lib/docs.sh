@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # docs: every relative link of the changed Markdown files (every tracked one on a whole-tree run)
 # leads to a file or folder of the tree. A web link, a mail link and an anchor on the same page are
-# passed over. The docs-tests packages run in the unit job, which changes orders for them; checking
+# passed over. A changie source's links lead from its changelog's folder. The docs-tests packages run in the unit job, which changes orders for them; checking
 # generated text against its source is not built yet. Its page: docs/go-lib.md, "Jobs" and "Failure
 # messages".
 #
@@ -18,11 +18,23 @@ if [ "${WHOLE:-false}" = true ] || ! [[ $base =~ ^[0-9a-f]{40}$ ]] || ! git cat-
 else
   files=$(git diff --name-only --diff-filter=ACMR "$base" HEAD -- '*.md')
 fi
+# changie's sources (the files under its changesDir) are copied into its changelog, so their links
+# lead from the changelog's folder, not from their own.
+changie_key() { awk -v k="$1" '$1 == k ":" { v = $2; gsub(/^["\047]|["\047]$/, "", v); print v; exit }' "$2"; }
+changes_dir='' changelog_dir=.
+for c in .changie.yaml .changie.yml; do
+  [ -f "$c" ] || continue
+  changes_dir=$(changie_key changesDir "$c")
+  log=$(changie_key changelogPath "$c")
+  changelog_dir=$(dirname "${log:-CHANGELOG.md}")
+  break
+done
 n=0
 while IFS= read -r f; do
   [ -n "$f" ] && [ -f "$f" ] || continue
   n=$((n + 1))
   dir=$(dirname "$f")
+  if [ -n "$changes_dir" ] && [[ $f == "${changes_dir%/}/"* ]]; then dir=$changelog_dir; fi
   while IFS= read -r link; do
     target=${link#](}
     target=${target%)}

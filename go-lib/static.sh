@@ -6,7 +6,8 @@
 #
 # In (environment): DOMAIN, CI_PKGS (pkgs.sh's answer for the domain), MODULES (JSON list), BASE (the
 # commit the change was read against; empty on a whole-tree run), WHOLE (true when changes answered
-# everything or checks.lint is true), LINT_SCOPE, RUNNER_OS. Run from the caller's checkout.
+# everything or checks.lint is true), LINT_SCOPE, LINT_MODULES (JSON list of the modules golangci-lint
+# reads; empty: every module), RUNNER_OS. Run from the caller's checkout.
 # Out: one red line per finding, each starting "static:", and exit 1 on any.
 set -uo pipefail
 # shellcheck source=go-lib/lib.sh
@@ -69,6 +70,10 @@ while IFS= read -r m; do
   echo "static: module $m: go vet $pkgs"
   # shellcheck disable=SC2086 # pkgs is a list of ./paths, none with a space
   (cd "$m" && go vet $pkgs) || bad "static: go vet: module $m: the findings are above"
+  if [ -n "${LINT_MODULES:-}" ] && ! json_lines "$LINT_MODULES" | grep -qxF -- "$m"; then
+    echo "static: module $m: golangci-lint left out, as lint-modules does not list it"
+    continue
+  fi
   echo "static: module $m: $lint run ${new[*]-} $pkgs"
   # shellcheck disable=SC2086 # lint is a command and its arguments; pkgs a list of ./paths
   (cd "$m" && $lint run ${new[@]+"${new[@]}"} $pkgs) || bad "static: golangci-lint: module $m: the findings are above"
