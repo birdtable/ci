@@ -62,7 +62,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: birdtable/ci/actions/verdict@main
+      # A commit of birdtable/ci's main, which Dependabot moves on.
+      - uses: birdtable/ci/actions/verdict@077c7642edae75468549a600da9e600842b5730e # main
         with:
           needs: ${{ toJSON(needs) }}
 ```
@@ -89,7 +90,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: birdtable/ci/actions/verdict@main
+      # A commit of birdtable/ci's main, which Dependabot moves on.
+      - uses: birdtable/ci/actions/verdict@077c7642edae75468549a600da9e600842b5730e # main
         with:
           needs: ${{ toJSON(needs) }}
 ```
@@ -198,7 +200,7 @@ version, and a result that changed with no change in the library can be traced t
 | `deps` | `deps` | `go mod verify`, `go mod tidy -diff` and `govulncheck ./...` in each module. Licences are not checked yet. | Linux |
 | `docs` | `docs` | The relative links of the changed Markdown files (every tracked one on a whole-tree run) lead to a file. A file under changie's `changesDir` (from `.changie.yaml`) is copied into its changelog, so its links lead from the changelog's folder. The `docs-tests` packages run in the `unit` job, which `docs-tests` selects. | Linux |
 | `api` | `api`, and the `api` setting is true | Each module's exported API (`apidiff -m -incompatible`) against its newest tag by version: `v*` for the root module, `<folder>/v*` for a module in a folder. A module with no tag yet says so and passes. | Linux |
-| `build-matrix <target>` | `targets` is not empty | `go vet` and `go build` of the reached packages for each `GOOS/GOARCH`, cross-compiled with `CGO_ENABLED=0`. | Linux |
+| `build-matrix <target>` | `targets` is not empty | `go vet` and `go build` of the reached packages for each `GOOS/GOARCH`, cross-compiled with `CGO_ENABLED=0`. A library whose own task vets and builds for each system (`GOOS=… go vet ./...` over a list of targets) passes that list as `build-targets` and drops the loop: this job is that check, over every module `modules` names. | Linux |
 | `live` | `live` | After `prepare`, `go test -tags <live-tags>` over the whole of each module (or the `task` target, with `CI_PKGS` empty). | Linux |
 | `hunt <runner>` | a dispatch with `run` set | `run`, `count` times, on `hunt-os`, and nothing else runs. | `hunt-os` |
 | `gate` | always, last | Red when any job failed, was cancelled, or was skipped while `changes` said it should run. | Linux, seconds |

@@ -29,12 +29,13 @@ jobs:
   test:
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@<sha> # pinned
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: birdtable/ci/actions/setup-go-lib@<sha>
+      # A commit of birdtable/ci's main, which Dependabot moves on.
+      - uses: birdtable/ci/actions/setup-go-lib@077c7642edae75468549a600da9e600842b5730e # main
       - run: go test ./...
-      - uses: birdtable/ci/actions/setup-go-lib/save@<sha>
+      - uses: birdtable/ci/actions/setup-go-lib/save@077c7642edae75468549a600da9e600842b5730e # main
 ```
 
 `tools.lock`, in the library's folder:
