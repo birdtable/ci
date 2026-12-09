@@ -8,27 +8,31 @@ first, before any caller picks it up at `@main`.
   pull request's head ─┬─► public-text-workflow   head's public-text.yml on this pull request
                        ├─► public-text-go-run     head's check.mjs + patterns.json over
                        │                          go-run main's last change
-                       └─► go-run (3 systems)     head's setup-go-lib on go-run's main,
+                       ├─► go-run (3 systems)     head's setup-go-lib on go-run's main,
                                                   then go-run's build, vet and tests
+                       └─► content-workflow       head's content.yml on this pull request,
+                                                  with gragas as its validate
                                        │
                                        ▼
-                       canary ──► actions/verdict: red unless all three are green
+                       canary ──► actions/verdict: red unless all four are green
 ```
 
-Until a shared `go-lib.yml` exists, the shared units callers use are public-text and setup-go-lib,
-and the caller is go-run. Each new caller or shared workflow becomes a job here, and a need of the
-`canary` job.
+Until a shared `go-lib.yml` exists, the shared units callers use are public-text, setup-go-lib
+and content.yml, and the callers are go-run and this repository itself, which content.yml checks
+as a content repository's pull request is checked. Each new caller or shared workflow becomes a
+job here, and a need of the `canary` job.
 
 ## Jobs and when
 
-All on `pull_request`, every pull request.
+All on `pull_request`, every pull request, and again when a draft is marked ready.
 
 | Job | Runner | What it proves |
 |---|---|---|
 | `public-text-workflow` | `ubuntu-latest` | this head's `public-text.yml` runs on a pull request as a caller runs it, and passes this pull request. The required public-text check is main's copy; this is the copy a merge would publish. |
 | `public-text-go-run` | `ubuntu-latest` | this head's `check.mjs` and `patterns.json` find nothing in the last change go-run's main took: its patch, its commit's message and identities, and its subject and body as the title and body. A hit means the new patterns would turn go-run red on text go-run already publishes. gitleaks is not run here: its pin is proved by `public-text-test`. |
 | `go-run` | Ubuntu, Windows, macOS | this head's setup-go-lib sets go-run's main up as go-run's own test job does, and go-run's two modules (`.` and `tools/gate`) build, vet and pass their tests, with the race detector on Ubuntu as go-run's own test job runs them. |
-| `canary` | `ubuntu-latest` | `actions/verdict` over the three: the one check a ruleset requires, by this name. |
+| `content-workflow` | `ubuntu-latest` | this head's `content.yml` runs on a pull request as a content repository calls it: `tests/content/prepare.sh` installs gragas v0.1.0, checked against its sha256, as a caller's prepare script installs its checker; `gragas version` is the validate command; `links` checks every tracked Markdown file here. `secrets-range` is off: hatch refuses a range that touches public-text's `gitleaks*.toml` files, and `standard-test`'s `content` job runs the scan, red and green, with the real tools. On a pull request that changes only non-code files it runs `changes` and `gate` alone. On a draft its `gate` is red until the pull request is marked ready. |
+| `canary` | `ubuntu-latest` | `actions/verdict` over the four: the one check a ruleset requires, by this name. |
 
 Each go-run job prints the go-run commit it ran on, as `canary: go-run at <sha>`.
 
@@ -62,6 +66,8 @@ repository starts it, and no token for it is given to a pull request.
 | `the check could not run, so nothing was checked: ...` | `public-text-go-run` | Re-run; go-run's clone or check.mjs failed. |
 | any `setup-go-lib::` message (`docs/setup-go-lib.md`) | `go-run` | The edited setup-go-lib fails on a real caller. |
 | a build, vet or test failure | `go-run` | Read the log. If go-run's main is red by itself (its own last run on main), the canary is red for every pull request here until go-run is fixed: say so on the pull request, and do not land around it. |
+| any content message (`docs/content.md`) | `content-workflow` | The edited content.yml or its scripts fail on this repository, or a Markdown link here is broken. |
+| `a draft pull request runs public-text alone, and nothing here: ...` | `content-workflow` | Mark the pull request ready for review: the canary runs again. |
 | `❌ <job> → 🔴 failure` (verdict) | `canary` | Read that job's log. |
 
 ## Tests
