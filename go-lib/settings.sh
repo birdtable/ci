@@ -4,8 +4,8 @@
 # messages". The selection settings are the changes action's to check.
 #
 # In (environment): SELF_REPOSITORY (github.repository), TARGET_REPOSITORY, TARGET_REF, MODULES,
-# LINT_MODULES, NO_TEST_PACKAGES, OS_PR, OS_EXTRA, FUZZTIME, ONLY_IF_MOVED (these three
-# go-nightly.yml's), CHECKS_OS, RACE, LINT_SCOPE, GRAGAS, CACHE, DRAFT, API,
+# LINT_MODULES, LINT_NEW_FROM_REV, NO_TEST_PACKAGES, OS_PR, OS_EXTRA, FUZZTIME, ONLY_IF_MOVED (these
+# three go-nightly.yml's), CHECKS_OS, RACE, LINT_SCOPE, GRAGAS, CACHE, DRAFT, API,
 # PROOF_FROM_LABEL, TEST_TIMEOUT, DEADLINE_SCALE, LIVE_TAGS, PREPARE, CLEANUP, RUN, COUNT, HUNT_OS, UNTIL, TODAY (YYYY-MM-DD, the run's date).
 # PREPARE and CLEANUP are checked against the working directory, the caller's checkout.
 # Out: exit 1 with one "go-lib: refused: ..." line on the first wrong value.
@@ -29,6 +29,7 @@ one_of() { # $1 setting, $2 value, $3... allowed
 }
 one_of race "${RACE:-linux}" linux all off
 one_of lint-scope "${LINT_SCOPE:-changed}" changed all
+[[ ${LINT_NEW_FROM_REV:-} =~ ^([0-9a-f]{40})?$ ]] || refuse "lint-new-from-rev is not a full commit sha"
 one_of gragas "${GRAGAS:-advisory}" off advisory blocking
 one_of cache "${CACHE:-read}" read off
 one_of draft "${DRAFT:-public-text}" public-text full
