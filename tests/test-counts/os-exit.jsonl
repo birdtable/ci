@@ -1,0 +1,28 @@
+{"Time":"2026-12-09T18:44:14.305716+01:00","Action":"start","Package":"example.invalid/tc/goexit"}
+{"Time":"2026-12-09T18:44:14.455588+01:00","Action":"run","Package":"example.invalid/tc/goexit","Test":"TestFirst"}
+{"Time":"2026-12-09T18:44:14.455659+01:00","Action":"output","Package":"example.invalid/tc/goexit","Test":"TestFirst","Output":"=== RUN   TestFirst\n","OutputType":"frame"}
+{"Time":"2026-12-09T18:44:14.455706+01:00","Action":"output","Package":"example.invalid/tc/goexit","Test":"TestFirst","Output":"--- PASS: TestFirst (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-09T18:44:14.455715+01:00","Action":"pass","Package":"example.invalid/tc/goexit","Test":"TestFirst","Elapsed":0}
+{"Time":"2026-12-09T18:44:14.455721+01:00","Action":"run","Package":"example.invalid/tc/goexit","Test":"TestExits"}
+{"Time":"2026-12-09T18:44:14.455724+01:00","Action":"output","Package":"example.invalid/tc/goexit","Test":"TestExits","Output":"=== RUN   TestExits\n","OutputType":"frame"}
+{"Time":"2026-12-09T18:44:14.455728+01:00","Action":"output","Package":"example.invalid/tc/goexit","Test":"TestExits","Output":"--- FAIL: TestExits (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-09T18:44:14.458694+01:00","Action":"output","Package":"example.invalid/tc/goexit","Test":"TestExits","Output":"panic: unexpected call to os.Exit(0) during test [recovered, repanicked]\n"}
+{"Time":"2026-12-09T18:44:14.458744+01:00","Action":"output","Package":"example.invalid/tc/goexit","Test":"TestExits","Output":"\n"}
+{"Time":"2026-12-09T18:44:14.458751+01:00","Action":"output","Package":"example.invalid/tc/goexit","Test":"TestExits","Output":"goroutine 6 [running]:\n"}
+{"Time":"2026-12-09T18:44:14.458761+01:00","Action":"output","Package":"example.invalid/tc/goexit","Test":"TestExits","Output":"testing.tRunner.func1.2({0x103157af8, 0x10312c0a8})\n"}
+{"Time":"2026-12-09T18:44:14.458766+01:00","Action":"output","Package":"example.invalid/tc/goexit","Test":"TestExits","Output":"\t/usr/local/go/src/testing/testing.go:2125 +0x1a0\n"}
+{"Time":"2026-12-09T18:44:14.458769+01:00","Action":"output","Package":"example.invalid/tc/goexit","Test":"TestExits","Output":"testing.tRunner.func1()\n"}
+{"Time":"2026-12-09T18:44:14.458773+01:00","Action":"output","Package":"example.invalid/tc/goexit","Test":"TestExits","Output":"\t/usr/local/go/src/testing/testing.go:2128 +0x2c8\n"}
+{"Time":"2026-12-09T18:44:14.458776+01:00","Action":"output","Package":"example.invalid/tc/goexit","Test":"TestExits","Output":"panic({0x103157af8?, 0x10312c0a8?})\n"}
+{"Time":"2026-12-09T18:44:14.458779+01:00","Action":"output","Package":"example.invalid/tc/goexit","Test":"TestExits","Output":"\t/usr/local/go/src/runtime/panic.go:859 +0x120\n"}
+{"Time":"2026-12-09T18:44:14.458782+01:00","Action":"output","Package":"example.invalid/tc/goexit","Test":"TestExits","Output":"os.Exit(0x0)\n"}
+{"Time":"2026-12-09T18:44:14.458792+01:00","Action":"output","Package":"example.invalid/tc/goexit","Test":"TestExits","Output":"\t/usr/local/go/src/os/proc.go:67 +0x58\n"}
+{"Time":"2026-12-09T18:44:14.458796+01:00","Action":"output","Package":"example.invalid/tc/goexit","Test":"TestExits","Output":"example.invalid/tc/goexit.TestExits(0x5078b06c8488?)\n"}
+{"Time":"2026-12-09T18:44:14.458799+01:00","Action":"output","Package":"example.invalid/tc/goexit","Test":"TestExits","Output":"\t/tmp/tc/goexit/g_test.go:11 +0x20\n"}
+{"Time":"2026-12-09T18:44:14.458804+01:00","Action":"output","Package":"example.invalid/tc/goexit","Test":"TestExits","Output":"testing.tRunner(0x5078b06c8488, 0x103177710)\n"}
+{"Time":"2026-12-09T18:44:14.458809+01:00","Action":"output","Package":"example.invalid/tc/goexit","Test":"TestExits","Output":"\t/usr/local/go/src/testing/testing.go:2195 +0xc4\n"}
+{"Time":"2026-12-09T18:44:14.458812+01:00","Action":"output","Package":"example.invalid/tc/goexit","Test":"TestExits","Output":"created by testing.(*T).Run in goroutine 1\n"}
+{"Time":"2026-12-09T18:44:14.458837+01:00","Action":"output","Package":"example.invalid/tc/goexit","Test":"TestExits","Output":"\t/usr/local/go/src/testing/testing.go:2260 +0x3b8\n"}
+{"Time":"2026-12-09T18:44:14.459251+01:00","Action":"fail","Package":"example.invalid/tc/goexit","Test":"TestExits","Elapsed":0}
+{"Time":"2026-12-09T18:44:14.459268+01:00","Action":"output","Package":"example.invalid/tc/goexit","Output":"FAIL\texample.invalid/tc/goexit\t0.153s\n","OutputType":"frame"}
+{"Time":"2026-12-09T18:44:14.459284+01:00","Action":"fail","Package":"example.invalid/tc/goexit","Elapsed":0.154}

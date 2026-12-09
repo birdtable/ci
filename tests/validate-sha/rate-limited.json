@@ -1,0 +1,13 @@
+{
+  "why": "GitHub refuses the question (rate limit): red, never green",
+  "sha": "1c78c04cb6895e9fdc43118e234e2412891a9c5e",
+  "on-main": "true",
+  "repo": "birdtable/go-proc",
+  "answer": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "gh: API rate limit exceeded for user ID 1. If you reach out to GitHub Support for help, please include the request ID 0000:0000:0000:0000:0000 and timestamp 2026-12-09 17:42:04 UTC. (HTTP 403)\n"
+  },
+  "exit": 1,
+  "says": "::error title=validate-sha::could not ask GitHub whether 1c78c04cb6895e9fdc43118e234e2412891a9c5e is on main: gh: API rate limit exceeded for user ID 1. If you reach out to GitHub Support for help, please include the request ID 0000:0000:0000:0000:0000 and timestamp 2026-12-09 17:42:04 UTC. (HTTP 403) "
+}

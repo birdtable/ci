@@ -1,0 +1,13 @@
+{
+  "why": "a pull request's head off an older main: diverged",
+  "sha": "2181b625339700fd7e07858bd0b4216b512a4526",
+  "on-main": "true",
+  "repo": "birdtable/go-proc",
+  "answer": {
+    "exit": 0,
+    "stdout": "{\"ahead_by\":5,\"behind_by\":1,\"merge_base_commit\":{\"sha\":\"78e63a629909be1560abde22931fe3e283c5e854\"},\"status\":\"diverged\"}\n",
+    "stderr": ""
+  },
+  "exit": 1,
+  "says": "::error title=validate-sha::2181b625339700fd7e07858bd0b4216b512a4526 is not on main (diverged): this job proves a commit on main alone"
+}

@@ -1,0 +1,17 @@
+{"Time":"2026-12-09T18:44:13.404794+01:00","Action":"start","Package":"example.invalid/tc/subskip"}
+{"Time":"2026-12-09T18:44:13.555299+01:00","Action":"run","Package":"example.invalid/tc/subskip","Test":"TestRows"}
+{"Time":"2026-12-09T18:44:13.55538+01:00","Action":"output","Package":"example.invalid/tc/subskip","Test":"TestRows","Output":"=== RUN   TestRows\n","OutputType":"frame"}
+{"Time":"2026-12-09T18:44:13.555445+01:00","Action":"run","Package":"example.invalid/tc/subskip","Test":"TestRows/linux"}
+{"Time":"2026-12-09T18:44:13.555471+01:00","Action":"output","Package":"example.invalid/tc/subskip","Test":"TestRows/linux","Output":"=== RUN   TestRows/linux\n","OutputType":"frame"}
+{"Time":"2026-12-09T18:44:13.5555+01:00","Action":"output","Package":"example.invalid/tc/subskip","Test":"TestRows/linux","Output":"--- PASS: TestRows/linux (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-09T18:44:13.555506+01:00","Action":"pass","Package":"example.invalid/tc/subskip","Test":"TestRows/linux","Elapsed":0}
+{"Time":"2026-12-09T18:44:13.555545+01:00","Action":"run","Package":"example.invalid/tc/subskip","Test":"TestRows/windows"}
+{"Time":"2026-12-09T18:44:13.55555+01:00","Action":"output","Package":"example.invalid/tc/subskip","Test":"TestRows/windows","Output":"=== RUN   TestRows/windows\n","OutputType":"frame"}
+{"Time":"2026-12-09T18:44:13.555554+01:00","Action":"output","Package":"example.invalid/tc/subskip","Test":"TestRows/windows","Output":"    s_test.go:7: not here\n"}
+{"Time":"2026-12-09T18:44:13.555567+01:00","Action":"output","Package":"example.invalid/tc/subskip","Test":"TestRows/windows","Output":"--- SKIP: TestRows/windows (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-09T18:44:13.555584+01:00","Action":"skip","Package":"example.invalid/tc/subskip","Test":"TestRows/windows","Elapsed":0}
+{"Time":"2026-12-09T18:44:13.555588+01:00","Action":"output","Package":"example.invalid/tc/subskip","Test":"TestRows","Output":"--- PASS: TestRows (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-09T18:44:13.555592+01:00","Action":"pass","Package":"example.invalid/tc/subskip","Test":"TestRows","Elapsed":0}
+{"Time":"2026-12-09T18:44:13.555596+01:00","Action":"output","Package":"example.invalid/tc/subskip","Output":"PASS\n","OutputType":"frame"}
+{"Time":"2026-12-09T18:44:13.557331+01:00","Action":"output","Package":"example.invalid/tc/subskip","Output":"ok  \texample.invalid/tc/subskip\t0.152s\n"}
+{"Time":"2026-12-09T18:44:13.557377+01:00","Action":"pass","Package":"example.invalid/tc/subskip","Elapsed":0.153}

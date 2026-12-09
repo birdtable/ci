@@ -1,0 +1,6 @@
+{
+  "why": "all-green cut off after a run event",
+  "exit": 1,
+  "says": "package started and never ended (1), the stream is cut: example.invalid/tc/pass",
+  "counts": "tests: 1 passed, 0 failed, 0 skipped, 2 unfinished"
+}

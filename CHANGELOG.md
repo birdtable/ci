@@ -4,6 +4,9 @@ Callers use `@main`, so each entry is in effect from the commit that merges it.
 
 ## Unreleased
 
+- New: `actions/test-counts`, one red or green for the file `go test -json` wrote. It is red on a failed or skipped test, a build failure, a test or package that never ended, a package that failed with no failed test, or no test passed. The counts go to the log, the summary and four outputs, and each failed test's output is printed with workflow commands stopped. It takes the place of a repository's own "test counts" step. Docs: `docs/test-counts.md`.
+- New: `actions/validate-sha`, the checkout for a job whose commit comes from an input. It refuses anything but a full lower-case sha and, unless `on-main: false`, a commit not on main (asked of GitHub's compare API, with `contents: read`), before anything is fetched. It then proves HEAD is the sha. It takes the place of a release tier's own sha checks and checkout. Docs: `docs/validate-sha.md`.
+
 - New: `.github/workflows/canary.yml`, on every pull request here. It runs the pull request’s public-text and setup-go-lib against go-run’s main, and its one `canary` check, judged by `actions/verdict`, is red unless all of them are green. Callers change nothing. Docs: `docs/canary.md`.
 - public-text and setup-go-lib have doc pages, `docs/public-text.md` and `docs/setup-go-lib.md`, and their file headers point at them. Callers change nothing.
 - This repository’s own public-text check calls main’s copy, as every caller does, and no longer its own tree’s, so a pull request that edits public-text cannot make its own required check pass. Callers change nothing.
