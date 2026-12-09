@@ -30,5 +30,5 @@ check() {
   want_exit 0
 }
 break_file=go-lib/static.sh
-break_from='  if [ -n "${LINT_MODULES:-}" ] && ! json_lines "$LINT_MODULES" | grep -qxF -- "$m"; then'
+break_from='  if [ -n "${LINT_MODULES:-}" ] && ! grep -qxF -- "$m" < <(json_lines "$LINT_MODULES"); then'
 break_to='  if false; then'

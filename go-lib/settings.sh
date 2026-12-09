@@ -42,7 +42,7 @@ done
 if [ -n "${LINT_MODULES:-}" ]; then
   json_lines "$LINT_MODULES" >/dev/null || refuse "lint-modules is not a JSON list of strings"
   while IFS= read -r m; do
-    json_lines "${MODULES:-[\".\"]}" | grep -qxF -- "$m" || refuse "lint-modules names $m, which modules does not list"
+    grep -qxF -- "$m" < <(json_lines "${MODULES:-[\".\"]}") || refuse "lint-modules names $m, which modules does not list"
   done < <(json_lines "$LINT_MODULES")
 fi
 

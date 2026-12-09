@@ -70,7 +70,7 @@ while IFS= read -r m; do
   echo "static: module $m: go vet $pkgs"
   # shellcheck disable=SC2086 # pkgs is a list of ./paths, none with a space
   (cd "$m" && go vet $pkgs) || bad "static: go vet: module $m: the findings are above"
-  if [ -n "${LINT_MODULES:-}" ] && ! json_lines "$LINT_MODULES" | grep -qxF -- "$m"; then
+  if [ -n "${LINT_MODULES:-}" ] && ! grep -qxF -- "$m" < <(json_lines "$LINT_MODULES"); then
     echo "static: module $m: golangci-lint left out, as lint-modules does not list it"
     continue
   fi
