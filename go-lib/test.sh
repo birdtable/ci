@@ -28,6 +28,8 @@ echo "go-lib: $JOB: go test -timeout $TIMEOUT ($LABEL), job deadline $CI_JOB_DEA
 
 run_go() {
   local m pkgs status=0
+  echo "go-lib: $JOB: bash $BASH_VERSION, jq $(command -v jq) $(jq --version), MODULES ${MODULES:-}"
+  echo "go-lib: $JOB: json_lines: [$(json_lines "${MODULES:-[\".\"]}")] status $?"
   local args=(test -json "-count=${COUNT:-1}" -shuffle=on -timeout "$TIMEOUT")
   [ "${RACE:-false}" = true ] && args+=(-race)
   [ -n "${TAGS:-}" ] && args+=(-tags "$TAGS")
@@ -39,6 +41,7 @@ run_go() {
     # shellcheck disable=SC2086 # pkgs is a list of ./paths, none with a space
     (cd "$m" && go "${args[@]}" $pkgs) >>"$CI_TEST_JSON" || status=1
   done < <(json_lines "${MODULES:-[\".\"]}")
+  echo "go-lib: $JOB: run_go ends with $status"
   return "$status"
 }
 
@@ -79,8 +82,9 @@ while kill -0 "$pid" 2>/dev/null; do
   fi
   sleep "${POLL:-5}"
 done
-wait "$pid" 2>/dev/null
+wait "$pid"
 status=$?
+echo "go-lib: $JOB: wait answers $status"
 set +m
 
 if $timed_out; then
