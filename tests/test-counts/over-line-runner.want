@@ -1,0 +1,8 @@
+{
+  "why": "the runner's own line is the shorter one",
+  "package-line": { "default": 45, "macos-latest": 15 },
+  "runner": "macos-latest",
+  "exit": 1,
+  "says": "package over its line of 15 s on macos-latest (1): example.invalid/tc/slow 20 s",
+  "counts": "tests: 1 passed, 0 failed, 0 skipped, 0 unfinished"
+}

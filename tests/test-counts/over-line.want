@@ -1,0 +1,7 @@
+{
+  "why": "a package took longer than the line",
+  "package-line": 45,
+  "exit": 1,
+  "says": "package over its line of 45 s (1): example.invalid/tc/slow 46.5 s",
+  "counts": "tests: 1 passed, 0 failed, 0 skipped, 0 unfinished"
+}
