@@ -26,7 +26,7 @@ one_of() { # $1 setting, $2 value, $3... allowed
   for a in "$@"; do [ "$v" = "$a" ] && return 0; done
   refuse "$name is not one of $*"
 }
-one_of race "${RACE:-linux}" linux all off
+one_of race "${RACE:-linux}" linux all legs off
 one_of lint-scope "${LINT_SCOPE:-changed}" changed all
 one_of gragas "${GRAGAS:-advisory}" off advisory blocking
 one_of cache "${CACHE:-read}" read off

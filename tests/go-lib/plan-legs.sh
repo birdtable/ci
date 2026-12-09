@@ -16,6 +16,14 @@ check() {
   run go-lib/plan.sh TEST=true 'DOMAINS=["kernel"]' 'RACE_PARTS=["kernel"]' 'OS=["ubuntu-latest"]' RACE=off
   want_jq race 'length == 0' 'no race job'
   want_jq run '.race == false' 'race off in run'
+  run go-lib/plan.sh TEST=true 'DOMAINS=["kernel"]' 'RACE_PARTS=["kernel"]' \
+    'OS=["ubuntu-latest","macos-latest","windows-11-arm"]' RACE=legs
+  want_jq race 'length == 0' 'no race job with race: legs'
+  want_jq unit 'map(.race) == [true]' 'the unit job under -race'
+  want_jq legs 'map([.runner, .race]) == [["macos-latest",true],["windows-11-arm",false]]' 'each leg under -race but windows arm'
+  run go-lib/plan.sh TEST=true 'DOMAINS=["kernel"]' 'RACE_PARTS=["kernel"]' 'OS=["ubuntu-latest","windows-11-arm"]' RACE=all
+  want_jq race 'map(.runner) == ["ubuntu-latest"]' 'no race job on windows arm'
+  want_jq unit 'map(.race) == [false]' 'the unit job without -race under race: all'
 }
 break_file=go-lib/plan.sh
 break_from='    [ "$r" = "$linux" ] && continue'
