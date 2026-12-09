@@ -535,6 +535,21 @@ jobs:
         run: |
           echo "verdict: $OUTCOME; planted module ran: $(cat "$RUNNER_TEMP/planted" 2>/dev/null || echo no)"
           [ "$OUTCOME" = failure ] && [ ! -e "$RUNNER_TEMP/planted" ]
+      # Red alone would also hold if the verdict went red before alls-green ran. Green comes only
+      # from alls-green's own answer, so this proves it ran beside the plant without importing it.
+      - name: verdict on jobs that all succeeded
+        id: g
+        continue-on-error: true
+        uses: ./actions/verdict # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+        with:
+          needs: '{"test": {"result": "success", "outputs": {}}}'
+      - name: the verdict is green, and the planted module never ran
+        shell: bash
+        env:
+          OUTCOME: ${{ steps.g.outcome }}
+        run: |
+          echo "verdict: $OUTCOME; planted module ran: $(cat "$RUNNER_TEMP/planted" 2>/dev/null || echo no)"
+          [ "$OUTCOME" = success ] && [ ! -e "$RUNNER_TEMP/planted" ]
 
   # The whole test-counts action on each recorded go test -json stream of tests/test-counts: it must
   # end as the fixture's .want says, with its four counts as outputs. tests/verdict/lib.sh checks that this
