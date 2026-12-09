@@ -1,22 +1,25 @@
 #!/usr/bin/env bash
 # tree-proof's lookup of the green whole-tree run that proves one commit's tree. See docs/tree-proof.md.
 #
-# In (environment): SHA, the full commit sha; WORKFLOWS, the caller's workflow files whose runs count,
-# separated by spaces or lines; SOURCES, any of batch, push and nightly, separated by spaces, lines or
-# commas; BATCH_BRANCH, the glob a batch pull request's branch matches (may be empty); PAGES, how many
-# pages of 100 green runs to read for each file, 1 to 10; REPO, owner/name; GH_TOKEN, a token that
-# reads the repository's contents and actions.
+# In (environment): SHA, the full commit sha; TAG_SHA, the tag's full commit sha, whose tree SHA's
+# must be; WORKFLOW_PATHS, a JSON list of the caller's workflow files whose runs count; SOURCES, any
+# of batch, push, nightly, merge_group and label, separated by spaces, lines or commas;
+# BATCH_BRANCH, the glob a batch pull request's branch matches (may be empty); PAGES, how many pages
+# of 100 green runs to read for each file, 1 to 10; REPO, owner/name; GH_TOKEN, a token that reads
+# the repository's contents and actions.
 #
 # Out: proved, proved-tree, proof-run, proof-source and proof-jobs to $GITHUB_OUTPUT (stdout when
 # unset), written whether or not the tree is proven; the proof to $GITHUB_STEP_SUMMARY; each run of
 # the tree that was not taken, and why, to the log; and exit 1 when no run proves the tree.
 #
-# A run proves the tree only when all of these hold: it is this repository's run of this repository's
-# code (no fork), of one of the named workflow files; it is completed and green; its head commit has
-# the tree; it is a batch (a pull request from a branch matching BATCH_BRANCH), a push to main or a
-# schedule on main, and that source is in SOURCES; it holds the artifact proved-tree-<tree>, which
-# the standard's proof job uploads only when the run tested the whole tree and every job was green;
-# and every one of its jobs, as GitHub lists them now, is green or skipped.
+# The tree is SHA's, and it must be TAG_SHA's too, so the proof is the tag's own. A run proves the
+# tree only when all of these hold: it is this repository's run of this repository's code (no fork),
+# of one of the named workflow files; it is completed and green; its head commit has the tree; it
+# is a batch (a pull request from a branch matching BATCH_BRANCH), a push to main, a schedule on
+# main, a merge queue's run for main or another pull request's (label: a ci:full run), and that
+# source is in SOURCES; it holds the artifact proved-tree-<tree>, which the caller's required job
+# uploads only when the run tested the whole tree and every job it needs was green; and every one of
+# its jobs, as GitHub lists them now, is green or skipped.
 #
 # Starting text: go-proc's "test.yml is green at this tree" step in release-tier.yml (the lookup by
 # head_commit.tree_id, newest first, ten pages of 100) and go-run's "a green test run at this tree"
@@ -67,24 +70,41 @@ elif [[ ! $sha =~ ^[0-9a-f]{40}$ ]]; then
   red "sha is not a full 40-hex commit sha in lower case: pass it as git prints it"
 fi
 
+# The tag's commit: the proof is the tag's own, so sha's tree must be the tag's tree.
+tag_sha=${TAG_SHA:-}
+if [ -z "$tag_sha" ]; then
+  red "tag-sha is empty: pass the tag's full 40-hex commit sha, as \${{ github.sha }} at a tag"
+elif [[ ! $tag_sha =~ ^[0-9a-f]{40}$ ]]; then
+  red "tag-sha is not a full 40-hex commit sha in lower case: pass it as git prints it"
+fi
+
 [[ ${REPO:-} =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || red "the repository is not owner/name"
 
-read -r -a workflows <<<"$(printf '%s' "${WORKFLOWS:-}" | tr '\n\t' '  ')"
-[ "${#workflows[@]}" -gt 0 ] || red "workflow is empty: name the caller's workflow file, as .github/workflows/test.yml"
-for wf in "${workflows[@]}"; do
+# workflow-paths: a JSON list of files under .github/workflows/. Each must be a plain file name, so
+# none is read as a word list or a glob.
+paths_text=$(printf '%s' "${WORKFLOW_PATHS:-}" | tr '\n\t' '  ')
+[ -n "${paths_text// /}" ] ||
+  red "workflow-paths is empty: pass a JSON list of the caller's workflow files, as [\".github/workflows/test.yml\"]"
+listed_paths=$(jq -r 'if type == "array" and length > 0 and all(.[]; type == "string") then .[] else error("") end' \
+  <<<"$paths_text" 2>/dev/null) ||
+  red "workflow-paths is not a JSON list of file names: pass it as [\".github/workflows/test.yml\"]"
+workflows=()
+while IFS= read -r wf; do
   [[ $wf =~ ^\.github/workflows/[A-Za-z0-9_.-]+\.ya?ml$ ]] ||
-    red "workflow '$(shown "$wf")' is not a file in .github/workflows: name it from the repository's root"
-done
+    red "workflow-paths holds '$(shown "$wf")', not a file in .github/workflows: name it from the repository's root"
+  [[ " ${workflows[*]-} " == *" $wf "* ]] || workflows+=("$wf")
+done <<<"$listed_paths"
+paths_list=$(printf '%s\n' "${workflows[@]}" | jq -R . | jq -s -c .)
 
 sources=" "
 read -r -a asked_sources <<<"$(printf "%s" "${SOURCES:-}" | tr ",\n\t" "   ")"
 for s in ${asked_sources[@]+"${asked_sources[@]}"}; do
   case "$s" in
-  batch | push | nightly) [[ $sources == *" $s "* ]] || sources+="$s " ;;
-  *) red "proof-sources holds '$(shown "$s")': it takes batch, push and nightly" ;;
+  batch | push | nightly | merge_group | label) [[ $sources == *" $s "* ]] || sources+="$s " ;;
+  *) red "proof-sources holds '$(shown "$s")': it takes batch, push, nightly, merge_group and label" ;;
   esac
 done
-[ "$sources" != " " ] || red "proof-sources is empty: it takes batch, push and nightly"
+[ "$sources" != " " ] || red "proof-sources is empty: it takes batch, push, nightly, merge_group and label"
 sources_list=${sources# }
 sources_list=${sources_list% }
 sources_list=${sources_list// /,}
@@ -105,6 +125,22 @@ if ! body=$(ask "repos/$REPO/git/commits/$sha"); then
 fi
 tree=$(jq -r --arg sha "$sha" 'select(.sha == $sha) | .tree.sha // empty' <<<"$body" 2>/dev/null || true)
 [[ $tree =~ ^[0-9a-f]{40}$ ]] || { tree=; red "GitHub's answer for commit $sha names no tree"; }
+
+# A proof of another tree is not the tag's: a tag on an untested commit is never proven by passing a
+# tested commit as sha. The same tree on two commits is one tree, so that is proven.
+if [ "$tag_sha" != "$sha" ]; then
+  if ! body=$(ask "repos/$REPO/git/commits/$tag_sha"); then
+    if grep -q 'HTTP 404' "$err"; then
+      red "$REPO has no commit $tag_sha (tag-sha)"
+    fi
+    red "could not ask GitHub for the tag's commit $tag_sha: $(asked)"
+  fi
+  tag_tree=$(jq -r --arg sha "$tag_sha" 'select(.sha == $sha) | .tree.sha // empty' <<<"$body" 2>/dev/null || true)
+  [[ $tag_tree =~ ^[0-9a-f]{40}$ ]] || red "GitHub's answer for the tag's commit $tag_sha names no tree"
+  [ "$tag_tree" = "$tree" ] ||
+    red "sha $sha has the tree $tree, and the tag's commit $tag_sha has the tree $tag_tree: a proof of sha would not be the tag's"
+  echo "tree-proof: the tag's commit $tag_sha has the same tree as $sha"
+fi
 echo "tree-proof: $sha has the tree $tree; looking in ${workflows[*]} for a green run of it from $sources_list"
 [[ $sources == *" batch "* && -z $batch ]] &&
   echo "tree-proof: batch-branch is empty, so no pull request run is taken for a batch"
@@ -129,14 +165,16 @@ for wf in "${workflows[@]}"; do
     # Each run of the tree, newest first, judged by everything its listing says. The first line is
     # its id, then "take <source>" or "refuse <why>"; every word from GitHub is shown as printable ASCII.
     while IFS= read -r run; do
-      verdict=$(jq -r --arg repo "$REPO" --arg wf "$wf" --arg batch "$batch" --arg sources "$sources" '
+      verdict=$(jq -r --arg repo "$REPO" --arg wf "$wf" --arg paths "$paths_list" --arg batch "$batch" --arg sources "$sources" '
         def shown: tostring | gsub("[^ -~]"; "?") | .[0:100];
         (if $batch == "" then null
          else "^" + ($batch | gsub("\\."; "\\.") | gsub("\\*"; ".*")) + "$" end) as $re
         | (.head_branch // "") as $branch
         | (if .event == "pull_request" and $re != null and ($branch | test($re)) then "batch"
+           elif .event == "pull_request" then "label"
            elif .event == "push" and $branch == "main" then "push"
            elif .event == "schedule" and $branch == "main" then "nightly"
+           elif .event == "merge_group" and ($branch | startswith("gh-readonly-queue/main/")) then "merge_group"
            else null end) as $source
         | "\(.id | shown)\t\(.head_sha | shown | .[0:12]) (\(.event | shown) on \($branch | shown))",
           (if (.id | tostring | test("^[0-9]+$") | not) then "refuse its id is not a number"
@@ -144,7 +182,8 @@ for wf in "${workflows[@]}"; do
              "refuse it is a run of \(.repository.full_name | shown), not \($repo)"
            elif (.head_repository.full_name // "") != $repo then
              "refuse it ran the code of a fork, \(.head_repository.full_name | shown)"
-           elif (.path // "") != $wf then "refuse it is a run of \(.path | shown), not \($wf)"
+           elif (.path // "") != $wf then
+             "refuse it is a run of \(.path | shown), not \($wf): workflow-paths is \($paths)"
            elif .status != "completed" or .conclusion != "success" then
              "refuse it is not green: \(.status | shown), \(.conclusion | shown)"
            elif (.html_url // "" | tostring
@@ -168,7 +207,7 @@ for wf in "${workflows[@]}"; do
         held=$(jq --arg name "proved-tree-$tree" --arg id "$id" \
           '[.artifacts[]? | select(.name == $name and (.workflow_run.id | tostring) == $id)] | length' <<<"$arts" 2>/dev/null || true)
         if [ "${held:-0}" = 0 ]; then
-          judged="refuse it holds no proved-tree-$tree: its proof job did not find the whole tree green"
+          judged="refuse it holds no proved-tree-$tree: its required job uploaded none, so the run did not prove the whole tree green"
         else
           if ! listed=$(ask "repos/$REPO/actions/runs/$id/jobs?filter=latest&per_page=100"); then
             red "could not ask GitHub for run $id's jobs: $(asked)"

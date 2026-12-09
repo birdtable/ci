@@ -583,7 +583,10 @@ jobs:
 
   # tree-proof against GitHub itself: this repository uploads no proved-tree artifact, so its own
   # head is never proven, and the action must say so in its outputs after asking GitHub with the
-  # token this job holds. The proving cases are tests/tree-proof's recorded answers (script-tests).
+  # token this job holds. other-tree passes as tag-sha this repository's first commit on main
+  # (33053da, "Move public-text and setup-go-lib here"), whose tree is not the head's, so GitHub is
+  # asked for both commits. Here it is red either way; the mismatch's own guard is the recorded case
+  # tests/tree-proof/tag-other-tree. The proving cases are those recorded answers (script-tests).
   tree-proof:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -593,7 +596,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: [not-proven, refused]
+        case: [not-proven, refused, other-tree]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -605,7 +608,8 @@ jobs:
         uses: ./actions/tree-proof # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
         with:
           sha: ${{ matrix.case == 'refused' && 'main' || github.event.pull_request.head.sha || github.sha }}
-          workflow: .github/workflows/standard-test.yml
+          tag-sha: ${{ matrix.case == 'other-tree' && '33053dad55b0de60b83e8d1118e1e2f807cd3835' || github.event.pull_request.head.sha || github.sha }}
+          workflow-paths: '[".github/workflows/standard-test.yml"]'
           pages: '1'
       - name: the result is the case's
         shell: bash
@@ -621,7 +625,7 @@ jobs:
           echo "$CASE: $OUTCOME; proved '$PROVED', tree '$TREE', run '$RUN', source '$SOURCE', jobs '$JOBS'"
           [ "$OUTCOME" = failure ] && [ "$PROVED" = false ] && [ -z "$RUN" ] && [ -z "$SOURCE" ] && [ "$JOBS" = '{}' ]
           case "$CASE" in
-            not-proven) [ "$TREE" = "$(git rev-parse 'HEAD^{tree}')" ] ;;
+            not-proven | other-tree) [ "$TREE" = "$(git rev-parse 'HEAD^{tree}')" ] ;;
             refused) [ -z "$TREE" ] ;;
           esac
 

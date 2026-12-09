@@ -36,7 +36,8 @@ for f in tests/tree-proof/*.json; do
   name=$(basename "$f" .json)
   out=$(mktemp) calls=$(mktemp) gho=$(mktemp) ghs=$(mktemp)
   set +e
-  SHA=$(jq -r '.sha' "$f") WORKFLOWS=$(jq -r '.workflow' "$f") SOURCES=$(jq -r '.["proof-sources"]' "$f") \
+  SHA=$(jq -r '.sha' "$f") TAG_SHA=$(jq -r '.["tag-sha"]' "$f") WORKFLOW_PATHS=$(jq -r '.["workflow-paths"]' "$f") \
+    SOURCES=$(jq -r '.["proof-sources"]' "$f") \
     BATCH_BRANCH=$(jq -r '.["batch-branch"]' "$f") PAGES=$(jq -r '.pages' "$f") REPO=$(jq -r '.repo' "$f") \
     GH_CASE=$f GH_CALLS=$calls GITHUB_OUTPUT=$gho GITHUB_STEP_SUMMARY=$ghs PATH="$stub:$PATH" \
     bash actions/tree-proof/run.sh >"$out" 2>&1

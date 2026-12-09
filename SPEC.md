@@ -15,7 +15,7 @@ reader who has never seen the repositories that call it.
 - `actions/verdict/`: the run’s one red or green, from its `needs`. Its page: `docs/verdict.md`.
 - `actions/test-counts/`: one red or green for a `go test -json` file, red on a failed or skipped test, a build failure, a test or package that never ended, or no test passed. Its page: `docs/test-counts.md`.
 - `actions/validate-sha/`: checks out a full commit sha an input names, refusing anything else, and by default a commit not on main, before anything is fetched. Its page: `docs/validate-sha.md`.
-- `actions/tree-proof/`: finds the green whole-tree run that proves a commit's tree among the repository's own runs (a batch, a push to main or the nightly, holding `proved-tree-<tree>`), and answers in named outputs. Its page: `docs/tree-proof.md`.
+- `actions/tree-proof/`: the `release-proof` lookup. It finds the green whole-tree run that proves a commit's tree among the repository's own runs of `workflow-paths` (a batch, a push to main, the nightly or a merge queue's run, and a `label` run only when listed, holding `proved-tree-<tree>`), refuses a `sha` whose tree is not the tag's, and answers in named outputs. Its page: `docs/tree-proof.md`.
 - `.github/workflows/standard-test.yml`: this repository's own tests and lint, and its `verdict`.
 - `.github/workflows/canary.yml`: this repository's shared units, as a pull request leaves them, run against the public callers at their main. Its page: `docs/canary.md`.
 
