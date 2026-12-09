@@ -119,7 +119,7 @@ off or wider through its settings.
 |---|---|---|---|
 | `changes` | Reads the diff; names the jobs that run, the packages each tests and the systems, and prints the reason for each. | Ready PR, batch | the selection settings ([selection.md](docs/selection.md#inputs)) |
 | `public-text` | Private names, secrets and public wording in the title, the body and the diff. | Draft and ready PR, batch | none |
-| `unit` | The repository's test task over the packages `changes` names, one job per domain. A skipped test or a package with no passing test is red. | Ready PR (the selection), batch and nightly (the whole tree) | `task`, `modules`, `prepare`, `test-timeout` |
+| `unit` | `go test -json` over the packages `changes` names, one job per domain, or the repository's task when `task` names one, which appends its events to `CI_TEST_JSON`. A failed or skipped test, a package with no passing test, or no test at all is red. | Ready PR (the selection), batch and nightly (the whole tree) | `task` (empty: go test itself), `modules`, `prepare`, `test-timeout` |
 | `race` | The same packages under the race detector, or those on the race list. | Ready PR, batch; every package nightly | `race`, `race-file` |
 | `static` | gofmt, go vet, golangci-lint. On a pull request, new findings in the changed code; over the whole tree when the lint configuration changed. | Ready PR, batch (everything) | `lint-scope`, `checks-os`, `whole-tree-checks` |
 | `workflow-lint` | actionlint and zizmor over the workflow files. | Ready PR, when `.github/` changes | none |

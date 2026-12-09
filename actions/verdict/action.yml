@@ -23,6 +23,23 @@ inputs:
     description: non-empty on a hunt dispatch (a run by hand of named tests), which is always red
     required: false
     default: ''
+  call-skipped:
+    description: >-
+      true when the caller's if: skipped its whole call: pass that condition, negated. Green only
+      when at least one need exists and every need was skipped; otherwise the rules above apply.
+    required: false
+    default: 'false'
+  proof:
+    description: >-
+      true in a caller whose run can prove a tree: uploads proved-tree-<tree> when a need's
+      proof-tree output is set, every need succeeded and the verdict is green.
+    required: false
+    default: 'false'
+
+outputs:
+  proof-tree:
+    description: the tree uploaded as proved-tree-<tree>, or empty
+    value: ${{ steps.rules.outputs.proof-tree }}
 
 runs:
   using: composite
@@ -35,6 +52,8 @@ runs:
         MAY_SKIP: ${{ inputs.may-skip }}
         SKIP: ${{ inputs.skip }}
         HUNT: ${{ inputs.hunt }}
+        CALL_SKIPPED: ${{ inputs.call-skipped }}
+        PROOF: ${{ inputs.proof }}
       run: bash "$GITHUB_ACTION_PATH/run.sh"
     # alls-green runs `python -m normalize_needed_jobs_status` in the caller's working directory,
     # which python -m puts first on sys.path: a module of that name, or of any it imports, in the
@@ -45,11 +64,34 @@ runs:
       shell: bash
       run: python -P -c ''
     # Red on a failure, a cancellation, an empty needs object or a skip outside allowed-skips.
-    # allowed-failures stays at its default, none.
+    # allowed-failures stays at its default, none. Not run when the caller skipped its whole call
+    # and every need was skipped, which the rules step has already judged green.
     - name: every job green, or skipped as allowed
+      if: steps.rules.outputs.whole-call-skipped != 'true'
       uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1.3.0
       env:
         PYTHONSAFEPATH: '1'
       with:
         jobs: ${{ inputs.needs }}
         allowed-skips: ${{ steps.rules.outputs.allowed-skips }}
+    # The proof runs only once the verdict is green: each step here runs only when the ones before
+    # it succeeded. The file names the tree and the run; the artifact's name is what a release
+    # looks up.
+    - name: write the proof
+      if: steps.rules.outputs.proof-tree != ''
+      shell: bash
+      env:
+        TREE: ${{ steps.rules.outputs.proof-tree }}
+      run: |
+        mkdir -p "$RUNNER_TEMP/proved-tree"
+        jq -n --arg tree "$TREE" '{tree: $tree, repository: env.GITHUB_REPOSITORY, sha: env.GITHUB_SHA,
+          run: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, workflow: env.GITHUB_WORKFLOW_REF}' \
+          >"$RUNNER_TEMP/proved-tree/proof.json"
+        cat "$RUNNER_TEMP/proved-tree/proof.json"
+    - name: upload proved-tree-<tree>
+      if: steps.rules.outputs.proof-tree != ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: proved-tree-${{ steps.rules.outputs.proof-tree }}
+        path: ${{ runner.temp }}/proved-tree/proof.json
+        if-no-files-found: error

@@ -1,0 +1,17 @@
+{
+  "why": "call-skipped is true, but one need ran and failed: the ordinary rules judge it",
+  "needs": {
+    "ci": {"result": "skipped", "outputs": {}},
+    "contained": {"result": "failure", "outputs": {}}
+  },
+  "call-skipped": true,
+  "expect": "red",
+  "rules": {
+    "allowed-skips": [],
+    "whole-call-skipped": false
+  },
+  "break": {
+    "from": "  jq -e 'all(.[]; .result == \"skipped\")' >/dev/null <<<\"$NEEDS\"; then",
+    "to": "  true; then"
+  }
+}

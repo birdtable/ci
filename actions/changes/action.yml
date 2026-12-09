@@ -114,6 +114,9 @@ outputs:
   pkgs:
     description: The reached packages, ./path entries, space-separated.
     value: ${{ steps.run.outputs.pkgs }}
+  domain-pkgs:
+    description: JSON object of each domain to its reached packages (./path, space-separated); {} on a whole-tree run.
+    value: ${{ steps.run.outputs.domain-pkgs }}
   domains:
     description: JSON list of the domains the unit and static jobs run.
     value: ${{ steps.run.outputs.domains }}

@@ -1,0 +1,3 @@
+# go-lib.yml checks this repository out on Windows runners, whose git turns line ends to CRLF by
+# default; bash refuses a script with CRLF ends, so the scripts keep LF everywhere.
+*.sh text eol=lf

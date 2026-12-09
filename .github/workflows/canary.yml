@@ -1,13 +1,13 @@
 # canary: the shared units of this pull request's head, run against the public callers at their main,
 # so a change that would turn a caller red is red here first. Its page: docs/canary.md.
 #
-# Until a shared go-lib.yml exists, the callers' units are public-text and setup-go-lib, and the
-# caller is go-run:
+# The callers' units are public-text, setup-go-lib and go-lib.yml, and the caller is go-run:
 #
 #   public-text   this head's public-text.yml, run on this pull request as a caller runs it; and
 #                 this head's check.mjs and patterns.json over the last change go-run's main took
 #   go-run        this head's setup-go-lib, set up on go-run's main on each system go-run tests on,
 #                 then go-run's build, vet and tests there
+#   go-lib        this head's go-lib.yml, called on go-run's main, the whole tree, both modules
 #   canary        the one check a ruleset requires: actions/verdict over the jobs above
 #
 # It runs nothing from a caller's pull request: go-run is checked out at its main, which its own
@@ -115,10 +115,19 @@ jobs:
             (cd "$module" && go build ./... && go vet ./... && go test ${race:+"$race"} -shuffle=on -count=1 ./...)
           done
 
+  # This head's go-lib.yml, called as a caller's thin test.yml calls it, over go-run's main and its two
+  # modules. target-repository makes changes read the whole tree and keeps proof from naming one.
+  go-lib:
+    uses: ./.github/workflows/go-lib.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+    with:
+      target-repository: birdtable/go-run
+      target-ref: main
+      modules: '[".", "tools/gate"]'
+
   # The check a ruleset requires, by this name: red unless every job above is green.
   canary:
     if: ${{ always() }}
-    needs: [public-text-workflow, public-text-go-run, go-run]
+    needs: [public-text-workflow, public-text-go-run, go-run, go-lib]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

@@ -58,6 +58,8 @@ required check counts as passed. `needs` names every other job of the workflow.
 | `may-skip` | JSON list of job ids | `[]` | ids of jobs in `needs` | the repository, when a job of its own may be skipped by design | `'["test", "checks"]'` |
 | `skip` | JSON list of job ids, or empty | empty | the changes job's `skip` output as it is | nobody: it is the changes job's output | `${{ needs.changes.outputs.skip }}` |
 | `hunt` | string | empty | empty, or anything non-empty on a hunt dispatch | the repository, if it has a hunt dispatch | `${{ inputs.run }}` |
+| `call-skipped` | `true` · `false` | `false` | the caller's `if:` on its call, negated | the repository, when its call job has an `if:` | `${{ github.event.pull_request.draft == true }}` |
+| `proof` | `true` · `false` | `false` | `true` in a caller whose run can prove a tree | the repository: its test workflow's required job | `true` |
 
 - `may-skip`: a job listed here may end as skipped. A name not in `needs` is refused, so a renamed
   job cannot leave a stale allowance behind. A job id is `[A-Za-z_][A-Za-z0-9_-]*`.
@@ -67,11 +69,25 @@ required check counts as passed. `needs` names every other job of the workflow.
 - `hunt`: a hunt dispatch is a run by hand of named tests, to see a guard go red. It proves nothing
   about the tree, and a green verdict at the head it ran on would stand for a whole run, so it is
   always red. The value is never printed.
+- `call-skipped`: a caller whose call job (`ci: uses: …go-lib.yml`) has an `if:` passes the same
+  condition, negated, so a run that skips the whole call is green. It is green only when at least
+  one need exists and every need was skipped; when any need ran, the rules above apply, so it never
+  turns a red or a cancelled job green.
+- `proof`: the tree a need's `proof-tree` output names (go-lib.yml's, [go-lib.md](go-lib.md#outputs))
+  is uploaded as the artifact `proved-tree-<tree>`, a `proof.json` naming the tree, the repository,
+  the commit, the run and the workflow, only when every need succeeded and the verdict is green. So
+  a red job of the caller's own beside the call means no proof. A release looks the artifact up by
+  that name ([SPEC §8](../SPEC.md#8-batch-landing-and-the-release-proof)).
 
 ## Outputs
 
-None. The result is the job's own conclusion. The log has one line per skipped job from step 1,
-and one line per job from step 2, with its result and what was required of it.
+| Output | Type | Meaning |
+|---|---|---|
+| `proof-tree` | 40 hex, or empty | The tree uploaded as `proved-tree-<tree>`; empty when nothing was. |
+
+The result is the job's own conclusion. The log has one line per skipped job from step 1, and one
+line per job from step 2, with its result and what was required of it; with `proof: true`, one
+`proof:` line saying what was uploaded, or why nothing was.
 
 ## Jobs and when
 
@@ -87,6 +103,8 @@ would search first for the modules it imports, so the action sets `PYTHONSAFEPAT
 step and first runs `python -P`, which refuses to start below Python 3.11, where that variable
 does nothing. A module the caller checked out, such as a `json.py`, is then never imported.
 It still runs the `python` the job's `PATH` finds, so put no step before it that changes `PATH`.
+With `proof: true` it uploads one artifact, which needs no permission beyond the
+run's own.
 
 ## Failure messages
 
@@ -102,6 +120,9 @@ It still runs the `python` the job's `PATH` finds, so put no step before it that
 | `❌ <job> → 🔴 failure` or `⚫ cancelled` (alls-green) | the job failed or was cancelled | Read that job's log. A cancelled run is re-run, never passed. |
 | ``❌ Invalid input jobs matrix, please provide a non-empty `needs` context`` (alls-green) | `needs` is `{}` | Give the verdict job a `needs:` list of every other job. |
 | `Unknown option: -P` (the `Python 3.11 or later` step) | the runner's `python` is older than 3.11, which would ignore `PYTHONSAFEPATH` | Run the verdict job on `ubuntu-latest`, or set up Python 3.11 or later before it. |
+| `call-skipped is not true or false` · `proof is not true or false` | the input holds something else | Pass a boolean expression. |
+| `proof: the needs' proof-tree outputs are not one 40-hex tree id` | two needs name different trees, or a value is not a tree id | Only the go-lib call sets `proof-tree`; a job of the caller's own must not output one. |
+| `proof: nothing is uploaded: not every need succeeded (<jobs>)` | Not a failure by itself: the verdict's own rules judge those jobs. | Read the named jobs. |
 
 ## Tests
 

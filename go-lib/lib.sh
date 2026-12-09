@@ -1,0 +1,132 @@
+# shellcheck shell=bash
+# go-lib's shared helpers, sourced by the scripts beside it. Its page: docs/go-lib.md.
+# Each runs under bash on Linux, macOS and Windows (Git Bash), with jq on PATH.
+
+# nl and failed are read by the scripts that source this file.
+# shellcheck disable=SC2034
+nl=$'\n'
+
+# red prints a GitHub error line and exits 1. Every message starts with its job's name.
+red() {
+  echo "::error title=go-lib::$*"
+  exit 1
+}
+
+# bad prints a GitHub error line and the same line in the job summary, and marks the script red;
+# the script ends with exit "$failed", so every finding is printed before it fails.
+failed=0
+bad() {
+  echo "::error title=go-lib::$*"
+  summary "$*"
+  # shellcheck disable=SC2034
+  failed=1
+}
+
+# out writes key=value to the step's output file (stdout when unset, as the fixtures read it).
+out() {
+  printf '%s=%s\n' "$1" "$2" >>"${GITHUB_OUTPUT:-/dev/stdout}"
+}
+
+# summary adds a line to the job summary (nowhere when unset).
+summary() {
+  printf '%s\n' "$*" >>"${GITHUB_STEP_SUMMARY:-/dev/null}"
+}
+
+# dur_secs prints a Go duration of hours, minutes and seconds ("10m", "1h30m", "90s") in seconds,
+# or fails on anything else.
+dur_secs() {
+  local d=$1 h=0 m=0 s=0
+  [[ $d =~ ^(([0-9]+)h)?(([0-9]+)m)?(([0-9]+)s)?$ ]] && [ -n "$d" ] || return 1
+  h=${BASH_REMATCH[2]:-0} m=${BASH_REMATCH[4]:-0} s=${BASH_REMATCH[6]:-0}
+  echo $((10#$h * 3600 + 10#$m * 60 + 10#$s))
+}
+
+# is_macos says whether a runner label is a hosted macOS runner, Intel or Apple silicon.
+is_macos() {
+  [[ $1 =~ ^macos- ]]
+}
+
+# is_intel_macos says whether a runner label is a hosted Intel macOS runner: macos-13, a -large
+# label (not -xlarge), or one ending in -intel. Such a leg is report-only (docs/go-lib.md).
+is_intel_macos() {
+  [[ $1 =~ ^macos-13(-large)?$ || $1 =~ ^macos-[0-9a-z]+-large$ || $1 =~ ^macos-.*-intel$ ]]
+}
+
+# scaled_secs prints seconds × scale, rounded up: $1 seconds, $2 scale (1, 2, 1.5).
+scaled_secs() {
+  awk -v s="$1" -v k="$2" 'BEGIN { v = s * k; r = int(v); if (r < v) r++; print r }'
+}
+
+# job_minutes prints a test job's timeout-minutes: ceil(test-timeout × scale) + 5, with the
+# scale on macOS alone. $1 test-timeout in seconds, $2 scale, $3 runner.
+job_minutes() {
+  local secs=$1
+  if is_macos "$3"; then secs=$(scaled_secs "$1" "$2"); fi
+  echo $(((secs + 59) / 60 + 5))
+}
+
+# rfc3339 prints an epoch second as RFC 3339 UTC, with GNU date (Linux, Git Bash) or BSD date (macOS).
+rfc3339() {
+  date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$1" +%Y-%m-%dT%H:%M:%SZ
+}
+
+# module_of prints the module (from the newline list $2) that holds repo-relative dir $1: the longest
+# module folder that is $1 or a parent of it, "." when none is.
+module_of() {
+  local d=$1 m best=. len=-1
+  for m in $2; do
+    [ "$m" = . ] && continue
+    if [ "$d" = "$m" ] || [[ $d == "$m"/* ]]; then
+      [ "${#m}" -gt "$len" ] && { best=$m; len=${#m}; }
+    fi
+  done
+  printf '%s' "$best"
+}
+
+# json_lines prints each string of JSON list $1 on its own line (nothing for []), or fails when $1 is
+# not a JSON list of strings. jq's -e is not used: it fails an empty list, which prints nothing.
+json_lines() {
+  local s
+  s=$(jq -r 'if type == "array" and all(.[]; type == "string") then .[] else error end' <<<"$1" 2>/dev/null) ||
+    return 1
+  [ -z "$s" ] || printf '%s\n' "${s//$'\r'/}"
+}
+
+# tool prints the command for a tool the repository pins, else go-lib's own pin as a go run:
+# on PATH (setup-go-lib puts each tools.lock tool there), else tools/<name>.mod at the repository's
+# root, run as go tool. $1 the tool, $2 go-lib's package@version, empty for none.
+tool() {
+  if command -v "$1" >/dev/null 2>&1; then
+    printf '%s' "$1"
+  elif [ -f "${CI_ROOT:-$PWD}/tools/$1.mod" ]; then
+    printf 'go tool -modfile=%s %s' "${CI_ROOT:-$PWD}/tools/$1.mod" "$1"
+  elif [ -n "${2:-}" ]; then
+    printf 'go run %s' "$2"
+  else
+    return 1
+  fi
+}
+
+# module_pkgs prints module $1's share of CI_PKGS as paths inside the module, or ./... when CI_PKGS
+# is empty (the whole of each module); nothing when no package of CI_PKGS is in it.
+module_pkgs() {
+  local m=$1 p d mods
+  if [ -z "${CI_PKGS:-}" ]; then
+    printf './...'
+    return
+  fi
+  mods=$(json_lines "${MODULES:-[\".\"]}")
+  for p in ${CI_PKGS:-}; do
+    d=${p#./}
+    d=${d%/}
+    [ -n "$d" ] || d=.
+    [ "$(module_of "$d" "$mods")" = "$m" ] || continue
+    if [ "$d" = "$m" ] || [ "$d" = . ]; then
+      printf '. '
+    elif [ "$m" = . ]; then
+      printf './%s ' "$d"
+    else
+      printf './%s ' "${d#"$m"/}"
+    fi
+  done
+}

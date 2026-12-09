@@ -1013,11 +1013,24 @@ say "changes: skip=$skip full=$full test=$test static=$static docs=$docs deps=$d
 [ "$golden" = off ] && golden=false
 [ "$e2e" = off ] && e2e=false
 
+# domain-pkgs: each domain's reached packages, the packages its unit, os-leg, race and static jobs run
+# over. Empty on a whole-tree run, and for a domain the paths grain places (its lines are globs, not
+# packages): such a job runs every package of its domain.
+domain_pkgs='{}'
+if ! $full && [ "$grain" != paths ]; then
+	domain_pkgs=$(printf '%s' "$pkgs_in" | jq -R -s -c '
+		split("\n") | map(select(length > 0) | split("\t") | select((.[1] // "") != ""))
+		| group_by(.[0])
+		| map({key: .[0][0], value: (map(if .[1] == "." then "." else "./" + .[1] end) | unique | join(" "))})
+		| from_entries')
+fi
+
 delim="EOF_$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
 {
 	printf 'skip=%s\nfull=%s\ntest=%s\nstatic=%s\ndocs=%s\ndeps=%s\napi=%s\n' "$skip" "$full" "$test" "$static" "$docs" "$deps" "$api"
 	printf 'checks=%s\n' "$checks_json"
 	printf 'pkgs=%s\n' "$pkgs"
+	printf 'domain-pkgs=%s\n' "$domain_pkgs"
 	printf 'domains=%s\n' "$(to_json "$domains")"
 	printf 'race-parts=%s\n' "$(to_json "$race_domains")"
 	printf 'os=%s\n' "$(to_json "$os_list")"

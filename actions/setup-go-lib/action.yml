@@ -26,13 +26,19 @@ inputs:
       keeps what it builds, and main's run of a job writes the entry the same job reads on a pull
       request. Letters, digits, dot, dash and underscore.
     default: ''
+  cache:
+    description: >-
+      read restores the cache; off restores nothing, so the job builds from a cold cache (a
+      workflow that wants a run free of any earlier run's builds). Neither writes: only
+      setup-go-lib/save does.
+    default: read
 
 outputs:
   go-version:
     description: The Go version set up, as go env GOVERSION prints it.
     value: ${{ steps.paths.outputs.go-version }}
   cache-hit:
-    description: exact, partial (a restore-key's entry) or miss.
+    description: exact, partial (a restore-key's entry), miss, or off when cache is off.
     value: ${{ steps.hit.outputs.hit }}
   tools-dir:
     description: The folder that holds each tool, on PATH.
@@ -68,8 +74,16 @@ runs:
         DIR: ${{ inputs.working-directory }}
         LOCK: ${{ inputs.tools-lock }}
         SCOPE: ${{ inputs.scope || github.job }}
+        CACHE: ${{ inputs.cache }}
       run: |
         echo "at=$(date +%s)" >> "$GITHUB_OUTPUT"
+        case $CACHE in
+        read | off) ;;
+        *)
+          echo "::error title=setup-go-lib::cache is $CACHE, not read or off"
+          exit 1
+          ;;
+        esac
         if ! [[ $SCOPE =~ ^[A-Za-z0-9._-]+$ ]]; then
           echo "::error title=setup-go-lib::the scope $SCOPE is not letters, digits, dot, dash and underscore"
           exit 1
@@ -104,6 +118,7 @@ runs:
 
     - name: restore the cache
       id: restore
+      if: inputs.cache != 'off'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.paths.outputs.paths }}
@@ -120,9 +135,12 @@ runs:
         MATCHED: ${{ steps.restore.outputs.cache-matched-key }}
         KEY: ${{ steps.key.outputs.key }}
         PATHS: ${{ steps.paths.outputs.paths }}
+        CACHE: ${{ inputs.cache }}
       run: |
         hit=miss
-        if [ "$EXACT" = true ]; then
+        if [ "$CACHE" = off ]; then
+          hit=off
+        elif [ "$EXACT" = true ]; then
           hit=exact
         elif [ -n "$MATCHED" ]; then
           hit=partial

@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# gate: the call's last job, one result for every job in it. Red when any job failed, was cancelled,
+# or was skipped while the plan said it should run; the plan's "run" object is the one every job's if:
+# reads, so "expected" and "ran" come from the same place. Its page: docs/go-lib.md, "Jobs" and
+# "Failure messages". An Intel macOS leg is report-only: it is not among gate's needs, so it is never
+# read here.
+#
+# In (environment): NEEDS (toJSON(needs) of the gate job), RUN (the plan's run object, empty when
+# changes did not run), DRAFT_SKIP (true when the call skipped changes because the pull request is a
+# draft), HUNT (non-empty on a hunt).
+# Out: gate=success or gate=failure to $GITHUB_OUTPUT, one line per job, exit 1 on failure.
+set -uo pipefail
+# shellcheck source=go-lib/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+reds=()
+finish() {
+  if [ "${#reds[@]}" -eq 0 ]; then
+    out gate success
+    echo "gate: green"
+    exit 0
+  fi
+  out gate failure
+  for r in "${reds[@]}"; do
+    echo "::error title=go-lib::$r"
+    summary "$r"
+  done
+  exit 1
+}
+
+jq -e 'type == "object"' >/dev/null 2>&1 <<<"${NEEDS:-}" || {
+  reds+=("gate: needs is not a JSON object")
+  finish
+}
+result() { jq -r --arg j "$1" '.[$j].result // "absent"' <<<"$NEEDS"; }
+
+if [ -n "${HUNT:-}" ]; then
+  reds+=("gate: hunt: a hunt's verdict is always red")
+fi
+
+changes=$(result changes)
+if [ "$changes" = skipped ] && [ "${DRAFT_SKIP:-false}" = true ]; then
+  echo "gate: a draft runs public-text alone, and changes was skipped as a draft"
+  finish
+fi
+case $changes in
+success) ;;
+cancelled) reds+=("gate: changes was cancelled") ;;
+skipped) reds+=("gate: changes was skipped, and the pull request is not a draft") ;;
+*) reds+=("gate: changes failed") ;;
+esac
+[ "$changes" = success ] || finish
+
+jq -e 'type == "object"' >/dev/null 2>&1 <<<"${RUN:-}" || {
+  reds+=("gate: changes gave no plan")
+  finish
+}
+
+# why names the changes output that orders a job.
+why() {
+  case $1 in
+  unit | os-leg | race) echo "test=true" ;;
+  workflow-lint) echo "full=true" ;;
+  build-matrix) echo "targets=[...]" ;;
+  hunt) echo "run=<test>" ;;
+  *) echo "$1=true" ;;
+  esac
+}
+
+while IFS=$'\t' read -r job want; do
+  got=$(result "$job")
+  if [ "$want" = true ]; then
+    case $got in
+    success) echo "gate: $job: success" ;;
+    skipped) reds+=("gate: $job was skipped, but changes said $(why "$job")") ;;
+    cancelled) reds+=("gate: $job was cancelled") ;;
+    absent) reds+=("gate: $job is not among gate's needs") ;;
+    *) reds+=("gate: $job failed") ;;
+    esac
+  else
+    case $got in
+    skipped | success) echo "gate: $job: $got, not ordered" ;;
+    cancelled) reds+=("gate: $job was cancelled") ;;
+    absent) reds+=("gate: $job is not among gate's needs") ;;
+    *) reds+=("gate: $job failed") ;;
+    esac
+  fi
+done < <(jq -r 'to_entries[] | "\(.key)\t\(.value)"' <<<"$RUN" | tr -d '\r')
+
+if [ "${#reds[@]}" -eq 0 ] && [ "$(jq -r '[.[] | select(. == true)] | length' <<<"$RUN")" = 0 ]; then
+  echo "gate: nothing to build, lint or test, on changes' word"
+fi
+finish

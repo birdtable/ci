@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# One test job's run: go test -json over the job's packages of each module (or the repository's task,
+# when the task setting names one), stopped at the job's own deadline, then the counts. Its page:
+# docs/go-lib.md, "The 10-minute job budget" and "Variables each job hands to the repository's task".
+#
+# In (environment): JOB (the job's name, for the messages), LABEL ("<test-timeout> × <scale> on
+# <runner>"), TIMEOUT (go test -timeout, already scaled), MINUTES (the job's timeout-minutes),
+# JOB_START (the epoch second the job started), CI_PKGS, MODULES (JSON list), RACE (true or false),
+# TAGS, RUN, COUNT, TASK, CI_TEST_JSON (where the events go), POLL (seconds between deadline checks).
+# The CI_* variables of the page are exported for the task.
+# Out: the go test -json events in CI_TEST_JSON, the counts' lines, and exit 1 on any red.
+set -uo pipefail
+here=$(dirname "${BASH_SOURCE[0]}")
+# shellcheck source=go-lib/lib.sh
+. "$here/lib.sh"
+
+: "${JOB:=unit}" "${MINUTES:=15}" "${TIMEOUT:=600s}" "${LABEL:=10m × 1 on ubuntu-latest}"
+: "${CI_TEST_JSON:=${RUNNER_TEMP:-/tmp}/go-lib-test.json}"
+: >"$CI_TEST_JSON"
+# The job's deadline: two minutes short of timeout-minutes from the job's start, so go-lib stops the
+# tests and says why before the runner cancels the job with no reason line.
+deadline=$((${JOB_START:-$(date +%s)} + MINUTES * 60 - 120))
+CI_JOB_DEADLINE=$(rfc3339 "$deadline")
+CI_TEST_TIMEOUT=$TIMEOUT
+export CI_TEST_JSON CI_JOB_DEADLINE CI_TEST_TIMEOUT CI_PKGS="${CI_PKGS:-}"
+echo "go-lib: $JOB: go test -timeout $TIMEOUT ($LABEL), job deadline $CI_JOB_DEADLINE"
+
+run_go() {
+  local m pkgs status=0
+  local args=(test -json "-count=${COUNT:-1}" -shuffle=on -timeout "$TIMEOUT")
+  [ "${RACE:-false}" = true ] && args+=(-race)
+  [ -n "${TAGS:-}" ] && args+=(-tags "$TAGS")
+  [ -n "${RUN:-}" ] && args+=(-run "$RUN")
+  while IFS= read -r m; do
+    pkgs=$(module_pkgs "$m")
+    [ -n "$pkgs" ] || continue
+    echo "go-lib: $JOB: module $m: go ${args[*]} $pkgs"
+    # shellcheck disable=SC2086 # pkgs is a list of ./paths, none with a space
+    (cd "$m" && go "${args[@]}" $pkgs) >>"$CI_TEST_JSON" || status=1
+  done < <(json_lines "${MODULES:-[\".\"]}")
+  return "$status"
+}
+
+run_task() {
+  local cmd
+  cmd=$(tool task '') || {
+    echo "::error title=go-lib::unit: task $TASK: no task runner: put task on PATH (tools.lock) or pin it in tools/task.mod"
+    return 1
+  }
+  echo "go-lib: $JOB: $cmd $TASK (its go test -json events go to CI_TEST_JSON)"
+  # shellcheck disable=SC2086 # cmd is a command and its arguments
+  $cmd "$TASK"
+}
+
+# stop_tree stops a background job and everything it started: its process group on Linux and macOS
+# (set -m gives each background job its own), its process tree on Windows.
+stop_tree() {
+  case ${OSTYPE:-} in
+  msys* | cygwin*)
+    taskkill //F //T //PID "$(cat "/proc/$1/winpid")" >/dev/null 2>&1 || kill "$1" 2>/dev/null
+    ;;
+  *)
+    kill -TERM -- "-$1" 2>/dev/null || kill -TERM "$1" 2>/dev/null
+    (sleep 10 && kill -KILL -- "-$1") >/dev/null 2>&1 &
+    ;;
+  esac
+}
+
+set -m
+if [ -n "${TASK:-}" ]; then run_task & else run_go & fi
+pid=$!
+timed_out=false
+while kill -0 "$pid" 2>/dev/null; do
+  if [ "$(date +%s)" -ge "$deadline" ]; then
+    timed_out=true
+    stop_tree "$pid"
+    break
+  fi
+  sleep "${POLL:-5}"
+done
+wait "$pid" 2>/dev/null
+status=$?
+set +m
+
+if $timed_out; then
+  running=$(jq -R -n -r '[inputs | fromjson? | select(type == "object" and .Package != null and .Test == null)]
+    | group_by(.Package)
+    | map(select(any(.Action == "start") and (any(.Action == "pass" or .Action == "fail" or .Action == "skip") | not)) | .[0].Package)
+    | join(" ")' "$CI_TEST_JSON" 2>/dev/null | tr -d '\r')
+  summary "unit: deadline: $JOB ran out of job time (${MINUTES}m): ${running:-${CI_PKGS:-./...}}"
+  red "unit: deadline: $JOB ran out of job time (${MINUTES}m): ${running:-${CI_PKGS:-./...}}"
+fi
+
+STATUS=$status bash "$here/counts.sh"

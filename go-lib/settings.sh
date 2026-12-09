@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# go-lib's own settings, checked in the changes job before anything else runs, so a wrong value is one
+# red line and not a job that misbehaves later. Its page: docs/go-lib.md, "Settings" and "Failure
+# messages". The selection settings are the changes action's to check.
+#
+# In (environment): SELF_REPOSITORY (github.repository), TARGET_REPOSITORY, TARGET_REF, MODULES, OS_PR,
+# CHECKS_OS, RACE, LINT_SCOPE, GRAGAS, CACHE, DRAFT, API, PROOF_FROM_LABEL, TEST_TIMEOUT,
+# DEADLINE_SCALE, LIVE_TAGS, PREPARE, CLEANUP, RUN, COUNT, HUNT_OS, UNTIL, TODAY (YYYY-MM-DD, the run's date).
+# PREPARE and CLEANUP are checked against the working directory, the caller's checkout.
+# Out: exit 1 with one "go-lib: refused: ..." line on the first wrong value.
+set -euo pipefail
+# shellcheck source=go-lib/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+refuse() { red "go-lib: refused: $*"; }
+
+# target-repository and target-ref are this repository's canary's alone: anywhere else a verdict could
+# be green on another repository's tree.
+if [ -n "${TARGET_REPOSITORY:-}${TARGET_REF:-}" ] && [ "${SELF_REPOSITORY:-}" != birdtable/ci ]; then
+  refuse "target-repository is only for birdtable/ci's own canary"
+fi
+
+one_of() { # $1 setting, $2 value, $3... allowed
+  local name=$1 v=$2 a
+  shift 2
+  for a in "$@"; do [ "$v" = "$a" ] && return 0; done
+  refuse "$name is not one of $*"
+}
+one_of race "${RACE:-linux}" linux all off
+one_of lint-scope "${LINT_SCOPE:-changed}" changed all
+one_of gragas "${GRAGAS:-advisory}" off advisory blocking
+one_of cache "${CACHE:-read}" read off
+one_of draft "${DRAFT:-public-text}" public-text full
+one_of api "${API:-true}" true false
+one_of proof-from-label "${PROOF_FROM_LABEL:-false}" true false
+
+for s in modules:MODULES os-pr:OS_PR checks-os:CHECKS_OS; do
+  var=${s#*:}
+  json_lines "${!var:-[]}" >/dev/null || refuse "${s%%:*} is not a JSON list of strings"
+done
+[ -n "$(json_lines "${CHECKS_OS:-[\"ubuntu-latest\"]}")" ] || refuse "checks-os is empty"
+
+dur_secs "${TEST_TIMEOUT:-10m}" >/dev/null || refuse "test-timeout is not a Go duration of h, m and s, such as 10m"
+[ "$(dur_secs "${TEST_TIMEOUT:-10m}")" -gt 0 ] || refuse "test-timeout is zero"
+scale=${DEADLINE_SCALE:-1}
+if ! [[ $scale =~ ^[0-9]+(\.[0-9]+)?$ ]] || ! awk -v k="$scale" 'BEGIN { exit !(k >= 1) }'; then
+  refuse "deadline-scale is not a number of 1 or more"
+fi
+
+[[ ${LIVE_TAGS:-live} =~ ^[A-Za-z0-9_.]+(,[A-Za-z0-9_.]+)*$ ]] ||
+  refuse "live-tags is not a comma-separated list of build tags"
+
+for s in prepare:PREPARE cleanup:CLEANUP; do
+  var=${s#*:}
+  p=${!var:-}
+  [ -n "$p" ] || continue
+  case $p in /* | ../* | */../* | *\\*) refuse "${s%%:*} script $p is not a path inside the repository" ;; esac
+  [ -f "$p" ] || refuse "${s%%:*} script $p does not exist"
+done
+
+# A hunt: one test, many times, on one system, until a date.
+if [ -n "${RUN:-}" ]; then
+  [[ ${COUNT:-1} =~ ^[1-9][0-9]*$ ]] || refuse "count is not a whole number of 1 or more"
+  [[ ${HUNT_OS:-ubuntu-latest} =~ ^[A-Za-z0-9._-]+$ ]] || refuse "hunt-os is not a runner label"
+  if [ -n "${UNTIL:-}" ]; then
+    [[ $UNTIL =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || refuse "until is not a date, YYYY-MM-DD"
+    today=${TODAY:-$(date -u +%Y-%m-%d)}
+    [[ $today > $UNTIL ]] && refuse "the hunt's until date $UNTIL has passed"
+  fi
+fi
+echo "go-lib: settings checked"
