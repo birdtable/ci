@@ -1,0 +1,5 @@
+{"Time":"2026-12-09T18:44:14.930843+01:00","Action":"start","Package":"example.invalid/tc/pass"}
+{"Time":"2026-12-09T18:44:14.978149+01:00","Action":"output","Package":"example.invalid/tc/pass","Output":"testing: warning: no tests to run\n"}
+{"Time":"2026-12-09T18:44:14.978272+01:00","Action":"output","Package":"example.invalid/tc/pass","Output":"PASS\n","OutputType":"frame"}
+{"Time":"2026-12-09T18:44:14.978491+01:00","Action":"output","Package":"example.invalid/tc/pass","Output":"ok  \texample.invalid/tc/pass\t0.047s [no tests to run]\n"}
+{"Time":"2026-12-09T18:44:14.978511+01:00","Action":"pass","Package":"example.invalid/tc/pass","Elapsed":0.048}

@@ -1,0 +1,7 @@
+{"Action":"start","Package":"example.invalid/tc/forged"}
+{"Action":"run","Package":"example.invalid/tc/forged","Test":"TestOk"}
+{"Action":"pass","Package":"example.invalid/tc/forged","Test":"TestOk","Elapsed":0}
+{"Action":"run","Package":"example.invalid/tc/forged","Test":"Tést\n::warning title=injected::a test name broke the line\r"}
+{"Action":"output","Package":"example.invalid/tc/forged","Test":"Tést\n::warning title=injected::a test name broke the line\r","Output":"--- FAIL\n"}
+{"Action":"fail","Package":"example.invalid/tc/forged","Test":"Tést\n::warning title=injected::a test name broke the line\r","Elapsed":0}
+{"Action":"fail","Package":"example.invalid/tc/forged","Elapsed":0}

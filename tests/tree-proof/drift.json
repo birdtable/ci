@@ -1,0 +1,33 @@
+{
+  "why": "a run that moved to the next page while the pages were read is judged once",
+  "repo": "birdtable/go-proc",
+  "sha": "b2838c84d782d44cc02ecf8721df2f9569518da4",
+  "tag-sha": "b2838c84d782d44cc02ecf8721df2f9569518da4",
+  "workflow-paths": "[\".github/workflows/test.yml\"]",
+  "proof-sources": "batch,push,nightly",
+  "batch-branch": "",
+  "pages": "10",
+  "answers": {
+    "repos/birdtable/go-proc/git/commits/b2838c84d782d44cc02ecf8721df2f9569518da4": {
+      "file": "answers/go-proc-commit-b2838c8.json"
+    },
+    "repos/birdtable/go-proc/actions/workflows/test.yml/runs?status=success&exclude_pull_requests=true&per_page=100&page=1": {
+      "file": "answers/runs-dispatch.json"
+    },
+    "repos/birdtable/go-proc/actions/workflows/test.yml/runs?status=success&exclude_pull_requests=true&per_page=100&page=2": {
+      "file": "answers/runs-dispatch.json"
+    },
+    "repos/birdtable/go-proc/actions/workflows/test.yml/runs?status=success&exclude_pull_requests=true&per_page=100&page=3": {
+      "file": "answers/runs-empty.json"
+    }
+  },
+  "exit": 1,
+  "says": "::error title=tree-proof::no green whole-tree run proves the tree 42186e01b35b458a52281a031897ea675525d872 (b2838c84d782d44cc02ecf8721df2f9569518da4's): 2 green runs read, 1 of them of this tree and refused above",
+  "outputs": {
+    "proved": "false",
+    "proved-tree": "42186e01b35b458a52281a031897ea675525d872",
+    "proof-run": "",
+    "proof-source": "",
+    "proof-jobs": {}
+  }
+}

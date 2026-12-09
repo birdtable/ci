@@ -1,0 +1,6 @@
+{
+  "why": "a package that does not build, beside one that passes",
+  "exit": 1,
+  "says": "did not build (1): example.invalid/tc/build [example.invalid/tc/build.test]",
+  "counts": "tests: 4 passed, 0 failed, 0 skipped, 0 unfinished"
+}

@@ -1,0 +1,6 @@
+{
+  "why": "every test passes and TestMain exits 1 after them",
+  "exit": 1,
+  "says": "package failed with no failed test (1): example.invalid/tc/mainexit",
+  "counts": "tests: 1 passed, 0 failed, 0 skipped, 0 unfinished"
+}

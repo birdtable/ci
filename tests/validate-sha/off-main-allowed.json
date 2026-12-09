@@ -1,0 +1,9 @@
+{
+  "why": "on-main false: a pull request's head passes, and GitHub is not asked",
+  "sha": "109c2307ba2d9cf5a37e0cdaf27a25a38fadfb1a",
+  "on-main": "false",
+  "repo": "birdtable/go-proc",
+  "answer": null,
+  "exit": 0,
+  "says": "validate-sha: 109c2307ba2d9cf5a37e0cdaf27a25a38fadfb1a is a full sha; on-main is false, so it is not checked against main"
+}

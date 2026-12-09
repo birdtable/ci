@@ -100,7 +100,7 @@ caller's checkout.
 
 ## Tests
 
-`tests/verdict/*.json` holds one fixture per rule. `bash tests/run.sh verdict` (`tests/verdict/lib.sh`) runs each through
-`run.sh`, and
-standard-test.yml's `verdict-fixtures` job runs each through the whole action. A fixture that
-should be red is a planted break: the action must end red on it.
+`tests/verdict/*.json` holds one fixture per rule. `bash tests/run.sh verdict`
+(`tests/verdict/lib.sh`) runs each through `run.sh`, and standard-test.yml's `verdict-fixtures`
+job runs each through the whole action. A fixture that should be red is a planted break: the
+action must end red on it.

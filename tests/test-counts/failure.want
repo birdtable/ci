@@ -1,0 +1,6 @@
+{
+  "why": "a failing test",
+  "exit": 1,
+  "says": "failed (1): example.invalid/tc/fail TestWrong",
+  "counts": "tests: 5 passed, 1 failed, 0 skipped, 0 unfinished"
+}

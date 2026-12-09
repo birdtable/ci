@@ -1,0 +1,13 @@
+{
+  "why": "an open pull request's head on main's head: ahead",
+  "sha": "109c2307ba2d9cf5a37e0cdaf27a25a38fadfb1a",
+  "on-main": "true",
+  "repo": "birdtable/go-proc",
+  "answer": {
+    "exit": 0,
+    "stdout": "{\"ahead_by\":6,\"behind_by\":0,\"merge_base_commit\":{\"sha\":\"1c78c04cb6895e9fdc43118e234e2412891a9c5e\"},\"status\":\"ahead\"}\n",
+    "stderr": ""
+  },
+  "exit": 1,
+  "says": "::error title=validate-sha::109c2307ba2d9cf5a37e0cdaf27a25a38fadfb1a is not on main (ahead): this job proves a commit on main alone"
+}

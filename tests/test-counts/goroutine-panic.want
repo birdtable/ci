@@ -1,0 +1,6 @@
+{
+  "why": "a panic in a goroutine the test started: the test gets no fail event",
+  "exit": 1,
+  "says": "started and never ended (1), a panic outside the test or a killed binary: example.invalid/tc/goroutinepanic TestPanicsAside",
+  "counts": "tests: 1 passed, 0 failed, 0 skipped, 1 unfinished"
+}

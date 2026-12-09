@@ -1,0 +1,26 @@
+{"ImportPath":"example.invalid/tc/build [example.invalid/tc/build.test]","Action":"build-output","Output":"# example.invalid/tc/build [example.invalid/tc/build.test]\n"}
+{"ImportPath":"example.invalid/tc/build [example.invalid/tc/build.test]","Action":"build-output","Output":"build/b.go:3:28: cannot use \"not an int\" (untyped string constant) as int value in return statement\n"}
+{"ImportPath":"example.invalid/tc/build [example.invalid/tc/build.test]","Action":"build-fail"}
+{"Time":"2026-12-09T18:44:14.092338+01:00","Action":"start","Package":"example.invalid/tc/pass"}
+{"Time":"2026-12-09T18:44:14.092458+01:00","Action":"start","Package":"example.invalid/tc/build"}
+{"Time":"2026-12-09T18:44:14.092479+01:00","Action":"output","Package":"example.invalid/tc/build","Output":"FAIL\texample.invalid/tc/build [build failed]\n","OutputType":"frame"}
+{"Time":"2026-12-09T18:44:14.092499+01:00","Action":"fail","Package":"example.invalid/tc/build","Elapsed":0,"FailedBuild":"example.invalid/tc/build [example.invalid/tc/build.test]"}
+{"Time":"2026-12-09T18:44:14.133621+01:00","Action":"run","Package":"example.invalid/tc/pass","Test":"TestTwo"}
+{"Time":"2026-12-09T18:44:14.1337+01:00","Action":"output","Package":"example.invalid/tc/pass","Test":"TestTwo","Output":"=== RUN   TestTwo\n","OutputType":"frame"}
+{"Time":"2026-12-09T18:44:14.133732+01:00","Action":"output","Package":"example.invalid/tc/pass","Test":"TestTwo","Output":"--- PASS: TestTwo (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-09T18:44:14.133742+01:00","Action":"pass","Package":"example.invalid/tc/pass","Test":"TestTwo","Elapsed":0}
+{"Time":"2026-12-09T18:44:14.133751+01:00","Action":"run","Package":"example.invalid/tc/pass","Test":"TestTable"}
+{"Time":"2026-12-09T18:44:14.133755+01:00","Action":"output","Package":"example.invalid/tc/pass","Test":"TestTable","Output":"=== RUN   TestTable\n","OutputType":"frame"}
+{"Time":"2026-12-09T18:44:14.133761+01:00","Action":"run","Package":"example.invalid/tc/pass","Test":"TestTable/a"}
+{"Time":"2026-12-09T18:44:14.133767+01:00","Action":"output","Package":"example.invalid/tc/pass","Test":"TestTable/a","Output":"=== RUN   TestTable/a\n","OutputType":"frame"}
+{"Time":"2026-12-09T18:44:14.133772+01:00","Action":"output","Package":"example.invalid/tc/pass","Test":"TestTable/a","Output":"--- PASS: TestTable/a (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-09T18:44:14.133777+01:00","Action":"pass","Package":"example.invalid/tc/pass","Test":"TestTable/a","Elapsed":0}
+{"Time":"2026-12-09T18:44:14.133781+01:00","Action":"run","Package":"example.invalid/tc/pass","Test":"TestTable/b"}
+{"Time":"2026-12-09T18:44:14.133785+01:00","Action":"output","Package":"example.invalid/tc/pass","Test":"TestTable/b","Output":"=== RUN   TestTable/b\n","OutputType":"frame"}
+{"Time":"2026-12-09T18:44:14.133788+01:00","Action":"output","Package":"example.invalid/tc/pass","Test":"TestTable/b","Output":"--- PASS: TestTable/b (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-09T18:44:14.133791+01:00","Action":"pass","Package":"example.invalid/tc/pass","Test":"TestTable/b","Elapsed":0}
+{"Time":"2026-12-09T18:44:14.133796+01:00","Action":"output","Package":"example.invalid/tc/pass","Test":"TestTable","Output":"--- PASS: TestTable (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-09T18:44:14.133799+01:00","Action":"pass","Package":"example.invalid/tc/pass","Test":"TestTable","Elapsed":0}
+{"Time":"2026-12-09T18:44:14.133804+01:00","Action":"output","Package":"example.invalid/tc/pass","Output":"PASS\n","OutputType":"frame"}
+{"Time":"2026-12-09T18:44:14.134171+01:00","Action":"output","Package":"example.invalid/tc/pass","Output":"ok  \texample.invalid/tc/pass\t0.042s\n"}
+{"Time":"2026-12-09T18:44:14.134213+01:00","Action":"pass","Package":"example.invalid/tc/pass","Elapsed":0.042}

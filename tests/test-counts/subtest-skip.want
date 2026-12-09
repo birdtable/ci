@@ -1,0 +1,6 @@
+{
+  "why": "a skipped subtest under a parent that passes",
+  "exit": 1,
+  "says": "skipped (1), and a skip proves nothing on this runner: example.invalid/tc/subskip TestRows/windows",
+  "counts": "tests: 2 passed, 0 failed, 1 skipped, 0 unfinished"
+}

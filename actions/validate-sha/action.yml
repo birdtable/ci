@@ -1,0 +1,45 @@
+# validate-sha: check out a full commit sha of this repository, refusing anything else, and by
+# default any commit not on main. Inputs, the job's permission and failure messages: docs/validate-sha.md
+name: validate-sha
+description: >-
+  Refuses a sha input that is not 40 lower-case hex digits and, unless on-main is false, a commit
+  that is not on main, before anything is fetched; then checks it out and proves HEAD is that sha.
+
+inputs:
+  sha:
+    description: The full 40-hex commit sha to check out, as git prints it.
+    required: true
+  on-main:
+    description: true refuses a commit that is not main's head or behind it; false checks the form alone.
+    required: false
+    default: 'true'
+  fetch-depth:
+    description: Passed to actions/checkout. 1 is the sha alone; 0 is every commit and tag.
+    required: false
+    default: '1'
+
+runs:
+  using: composite
+  steps:
+    - name: the sha is a full commit sha, on main
+      shell: bash
+      env:
+        SHA: ${{ inputs.sha }}
+        ON_MAIN: ${{ inputs.on-main }}
+        REPO: ${{ github.repository }}
+        GH_TOKEN: ${{ github.token }}
+      # The checkout replaces the workspace, and with it this action when it is called by a local
+      # path, as this repository's own tests call it: the step after runs a copy of run.sh.
+      run: |
+        bash "$GITHUB_ACTION_PATH/run.sh" before
+        cp "$GITHUB_ACTION_PATH/run.sh" "$RUNNER_TEMP/validate-sha-run.sh"
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        ref: ${{ inputs.sha }}
+        fetch-depth: ${{ inputs.fetch-depth }}
+        persist-credentials: false
+    - name: the checkout is at the sha
+      shell: bash
+      env:
+        SHA: ${{ inputs.sha }}
+      run: bash "$RUNNER_TEMP/validate-sha-run.sh" after

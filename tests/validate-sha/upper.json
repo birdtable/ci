@@ -1,0 +1,9 @@
+{
+  "why": "upper-case hex",
+  "sha": "1C78C04CB6895E9FDC43118E234E2412891A9C5E",
+  "on-main": "true",
+  "repo": "birdtable/go-proc",
+  "answer": null,
+  "exit": 1,
+  "says": "::error title=validate-sha::sha has upper-case hex digits: pass it as git prints it, in lower case"
+}

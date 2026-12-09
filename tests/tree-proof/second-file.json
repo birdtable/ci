@@ -1,0 +1,43 @@
+{
+  "why": "two workflow files: test.yml has no run of the tree, the nightly's own file has one that proves it",
+  "repo": "birdtable/go-proc",
+  "sha": "b2838c84d782d44cc02ecf8721df2f9569518da4",
+  "tag-sha": "b2838c84d782d44cc02ecf8721df2f9569518da4",
+  "workflow-paths": "[\".github/workflows/test.yml\",\".github/workflows/nightly.yml\"]",
+  "proof-sources": "batch,push,nightly",
+  "batch-branch": "",
+  "pages": "10",
+  "answers": {
+    "repos/birdtable/go-proc/git/commits/b2838c84d782d44cc02ecf8721df2f9569518da4": {
+      "file": "answers/go-proc-commit-b2838c8.json"
+    },
+    "repos/birdtable/go-proc/actions/workflows/test.yml/runs?status=success&exclude_pull_requests=true&per_page=100&page=1": {
+      "file": "answers/runs-empty.json"
+    },
+    "repos/birdtable/go-proc/actions/workflows/nightly.yml/runs?status=success&exclude_pull_requests=true&per_page=100&page=1": {
+      "file": "answers/runs-nightly-file.json"
+    },
+    "repos/birdtable/go-proc/actions/runs/46249108982/artifacts?name=proved-tree-42186e01b35b458a52281a031897ea675525d872&per_page=100": {
+      "file": "answers/artifacts-proved-46249108982.json"
+    },
+    "repos/birdtable/go-proc/actions/runs/46249108982/jobs?filter=latest&per_page=100": {
+      "file": "answers/go-proc-jobs-46249108982.json"
+    }
+  },
+  "exit": 0,
+  "says": "tree-proof: run 46249108982 b2838c84d782 (schedule on main) proves the tree: green, from nightly, holding proved-tree-42186e01b35b458a52281a031897ea675525d872",
+  "outputs": {
+    "proved": "true",
+    "proved-tree": "42186e01b35b458a52281a031897ea675525d872",
+    "proof-run": "https://github.com/birdtable/go-proc/actions/runs/46249108982",
+    "proof-source": "nightly",
+    "proof-jobs": {
+      "govulncheck (windows-latest)": "success",
+      "test (ubuntu-latest)": "success",
+      "test (macos-latest)": "success",
+      "govulncheck (macos-latest)": "success",
+      "test (windows-latest)": "success",
+      "govulncheck (ubuntu-latest)": "success"
+    }
+  }
+}

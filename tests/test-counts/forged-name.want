@@ -1,0 +1,6 @@
+{
+  "why": "a forged stream (go escapes these itself) whose test name carries a line break, a workflow command, a carriage return and a non-ASCII letter: each is shown as ?",
+  "exit": 1,
+  "says": "failed (1): example.invalid/tc/forged T?st?::warning title=injected::a test name broke the line?",
+  "counts": "tests: 1 passed, 1 failed, 0 skipped, 0 unfinished"
+}

@@ -1,0 +1,6 @@
+{
+  "why": "-run matching no test: the package passes and no test runs",
+  "exit": 1,
+  "says": "no test passed: is this go test -json's output, and did any test run?",
+  "counts": "tests: 0 passed, 0 failed, 0 skipped, 0 unfinished"
+}
