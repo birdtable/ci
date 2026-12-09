@@ -1,7 +1,7 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2154
 # (A case is sourced by tests/cases.sh; its break strings are text of break_file, taken literally.)
 # A hunt runs its one test on its one system and nothing else, and its verdict is always red.
-needs='{"changes":{"result":"success"},"hunt":{"result":"success"},"unit":{"result":"skipped"},"os-leg":{"result":"skipped"},"race":{"result":"skipped"},"static":{"result":"skipped"},"build-matrix":{"result":"skipped"},"workflow-lint":{"result":"skipped"},"deps":{"result":"skipped"},"docs":{"result":"skipped"},"api":{"result":"skipped"},"live":{"result":"skipped"}}'
+needs='{"changes":{"result":"success"},"hunt":{"result":"success"},"unit":{"result":"skipped"},"os-leg":{"result":"skipped"},"race":{"result":"skipped"},"static":{"result":"skipped"},"build-matrix":{"result":"skipped"},"workflow-lint":{"result":"skipped"},"deps":{"result":"skipped"},"docs":{"result":"skipped"},"api":{"result":"skipped"},"live":{"result":"skipped"},"leaks":{"result":"skipped"}}'
 check() {
   run go-lib/plan.sh TEST=true FULL=true 'DOMAINS=["all"]' 'RACE_PARTS=["all"]' 'OS=["ubuntu-latest"]' RUN=TestFlaky HUNT_OS=macos-latest
   want_exit 0

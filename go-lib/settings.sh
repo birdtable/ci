@@ -4,8 +4,8 @@
 # messages". The selection settings are the changes action's to check.
 #
 # In (environment): SELF_REPOSITORY (github.repository), TARGET_REPOSITORY, TARGET_REF, MODULES,
-# LINT_MODULES, LINT_NEW_FROM_REV, NO_TEST_PACKAGES, OS_PR, CHECKS_OS, RACE, LINT_SCOPE, GRAGAS, CACHE, DRAFT, API,
-# PROOF_FROM_LABEL, TEST_TIMEOUT, DEADLINE_SCALE, LIVE_TAGS, PREPARE, CLEANUP, RUN, COUNT, HUNT_OS, UNTIL, TODAY (YYYY-MM-DD, the run's date).
+# LINT_MODULES, LINT_NEW_FROM_REV, LINT_GOOS, NO_TEST_PACKAGES, OS_PR, CHECKS_OS, RACE, LINT_SCOPE, GRAGAS,
+# CACHE, DRAFT, API, PROOF_FROM_LABEL, TEST_TIMEOUT, DEADLINE_SCALE, LIVE_TAGS, PREPARE, CLEANUP, RUN, COUNT, HUNT_OS, UNTIL, TODAY (YYYY-MM-DD, the run's date).
 # PREPARE and CLEANUP are checked against the working directory, the caller's checkout.
 # Out: exit 1 with one "go-lib: refused: ..." line on the first wrong value.
 set -euo pipefail
@@ -45,6 +45,19 @@ if [ -n "${LINT_MODULES:-}" ]; then
   while IFS= read -r m; do
     grep -qxF -- "$m" < <(json_lines "${MODULES:-[\".\"]}") || refuse "lint-modules names $m, which modules does not list"
   done < <(json_lines "$LINT_MODULES")
+fi
+# lint-goos: a GOOS go knows, each once. The list is go tool dist list's systems at Go 1.27.
+if [ -n "${LINT_GOOS:-}" ]; then
+  goos=$(json_lines "$LINT_GOOS") || refuse "lint-goos is not a JSON list of strings"
+  [ -n "$goos" ] || refuse "lint-goos is empty: leave it unset to lint the runner's own system"
+  known=" aix android darwin dragonfly freebsd illumos ios js linux netbsd openbsd plan9 solaris wasip1 windows "
+  while IFS= read -r g; do
+    case $known in
+    *" $g "*) ;;
+    *) refuse "lint-goos names '$g', which is not a GOOS go knows" ;;
+    esac
+  done <<<"$goos"
+  [ "$(sort <<<"$goos" | uniq -d)" = "" ] || refuse "lint-goos names a GOOS twice"
 fi
 
 # no-test-packages: each entry is the import path of a package in one of the modules, found by the
