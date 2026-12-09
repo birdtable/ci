@@ -221,12 +221,20 @@ does not fail the run.
 
 What stops a job is its `timeout-minutes`: the test timeout, scaled, plus a margin for set-up,
 `ceil(test-timeout × deadline-scale) + 5` minutes. With the defaults that is 15 on Linux and Windows, and
-`10m × 2 + 5` = 25 on macOS with `deadline-scale: 2`. So `go test` reaches its own deadline first and
-reports `unit: deadline: …` with the scale it used, rather than the job being cancelled with no reason.
+`10m × 2 + 5` = 25 on macOS with `deadline-scale: 2`. So one slow test binary reaches its own deadline
+first and reports `unit: deadline: …` with the scale it used. `go test -timeout` is per binary, though,
+and a domain with more packages than run at once runs its binaries in turns, so a job can run out of
+time with no binary past its own deadline. So go-lib.yml also gives `go test` the job's remaining time:
+the unit, os-leg and race steps hand the task a deadline two minutes short of `timeout-minutes`
+(`CI_JOB_DEADLINE`, an absolute time), and when it passes, go-lib.yml stops `go test` and the step fails
+with `unit: deadline: <job> ran out of job time`, naming the packages still running. A job is never
+cancelled by its timeout with no reason line.
 Jobs that run no tests (`changes`, `static`, the required job) keep a fixed `timeout-minutes` of their
 own. Built with go-lib.yml. Fixture `tests/deadline/timeout-minutes`: the rendered jobs of a call with
 `test-timeout: 12m` and `deadline-scale: 2` carry 17 on Linux and 29 on macOS. Planted break: the scale
-left out of `timeout-minutes`, macOS reads 17 and the fixture goes red.
+left out of `timeout-minutes`, macOS reads 17 and the fixture goes red. Fixture
+`tests/deadline/job-time`: a task that runs past the job deadline with no test past its own fails with
+the job-time line. Planted break: the job deadline removed, the step runs on and the fixture goes red.
 
 - **Unit and race** meet it through domains. A domain whose job runs long is split into two lines of the
   domains file, and the two halves run side by side. The `unit` and `race` jobs print their own time in
@@ -251,6 +259,7 @@ repository's.
 | `CI_BASE` | 40 hex | The commit the change was read against. |
 | `CI_TARGET` | `GOOS/GOARCH`, or empty | The target of a build-matrix job. |
 | `CI_TEST_TIMEOUT` | Go duration | `test-timeout`, scaled by `deadline-scale` on macOS. |
+| `CI_JOB_DEADLINE` | RFC 3339 time | When the job's time runs out: two minutes short of `timeout-minutes` from the job's start. go-lib.yml stops `go test` at it; a task that runs other long steps may read it too. |
 
 ## Failure messages, and what to do about each
 
@@ -265,6 +274,7 @@ Every message starts with the job's name, so a search of the log finds it.
 | `unit: <package>: no test passed` | A reached package ran no passing test (only skips, or no tests). | Add a test, or, if the package truly has none, a test that asserts that. |
 | `unit: <package>: <TestName> was skipped` | A test called `t.Skip`. | A skip on a pull request is red. Make the test run on this system, or move the skip to a build constraint. |
 | `unit: deadline: <job> passed <duration> (<test-timeout> × <scale> on <runner>)` | `go test` hit its timeout. | Find the slow test in the log above. If the system is simply slower, raise `deadline-scale`; otherwise fix the test. |
+| `unit: deadline: <job> ran out of job time (<minutes>m): <packages still running>` | The job reached its own deadline, two minutes short of `timeout-minutes`, while its packages ran in turns. | Split the domain: its packages together take longer than one job. |
 | `static: gofmt: <file>` | A file is not formatted. | `gofmt -w <file>`. |
 | `api: <symbol>: <change>` | An exported symbol changed incompatibly since the last tag. | Restore it, or plan the next tag as a major version. |
 | `gate: <job> was skipped, but changes said <output>=true` | A job did not run that selection ordered. | A condition in a workflow is wrong; report it here with the run's link. |
