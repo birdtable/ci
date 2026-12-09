@@ -20,14 +20,15 @@
 #   zizmor            every workflow, action and the dependabot file, its online audits included.
 #   changes           the changes action's fixtures (tests/run.sh changes): every case green, and
 #                     each case's planted break red.
-#   script-tests      tests/run.sh's verdict, test-counts, validate-sha and tree-proof suites:
+#   script-tests      tests/run.sh's verdict, test-counts, validate-sha, tree-proof and actions suites:
 #                     verdict's rules over each fixture of tests/verdict, test-counts' over each
 #                     stream of tests/test-counts, validate-sha's over each case of
 #                     tests/validate-sha, tree-proof's over each case of tests/tree-proof (GitHub's
 #                     recorded answers, the proving run on page 3 among them), and that each
-#                     fixture matrix and verdict's needs name everything they should.
-#   go-lib-scripts    go-lib's scripts (tests/run.sh go-lib, deadline, proof and os): every case
-#                     green, and each case's planted break red.
+#                     fixture matrix and verdict's needs name everything they should; actions'
+#                     over nightly-report's loaded-ref check and report (tests/actions).
+#   go-lib-scripts    go-lib's scripts (tests/run.sh go-lib, deadline, proof, os, nightly and
+#                     release-proof): every case green, and each case's planted break red.
 #   content           content.yml's scripts (tests/run.sh content), green and red, with lychee,
 #                     gitleaks and hatch fetched at their pins by content/tools.sh. The page:
 #                     docs/content.md.
@@ -437,8 +438,9 @@ jobs:
           bash tests/run.sh changes
 
   # The suites of tests/run.sh that need bash, jq and git alone, each tests/<suite>/lib.sh: verdict's
-  # (with the two drift checks of this file), test-counts', validate-sha's and tree-proof's. Every
-  # suite runs, and the step is red when any one is.
+  # (with the two drift checks of this file), test-counts', validate-sha's, tree-proof's and actions'
+  # (nightly-report's loaded-ref check and report). Every suite runs, and the step is red when any
+  # one is.
   script-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -450,14 +452,15 @@ jobs:
         shell: bash
         run: |
           red=0
-          for suite in verdict test-counts validate-sha tree-proof; do
+          for suite in verdict test-counts validate-sha tree-proof actions; do
             bash tests/run.sh "$suite" || red=1
           done
           [ "$red" = 0 ]
 
   # go-lib's scripts (go-lib/), each suite's cases green and each case's planted break red:
   # tests/go-lib (counts, settings, plan, gate, the cache, the budget and the workflow's own rules),
-  # tests/deadline, tests/proof and tests/os. A case that runs go test runs a stub of go, so no Go
+  # tests/deadline, tests/proof, tests/os, tests/nightly (go-nightly.yml's scripts and rules) and
+  # tests/release-proof (go-release-proof.yml's). A case that runs go test runs a stub of go, so no Go
   # is fetched here.
   go-lib-scripts:
     runs-on: ubuntu-latest
@@ -466,10 +469,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: tests/run.sh go-lib, deadline, proof and os
+      - name: tests/run.sh go-lib, deadline, proof, os, nightly and release-proof
         shell: bash
         run: |
-          for suite in go-lib deadline proof os; do
+          for suite in go-lib deadline proof os nightly release-proof; do
             bash tests/run.sh "$suite"
           done
 
