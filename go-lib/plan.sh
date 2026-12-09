@@ -5,12 +5,13 @@
 #
 # In (environment): the changes outputs SKIP, FULL, TEST, STATIC, DOCS, DEPS, API_ON, DOMAINS,
 # RACE_PARTS, OS, TARGETS, LIVE; the settings RACE, API (the setting), CHECKS_OS, TEST_TIMEOUT,
-# DEADLINE_SCALE, RUN, HUNT_OS.
+# DEADLINE_SCALE, RUN, HUNT_OS, LEG_SCRIPT (settings.sh checked it: an object of runner -> script).
 # Out ($GITHUB_OUTPUT): run (JSON object of job -> true/false, the jobs gate reads), and the matrices
 # unit, legs, report (Intel macOS legs, report-only), race, static, targets, hunt and live (JSON lists of
 # objects). A test job's entry carries runner, domain, minutes (its timeout-minutes), timeout (go
-# test -timeout, scaled on macOS) and label ("<test-timeout> × <scale> on <runner>", the deadline
-# line's).
+# test -timeout, scaled on macOS), label ("<test-timeout> × <scale> on <runner>", the deadline
+# line's) and race; an os leg's entry carries script too, the first of its runner's legs only, when
+# leg-script names that runner.
 set -euo pipefail
 # shellcheck source=go-lib/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -22,10 +23,14 @@ scale=${DEADLINE_SCALE:-1}
 # raced says whether $1, a runner, can run -race: Go has no race detector for windows/arm64.
 raced() { case $1 in windows-*arm*) return 1 ;; *) return 0 ;; esac; }
 
+# leg_scripts: leg-script's object, runner -> the caller's script its first os leg runs.
+leg_scripts=${LEG_SCRIPT:-}
+[ -n "$leg_scripts" ] || leg_scripts='{}'
+
 # entry prints one test job's matrix entry: $1 runner, $2 domain, $3 whether a unit job or os leg runs
-# under -race (default false).
+# under -race (default false), $4 the script an os leg runs after its suite (default none: no key).
 entry() {
-  local runner=$1 secs=$base_secs k=1 under=${3:-false}
+  local runner=$1 secs=$base_secs k=1 under=${3:-false} script=${4:-}
   raced "$runner" || under=false
   if is_macos "$runner"; then
     k=$scale
@@ -33,7 +38,9 @@ entry() {
   fi
   jq -n -c --arg runner "$runner" --arg domain "$2" --argjson minutes "$(job_minutes "$base_secs" "$scale" "$runner")" \
     --arg timeout "${secs}s" --arg label "${TEST_TIMEOUT:-10m} × $k on $runner" --argjson race "$under" \
-    '{runner: $runner, domain: $domain, minutes: $minutes, timeout: $timeout, label: $label, race: $race}'
+    --arg script "$script" \
+    '{runner: $runner, domain: $domain, minutes: $minutes, timeout: $timeout, label: $label, race: $race}
+     + (if $script == "" then {} else {script: $script} end)'
 }
 
 list() { # newline-separated JSON objects -> a JSON list
@@ -69,7 +76,12 @@ if $test_on; then
       echo "go-lib: os: $r is report-only"
       continue
     fi
-    for d in $domains; do legs="$legs$(entry "$r" "$d" "$leg_race")$nl"; done
+    # leg-script's script for this runner goes on its first leg alone, so it runs once per run.
+    script=$(jq -r --arg r "$r" '.[$r] // ""' <<<"$leg_scripts")
+    for d in $domains; do
+      legs="$legs$(entry "$r" "$d" "$leg_race" "$script")$nl"
+      script=''
+    done
   done
   race_os=$linux
   [ "${RACE:-linux}" = all ] && race_os=$(printf '%s\n%s' "$linux" "$os" | awk 'NF && !seen[$0]++')

@@ -103,6 +103,9 @@ on:
       cleanup:
         type: string
         default: ''
+      leg-script:
+        type: string
+        default: ''
       gragas:
         type: string
         default: advisory
@@ -292,6 +295,7 @@ jobs:
           LIVE_TAGS: ${{ inputs.live-tags }}
           PREPARE: ${{ inputs.prepare }}
           CLEANUP: ${{ inputs.cleanup }}
+          LEG_SCRIPT: ${{ inputs.leg-script }}
           RUN: ${{ inputs.run }}
           COUNT: ${{ inputs.count }}
           HUNT_OS: ${{ inputs.hunt-os }}
@@ -351,6 +355,7 @@ jobs:
           DEADLINE_SCALE: ${{ inputs.deadline-scale }}
           RUN: ${{ inputs.run }}
           HUNT_OS: ${{ inputs.hunt-os }}
+          LEG_SCRIPT: ${{ inputs.leg-script }}
         run: bash .birdtable-ci/go-lib/plan.sh
       - name: budget
         if: always()
@@ -537,6 +542,13 @@ jobs:
           exit-status: ${{ steps.test.outputs.status }}
           every-package: ${{ inputs.run == '' }}
           no-test-packages: ${{ inputs.no-test-packages }}
+      # leg-script's script for this runner, in its first leg only (plan.sh puts it on that entry),
+      # after the suite and its counts are green: a caller's step on that system, in this job.
+      - name: leg script
+        if: matrix.script != ''
+        env:
+          LEG_SCRIPT: ${{ matrix.script }}
+        run: bash "$LEG_SCRIPT"
       - name: cleanup
         if: always() && inputs.cleanup != ''
         env:

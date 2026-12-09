@@ -5,8 +5,9 @@
 #
 # In (environment): SELF_REPOSITORY (github.repository), TARGET_REPOSITORY, TARGET_REF, MODULES,
 # LINT_MODULES, LINT_NEW_FROM_REV, NO_TEST_PACKAGES, OS_PR, CHECKS_OS, RACE, LINT_SCOPE, GRAGAS, CACHE, DRAFT, API,
-# PROOF_FROM_LABEL, TEST_TIMEOUT, DEADLINE_SCALE, LIVE_TAGS, PREPARE, CLEANUP, RUN, COUNT, HUNT_OS, UNTIL, TODAY (YYYY-MM-DD, the run's date).
-# PREPARE and CLEANUP are checked against the working directory, the caller's checkout.
+# PROOF_FROM_LABEL, TEST_TIMEOUT, DEADLINE_SCALE, LIVE_TAGS, PREPARE, CLEANUP, LEG_SCRIPT, RUN, COUNT, HUNT_OS, UNTIL,
+# TODAY (YYYY-MM-DD, the run's date).
+# PREPARE, CLEANUP and LEG_SCRIPT's scripts are checked against the working directory, the caller's checkout.
 # Out: exit 1 with one "go-lib: refused: ..." line on the first wrong value.
 set -euo pipefail
 # shellcheck source=go-lib/lib.sh
@@ -88,6 +89,23 @@ for s in prepare:PREPARE cleanup:CLEANUP; do
   case $p in /* | ../* | */../* | *\\*) refuse "${s%%:*} script $p is not a path inside the repository" ;; esac
   [ -f "$p" ] || refuse "${s%%:*} script $p does not exist"
 done
+
+# leg-script: runner -> a script in the repository, run in that runner's first os leg. Only a runner
+# with a gating leg: not the Linux runner (the unit job is not a leg) nor an Intel macOS one (report-only).
+if [ -n "${LEG_SCRIPT:-}" ]; then
+  pairs=$(jq -r 'if type == "object" and all(.[]; type == "string") then to_entries[] | "\(.key)\t\(.value)" else error end' \
+    <<<"$LEG_SCRIPT" 2>/dev/null) || refuse "leg-script is not a JSON object of runner to script"
+  while IFS=$'\t' read -r r script; do
+    [ -n "$r" ] || continue
+    script=${script%$'\r'}
+    [[ $r =~ ^[A-Za-z0-9._-]+$ ]] || refuse "leg-script names $r, which is not a runner label"
+    if [ "$r" = ubuntu-latest ] || is_intel_macos "$r"; then
+      refuse "leg-script names $r, which has no os leg that gate reads"
+    fi
+    case $script in '' | /* | ../* | */../* | *\\*) refuse "leg-script script $script is not a path inside the repository" ;; esac
+    [ -f "$script" ] || refuse "leg-script script $script does not exist"
+  done <<<"$pairs"
+fi
 
 # A hunt: one test, many times, on one system, until a date.
 if [ -n "${RUN:-}" ]; then
