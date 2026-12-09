@@ -18,6 +18,8 @@
 #   actionlint        every workflow, with shellcheck over each run: block.
 #   shellcheck        every *.sh file, and each run: block of every composite action.
 #   zizmor            every workflow, action and the dependabot file, its online audits included.
+#   changes           the changes action's fixtures (tests/run.sh changes): every case green, and
+#                     each case's planted break red.
 #   verdict           green only when every job above is green: the one check a ruleset requires.
 #
 # Each tool is a release binary, refused unless its sha256 is the one pinned here. To move one, take
@@ -362,11 +364,40 @@ jobs:
         run: |
           "$RUNNER_TEMP/lint/zizmor" --format github --strict-collection --collect=all .
 
+  # The changes action's fixtures (tests/changes): each case must be green against the action and red
+  # with its planted break in place. The action builds its graph helper with the Go on PATH.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: fetch go
+        env:
+          GO_VERSION: 1.27.5
+          GO_SHA256: 174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o go.tar.gz "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz"
+          echo "${GO_SHA256}  go.tar.gz" | sha256sum -c -
+          tar -xzf go.tar.gz
+          echo "$RUNNER_TEMP/go/bin" >> "$GITHUB_PATH"
+      - name: the fixtures
+        env:
+          GOTOOLCHAIN: local
+        run: |
+          go version
+          bash tests/run.sh changes
+
   # The one check a ruleset requires. Green only when every job above is green: a failed, cancelled
   # or skipped job is red here, by name.
   verdict:
     if: ${{ always() }}
-    needs: [public-text-test, go-proc, wrong-sha, other-sha, actionlint, shellcheck, zizmor]
+    needs: [public-text-test, go-proc, wrong-sha, other-sha, actionlint, shellcheck, zizmor, changes]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     defaults:
