@@ -3,9 +3,11 @@
 #
 # In (environment): NEEDS, the needs object (toJSON(needs)); MAY_SKIP, a JSON list of the job ids
 # the caller lets be skipped; SKIP, the JSON list of job ids the changes job ordered skipped, or
-# empty when no changes job ran; HUNT, non-empty on a hunt dispatch.
-# Out: allowed-skips=<JSON list> to $GITHUB_OUTPUT (stdout when unset), one line per skipped job
-# with why, and exit 1 with a ::error line when a rule here makes the run red.
+# empty when no changes job ran; HUNT, non-empty on a hunt dispatch; CALL_SKIPPED, true when the
+# caller's if: skipped its whole call; PROOF, true when this required job uploads the proof.
+# Out: to $GITHUB_OUTPUT (stdout when unset) allowed-skips=<JSON list>, whole-call-skipped=true or
+# false, and proof-tree=<tree> or proof-tree=; one line per skipped job with why; and exit 1 with a
+# ::error line when a rule here makes the run red.
 set -euo pipefail
 
 red() {
@@ -34,6 +36,27 @@ jq -e "$id_list" >/dev/null 2>&1 <<<"$may_skip" ||
 unknown=$(jq -r --argjson needs "$NEEDS" '[.[] | select($needs[.] == null)] | join(", ")' <<<"$may_skip")
 [ -z "$unknown" ] || red "may-skip names a job that is not in needs: $unknown"
 
+for flag in call-skipped:CALL_SKIPPED proof:PROOF; do
+  var=${flag#*:}
+  case ${!var:-false} in true | false) ;; *) red "${flag%%:*} is not true or false" ;; esac
+done
+
+# A caller that skips its whole call (an if: on its ci job) passes the same condition, negated, as
+# call-skipped. Only when it is true, and at least one need exists, and every need was skipped, is the
+# skip ordered: then alls-green, which is red on a skip it was not told of, is not run. When any need
+# ran, the ordinary rules below apply, so call-skipped never turns a red or a cancelled job green.
+if [ "${CALL_SKIPPED:-false}" = true ] &&
+  [ "$(jq 'length' <<<"$NEEDS")" -gt 0 ] &&
+  jq -e 'all(.[]; .result == "skipped")' >/dev/null <<<"$NEEDS"; then
+  echo "verdict: the caller skipped the whole call"
+  {
+    echo "allowed-skips=$(jq -c 'keys' <<<"$NEEDS")"
+    echo "whole-call-skipped=true"
+    echo "proof-tree="
+  } >>"${GITHUB_OUTPUT:-/dev/stdout}"
+  exit 0
+fi
+
 if [ -n "${SKIP:-}" ]; then
   jq -e "$id_list" >/dev/null 2>&1 <<<"$SKIP" ||
     red "skip is not a JSON list of job ids: pass the changes job's skip output as it is"
@@ -53,4 +76,29 @@ jq -r --argjson allowed "$allowed" --argjson may "$may_skip" --arg changes "${SK
     "\($j): skipped, and should have run: not in may-skip"
   end' <<<"$NEEDS"
 
-echo "allowed-skips=$allowed" >>"${GITHUB_OUTPUT:-/dev/stdout}"
+# The proof (SPEC §8): with proof: true, the tree a need's proof-tree output names is uploaded as
+# proved-tree-<tree> only when every need succeeded, so a red job of the caller's own beside the call
+# means no artifact. The upload step runs after alls-green, so a red verdict uploads nothing either.
+proof_tree=''
+if [ "${PROOF:-false}" = true ]; then
+  trees=$(jq -r '[.[] | .outputs["proof-tree"] // empty | select(. != "")] | unique | .[]' <<<"$NEEDS")
+  if [ -z "$trees" ]; then
+    echo "proof: no need set proof-tree, so nothing is uploaded"
+  elif [ "$(printf '%s\n' "$trees" | wc -l | tr -d ' ')" != 1 ] || ! [[ $trees =~ ^[0-9a-f]{40}$ ]]; then
+    red "proof: the needs' proof-tree outputs are not one 40-hex tree id"
+  else
+    bad=$(jq -r '[to_entries[] | select(.value.result != "success") | .key] | join(", ")' <<<"$NEEDS")
+    if [ -n "$bad" ]; then
+      echo "proof: nothing is uploaded: not every need succeeded ($bad)"
+    else
+      proof_tree=$trees
+      echo "proof: proved-tree-$trees, every need green"
+    fi
+  fi
+fi
+
+{
+  echo "allowed-skips=$allowed"
+  echo "whole-call-skipped=false"
+  echo "proof-tree=$proof_tree"
+} >>"${GITHUB_OUTPUT:-/dev/stdout}"

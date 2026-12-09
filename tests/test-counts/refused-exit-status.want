@@ -1,0 +1,10 @@
+{
+  "why": "exit-status is not a number: refused before the stream is read",
+  "exit-status": "two",
+  "no-test-packages": [
+    "example.invalid/tc/notests"
+  ],
+  "exit": 1,
+  "says": "exit-status is not a number: pass the exit status of the step that ran go test",
+  "counts": ""
+}

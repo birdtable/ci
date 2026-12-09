@@ -1,0 +1,10 @@
+# zizmor's settings for a caller that has none of its own (zizmor.yml or .github/zizmor.yml):
+# go-lib's workflow-lint job passes this file. birdtable's own reusable workflows and actions may be
+# used by branch or tag, as a thin test.yml uses go-lib.yml@main; every other action is pinned by
+# its commit. Its page: docs/go-lib.md, "Jobs, and when each runs".
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        "birdtable/*": ref-pin
+        "*": hash-pin

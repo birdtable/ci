@@ -26,6 +26,8 @@
 #                     tests/validate-sha, tree-proof's over each case of tests/tree-proof (GitHub's
 #                     recorded answers, the proving run on page 3 among them), and that each
 #                     fixture matrix and verdict's needs name everything they should.
+#   go-lib-scripts    go-lib's scripts (tests/run.sh go-lib, deadline, proof and os): every case
+#                     green, and each case's planted break red.
 #   content           content.yml's scripts (tests/run.sh content), green and red, with lychee,
 #                     gitleaks and hatch fetched at their pins by content/tools.sh. Its page:
 #                     docs/content.md.
@@ -447,6 +449,24 @@ jobs:
           done
           [ "$red" = 0 ]
 
+  # go-lib's scripts (go-lib/), each suite's cases green and each case's planted break red:
+  # tests/go-lib (counts, settings, plan, gate, the cache, the budget and the workflow's own rules),
+  # tests/deadline, tests/proof and tests/os. A case that runs go test runs a stub of go, so no Go
+  # is fetched here.
+  go-lib-scripts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: tests/run.sh go-lib, deadline, proof and os
+        shell: bash
+        run: |
+          for suite in go-lib deadline proof os; do
+            bash tests/run.sh "$suite"
+          done
+
   # content.yml's scripts (tests/run.sh content) with the tools content.yml fetches, each by
   # content/tools.sh at its pin: lychee, gitleaks, and hatch built from its module with the pinned
   # Go. Every check is run green and red on small repositories the suite builds, the secret scan
@@ -475,7 +495,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fixture: [all-green, cancelled, empty-needs, failure, hunt, may-skip-not-ids, may-skip-unknown, needs-not-object, not-code, skipped-not-in-may-skip, skipped-not-ordered]
+        fixture: [all-green, cancelled, empty-needs, failure, hunt, may-skip-not-ids, may-skip-unknown, needs-not-object, not-code, skipped-not-in-may-skip, skipped-not-ordered, whole-call-skip, whole-call-skip-no-needs, whole-call-skip-not-set, whole-call-skip-one-failed]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -491,6 +511,7 @@ jobs:
             echo "may-skip=$(jq -c '.["may-skip"] // []' "$FIXTURE")"
             echo "skip=$(jq -r 'if has("skip") then (.skip | tojson) else "" end' "$FIXTURE")"
             echo "hunt=$(jq -r '.hunt // ""' "$FIXTURE")"
+            echo "call-skipped=$(jq -r '.["call-skipped"] // false' "$FIXTURE")"
             echo "expect=$(jq -r '.expect' "$FIXTURE")"
             echo "why=$(jq -r '.why' "$FIXTURE")"
           } >> "$GITHUB_OUTPUT"
@@ -503,6 +524,7 @@ jobs:
           may-skip: ${{ steps.f.outputs.may-skip }}
           skip: ${{ steps.f.outputs.skip }}
           hunt: ${{ steps.f.outputs.hunt }}
+          call-skipped: ${{ steps.f.outputs.call-skipped }}
       - name: the verdict is the fixture's expect
         shell: bash
         env:
@@ -582,29 +604,45 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fixture: [all-green, build-failure, command-in-output, empty, failure, forged-name, goroutine-panic, not-a-stream, os-exit, skip, subtest-skip, testmain-exit, truncated, zero-passes]
+        fixture: [all-green, build-failure, chosen-tests, command-in-output, empty, exit-status, failure, forged-name, goroutine-panic, no-passing-test, no-test-files, not-a-stream, os-exit, refused-every-package, refused-exit-status, refused-no-test-packages, skip, subtest-skip, testmain-exit, truncated, zero-passes]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: the fixture's inputs
+        id: in
+        shell: bash
+        env:
+          WANT: tests/test-counts/${{ matrix.fixture }}.want
+        run: |
+          {
+            echo "exit-status=$(jq -r '."exit-status" // ""' "$WANT")"
+            echo "every-package=$(jq -r '."every-package" // "true"' "$WANT")"
+            echo "no-test-packages=$(jq -r '."no-test-packages" // "" | if type == "string" then . else tojson end' "$WANT")"
+          } >> "$GITHUB_OUTPUT"
       - name: test-counts on the fixture
         id: c
         continue-on-error: true
         uses: ./actions/test-counts # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
         with:
           json: tests/test-counts/${{ matrix.fixture }}.jsonl
+          exit-status: ${{ steps.in.outputs.exit-status }}
+          every-package: ${{ steps.in.outputs.every-package }}
+          no-test-packages: ${{ steps.in.outputs.no-test-packages }}
       - name: the result and counts are the fixture's
         shell: bash
         env:
           WANT: tests/test-counts/${{ matrix.fixture }}.want
           OUTCOME: ${{ steps.c.outcome }}
+          PASSED: ${{ steps.c.outputs.passed }}
           GOT: 'tests: ${{ steps.c.outputs.passed }} passed, ${{ steps.c.outputs.failed }} failed, ${{ steps.c.outputs.skipped }} skipped, ${{ steps.c.outputs.unfinished }} unfinished'
         run: |
           want=success
           [ "$(jq -r .exit "$WANT")" = 0 ] || want=failure
           counts=$(jq -r .counts "$WANT")
           echo "$(jq -r .why "$WANT"): $OUTCOME, $GOT; want $want, $counts"
-          [ "$OUTCOME" = "$want" ] && [ "$GOT" = "$counts" ]
+          # An empty counts line: the input is refused before the stream is read, and nothing is counted.
+          if [ -z "$counts" ]; then [ "$OUTCOME" = "$want" ] && [ -z "$PASSED" ]; else [ "$OUTCOME" = "$want" ] && [ "$GOT" = "$counts" ]; fi
 
   # The whole validate-sha action, against this repository, in one job per case:
   #   on-main      this repository's first commit on main with a merged pull request, with
@@ -714,7 +752,7 @@ jobs:
   # may be skipped. tests/verdict/lib.sh checks that needs names every job.
   verdict:
     if: ${{ always() }}
-    needs: [public-text-test, go-proc, wrong-sha, other-sha, actionlint, shellcheck, zizmor, changes, script-tests, content, verdict-fixtures, verdict-planted, test-counts-fixtures, validate-sha, tree-proof]
+    needs: [public-text-test, go-proc, wrong-sha, other-sha, actionlint, shellcheck, zizmor, changes, script-tests, content, verdict-fixtures, verdict-planted, test-counts-fixtures, validate-sha, tree-proof, go-lib-scripts]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

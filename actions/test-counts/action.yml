@@ -2,13 +2,32 @@
 # docs/test-counts.md
 name: test-counts
 description: >-
-  Red on a failed or skipped test, a build failure, a test or package that never ended, or no test
-  passed; green otherwise. Counts in the log and the job summary, each test that made it red named.
+  Red on a failed or skipped test, a build failure, a test or package that never ended, a package
+  with no passing test, a non-zero go test exit, or no test passed; green otherwise. Counts in the log and the job summary, each test that made it red named.
 
 inputs:
   json:
     description: The path of the file go test -json wrote, from the workspace or absolute.
     required: true
+  exit-status:
+    description: >-
+      go test's exit status, from the step that ran it. Non-zero is red even when every package
+      reads green. Empty: not checked.
+    required: false
+    default: ''
+  every-package:
+    description: >-
+      true: a package with no passing test (no test files, all its tests skipped, or none matched)
+      is red, unless no-test-packages names it. false only on a run of chosen tests, such as a hunt,
+      where most packages hold none.
+    required: false
+    default: 'true'
+  no-test-packages:
+    description: >-
+      A JSON list of import paths: the packages that have no tests, which every-package does not
+      count. Empty: none.
+    required: false
+    default: ''
 
 outputs:
   passed:
@@ -32,4 +51,7 @@ runs:
       shell: bash
       env:
         JSON: ${{ inputs.json }}
+        EXIT_STATUS: ${{ inputs.exit-status }}
+        EVERY_PACKAGE: ${{ inputs.every-package }}
+        NO_TEST_PACKAGES: ${{ inputs.no-test-packages }}
       run: bash "$GITHUB_ACTION_PATH/run.sh"

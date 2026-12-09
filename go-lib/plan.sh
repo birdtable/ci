@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# go-lib's plan: from the changes action's outputs and go-lib's settings, each job's matrix, each test
+# job's timeout-minutes, and one "run" object saying which jobs run. Every job's if: reads "run", and so
+# does gate, so a job is expected to run exactly when its if: is true. Its page: docs/go-lib.md.
+#
+# In (environment): the changes outputs SKIP, FULL, TEST, STATIC, DOCS, DEPS, API_ON, DOMAINS,
+# RACE_PARTS, OS, TARGETS, LIVE; the settings RACE, API (the setting), CHECKS_OS, TEST_TIMEOUT,
+# DEADLINE_SCALE, RUN, HUNT_OS.
+# Out ($GITHUB_OUTPUT): run (JSON object of job -> true/false, the jobs gate reads), and the matrices
+# unit, legs, report (Intel macOS legs, report-only), race, static, targets, hunt and live (JSON lists of
+# objects). A test job's entry carries runner, domain, minutes (its timeout-minutes), timeout (go
+# test -timeout, scaled on macOS) and label ("<test-timeout> × <scale> on <runner>", the deadline
+# line's).
+set -euo pipefail
+# shellcheck source=go-lib/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+linux=ubuntu-latest
+base_secs=$(dur_secs "${TEST_TIMEOUT:-10m}")
+scale=${DEADLINE_SCALE:-1}
+
+# entry prints one test job's matrix entry: $1 runner, $2 domain.
+entry() {
+  local runner=$1 secs=$base_secs k=1
+  if is_macos "$runner"; then
+    k=$scale
+    secs=$(scaled_secs "$base_secs" "$k")
+  fi
+  jq -n -c --arg runner "$runner" --arg domain "$2" --argjson minutes "$(job_minutes "$base_secs" "$scale" "$runner")" \
+    --arg timeout "${secs}s" --arg label "${TEST_TIMEOUT:-10m} × $k on $runner" \
+    '{runner: $runner, domain: $domain, minutes: $minutes, timeout: $timeout, label: $label}'
+}
+
+list() { # newline-separated JSON objects -> a JSON list
+  jq -s -c '.' <<<"${1:-}"
+}
+
+domains=$(json_lines "${DOMAINS:-[]}")
+race_parts=$(json_lines "${RACE_PARTS:-[]}")
+os=$(json_lines "${OS:-[]}")
+checks_os=$(json_lines "${CHECKS_OS:-[\"$linux\"]}")
+targets=$(json_lines "${TARGETS:-[]}")
+
+unit='' legs='' report='' race='' static='' tgt='' hunt='' live=''
+test_on=false
+[ "${TEST:-false}" = true ] && [ -n "$domains" ] && test_on=true
+if $test_on; then
+  for d in $domains; do unit="$unit$(entry "$linux" "$d")$nl"; done
+  # Each runner of os but the Linux one the unit job runs on is a leg, over the same domains. An Intel
+  # macOS runner's legs are report-only: the os-report job runs them and prints them, and gate, which
+  # does not need that job, never reads them.
+  for r in $os; do
+    [ "$r" = "$linux" ] && continue
+    if is_intel_macos "$r"; then
+      for d in $domains; do report="$report$(entry "$r" "$d")$nl"; done
+      summary "os: $r is report-only: its legs run in os-report and are printed, and gate does not read them"
+      echo "go-lib: os: $r is report-only"
+      continue
+    fi
+    for d in $domains; do legs="$legs$(entry "$r" "$d")$nl"; done
+  done
+  race_os=$linux
+  [ "${RACE:-linux}" = all ] && race_os=$(printf '%s\n%s' "$linux" "$os" | awk 'NF && !seen[$0]++')
+  if [ "${RACE:-linux}" != off ]; then
+    for r in $race_os; do
+      for d in $race_parts; do race="$race$(entry "$r" "$d")$nl"; done
+    done
+  fi
+fi
+if [ "${STATIC:-false}" = true ]; then
+  for r in $checks_os; do
+    for d in $domains; do static="$static$(jq -n -c --arg runner "$r" --arg domain "$d" '{runner: $runner, domain: $domain}')$nl"; done
+  done
+fi
+# live runs on Linux over the whole of each module, with the live build tags, after prepare.
+[ "${LIVE:-false}" = true ] && live=$(entry "$linux" live)$nl
+for t in $targets; do tgt="$tgt$(jq -n -c --arg target "$t" '{target: $target}')$nl"; done
+
+nonempty() { [ -n "$1" ] && echo true || echo false; }
+on() { [ "${1:-false}" = true ] && echo true || echo false; }
+run=$(jq -n -c \
+  --argjson unit "$(nonempty "$unit")" \
+  --argjson legs "$(nonempty "$legs")" \
+  --argjson race "$(nonempty "$race")" \
+  --argjson static "$(nonempty "$static")" \
+  --argjson targets "$(nonempty "$tgt")" \
+  --argjson full "$(on "${FULL:-}")" \
+  --argjson deps "$(on "${DEPS:-}")" \
+  --argjson docs "$(on "${DOCS:-}")" \
+  --argjson api "$( [ "${API_ON:-false}" = true ] && [ "${API:-true}" = true ] && echo true || echo false)" \
+  --argjson live "$(nonempty "$live")" \
+  '{unit: $unit, "os-leg": $legs, race: $race, static: $static, "build-matrix": $targets,
+    "workflow-lint": $full, deps: $deps, docs: $docs, api: $api, live: $live, hunt: false}')
+
+# A hunt runs its one test on its one system and nothing else: its verdict is red whatever happens.
+if [ -n "${RUN:-}" ]; then
+  hunt=$(entry "${HUNT_OS:-$linux}" hunt)$nl
+  run=$(jq -c 'map_values(false) | .hunt = true' <<<"$run")
+  unit='' legs='' report='' race='' static='' tgt='' live=''
+fi
+
+out run "$run"
+out unit "$(list "$unit")"
+out legs "$(list "$legs")"
+out report "$(list "$report")"
+out race "$(list "$race")"
+out static "$(list "$static")"
+out targets "$(list "$tgt")"
+out hunt "$(list "$hunt")"
+out live "$(list "$live")"
+echo "go-lib: plan: $run"

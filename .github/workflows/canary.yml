@@ -1,16 +1,17 @@
 # canary: the shared units of this pull request's head, run against the public callers at their main,
 # so a change that would turn a caller red is red here first. Its page: docs/canary.md.
 #
-# Until a shared go-lib.yml exists, the callers' units are public-text, setup-go-lib and
-# content.yml, and the callers are go-run and, for content.yml, this repository itself:
+# The callers' units are public-text, setup-go-lib, go-lib.yml and content.yml, and the callers are
+# go-run and, for content.yml, this repository itself:
 #
 #   public-text   this head's public-text.yml, run on this pull request as a caller runs it; and
 #                 this head's check.mjs and patterns.json over the last change go-run's main took
 #   go-run        this head's setup-go-lib, set up on go-run's main on each system go-run tests on,
 #                 then go-run's build, vet and tests there
+#   go-lib        this head's go-lib.yml, called on go-run's main, the whole tree, both modules
 #   content-workflow  this head's content.yml, called on this pull request as a content
 #                 repository calls it, with a pinned gragas as its validate
-#   canary       the one check a ruleset requires: actions/verdict over the jobs above
+#   canary        the one check a ruleset requires: actions/verdict over the jobs above
 #
 # It runs nothing from a caller's pull request: go-run is checked out at its main, which its own
 # required checks guard. It holds no secret, its token reads contents alone, and no checkout keeps
@@ -120,6 +121,17 @@ jobs:
             (cd "$module" && go build ./... && go vet ./... && go test ${race:+"$race"} -shuffle=on -count=1 ./...)
           done
 
+  # This head's go-lib.yml, called as a caller's thin test.yml calls it, over go-run's main and its two
+  # modules. target-repository makes changes read the whole tree and keeps proof from naming one.
+  go-lib:
+    uses: ./.github/workflows/go-lib.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+    with:
+      target-repository: birdtable/go-run
+      target-ref: main
+      modules: '[".", "tools/gate"]'
+      # go-run lints its root module alone: tools/gate is its tool module, vetted and tidied, not linted.
+      lint-modules: '["."]'
+
   # This head's content.yml, as a content repository calls it, on this pull request: tests/content/
   # prepare.sh installs gragas v0.1.0 by its sha256, as a caller's prepare script installs its
   # checker, and validate runs it; links checks this repository's Markdown. The secret scan is off
@@ -135,7 +147,7 @@ jobs:
   # The check a ruleset requires, by this name: red unless every job above is green.
   canary:
     if: ${{ always() }}
-    needs: [public-text-workflow, public-text-go-run, go-run, content-workflow]
+    needs: [public-text-workflow, public-text-go-run, go-run, go-lib, content-workflow]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

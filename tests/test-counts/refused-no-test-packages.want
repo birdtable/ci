@@ -1,0 +1,9 @@
+{
+  "why": "no-test-packages is an object, not a list: refused, though its values would exempt the package with no test files",
+  "no-test-packages": {
+    "k": "example.invalid/tc/notests"
+  },
+  "exit": 1,
+  "says": "no-test-packages is not a JSON list of import paths",
+  "counts": ""
+}

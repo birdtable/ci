@@ -7,37 +7,86 @@
 # verdict-fixtures job, which checks "expect". Two checks of that file follow: verdict-fixtures and
 # test-counts-fixtures name every fixture, and verdict needs every job.
 set -euo pipefail
+shopt -s nullglob
 cd "$(dirname "$0")/../.."
 
 fails=0
 pass() { echo "ok   $1"; }
 fail() { echo "FAIL $1: $2"; fails=$((fails + 1)); }
 
-for f in tests/verdict/*.json; do
-  name=$(basename "$f" .json)
+# judge runs fixture $1 through run.sh at $2 and prints nothing when its rules hold, else why not.
+# Beside "exit", "says" and "allowed-skips", the rules may give "whole-call-skipped" (true or false,
+# default false) and "proof-tree" (default empty), checked when run.sh exits 0.
+judge() {
+  local f=$1 run=$2 out status want_exit says
   out=$(mktemp)
   set +e
   NEEDS=$(jq -c '.needs' "$f") \
     MAY_SKIP=$(jq -c '.["may-skip"] // []' "$f") \
     SKIP=$(jq -c 'if has("skip") then .skip else empty end' "$f") \
     HUNT=$(jq -r '.hunt // ""' "$f") \
+    CALL_SKIPPED=$(jq -r '.["call-skipped"] // false' "$f") \
+    PROOF=$(jq -r '.proof // false' "$f") \
     GITHUB_OUTPUT=/dev/stdout \
-    bash actions/verdict/run.sh >"$out" 2>&1
+    bash "$run" >"$out" 2>&1
   status=$?
   set -e
   want_exit=$(jq -r '.rules.exit // 0' "$f")
   says=$(jq -r '.rules.says // ""' "$f")
   if [ "$status" != "$want_exit" ]; then
-    fail "$name" "run.sh exit $status, want $want_exit: $(tr '\n' ' ' <"$out")"
+    echo "run.sh exit $status, want $want_exit: $(tr '\n' ' ' <"$out")"
   elif [ -n "$says" ] && ! grep -qF -- "$says" "$out"; then
-    fail "$name" "no line '$says' in: $(tr '\n' ' ' <"$out")"
+    echo "no line '$says' in: $(tr '\n' ' ' <"$out")"
   elif [ "$want_exit" = 0 ] &&
     [ "$(grep '^allowed-skips=' "$out")" != "allowed-skips=$(jq -c '.rules["allowed-skips"]' "$f")" ]; then
-    fail "$name" "$(grep '^allowed-skips=' "$out" || echo 'no allowed-skips'), want $(jq -c '.rules["allowed-skips"]' "$f")"
-  else
-    pass "verdict/$name"
+    echo "$(grep '^allowed-skips=' "$out" || echo 'no allowed-skips'), want $(jq -c '.rules["allowed-skips"]' "$f")"
+  elif [ "$want_exit" = 0 ] &&
+    [ "$(grep '^whole-call-skipped=' "$out")" != "whole-call-skipped=$(jq -r '.rules["whole-call-skipped"] // false' "$f")" ]; then
+    echo "$(grep '^whole-call-skipped=' "$out" || echo 'no whole-call-skipped'), want $(jq -r '.rules["whole-call-skipped"] // false' "$f")"
+  elif [ "$want_exit" = 0 ] &&
+    [ "$(grep '^proof-tree=' "$out")" != "proof-tree=$(jq -r '.rules["proof-tree"] // ""' "$f")" ]; then
+    echo "$(grep '^proof-tree=' "$out" || echo 'no proof-tree'), want proof-tree=$(jq -r '.rules["proof-tree"] // ""' "$f")"
   fi
   rm -f "$out"
+}
+
+# A fixture with "break": {"from", "to"} is run again on a copy of run.sh with that text replaced,
+# once, and must then fail its rules: the planted break proves the fixture can go red.
+broken_run() { # $1 fixture -> prints the broken copy's path, or fails saying why
+  local from to s dst
+  from=$(jq -r '.break.from' "$1")
+  to=$(jq -r '.break.to' "$1")
+  s=$(cat actions/verdict/run.sh; printf x)
+  s=${s%x}
+  case $s in *"$from"*) ;; *) echo "the planted break's text is not in run.sh"; return 1 ;; esac
+  case ${s#*"$from"} in *"$from"*) echo "the planted break's text is in run.sh more than once"; return 1 ;; esac
+  dst=$(mktemp)
+  printf '%s' "${s%%"$from"*}$to${s#*"$from"}" >"$dst"
+  printf '%s' "$dst"
+}
+
+for f in tests/verdict/*.json tests/proof/*.json; do
+  name=$(basename "$(dirname "$f")")/$(basename "$f" .json)
+  why=$(judge "$f" actions/verdict/run.sh)
+  if [ -n "$why" ]; then
+    fail "$name" "$why"
+    continue
+  fi
+  if jq -e 'has("break")' "$f" >/dev/null; then
+    if ! broken=$(broken_run "$f"); then
+      fail "$name" "$broken"
+      continue
+    fi
+    red_line=$(judge "$f" "$broken")
+    rm -f "$broken"
+    if [ -z "$red_line" ]; then
+      fail "$name" "the planted break stays green"
+      continue
+    fi
+    pass "$name red under its break: $red_line"
+  else
+    pass "$name"
+  fi
 done
 
 wf=.github/workflows/standard-test.yml
@@ -80,8 +129,9 @@ else
   fail "alls-green runs with the working directory off sys.path" "PYTHONSAFEPATH on its step: $safe; python -P before it: $guard"
 fi
 
-# script-tests runs every suite of tests/run.sh but changes and content, which each have a job of
-# their own name, with Go or with the content tools, that runs it; so no suite is left unrun.
+# script-tests and go-lib-scripts together run every suite of tests/run.sh but changes and content,
+# which each have a job of their own name, with Go or with the content tools, that runs it; so no
+# suite is left unrun.
 for own in changes content; do
   if awk -v job="  $own:" -v run="bash tests/run.sh $own" '$0 == job {s = 1; next} s && /^  [a-z-]+:$/ {exit} s && index($0, run) {found = 1} END {exit !found}' "$wf"; then
     pass "the $own job runs the $own suite"
@@ -90,12 +140,13 @@ for own in changes content; do
   fi
 done
 suites=$(for d in tests/*/lib.sh; do basename "$(dirname "$d")"; done | grep -vx -e changes -e content | sort | tr '\n' ' ')
-ran=$(awk '/^  script-tests:$/ {s = 1} s && /for suite in / {sub(/.*for suite in /, ""); sub(/; do.*/, ""); print; exit}' "$wf" |
-  tr ' ' '\n' | grep -v '^$' | sort | tr '\n' ' ')
+ran=$(for job in script-tests go-lib-scripts; do
+  awk -v job="  $job:" '$0 == job {s = 1} s && /for suite in / {sub(/.*for suite in /, ""); sub(/; do.*/, ""); print; exit}' "$wf"
+done | tr ' ' '\n' | grep -v '^$' | sort | tr '\n' ' ')
 if [ "$suites" = "$ran" ]; then
   pass "script-tests runs every suite"
 else
-  fail "script-tests runs every suite" "suites: $suites; script-tests: $ran"
+  fail "script-tests runs every suite" "suites: $suites; script-tests and go-lib-scripts: $ran"
 fi
 
 echo "$fails failed"

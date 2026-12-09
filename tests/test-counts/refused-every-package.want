@@ -1,0 +1,10 @@
+{
+  "why": "every-package is neither true nor false: refused before the stream is read",
+  "every-package": "yes",
+  "no-test-packages": [
+    "example.invalid/tc/notests"
+  ],
+  "exit": 1,
+  "says": "every-package is not true or false",
+  "counts": ""
+}

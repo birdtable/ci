@@ -1,0 +1,18 @@
+{
+  "why": "every job of the call is green and proof-tree is set, but the caller's own job beside the call failed: no artifact",
+  "needs": {
+    "ci": {"result": "success", "outputs": {"proof-tree": "4b825dc642cb6eb9a060e54bf8d69288fbee4904", "gate": "success"}},
+    "contained": {"result": "failure", "outputs": {}}
+  },
+  "proof": true,
+  "expect": "red",
+  "rules": {
+    "says": "proof: nothing is uploaded: not every need succeeded (contained)",
+    "allowed-skips": [],
+    "proof-tree": ""
+  },
+  "break": {
+    "from": "    if [ -n \"$bad\" ]; then",
+    "to": "    if false; then"
+  }
+}

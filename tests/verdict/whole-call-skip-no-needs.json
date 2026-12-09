@@ -1,0 +1,14 @@
+{
+  "why": "call-skipped is true with an empty needs object: no need to have been skipped",
+  "needs": {},
+  "call-skipped": true,
+  "expect": "red",
+  "rules": {
+    "allowed-skips": [],
+    "whole-call-skipped": false
+  },
+  "break": {
+    "from": "  [ \"$(jq 'length' <<<\"$NEEDS\")\" -gt 0 ] &&",
+    "to": "  true &&"
+  }
+}

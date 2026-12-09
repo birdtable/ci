@@ -5,8 +5,8 @@ sets only what differs from the defaults, and gets the whole pull-request stage:
 of the reached packages on Linux, Windows and macOS by default, race, static checks, the API check and the rest, joined
 into one result.
 
-> **Status: design.** This page is the contract the workflow is built to. Where the workflow and this page
-> disagree once it lands, the workflow is wrong.
+This page is the workflow's contract: where `.github/workflows/go-lib.yml` and this page disagree, the
+workflow is wrong. What is not built yet is listed [at the end](#not-built-yet).
 
 ```
  caller's test.yml                         go-lib.yml (this repository, at main)
@@ -30,6 +30,9 @@ into one result.
 - [The 10-minute job budget, and how a caller meets it](#the-10-minute-job-budget-and-how-a-caller-meets-it)
 - [Variables each job hands to the repository's task](#variables-each-job-hands-to-the-repositorys-task)
 - [Failure messages, and what to do about each](#failure-messages-and-what-to-do-about-each)
+- [The workflow's own rules](#the-workflows-own-rules)
+- [Tests](#tests)
+- [Not built yet](#not-built-yet)
 
 ## A caller
 
@@ -107,8 +110,13 @@ jobs:
   ([SPEC §3](../SPEC.md#3-the-required-checks)). In a run that proves a tree, the required job uploads
   `proved-tree-<tree>` (`proof: true`), so the caller's own jobs gate the proof too. Inside the call, a final `gate`
   job turns an unexpected skip or a cancellation into a failure; the caller's verdict reads that.
-- **The task it runs:** a `ci` target in the repository's Taskfile (or the one `task` names), which tests the
-  packages in `CI_PKGS` ([below](#variables-each-job-hands-to-the-repositorys-task)).
+- **Go tests, and nothing to run them by default.** With `task` empty (the default), each test job runs
+  `go test -json` itself over its packages of each module. A library whose tests need more than that sets
+  `task: <name>`: the job runs that target of its Taskfile instead, which tests the packages in `CI_PKGS`
+  and appends its `go test -json` events to the file `CI_TEST_JSON` names
+  ([below](#variables-each-job-hands-to-the-repositorys-task)); `actions/test-counts` reads that file
+  either way ([test-counts.md](test-counts.md)). The task runner is the repository's own: `task` on
+  `PATH` from its tools lock, or pinned in `tools/task.mod`.
 - Nothing else. No repository or organisation variable is read, so every setting is in a file a pull request
   can review.
 
@@ -128,16 +136,19 @@ Every selection setting of [the `changes` action](selection.md#inputs) is accept
 | `macos` | `always` · `auto` · `label` · `never` | `always` | A library with no system-specific code that wants macOS only when a pull request is labelled `ci:os` sets `label`. Nothing refuses another value. | `macos: label` |
 | `race` | `linux` · `all` · `off` | `linux` | `all` runs race on every `os` leg; `off` only for a library whose race run cannot work (say why in a comment). | `race: all` |
 | `lint-scope` | `changed` · `all` | `changed` | `all` lints every package of each reached domain, not only new findings in the changed lines. | `lint-scope: all` |
+| `no-test-packages` | JSON list of import paths, each a package of `modules` | empty: none | A package with no tests by design, such as a `main` or a tool. A package with no test files is red in the test jobs unless it is listed here. Each entry must be a package that exists, or the call is refused, and the weekly sweep lists every entry. | `no-test-packages: '["example.com/lib/cmd/probe"]'` |
+| `lint-modules` | JSON list of module folders, each listed in `modules` | empty: every module | A module that golangci-lint does not read, such as a tool module of its own that is vetted and tidied but held to no lint configuration. `go vet` and `gofmt` still read it. | `lint-modules: '["."]'` |
 | `api` | boolean | `true` | `false` only before a library's first tag. | `api: false` |
-| `task` | string: the Taskfile target the unit job runs | `ci` | A library whose target has another name. | `task: test` |
+| `task` | string: a Taskfile target, or empty | empty | Empty: each test job runs `go test -json` itself. A library whose tests need its own steps names its target; the target tests `CI_PKGS` and appends its `go test -json` events to `CI_TEST_JSON`. | `task: ci` |
 | `checks-os` | JSON list of runners | `["ubuntu-latest"]` | A library whose static checks must also run on Windows. | `checks-os: '["ubuntu-latest", "windows-latest"]'` |
-| `prepare` | path to a script in the caller's repository | empty | A library whose tests need set-up first: accounts, a sysctl, a mounted volume, a web install. It runs before every job that runs the repository's code (unit, os-leg, live and `extra-check`), on each system. | `prepare: .github/ci/prepare.sh` |
+| `prepare` | path to a script in the caller's repository | empty | A library whose tests need set-up first: accounts, a sysctl, a mounted volume, a web install. It runs before every job that runs the repository's tests (unit, os-leg, race, live and a hunt), and a caller's `extra-check` runs it too, on each system. | `prepare: .github/ci/prepare.sh` |
 | `cleanup` | path to a script | empty | Undoes `prepare` where a runner is reused. | `cleanup: .github/ci/cleanup.sh` |
 | `gragas` | `off` · `advisory` · `blocking` | `advisory` | Whether the repository's rule checks fail the run (`blocking`) or only report (`advisory`). | `gragas: blocking` |
 | `cache` | `read` · `off` | `read` | A pull request reads the module and build caches and never writes them; the merge to main or the nightly is the only writer. `off` builds cold. See [the cache](#the-cache). | `cache: off` |
 | `draft` | `public-text` · `full` | `public-text` | A draft pull request runs nothing but public-text. `full` treats a draft as ready. | |
 | `test-timeout` | Go duration | `10m` | The `go test -timeout` of the unit and os-leg jobs. | `test-timeout: 15m` |
 | `deadline-scale` | number, 1 or more | `1` | Multiplies `test-timeout` on hosted macOS runners, which are slower, and each such job's `timeout-minutes` with it ([the budget](#the-10-minute-job-budget-and-how-a-caller-meets-it)). A test that runs past the scaled deadline is reported as a deadline failure, not as a test failure. | `deadline-scale: 2` |
+| `live-tags` | comma-separated build tags | `live` | The build tags of the `live` job's `go test -tags`: a library whose real-system tests sit behind another tag. | `live-tags: integration` |
 | `proof-from-label` | boolean | `false` | `true` lets a green `ci:full` run name its tree as a proof; a release still accepts it only when its `proof-sources` lists `label` ([SPEC §8](../SPEC.md#8-batch-landing-and-the-release-proof)). | |
 | `run`, `count`, `hunt-os`, `until` | strings | empty | A flake hunt by dispatch: one test (`run`), many times (`count`), on one system (`hunt-os`), until a date (`until`, `YYYY-MM-DD`, after which the hunt refuses to start). A hunt's verdict is always red, so it is never taken for proof. | |
 | `target-repository`, `target-ref` | string | the caller | Only this repository's own canary, which runs a candidate `go-lib.yml` against a library at its main. Refused from any other caller, so no verdict is ever green on another repository's tree. | |
@@ -159,13 +170,14 @@ its code needs.
 ## Outputs
 
 `go-lib.yml` exposes every output of [`changes`](selection.md#outputs) (`skip`, `full`, `test`, `static`,
-`docs`, `deps`, `api`, `checks`, `pkgs`, `domains`, `race-parts`, `os`, `targets`, `live`, `golden`, `e2e`), so an
-extra job in the caller is selected the same way as the shared ones, and:
+`docs`, `deps`, `api`, `checks`, `pkgs`, `domain-pkgs`, `domains`, `race-parts`, `os`, `targets`, `live`,
+`golden`, `e2e`, `reason`), so an extra job in the caller is selected the same way as the shared ones, and:
 
 | Output | Type | Meaning |
 |---|---|---|
 | `gate` | `success` · `failure` | The joined result of every job in the call. |
 | `ci-sha` | 40 hex | The commit of this repository the run used. |
+| `proof-tree` | 40 hex, or empty | The tree a green whole-tree run proved: set when `gate` is green, `full` is true, the run is no hunt, and the event is a proof source (a push, the nightly, a dispatch, a merge-queue run, or a `ci:full` pull request with `proof-from-label: true`). The call uploads nothing: the caller's required job uploads `proved-tree-<tree>` through the verdict action's `proof: true` once every job it needs is green ([verdict.md](verdict.md)). Empty in every other run, and always in the canary. |
 
 ## Jobs, and when each runs
 
@@ -177,17 +189,22 @@ version, and a result that changed with no change in the library can be traced t
 |---|---|---|---|
 | `public-text` | always, from the caller's own public-text workflow | Private names, secrets and wording in the title, the body and the diff. | Linux |
 | `changes` | the pull request is ready (or `draft: full`) | Reads the diff and decides the rest: [selection.md](selection.md). | Linux, under a minute |
-| `unit <domain>` | `test`, one job per entry of `domains` | `task <task>` over the domain's reached packages, `go test -json` underneath. A skipped test, or a package with no passing test, is red. | Linux |
-| `os-leg <runner> <domain>` | `test`, for each runner of `os` other than Linux | The unit job on that system, over the same packages. On an Intel macOS runner, report-only: printed, never read by `gate`. | Windows, macOS, and any runner added to `os-pr` |
-| `race <domain>` | `test`, one job per entry of `race-parts`, unless `race: off` | The same packages under `-race`. | Linux (every `os` leg with `race: all`) |
-| `static <domain>` | `static`, one job per entry of `domains` | `gofmt` on the changed files, `go vet` over the domain's reached packages, `golangci-lint` (only new findings with `lint-scope: changed`). When `checks.lint` is true (the lint configuration changed), every domain and whole files, and by itself no unit job. | `checks-os` |
-| `workflow-lint` | `full` (a file under `.github/` is tree-wide, so it sets `full`) | `actionlint` and `zizmor` over the workflow files. | Linux |
-| `deps` | `deps` | Known vulnerabilities (`govulncheck`), licences, `go mod tidy` and `go mod verify`. | Linux |
-| `docs` | `docs` | Links, generated text against its source, and the `docs-tests` packages. | Linux |
-| `api` | `api`, and the `api` setting is true | The exported API compared with the last tag. | Linux |
-| `build-matrix <target>` | `targets` is not empty | `go vet` and `go build` for each `GOOS/GOARCH`, cross-compiled. | Linux |
-| `live` | `live` | The tests that need a real system, after `prepare`. | as `prepare` needs |
+| `unit <domain>` | `test`, one job per entry of `domains` | `go test -json -shuffle=on` over the domain's reached packages of each module (`domain-pkgs`), or the `task` target when one is named. Then `actions/test-counts`, at `job.workflow_sha`, over its events and exit status: a failed or skipped test, a package with no passing test, a package that failed with no test failed, a non-zero exit with every package green, or no test at all is red. | Linux |
+| `os-leg <runner> <domain>` | `test`, for each runner of `os` other than Linux | The unit job on that system, over the same packages (under `-race` with `race: all`). | Windows, macOS, and any runner added to `os-pr` |
+| `os-report <runner> <domain>` | an Intel macOS runner is among `os` | The unit job there, report-only: it prints `os: <runner> is report-only`, never fails the call (`continue-on-error`), and is not among `gate`'s needs. | Intel macOS |
+| `race <runner> <domain>` | `test`, one job per entry of `race-parts`, unless `race: off` | The domain's packages under `-race`. The race file chooses which domains race; within a domain, every reached package races. | Linux (every `os` runner with `race: all`) |
+| `static <runner> <domain>` | `static`, one job per entry of `domains` and runner of `checks-os` | `gofmt` on the changed Go files (every tracked one on a whole-tree run; not on Windows), `go vet` over the domain's reached packages, `golangci-lint` over the modules of `lint-modules` (only findings new since the base with `lint-scope: changed`). When `checks.lint` is true (the lint configuration changed), whole files and every package, and by itself no unit job. The first static job also runs `gragas`, unless `gragas: off`. | `checks-os` |
+| `workflow-lint` | `full` (a file under `.github/` is tree-wide, so it sets `full`) | `actionlint`, with `shellcheck` over each `run:` block, over the caller's workflows, and `zizmor --offline` over `.github/workflows/`. A caller with no `zizmor.yml` of its own gets go-lib's (`go-lib/zizmor.yml`): birdtable's own workflows and actions may be used by branch, every other action by commit. The pins are standard-test.yml's. | Linux |
+| `deps` | `deps` | `go mod verify`, `go mod tidy -diff` and `govulncheck ./...` in each module. Licences are not checked yet. | Linux |
+| `docs` | `docs` | The relative links of the changed Markdown files (every tracked one on a whole-tree run) lead to a file. A file under changie's `changesDir` (from `.changie.yaml`) is copied into its changelog, so its links lead from the changelog's folder. The `docs-tests` packages run in the `unit` job, which `docs-tests` selects. | Linux |
+| `api` | `api`, and the `api` setting is true | Each module's exported API (`apidiff -m -incompatible`) against its newest tag by version: `v*` for the root module, `<folder>/v*` for a module in a folder. A module with no tag yet says so and passes. | Linux |
+| `build-matrix <target>` | `targets` is not empty | `go vet` and `go build` of the reached packages for each `GOOS/GOARCH`, cross-compiled with `CGO_ENABLED=0`. | Linux |
+| `live` | `live` | After `prepare`, `go test -tags <live-tags>` over the whole of each module (or the `task` target, with `CI_PKGS` empty). | Linux |
+| `hunt <runner>` | a dispatch with `run` set | `run`, `count` times, on `hunt-os`, and nothing else runs. | `hunt-os` |
 | `gate` | always, last | Red when any job failed, was cancelled, or was skipped while `changes` said it should run. | Linux, seconds |
+| `proof` | `gate` is green | Names the `proof-tree` output; uploads nothing. | Linux, seconds |
+
+Each job also prints its time, as [the budget](#the-10-minute-job-budget-and-how-a-caller-meets-it) says.
 
 A draft pull request runs `public-text` alone. A pull request whose diff reaches no code runs
 `public-text`, and `changes` to say so, and nothing that builds, lints or tests: with only non-code
@@ -210,7 +227,9 @@ first test, and on a small change that step is most of the run.
 
 This default is part of the design under review. Until it is confirmed it stays as stated here, and the
 `cache-write` job is built so it can be switched off in this repository without changing any caller: it has
-no caller setting. `cache` is the only cache setting a caller has, and it is the reader's.
+no caller setting. `cache` is the only cache setting a caller has, and it is the reader's. The
+`cache-write` job is not built yet: until it is, no run of `go-lib.yml` writes the cache, and a caller
+reads only what another workflow of its own saved.
 
 ## The 10-minute job budget, and how a caller meets it
 
@@ -256,9 +275,10 @@ repository's.
 | `CI_FULL` | `true` · `false` | Whether the whole tree is being run. |
 | `CI_PKGS` | space-separated `./path` entries; empty means `./...` | The packages this job tests. |
 | `CI_DOMAIN` | a domain name, or empty | This job's domain. |
-| `CI_BASE` | 40 hex | The commit the change was read against. |
+| `CI_BASE` | 40 hex, or empty | The commit the change was read against: a pull request's base, empty in any other run. |
 | `CI_TARGET` | `GOOS/GOARCH`, or empty | The target of a build-matrix job. |
 | `CI_TEST_TIMEOUT` | Go duration | `test-timeout`, scaled by `deadline-scale` on macOS. |
+| `CI_TEST_JSON` | a file path | Where the job reads the `go test -json` events from. A `task` target appends its events there. |
 | `CI_JOB_DEADLINE` | RFC 3339 time | When the job's time runs out: two minutes short of `timeout-minutes` from the job's start. go-lib.yml stops `go test` at it; a task that runs other long steps may read it too. |
 
 ## Failure messages, and what to do about each
@@ -270,13 +290,67 @@ Every message starts with the job's name, so a search of the log finds it.
 | `go-lib: refused: target-repository is only for birdtable/ci's own canary` | A caller other than this repository set `target-repository` or `target-ref`. | Remove both. A caller tests its own tree. |
 | `go-lib: refused: <setting> is not one of <values>` | A setting has a value it does not allow. | Use a listed value. |
 | `go-lib: refused: prepare script <path> does not exist` | `prepare` or `cleanup` names a missing file. | Fix the path; it is relative to the repository root. |
+| `go-lib: refused: <setting> is not a JSON list of strings` · `checks-os is empty` · `lint-modules names <m>, which modules does not list` | `modules`, `lint-modules`, `no-test-packages`, `os-pr` or `checks-os` is not a list, `checks-os` lists nothing, or `lint-modules` names a module `modules` does not. | Write a JSON list, such as `'["ubuntu-latest"]'`. |
+| `go-lib: refused: no-test-packages names <path>, which is no package of modules` | No module of `modules` holds that import path as a folder with a `.go` file that is not a test: the package is gone, holds tests alone, or the path is misspelt, or holds an empty, `.` or `..` element, which go test never names. | Remove the entry, or fix the path. |
+| `go-lib: refused: test-timeout is not a Go duration of h, m and s, such as 10m` · `test-timeout is zero` · `deadline-scale is not a number of 1 or more` · `live-tags is not a comma-separated list of build tags` | The setting's value is not of its type. | Fix the value, as the message says. |
+| `go-lib: refused: <prepare or cleanup> script <path> is not a path inside the repository` | The path is absolute, climbs out with `..`, or holds a backslash. | Give a path from the repository root. |
+| `go-lib: refused: count is not a whole number of 1 or more` · `hunt-os is not a runner label` · `until is not a date, YYYY-MM-DD` · `the hunt's until date <date> has passed` | A hunt's settings are wrong, or the hunt is over. | Fix the dispatch's inputs; a hunt past its date is not run. |
+| `go-lib cannot name its own commit: …` | `job.workflow_repository` is not birdtable/ci, or `job.workflow_sha` is not a commit. | The workflow was loaded from another repository, or GitHub gave no commit: report it here with the run's link. |
 | `changes: refused: …` | A selection setting is wrong. | See [selection.md, Failure messages](selection.md#failure-messages). |
-| `unit: <package>: no test passed` | A reached package ran no passing test (only skips, or no tests). | Add a test, or, if the package truly has none, a test that asserts that. |
-| `unit: <package>: <TestName> was skipped` | A test called `t.Skip`. | A skip on a pull request is red. Make the test run on this system, or move the skip to a build constraint. |
-| `unit: deadline: <job> passed <duration> (<test-timeout> × <scale> on <runner>)` | `go test` hit its timeout. | Find the slow test in the log above. If the system is simply slower, raise `deadline-scale`; otherwise fix the test. |
+| `test-counts`: `failed (N): …` · `skipped (N), …` · `package with no passing test (N), …` · `go test exited <n>, and every package reads green: …` · `no test passed: …` and the rest | The test step's events or exit status are red. A package with no test files is red unless `no-test-packages` names it. A hunt (`run` set) passes `every-package: false`, so a package that holds none of the hunted tests is not red there. | [test-counts.md, failure messages](test-counts.md#failure-messages). |
+| `unit: task <task>: no task runner: put task on PATH (tools.lock) or pin it in tools/task.mod` | `task` is set and the repository pins no task runner. | Pin one, or leave `task` empty. |
+| `unit: deadline: <job> passed <duration> (<test-timeout> × <scale> on <runner>): <packages>` | `go test` hit its timeout. | Find the slow test in the log above. If the system is simply slower, raise `deadline-scale`; otherwise fix the test. |
 | `unit: deadline: <job> ran out of job time (<minutes>m): <packages still running>` | The job reached its own deadline, two minutes short of `timeout-minutes`, while its packages ran in turns. | Split the domain: its packages together take longer than one job. |
+| `os: <runner> is report-only: gate does not read this job` | Not a failure: the line an Intel macOS leg prints first. | Nothing; read its result if it matters to you. |
 | `static: gofmt: <file>` | A file is not formatted. | `gofmt -w <file>`. |
-| `api: <symbol>: <change>` | An exported symbol changed incompatibly since the last tag. | Restore it, or plan the next tag as a major version. |
+| `static: go vet: module <m>: the findings are above` · `static: golangci-lint: module <m>: the findings are above` | vet or lint found something in the domain's packages. | Fix the findings above the line. |
+| `static: gragas: the findings are above (gragas: <mode>)` · `static: gragas: gragas fetch failed` | The repository's rule checks found something, or could not fetch their rulebook. With `advisory`, the step is red and the job is not. | Fix the findings, or set `gragas: advisory`. |
+| `static: gragas: gragas is blocking, and the repository pins no gragas (tools.lock or tools/gragas.mod)` | `gragas: blocking` with nothing to run. | Pin gragas, or set `gragas: advisory` or `off`. |
+| `workflow-lint: actionlint: the findings are above` · `workflow-lint: zizmor: the findings are above` | A workflow file has a finding. | Fix it; a zizmor finding the repository accepts goes in its own `zizmor.yml`. |
+| `deps: go mod verify: module <m>: a module's files differ from its checksum` | The module cache does not match `go.sum`. | Re-run with `cache: off`; if it stays, report it. |
+| `deps: go mod tidy: module <m>: tidy would change go.mod or go.sum, as above` | `go.mod` or `go.sum` is not tidy. | `go mod tidy` in that module. |
+| `deps: govulncheck: module <m>: the findings are above` | A dependency, or the Go version, has a known vulnerability the code reaches. | Update it, as govulncheck says. |
+| `docs: <file>: the link <target> leads nowhere` | A relative link points to no file, read from the file's folder (from the changelog's folder for a changie source). | Fix the link. |
+| `api: <symbol>: <change>` | An exported symbol changed incompatibly since the newest tag. | Restore it, or plan the next tag as a major version. |
+| `api: module <m>: <tag> could not be checked out` · `apidiff could not read …` | The tag's tree or the head's could not be read. | Read the log above; a module that does not build at its tag cannot be compared. |
+| `build-matrix: target '<t>' is not GOOS/GOARCH` | `build-targets` holds something else. | Use `GOOS/GOARCH`, such as `linux/arm64`. |
+| `build-matrix: <target>: go vet: module <m>: …` · `go build: module <m>: …` | The packages do not vet or build for that system. | Fix the code for that system, or its build constraints. |
 | `gate: <job> was skipped, but changes said <output>=true` | A job did not run that selection ordered. | A condition in a workflow is wrong; report it here with the run's link. |
 | `gate: <job> was cancelled` | A newer push cancelled the run, or a runner was lost. | A newer run is on its way; if not, re-run the job. |
+| `gate: <job> failed` | A job of the call failed. | Read that job's message. |
+| `gate: <job> is among gate's needs, and changes' plan does not name it` | The plan's run object has no key for a job gate needs, so that job's `if:` read null and it was skipped unjudged. | The plan and the workflow disagree: report it here with the run's link. |
+| `gate: changes was skipped, and the pull request is not a draft` · `gate: changes failed` · `gate: changes gave no plan` | changes did not run, or gave nothing to read. | Read the changes job's log. |
 | `gate: hunt: a hunt's verdict is always red` | The run was a flake hunt (`run` set). | Read the hunt's counts in its summary. A hunt never proves a change. |
+| `budget: <job> took <duration> (budget 10m)` | Not a failure: a job ran over its budget (summary only). | Split the job, as [the budget](#the-10-minute-job-budget-and-how-a-caller-meets-it) says. |
+
+## The workflow's own rules
+
+`go-lib/rules.sh` reads `go-lib.yml`'s text and is red when it breaks one of these, so a change to the
+workflow that breaks one is red in this repository before any caller runs it:
+
+- no `concurrency:` (a group set in a called workflow can cancel its caller);
+- `permissions: contents: read`, once, at the top; no job sets its own, nothing is `write`, no secret is read;
+- each job's first step refuses a commit it cannot name (its `if` line and `exit 1`) and prints
+  `birdtable/ci at <sha>`, and each checkout of go-lib is at `job.workflow_sha`;
+- no cache save, and every setup-go-lib is given `cache: ${{ inputs.cache }}`;
+- a job that runs the tests takes its `timeout-minutes` from its matrix entry, as the budget computes it;
+- a job that runs the tests runs `actions/test-counts` from go-lib's own checkout after them;
+- every job but `changes`, `gate`, `proof` and `os-report` runs when, and only when, the plan's run
+  object names it: `if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).<job>`;
+- `gate` has `if: always()` and needs every job but itself, `proof` and `os-report`;
+- the file's first lines point to this page.
+
+## Tests
+
+Each script under `go-lib/` has cases in `tests/go-lib` (and `tests/deadline`, `tests/proof`,
+`tests/os`), each green on the repository and red under its planted break: `bash tests/run.sh go-lib`.
+standard-test runs them on every pull request. The canary calls `go-lib.yml` on go-run's main
+([canary.md](canary.md)), so the workflow itself runs on a real caller before it merges.
+
+## Not built yet
+
+- **Licences** in `deps`.
+- **Generated text against its source** in `docs`.
+- **The `cache-write` job.** No run writes the cache yet ([the cache](#the-cache)).
+- **Stopping a Windows job's tests at the job deadline** (`taskkill /T`) is untested until it runs on a
+  Windows runner.

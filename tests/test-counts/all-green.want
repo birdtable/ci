@@ -1,5 +1,6 @@
 {
-  "why": "two packages that pass, one with no test files",
+  "why": "two packages that pass, and one with no test files that no-test-packages names",
+  "no-test-packages": ["example.invalid/tc/notests"],
   "exit": 0,
   "says": "",
   "counts": "tests: 4 passed, 0 failed, 0 skipped, 0 unfinished"
