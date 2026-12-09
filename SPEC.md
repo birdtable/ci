@@ -4,8 +4,15 @@ This repository holds the CI that every birdtable repository calls: reusable wor
 are built from, and their tests. This page is the standard those pieces implement. It is written for a
 reader who has never seen the repositories that call it.
 
-> **Status: design, under review.** Nothing here is implemented yet. Each piece is built to this page; a
-> piece that disagrees with it is wrong, and a change to the standard changes this page first.
+> **Status: design, under review.** Only the pieces under [What is here today](#what-is-here-today) are
+> built. Each other piece is built to this page; a piece that disagrees with it is wrong, and a change to the
+> standard changes this page first.
+
+## What is here today
+
+- `.github/workflows/public-text.yml`: a called workflow that reads the text a pull request would publish and is red on a home folder path, a personal email address, an internal id, a private repository's link or a secret. Its patterns are `public-text/patterns.json`.
+- `actions/setup-go-lib/`: Go, a cache read on every run and written only from main, and tools pinned by sha256.
+- `.github/workflows/standard-test.yml`: this repository's own tests and lint, and its `verdict`.
 
 ## Contents
 

@@ -1,0 +1,20 @@
+# This repository's own caller of public-text, as every public repository has one: a workflow file of
+# its own, so an edit to a pull request's title or body runs this check again and nothing else. It
+# calls the copy in this tree, so a pull request here is checked by public-text as that pull request
+# leaves it.
+name: public-text
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+concurrency:
+  group: public-text-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  public-text:
+    uses: ./.github/workflows/public-text.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
