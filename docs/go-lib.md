@@ -340,7 +340,10 @@ workflow that breaks one is red in this repository before any caller runs it:
 - every job but `changes`, `gate`, `proof` and `os-report` runs when, and only when, the plan's run
   object names it: `if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).<job>`;
 - `gate` has `if: always()` and needs every job but itself, `proof` and `os-report`;
-- the file's first lines point to this page.
+- the file's first lines point to this page;
+
+- in every workflow of this repository, not `go-lib.yml` alone, each `actions/checkout` step sets
+  `persist-credentials: false`, so no checkout leaves the token in the clone.
 
 ## Tests
 
