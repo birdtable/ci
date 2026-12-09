@@ -52,7 +52,7 @@ while IFS= read -r -d '' md; do
 			continue
 			;;
 		esac
-		if tail -n 1 "$blk" | grep -q -x $'\tunclosed'; then
+		if grep -q -x $'\tunclosed' < <(tail -n 1 "$blk"); then
 			red "$md:$line: the \`\`\`yaml block is never closed"
 			continue
 		fi
