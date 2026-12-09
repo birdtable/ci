@@ -52,7 +52,7 @@ while IFS= read -r g || [ -n "$g" ]; do
     [ -f "$f" ] || continue
     n=$(basename "$f")
     [ "$n" != "$CHECKSUMS" ] || continue
-    printf '%s\n' "${listed[@]}" | grep -qxF -- "$n" || refuse "$n is not named in $CHECKSUMS"
+    grep -qxF -- "$n" <<<"$(printf '%s\n' "${listed[@]}")" || refuse "$n is not named in $CHECKSUMS"
     staged+=("$n")
   done
 done <<<"$ASSETS"
