@@ -27,6 +27,8 @@
 #                           before tree-proof, and no job checks out the caller but through
 #                           validate-sha.
 #   the header              the file's first lines point to its own page, docs/<file>.md.
+#   the history             in go-lib.yml, each checkout of the caller takes fetch-depth: 0 or
+#                           fetch-depth: inputs.fetch-depth.
 #   the checkouts           in every .yml beside the file, each actions/checkout step sets
 #                           persist-credentials: false.
 #
@@ -50,7 +52,8 @@ function strip(s) { sub(/[ \t]+#.*$/, "", s); return s }
 # A step ends: in the release proof, an actions/checkout step must have been of go-lib (.birdtable-ci).
 function endstep() {
   if (profile == "go-release-proof" && costep && !copath) bad(costep, "job " job ": checks out a commit other than through validate-sha")
-  costep = 0; copath = 0
+  if (profile == "go-lib" && costep && cocaller && !codepth) bad(costep, "job " job ": checks the caller out without fetch-depth: 0 or the fetch-depth setting")
+  costep = 0; copath = 0; cocaller = 0; codepth = 0
 }
 BEGIN {
   planner = profile == "go-release-proof" ? "proof" : "changes"
@@ -97,6 +100,8 @@ injobs && job != "" {
     else bad(NR, profile == "go-nightly" ? "a cache save outside cache-write, the one job that writes the cache" : "a cache save; the call reads the cache and never writes it")
   }
   if (code ~ /uses:[ \t]*actions\/checkout@/) costep = NR
+  if (costep && index(code, "          repository: ${{ inputs.target-repository ||") == 1) cocaller = 1
+  if (costep && (code ~ /^          fetch-depth: 0[ \t]*$/ || index(code, "          fetch-depth: ${{ inputs.fetch-depth }}") == 1)) codepth = 1
   if (costep && code ~ /path:[ \t]*\.birdtable-ci[ \t]*$/) copath = 1
   if (code ~ /path:[ \t]*\.birdtable-ci[ \t]*$/ && lastref !~ /ref:[ \t]*\$\{\{ job\.workflow_sha \}\}/)
     bad(NR, "go-lib is checked out at another commit than job.workflow_sha")

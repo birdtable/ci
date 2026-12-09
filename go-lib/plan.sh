@@ -4,7 +4,7 @@
 # does gate, so a job is expected to run exactly when its if: is true. Its page: docs/go-lib.md.
 #
 # In (environment): the changes outputs SKIP, FULL, TEST, STATIC, DOCS, DEPS, API_ON, DOMAINS,
-# RACE_PARTS, OS, TARGETS, LIVE; the settings RACE, API (the setting), CHECKS_OS, TEST_TIMEOUT,
+# RACE_PARTS, OS, TARGETS, LIVE; the settings UNIT, RACE, API (the setting), CHECKS_OS, TEST_TIMEOUT,
 # DEADLINE_SCALE, RUN, HUNT_OS, LEAKS (the setting secrets-range), TARGET_REPOSITORY; EVENT
 # (github.event_name); and go-nightly.yml's NIGHTLY (true in its plan alone), MOVED (moved.sh's
 # answer) and FUZZTIME (a Go duration, or off).
@@ -60,7 +60,10 @@ legs) unit_race=true leg_race=true ;;
 all) leg_race=true ;;
 esac
 if $test_on; then
-  for d in $domains; do unit="$unit$(entry "$linux" "$d" "$unit_race")$nl"; done
+  # unit: false drops the unit job alone, for a caller whose own jobs run its tests on Linux.
+  if [ "${UNIT:-true}" = true ]; then
+    for d in $domains; do unit="$unit$(entry "$linux" "$d" "$unit_race")$nl"; done
+  fi
   # Each runner of os but the Linux one the unit job runs on is a leg, over the same domains. An Intel
   # macOS runner's legs are report-only: the os-report job runs them and prints them, and gate, which
   # does not need that job, never reads them.

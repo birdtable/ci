@@ -70,6 +70,9 @@ on:
       os-pr:
         type: string
         default: '["ubuntu-latest", "windows-latest"]'
+      unit:
+        type: boolean
+        default: true
       macos:
         type: string
         default: always
@@ -109,6 +112,9 @@ on:
       checks-os:
         type: string
         default: '["ubuntu-latest"]'
+      fetch-depth:
+        type: number
+        default: 1
       prepare:
         type: string
         default: ''
@@ -296,6 +302,7 @@ jobs:
           OS_PR: ${{ inputs.os-pr }}
           CHECKS_OS: ${{ inputs.checks-os }}
           RACE: ${{ inputs.race }}
+          UNIT: ${{ inputs.unit }}
           LINT_SCOPE: ${{ inputs.lint-scope }}
           GRAGAS: ${{ inputs.gragas }}
           CACHE: ${{ inputs.cache }}
@@ -360,6 +367,7 @@ jobs:
           TARGETS: ${{ steps.changes.outputs.targets }}
           LIVE: ${{ steps.changes.outputs.live }}
           RACE: ${{ inputs.race }}
+          UNIT: ${{ inputs.unit }}
           API: ${{ inputs.api }}
           CHECKS_OS: ${{ inputs.checks-os }}
           TEST_TIMEOUT: ${{ inputs.test-timeout }}
@@ -404,6 +412,7 @@ jobs:
         with:
           repository: ${{ inputs.target-repository || github.repository }}
           ref: ${{ inputs.target-ref || github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: ${{ inputs.fetch-depth }}
           persist-credentials: false
       - name: check out go-lib at its own commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -413,9 +422,15 @@ jobs:
           path: .birdtable-ci
           persist-credentials: false
       - name: name the caller's commit
+        env:
+          FETCH_DEPTH: ${{ inputs.fetch-depth }}
         run: |
           echo /.birdtable-ci/ >> .git/info/exclude
           echo "go-lib: testing $(git rev-parse HEAD)"
+          if [ "$FETCH_DEPTH" = 0 ] && [ "$(git rev-parse --is-shallow-repository)" != false ]; then
+            echo "::error title=go-lib::fetch-depth is 0 and this checkout is shallow"
+            exit 1
+          fi
       - name: set up Go, the cache (read) and the tools
         uses: ./.birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
@@ -501,6 +516,7 @@ jobs:
         with:
           repository: ${{ inputs.target-repository || github.repository }}
           ref: ${{ inputs.target-ref || github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: ${{ inputs.fetch-depth }}
           persist-credentials: false
       - name: check out go-lib at its own commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -510,9 +526,15 @@ jobs:
           path: .birdtable-ci
           persist-credentials: false
       - name: name the caller's commit
+        env:
+          FETCH_DEPTH: ${{ inputs.fetch-depth }}
         run: |
           echo /.birdtable-ci/ >> .git/info/exclude
           echo "go-lib: testing $(git rev-parse HEAD)"
+          if [ "$FETCH_DEPTH" = 0 ] && [ "$(git rev-parse --is-shallow-repository)" != false ]; then
+            echo "::error title=go-lib::fetch-depth is 0 and this checkout is shallow"
+            exit 1
+          fi
       - name: set up Go, the cache (read) and the tools
         uses: ./.birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
@@ -600,6 +622,7 @@ jobs:
         with:
           repository: ${{ inputs.target-repository || github.repository }}
           ref: ${{ inputs.target-ref || github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: ${{ inputs.fetch-depth }}
           persist-credentials: false
       - name: check out go-lib at its own commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -611,10 +634,15 @@ jobs:
       - name: name the caller's commit
         env:
           RUNNER_LABEL: ${{ matrix.runner }}
+          FETCH_DEPTH: ${{ inputs.fetch-depth }}
         run: |
           echo /.birdtable-ci/ >> .git/info/exclude
           echo "go-lib: testing $(git rev-parse HEAD)"
           echo "os: $RUNNER_LABEL is report-only: gate does not read this job"
+          if [ "$FETCH_DEPTH" = 0 ] && [ "$(git rev-parse --is-shallow-repository)" != false ]; then
+            echo "::error title=go-lib::fetch-depth is 0 and this checkout is shallow"
+            exit 1
+          fi
       - name: set up Go, the cache (read) and the tools
         uses: ./.birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
@@ -700,6 +728,7 @@ jobs:
         with:
           repository: ${{ inputs.target-repository || github.repository }}
           ref: ${{ inputs.target-ref || github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: ${{ inputs.fetch-depth }}
           persist-credentials: false
       - name: check out go-lib at its own commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -709,9 +738,15 @@ jobs:
           path: .birdtable-ci
           persist-credentials: false
       - name: name the caller's commit
+        env:
+          FETCH_DEPTH: ${{ inputs.fetch-depth }}
         run: |
           echo /.birdtable-ci/ >> .git/info/exclude
           echo "go-lib: testing $(git rev-parse HEAD)"
+          if [ "$FETCH_DEPTH" = 0 ] && [ "$(git rev-parse --is-shallow-repository)" != false ]; then
+            echo "::error title=go-lib::fetch-depth is 0 and this checkout is shallow"
+            exit 1
+          fi
       - name: set up Go, the cache (read) and the tools
         uses: ./.birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
@@ -874,6 +909,7 @@ jobs:
         with:
           repository: ${{ inputs.target-repository || github.repository }}
           ref: ${{ inputs.target-ref || github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: ${{ inputs.fetch-depth }}
           persist-credentials: false
       - name: check out go-lib at its own commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -883,9 +919,15 @@ jobs:
           path: .birdtable-ci
           persist-credentials: false
       - name: name the caller's commit
+        env:
+          FETCH_DEPTH: ${{ inputs.fetch-depth }}
         run: |
           echo /.birdtable-ci/ >> .git/info/exclude
           echo "go-lib: testing $(git rev-parse HEAD)"
+          if [ "$FETCH_DEPTH" = 0 ] && [ "$(git rev-parse --is-shallow-repository)" != false ]; then
+            echo "::error title=go-lib::fetch-depth is 0 and this checkout is shallow"
+            exit 1
+          fi
       # The pins are standard-test.yml's.
       - name: fetch actionlint, shellcheck and zizmor
         env:
@@ -999,6 +1041,7 @@ jobs:
         with:
           repository: ${{ inputs.target-repository || github.repository }}
           ref: ${{ inputs.target-ref || github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: ${{ inputs.fetch-depth }}
           persist-credentials: false
       - name: check out go-lib at its own commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1008,9 +1051,15 @@ jobs:
           path: .birdtable-ci
           persist-credentials: false
       - name: name the caller's commit
+        env:
+          FETCH_DEPTH: ${{ inputs.fetch-depth }}
         run: |
           echo /.birdtable-ci/ >> .git/info/exclude
           echo "go-lib: testing $(git rev-parse HEAD)"
+          if [ "$FETCH_DEPTH" = 0 ] && [ "$(git rev-parse --is-shallow-repository)" != false ]; then
+            echo "::error title=go-lib::fetch-depth is 0 and this checkout is shallow"
+            exit 1
+          fi
       - name: set up Go, the cache (read) and the tools
         uses: ./.birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
@@ -1150,6 +1199,7 @@ jobs:
         with:
           repository: ${{ inputs.target-repository || github.repository }}
           ref: ${{ inputs.target-ref || github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: ${{ inputs.fetch-depth }}
           persist-credentials: false
       - name: check out go-lib at its own commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1159,9 +1209,15 @@ jobs:
           path: .birdtable-ci
           persist-credentials: false
       - name: name the caller's commit
+        env:
+          FETCH_DEPTH: ${{ inputs.fetch-depth }}
         run: |
           echo /.birdtable-ci/ >> .git/info/exclude
           echo "go-lib: testing $(git rev-parse HEAD)"
+          if [ "$FETCH_DEPTH" = 0 ] && [ "$(git rev-parse --is-shallow-repository)" != false ]; then
+            echo "::error title=go-lib::fetch-depth is 0 and this checkout is shallow"
+            exit 1
+          fi
       - name: set up Go, the cache (read) and the tools
         uses: ./.birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
@@ -1204,6 +1260,7 @@ jobs:
         with:
           repository: ${{ inputs.target-repository || github.repository }}
           ref: ${{ inputs.target-ref || github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: ${{ inputs.fetch-depth }}
           persist-credentials: false
       - name: check out go-lib at its own commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1213,9 +1270,15 @@ jobs:
           path: .birdtable-ci
           persist-credentials: false
       - name: name the caller's commit
+        env:
+          FETCH_DEPTH: ${{ inputs.fetch-depth }}
         run: |
           echo /.birdtable-ci/ >> .git/info/exclude
           echo "go-lib: testing $(git rev-parse HEAD)"
+          if [ "$FETCH_DEPTH" = 0 ] && [ "$(git rev-parse --is-shallow-repository)" != false ]; then
+            echo "::error title=go-lib::fetch-depth is 0 and this checkout is shallow"
+            exit 1
+          fi
       - name: set up Go, the cache (read) and the tools
         uses: ./.birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
@@ -1291,6 +1354,7 @@ jobs:
         with:
           repository: ${{ inputs.target-repository || github.repository }}
           ref: ${{ inputs.target-ref || github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: ${{ inputs.fetch-depth }}
           persist-credentials: false
       - name: check out go-lib at its own commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1300,9 +1364,15 @@ jobs:
           path: .birdtable-ci
           persist-credentials: false
       - name: name the caller's commit
+        env:
+          FETCH_DEPTH: ${{ inputs.fetch-depth }}
         run: |
           echo /.birdtable-ci/ >> .git/info/exclude
           echo "go-lib: testing $(git rev-parse HEAD)"
+          if [ "$FETCH_DEPTH" = 0 ] && [ "$(git rev-parse --is-shallow-repository)" != false ]; then
+            echo "::error title=go-lib::fetch-depth is 0 and this checkout is shallow"
+            exit 1
+          fi
       - name: set up Go, the cache (read) and the tools
         uses: ./.birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
@@ -1411,6 +1481,7 @@ jobs:
         with:
           repository: ${{ inputs.target-repository || github.repository }}
           ref: ${{ inputs.target-ref || github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: ${{ inputs.fetch-depth }}
           persist-credentials: false
       - name: check out go-lib at its own commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

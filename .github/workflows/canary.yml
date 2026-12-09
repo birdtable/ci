@@ -144,6 +144,8 @@ jobs:
       lint-modules: '["."]'
       # go-run builds for three systems, so its Linux static job lints each, as a library's would.
       lint-goos: '["linux", "darwin", "windows"]'
+      # The whole history in every job: each job that sets it up refuses a shallow checkout.
+      fetch-depth: 0
 
   # lint-task on go-run's own lint task, which replaces the golangci-lint step: its pinned task runner
   # and linter, from tools/. One os-pr runner and no race, to keep the call small.
@@ -245,7 +247,7 @@ jobs:
   # The check a ruleset requires, by this name: red unless every job above is green.
   canary:
     if: ${{ always() }}
-    needs: [public-text-workflow, public-text-go-run, go-run, go-lib, go-lib-lint-task, go-nightly,release-proof, content-workflow]
+    needs: [public-text-workflow, public-text-go-run, go-run, go-lib, go-lib-lint-task, go-nightly, release-proof, content-workflow]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
