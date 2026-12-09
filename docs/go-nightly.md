@@ -27,7 +27,7 @@ own token.
 
 - [A caller](#a-caller)
 - [When main has not moved](#when-main-has-not-moved)
-- [Settings](#settings)
+- [Inputs](#inputs)
 - [Outputs](#outputs)
 - [Jobs](#jobs)
 - [The cache](#the-cache)
@@ -37,7 +37,7 @@ own token.
 
 ## A caller
 
-```yaml
+```yaml caller=tests/docs/callers/go-nightly.yml
 # .github/workflows/nightly.yml: the go-lib preset's nightly.
 # What each job does and every setting: birdtable/ci docs/go-nightly.md
 name: nightly
@@ -103,12 +103,12 @@ A question GitHub fails to answer runs the night rather than skipping it. A disp
 (`target-repository`) and `only-if-moved: false` always run in full. Only the newest seven earlier
 runs at the commit are read, so an unmoved main is tested again about once a week.
 
-## Settings
+## Inputs
 
-Every go-lib.yml setting of the same name means the same ([go-lib.md](go-lib.md#settings)). These
+Every go-lib.yml setting of the same name means the same ([go-lib.md](go-lib.md#inputs)). These
 differ or are the nightly's own:
 
-| Setting | Type | Default | Notes |
+| Input | Type | Default | Notes |
 |---|---|---|---|
 | `os-pr` | JSON list | `["ubuntu-latest", "windows-latest"]` | The pull request's runners; the night runs these and `os-extra`. |
 | `os-extra` | JSON list | `["macos-latest", "macos-15-intel", "ubuntu-24.04-arm", "windows-11-arm"]` | The night's other runners. An Intel macOS runner's legs are report-only (`os-report`). |
@@ -118,10 +118,16 @@ differ or are the nightly's own:
 | `test-timeout` | Go duration | `30m` | Per test binary. |
 | `cache` | `read` or `off` | `read` | The test jobs' cache; cache-write writes regardless. |
 | `target-repository`, `target-ref` | string | empty | The canary's: another repository's tree, run as a dispatch. |
+| `domains-file` | path | `.github/ci/domains.txt` | As go-lib.yml's. |
+| `race-file`, `live-paths` | path, JSON list | empty | As go-lib.yml's. |
+| `modules` | JSON list | `["."]` | Module folders, as in go-lib.yml. |
+| `no-test-packages` | JSON list | empty | As go-lib.yml's. |
+| `task` | string | empty | As go-lib.yml's: a Taskfile target, or each job runs `go test -json` itself. |
+| `prepare`, `cleanup` | path | empty | As go-lib.yml's. |
+| `deadline-scale` | number | `1` | As go-lib.yml's. |
+| `live-tags` | comma-separated tags | `live` | As go-lib.yml's. |
 
-`domains-file`, `race-file`, `live-paths`, `modules`, `no-test-packages`, `task`, `prepare`,
-`cleanup`, `deadline-scale` and `live-tags` are as in go-lib.yml. There is no time budget: a night
-has 60 minutes.
+There is no time budget: a night has 60 minutes.
 
 ## Outputs
 

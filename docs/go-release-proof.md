@@ -30,7 +30,7 @@ is green.
 ## Contents
 
 - [A caller](#a-caller)
-- [Settings](#settings)
+- [Inputs](#inputs)
 - [os-proof](#os-proof)
 - [Outputs](#outputs)
 - [Jobs](#jobs)
@@ -40,7 +40,7 @@ is green.
 
 ## A caller
 
-```yaml
+```yaml caller=tests/docs/callers/go-release-proof.yml
 # .github/workflows/release.yml: the go-lib preset's release.
 # What each job does and every setting: birdtable/ci docs/go-release-proof.md
 name: release
@@ -69,9 +69,9 @@ jobs:
 A release by dispatch passes `tag-sha`, the tag's commit, and calls the workflow from the tag's
 ref, so that `api` knows the tag.
 
-## Settings
+## Inputs
 
-| Setting | Type | Default | Notes |
+| Input | Type | Default | Notes |
 |---|---|---|---|
 | `tag-sha` | 40-hex commit | `github.sha` | The tag's commit, checked on main and proved. |
 | `workflow-paths` | JSON list | required | The caller's files whose runs can prove a tree ([tree-proof.md](tree-proof.md#inputs)). |

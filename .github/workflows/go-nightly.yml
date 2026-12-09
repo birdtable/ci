@@ -1,5 +1,6 @@
 # go-nightly: the nightly workflow of the go-lib preset, called by a Go library's own nightly.yml on a
-# schedule. Every input, output, job and failure message, and the caller's file: docs/go-nightly.md.
+# schedule. Its page: docs/go-nightly.md, with every input, output, job and failure message, and
+# the caller's file.
 #
 # The whole tree, every night main has moved: unit on Linux and an os-leg on every other runner of
 # os-pr and os-extra (an Intel macOS runner's legs report-only, in os-report), race over every

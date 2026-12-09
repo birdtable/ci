@@ -1,6 +1,6 @@
 # go-release-proof: the release workflow of the go-lib preset, called by a Go library's own
-# release.yml when a v* tag is pushed. Every input, output, job and failure message, and the caller's
-# file: docs/go-release-proof.md.
+# release.yml when a v* tag is pushed. Its page: docs/go-release-proof.md, with every input, output,
+# job and failure message, and the caller's file.
 #
 # A tag is released on proof, not on a new test run. The proof job checks the tag's commit out with
 # validate-sha, which refuses a commit that is not on main (so a tag named main, or one on a branch,

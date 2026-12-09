@@ -68,7 +68,11 @@ So the action never runs at a moving `main`.
 | `workflow` | the calling workflow's file | The nightly's file name under `.github/workflows`. |
 | `token` | `github.token` | The caller's token. |
 
-Output `issue`: the standing issue's number, or empty when nothing was written.
+## Outputs
+
+| Output | Value |
+|---|---|
+| `issue` | The standing issue's number, or empty when nothing was written. |
 
 ## The standing issue
 
