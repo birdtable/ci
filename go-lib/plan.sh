@@ -59,12 +59,11 @@ if $test_on; then
     fi
     for d in $domains; do legs="$legs$(entry "$r" "$d")$nl"; done
   done
-  race_os=$linux
-  [ "${RACE:-linux}" = all ] && race_os=$(printf '%s\n%s' "$linux" "$os" | awk 'NF && !seen[$0]++')
+  # The race job runs on Linux alone. With race: all, each other runner races inside its os leg, which
+  # runs every domain under -race there; a race job on that runner would run its race parts a second
+  # time on the same system, and on an Intel macOS runner would make gate read a system it does not.
   if [ "${RACE:-linux}" != off ]; then
-    for r in $race_os; do
-      for d in $race_parts; do race="$race$(entry "$r" "$d")$nl"; done
-    done
+    for d in $race_parts; do race="$race$(entry "$linux" "$d")$nl"; done
   fi
 fi
 if [ "${STATIC:-false}" = true ]; then

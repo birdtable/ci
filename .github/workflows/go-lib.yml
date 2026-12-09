@@ -648,7 +648,8 @@ jobs:
           JOB: os-report ${{ matrix.runner }} ${{ matrix.domain }}
         run: bash .birdtable-ci/go-lib/budget.sh
 
-  # The race parts' packages under -race, on Linux, or on every runner of os with race: all.
+  # The race parts' packages under -race, on Linux alone: with race: all, each other runner of os
+  # races inside its os leg.
   race:
     name: race ${{ matrix.runner }} ${{ matrix.domain }}
     needs: changes
