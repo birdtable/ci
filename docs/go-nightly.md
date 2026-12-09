@@ -73,6 +73,7 @@ jobs:
         with:
           ref: <the same 40-hex commit>
           result: ${{ needs.nightly.result }}
+          moved: ${{ needs.nightly.outputs.moved }}
           vuln: ${{ needs.nightly.outputs.vuln }}
 ```
 
@@ -91,7 +92,9 @@ matches all of these:
 - its unit jobs finished, green or red.
 
 That run tested this commit already. An unmoved night runs deps alone, so the vulnerability scan
-still runs every day. It names no proof tree.
+still runs every day. It names no proof tree. Its green says nothing of the tree, so the caller's
+report passes `moved` to nightly-report, which writes nothing on the standing issue for it: a red
+night's issue stays open until a night tests a moved main.
 
 Anything else is moved:
 

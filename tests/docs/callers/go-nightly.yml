@@ -33,4 +33,5 @@ jobs:
         with:
           ref: <the same 40-hex commit>
           result: ${{ needs.nightly.result }}
+          moved: ${{ needs.nightly.outputs.moved }}
           vuln: ${{ needs.nightly.outputs.vuln }}

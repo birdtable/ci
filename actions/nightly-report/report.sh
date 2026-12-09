@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
 # report: the nightly's report, run as a step of the caller's own report job with the caller's token
 # (issues: write and actions: write). A red night adds a comment to the repository's one standing
-# issue, opening or reopening it; a green night closes it. The keeper enables the nightly's workflow
-# again when main's last commit is KEEP_DAYS old, before GitHub switches a schedule off after 60 days
-# without activity. Its page: docs/nightly-report.md.
+# issue, opening or reopening it; a green night closes it. A green night over an unmoved main ran
+# the vulnerability scan alone, so it proves nothing of the tree and writes nothing on the issue.
+# The keeper enables the nightly's workflow again when main's last commit is KEEP_DAYS old, before
+# GitHub switches a schedule off after 60 days without activity. Its page: docs/nightly-report.md.
 #
-# In (environment): MODE (issue, summary or off), RESULT (success, failure, cancelled or skipped: the
-# nightly call's result), VULN (the nightly's vuln output, or empty), RUN_URL, SHA, REPO, KEEPER (true
-# or false), WORKFLOW (the nightly's file name; from WORKFLOW_REF, github.workflow_ref, when empty),
-# KEEP_DAYS (45), GH_TOKEN, and NOW (epoch seconds, for the fixtures; the clock when unset).
-# Out: issue=<number or empty> to $GITHUB_OUTPUT, one summary line, an error line and exit 1 when
-# GitHub refuses a call.
+# In (environment): MODE (issue, summary or off), RESULT (success, failure, cancelled or skipped:
+# the nightly call's result), MOVED (the nightly's moved output: true, false, or empty when the call
+# did not get that far; needed when RESULT is success), VULN (the nightly's vuln output, or empty),
+# RUN_URL, SHA, REPO, KEEPER (true or false), WORKFLOW (the nightly's file name; from WORKFLOW_REF,
+# github.workflow_ref, when empty), KEEP_DAYS (45), GH_TOKEN, and NOW (epoch seconds, for the
+# fixtures; the clock when unset). Out: issue=<number or empty> to $GITHUB_OUTPUT, one summary line,
+# an error line and exit 1 when GitHub refuses a call.
 set -uo pipefail
 marker='<!-- birdtable-ci nightly-report -->'
 stop() {
@@ -32,12 +34,20 @@ esac
 [[ ${KEEP_DAYS:-45} =~ ^[1-9][0-9]?$ ]] && [ "${KEEP_DAYS:-45}" -lt 60 ] ||
   stop "refused: keep-days is not a whole number of days under 60"
 [[ ${SHA:-} =~ ^[0-9a-f]{40}$ ]] || stop "refused: sha is '${SHA:-}', not a 40-hex commit"
+case ${MOVED:-} in
+true | false) ;;
+'') [ "$night" != green ] || stop "refused: moved is empty on a green night: pass the nightly's moved output" ;;
+*) stop "refused: moved is '${MOVED:-}', not true or false" ;;
+esac
+# A green night over an unmoved main ran deps alone: it says nothing of the tree a red night named.
+[ "$night" != green ] || [ "${MOVED:-}" = true ] || night=unmoved
 
 note="the night of $SHA is $night"
+[ "$night" != unmoved ] || note="main has not moved from $SHA; the vulnerability scan alone ran, green"
 [ "${VULN:-}" != failure ] || note="$note; the vulnerability scan is red"
 echo "nightly-report: $note: ${RUN_URL:-}"
 issue=
-if [ "$mode" = issue ] && [ "$night" != skipped ]; then
+if [ "$mode" = issue ] && { [ "$night" = red ] || [ "$night" = green ]; }; then
   found=$(gh api --paginate "repos/$REPO/issues?state=all&creator=github-actions%5Bbot%5D&per_page=100" \
     --jq ".[] | select(.pull_request == null and ((.body // \"\") | contains(\"$marker\"))) | \"\(.number) \(.state)\"" 2>&1) ||
     stop "GitHub did not list the repository's issues: $found"

@@ -5,7 +5,9 @@
 own `report` job, with the caller's token, and never inside a shared workflow. It does two things:
 
 - **The report.** A red night adds a comment to the repository's one standing issue, opening it, or
-  reopening it when closed. A green night closes it.
+  reopening it when closed. A green night closes it. A green night over an unmoved main ran the
+  vulnerability scan alone and proves nothing of the tree a red night named, so it writes nothing on
+  the issue: the issue stays open until a night tests a moved main.
 - **The keeper.** GitHub switches a schedule off after 60 days with no activity in the repository.
   When main's last commit is `keep-days` old (45 by default), the keeper enables the nightly's
   workflow again before that happens.
@@ -15,6 +17,7 @@ own `report` job, with the caller's token, and never inside a shared workflow. I
     1 · loaded-ref.sh   loaded at the 40-hex commit passed as ref?  ── no ──► red, nothing written
     2 · report.sh       red night  ──► comment on the standing issue (open or reopen it)
                         green night ─► comment, close it
+                        green, main unmoved ─► nothing
                         skipped    ──► nothing
                         keeper     ──► main's last commit ≥ keep-days old? enable the workflow
 ```
@@ -34,6 +37,7 @@ own `report` job, with the caller's token, and never inside a shared workflow. I
         with:
           ref: <the same 40-hex commit>
           result: ${{ needs.nightly.result }}
+          moved: ${{ needs.nightly.outputs.moved }}
           vuln: ${{ needs.nightly.outputs.vuln }}
 ```
 
@@ -60,6 +64,7 @@ So the action never runs at a moving `main`.
 |---|---|---|
 | `ref` | required | The 40-hex commit of birdtable/ci in the step's `uses:` line. |
 | `result` | required | The nightly call's result: `success` (green), `failure` or `cancelled` (red), `skipped` (nothing). |
+| `moved` | empty | The nightly's `moved` output. `false` with `success` writes nothing on the issue. Needed when `result` is `success`; empty is allowed on a red or skipped night, when the call stopped before it. |
 | `vuln` | empty | The nightly's `vuln` output; `failure` is named in the comment. |
 | `sha` | `github.sha` | The commit the night tested. |
 | `mode` | `issue` | `issue` comments on the standing issue; `summary` writes the job summary alone; `off` neither. |
@@ -102,7 +107,7 @@ Each is an `::error` line.
 | `nightly-report: refused: it was loaded at <commit> but ref is <ref>` | the `uses:` commit and `ref` differ | Make them the same commit. |
 | `nightly-report: refused: it was loaded at <commit> but github.action_ref is '<ref>'` | GitHub disagrees with the path | Report it. |
 | `nightly-report: refused: it was not loaded from a uses: line at a commit: …` | a local path | Call it as `birdtable/ci/actions/nightly-report@<commit>`. |
-| `nightly-report: refused: mode is not one of issue summary off` · `keeper is not true or false` · `result is '<r>', …` · `keep-days …` · `sha …` | an input | Pass a value the table above allows. |
+| `nightly-report: refused: mode is not one of issue summary off` · `keeper is not true or false` · `result is '<r>', …` · `moved …` · `keep-days …` · `sha …` | an input | Pass a value the table above allows. |
 | `nightly-report: GitHub did not list the repository's issues: …` · `… open the standing issue: …` · `… reopen issue #<n>: …` · `… comment on issue #<n>: …` · `… close issue #<n>: …` | the API refused, often a token without `issues: write` | Grant `issues: write` to the report job. |
 | `nightly-report: GitHub did not name main's last commit: …` · `… enable <file> again: …` | the API refused, often a token without `actions: write` | Grant `actions: write`, or pass `keeper: false`. |
 
@@ -120,3 +125,6 @@ planted break:
   - `summary` and `off`;
   - the keeper at 45 days and at 44;
   - GitHub's refusal.
+- `unmoved` runs report.sh on a night over an unmoved main: green, it writes nothing on an open
+  standing issue; red, it comments; a green night with no `moved`, or a `moved` that is not `true`
+  or `false`, is refused.

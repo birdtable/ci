@@ -15,6 +15,12 @@ inputs:
   result:
     description: The nightly call's result (needs.<job>.result) - success, failure, cancelled or skipped.
     required: true
+  moved:
+    description: >-
+      The nightly's moved output - true, false, or empty when the call stopped before it; a green
+      night over an unmoved main writes nothing on the issue. Needed when result is success.
+    required: false
+    default: ''
   vuln:
     description: The nightly's vuln output, named in the comment when it is failure.
     required: false
@@ -65,6 +71,7 @@ runs:
       env:
         MODE: ${{ inputs.mode }}
         RESULT: ${{ inputs.result }}
+        MOVED: ${{ inputs.moved }}
         VULN: ${{ inputs.vuln }}
         SHA: ${{ inputs.sha }}
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

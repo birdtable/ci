@@ -27,7 +27,7 @@ esac"
 report() { # $1 result, $@ more NAME=value
   : >"$stub/calls"
   run actions/nightly-report/report.sh "RESULT=$1" MODE=issue KEEPER=false "SHA=$sha" REPO=birdtable/go-proc \
-    RUN_URL=https://github.com/birdtable/go-proc/actions/runs/9 "NOW=$now" "${@:2}"
+    RUN_URL=https://github.com/birdtable/go-proc/actions/runs/9 "NOW=$now" MOVED=true "${@:2}"
 }
 calls() { tr '\n' '|' <"$stub/calls"; }
 want_calls() { # $1 the calls, each ending in |, with the listing's call as L
