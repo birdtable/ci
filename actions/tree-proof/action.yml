@@ -1,0 +1,67 @@
+# tree-proof: find the green whole-tree run that proves a commit's tree, among this repository's own
+# runs, and answer in named outputs. Inputs, the job's permissions and failure messages: docs/tree-proof.md
+name: tree-proof
+description: >-
+  Finds a green whole-tree run of the sha's tree among this repository's own runs of the caller's
+  workflow files, from a batch, a push to main or the nightly, holding proved-tree-<tree>. Answers in
+  proved, proved-tree, proof-run, proof-source and proof-jobs, and is red when no run proves the tree.
+
+inputs:
+  sha:
+    description: The full 40-hex commit sha whose tree must be proven, as git prints it.
+    required: true
+  workflow:
+    description: >-
+      The caller's workflow files whose runs count, from the repository's root, separated by spaces
+      or lines. A repository whose nightly is its own file names both.
+    required: false
+    default: .github/workflows/test.yml
+  proof-sources:
+    description: Which runs may prove the tree, any of batch, push (a push to main) and nightly.
+    required: false
+    default: batch,push,nightly
+  batch-branch:
+    description: >-
+      The glob a batch pull request's branch matches, as drain-*. Empty: no pull request run is a
+      batch.
+    required: false
+    default: ''
+  pages:
+    description: Pages of 100 green runs to read for each file, newest first, 1 to 10.
+    required: false
+    default: '10'
+
+outputs:
+  proved:
+    description: true when a run proves the tree, else false.
+    value: ${{ steps.proof.outputs.proved }}
+  proved-tree:
+    description: The sha's 40-hex tree; empty when the sha was refused or GitHub has no such commit.
+    value: ${{ steps.proof.outputs.proved-tree }}
+  proof-run:
+    description: The proving run's page; empty when not proved.
+    value: ${{ steps.proof.outputs.proof-run }}
+  proof-source:
+    description: batch, push or nightly; empty when not proved.
+    value: ${{ steps.proof.outputs.proof-source }}
+  proof-jobs:
+    description: >-
+      A JSON object of each job's conclusion in the run whose jobs were read last: the proving run,
+      or the last one refused for a red job. {} when no run's jobs were read.
+    value: ${{ steps.proof.outputs.proof-jobs }}
+
+runs:
+  using: composite
+  steps:
+    - name: a green whole-tree run proves the tree
+      id: proof
+      shell: bash
+      env:
+        SHA: ${{ inputs.sha }}
+        WORKFLOWS: ${{ inputs.workflow }}
+        SOURCES: ${{ inputs.proof-sources }}
+        BATCH_BRANCH: ${{ inputs.batch-branch }}
+        PAGES: ${{ inputs.pages }}
+        REPO: ${{ github.repository }}
+        GH_TOKEN: ${{ github.token }}
+      run: bash "$GITHUB_ACTION_PATH/run.sh"

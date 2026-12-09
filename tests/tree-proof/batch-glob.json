@@ -1,0 +1,19 @@
+{
+  "why": "a batch-branch with a character class, which the glob does not take",
+  "repo": "birdtable/go-proc",
+  "sha": "b2838c84d782d44cc02ecf8721df2f9569518da4",
+  "workflow": ".github/workflows/test.yml",
+  "proof-sources": "batch,push,nightly",
+  "batch-branch": "drain-[0-9]",
+  "pages": "10",
+  "answers": {},
+  "exit": 1,
+  "says": "::error title=tree-proof::batch-branch 'drain-[0-9]' is not a branch glob: letters, digits, . _ / - and * alone",
+  "outputs": {
+    "proved": "false",
+    "proved-tree": "",
+    "proof-run": "",
+    "proof-source": "",
+    "proof-jobs": {}
+  }
+}

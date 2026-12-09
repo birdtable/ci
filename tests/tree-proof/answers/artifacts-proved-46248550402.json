@@ -1,0 +1,23 @@
+{
+  "total_count": 1,
+  "artifacts": [
+    {
+      "id": 5100000001,
+      "node_id": "MDg6QXJ0aWZhY3Q1MTAwMDAwMDAx",
+      "name": "proved-tree-42186e01b35b458a52281a031897ea675525d872",
+      "size_in_bytes": 58,
+      "expired": false,
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "created_at": "2026-11-20T10:00:00Z",
+      "updated_at": "2026-11-20T10:00:00Z",
+      "expires_at": "2027-02-18T10:00:00Z",
+      "workflow_run": {
+        "id": 46248550402,
+        "repository_id": 1472083470,
+        "head_repository_id": 1472083470,
+        "head_branch": "491-quote-ascii",
+        "head_sha": "147bb1a1634e894e58ca40f12e9c3fc8f2ab2a9c"
+      }
+    }
+  ]
+}

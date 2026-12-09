@@ -1,0 +1,19 @@
+{
+  "why": "a short hash is refused before GitHub is asked",
+  "repo": "birdtable/go-proc",
+  "sha": "b2838c84d782",
+  "workflow": ".github/workflows/test.yml",
+  "proof-sources": "batch,push,nightly",
+  "batch-branch": "",
+  "pages": "10",
+  "answers": {},
+  "exit": 1,
+  "says": "::error title=tree-proof::sha is not a full 40-hex commit sha in lower case: pass it as git prints it",
+  "outputs": {
+    "proved": "false",
+    "proved-tree": "",
+    "proof-run": "",
+    "proof-source": "",
+    "proof-jobs": {}
+  }
+}

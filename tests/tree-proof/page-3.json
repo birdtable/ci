@@ -1,0 +1,45 @@
+{
+  "why": "the proving run is on page 3 of go-proc's recorded green runs, after a tag push of the same tree, which is no source",
+  "repo": "birdtable/go-proc",
+  "sha": "b2838c84d782d44cc02ecf8721df2f9569518da4",
+  "workflow": ".github/workflows/test.yml",
+  "proof-sources": "batch,push,nightly",
+  "batch-branch": "",
+  "pages": "10",
+  "answers": {
+    "repos/birdtable/go-proc/git/commits/b2838c84d782d44cc02ecf8721df2f9569518da4": {
+      "file": "answers/go-proc-commit-b2838c8.json"
+    },
+    "repos/birdtable/go-proc/actions/workflows/test.yml/runs?status=success&exclude_pull_requests=true&per_page=100&page=1": {
+      "file": "answers/go-proc-runs-p1.json"
+    },
+    "repos/birdtable/go-proc/actions/workflows/test.yml/runs?status=success&exclude_pull_requests=true&per_page=100&page=2": {
+      "file": "answers/go-proc-runs-p2.json"
+    },
+    "repos/birdtable/go-proc/actions/workflows/test.yml/runs?status=success&exclude_pull_requests=true&per_page=100&page=3": {
+      "file": "answers/go-proc-runs-p3.json"
+    },
+    "repos/birdtable/go-proc/actions/runs/46249108982/artifacts?name=proved-tree-42186e01b35b458a52281a031897ea675525d872&per_page=100": {
+      "file": "answers/artifacts-proved-46249108982.json"
+    },
+    "repos/birdtable/go-proc/actions/runs/46249108982/jobs?filter=latest&per_page=100": {
+      "file": "answers/go-proc-jobs-46249108982.json"
+    }
+  },
+  "exit": 0,
+  "says": "tree-proof: run 46250076878 b2838c84d782 (push on v0.22.0) is not proof: a push run on v0.22.0 is no proof source",
+  "outputs": {
+    "proved": "true",
+    "proved-tree": "42186e01b35b458a52281a031897ea675525d872",
+    "proof-run": "https://github.com/birdtable/go-proc/actions/runs/46249108982",
+    "proof-source": "push",
+    "proof-jobs": {
+      "govulncheck (windows-latest)": "success",
+      "test (ubuntu-latest)": "success",
+      "test (macos-latest)": "success",
+      "govulncheck (macos-latest)": "success",
+      "test (windows-latest)": "success",
+      "govulncheck (ubuntu-latest)": "success"
+    }
+  }
+}

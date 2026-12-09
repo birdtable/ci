@@ -20,14 +20,19 @@
 #   zizmor            every workflow, action and the dependabot file, its online audits included.
 #   script-tests      tests/run.sh: verdict's rules over each fixture of tests/verdict,
 #                     test-counts' over each stream of tests/test-counts, validate-sha's over each
-#                     case of tests/validate-sha, and that each fixture matrix and verdict's needs
-#                     name everything they should.
+#                     case of tests/validate-sha, tree-proof's over each case of tests/tree-proof
+#                     (GitHub's recorded answers, the proving run on page 3 among them), and that
+#                     each fixture matrix and verdict's needs name everything they should.
 #   verdict-fixtures  the whole verdict action on each fixture, which must end as it expects.
 #   test-counts-fixtures  the whole test-counts action on each stream: its result and its outputs.
 #                     Its page: docs/test-counts.md.
 #   validate-sha      the whole validate-sha action against this repository: a commit on main, a
 #                     pull request's head with on-main false, and one with on-main true, which must
 #                     be red with nothing checked out. Its page: docs/validate-sha.md.
+#   tree-proof        the whole tree-proof action against this repository, which holds no proof:
+#                     its own head must be found not proven, after GitHub is asked with a token that
+#                     reads contents and actions, and a branch name given as the sha must be refused.
+#                     Its page: docs/tree-proof.md.
 #   verdict           actions/verdict at this commit: green only when every job above is green, the
 #                     one check a ruleset requires. Its page: docs/verdict.md.
 #
@@ -35,6 +40,7 @@
 # the new release's line from its checksums file, or the asset's digest on its release page.
 #
 # It holds no secret, and its token reads contents alone: validate-sha's compare call needs no more.
+# tree-proof's job alone also reads actions, to list runs, their jobs and their artifacts.
 name: standard-test
 
 on:
@@ -537,12 +543,56 @@ jobs:
             not-on-main) [ "$OUTCOME" = failure ] && [ "$head" = "$(cat "$RUNNER_TEMP/before")" ] ;;
           esac
 
+  # tree-proof against GitHub itself: this repository uploads no proved-tree artifact, so its own
+  # head is never proven, and the action must say so in its outputs after asking GitHub with the
+  # token this job holds. The proving cases are tests/tree-proof's recorded answers (script-tests).
+  tree-proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [not-proven, refused]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: tree-proof on the case
+        id: t
+        continue-on-error: true
+        uses: ./actions/tree-proof # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+        with:
+          sha: ${{ matrix.case == 'refused' && 'main' || github.event.pull_request.head.sha || github.sha }}
+          workflow: .github/workflows/standard-test.yml
+          pages: '1'
+      - name: the result is the case's
+        shell: bash
+        env:
+          CASE: ${{ matrix.case }}
+          OUTCOME: ${{ steps.t.outcome }}
+          PROVED: ${{ steps.t.outputs.proved }}
+          TREE: ${{ steps.t.outputs.proved-tree }}
+          RUN: ${{ steps.t.outputs.proof-run }}
+          SOURCE: ${{ steps.t.outputs.proof-source }}
+          JOBS: ${{ steps.t.outputs.proof-jobs }}
+        run: |
+          echo "$CASE: $OUTCOME; proved '$PROVED', tree '$TREE', run '$RUN', source '$SOURCE', jobs '$JOBS'"
+          [ "$OUTCOME" = failure ] && [ "$PROVED" = false ] && [ -z "$RUN" ] && [ -z "$SOURCE" ] && [ "$JOBS" = '{}' ]
+          case "$CASE" in
+            not-proven) [ "$TREE" = "$(git rev-parse 'HEAD^{tree}')" ] ;;
+            refused) [ -z "$TREE" ] ;;
+          esac
+
   # The one check a ruleset requires, by the verdict action at this same commit: green only when
   # every job above is green, and red on a failed, cancelled or skipped one, by name. No job here
   # may be skipped. tests/run.sh checks that needs names every job.
   verdict:
     if: ${{ always() }}
-    needs: [public-text-test, go-proc, wrong-sha, other-sha, actionlint, shellcheck, zizmor, script-tests, verdict-fixtures, test-counts-fixtures, validate-sha]
+    needs: [public-text-test, go-proc, wrong-sha, other-sha, actionlint, shellcheck, zizmor, script-tests, verdict-fixtures, test-counts-fixtures, validate-sha, tree-proof]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
