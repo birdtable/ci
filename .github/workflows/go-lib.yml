@@ -289,6 +289,8 @@ jobs:
           LINT_GOOS: ${{ inputs.lint-goos }}
           NO_TEST_PACKAGES: ${{ inputs.no-test-packages }}
           OS_PR: ${{ inputs.os-pr }}
+          OS_LABEL: ${{ inputs.os-label }}
+          MACOS: ${{ inputs.macos }}
           CHECKS_OS: ${{ inputs.checks-os }}
           RACE: ${{ inputs.race }}
           LINT_SCOPE: ${{ inputs.lint-scope }}

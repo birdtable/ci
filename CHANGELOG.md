@@ -4,7 +4,7 @@ Callers use `@main`, so each entry is in effect from the commit that merges it.
 
 ## Unreleased
 
-- New go-lib setting `leg-script`: a JSON object of runner to a script in the caller's repository. The script runs in the first of that runner's os legs, after the suite and its counts are green, so a library's own step on one system (memory tests under Rosetta on macOS, a database on macOS) no longer needs a second caller job on that runner. Refused, before any job runs, for `ubuntu-latest`, an Intel macOS runner, or a path that is outside the repository or missing. Callers that do not set it change nothing.
+- New go-lib setting `leg-script`: a JSON object of runner to a script in the caller's repository. The script runs in the first of that runner's os legs, after the suite and its counts are green, so a library's own step on one system (memory tests under Rosetta on macOS, a database on macOS) no longer needs a second caller job on that runner. Refused, before any job runs, for `ubuntu-latest`, an Intel macOS runner, a runner no os leg of the call can run on (in neither `os-pr` nor `os-label`, nor `macos-latest` with `macos` other than `never`), or a path that is outside the repository or missing. Callers that do not set it change nothing.
 - The workflow rules (`go-lib/rules.sh`) now hold `persist-credentials: false` on every checkout in every
   shared workflow, so losing one is red in this repository's own tests. Callers change nothing.
 - New go-lib setting `lint-new-from-rev`: where golangci-lint would report every finding, only those newer than the named commit, for a library whose own lint reports from a baseline. Callers that do not set it change nothing.
