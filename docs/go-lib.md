@@ -100,21 +100,25 @@ jobs:
 - **`permissions: contents: read`.** Nothing more. `go-lib.yml` declares the same, asks for no secret, and
   takes no `contents: write`, `id-token: write` or `packages: write`. Labels are read from the event, not the
   API.
-- **A `verdict` job of its own,** named `verdict`, that needs `ci` and any extra job. It is the required check,
-  so a repository can add, rename or split jobs without editing its ruleset. Inside the call, a final `gate`
+- **A required job of its own,** named `verdict` in these examples (any name the caller likes), that needs
+  `ci` and any extra job and runs the `verdict` action. It is the required check, so a repository can add,
+  rename or split jobs without editing its ruleset. A caller whose `ci` job has an `if:` passes the same
+  condition, negated, as `call-skipped`, so a pull request it skips whole is green
+  ([SPEC §3](../SPEC.md#3-the-required-checks)). In a run that proves a tree, the required job uploads
+  `proved-tree-<tree>` (`proof: true`), so the caller's own jobs gate the proof too. Inside the call, a final `gate`
   job turns an unexpected skip or a cancellation into a failure; the caller's verdict reads that.
 - **The task it runs:** a `ci` target in the repository's Taskfile (or the one `task` names), which tests the
   packages in `CI_PKGS` ([below](#variables-each-job-hands-to-the-repositorys-task)).
 - Nothing else. No repository or organisation variable is read, so every setting is in a file a pull request
   can review.
 
-The check names a ruleset requires are the caller's: `verdict`, and `public-text / public-text` from the
+The check names a ruleset requires are the caller's: its required job, and `public-text / public-text` from the
 public-text workflow. Jobs inside the call show as `ci / <job>`.
 
 ## Settings
 
 Every selection setting of [the `changes` action](selection.md#inputs) is accepted and passed through:
-`select`, `select-command`, `domains-file`, `race-file`, `tree-wide`, `whole-tree-checks`, `non-code`, `docs`, `docs-tests`,
+`select`, `select-command`, `os-label`, `domains-file`, `race-file`, `tree-wide`, `whole-tree-checks`, `non-code`, `docs`, `docs-tests`,
 `deps`, `live-paths`, `golden-paths`, `e2e-paths`, `build-targets`. These are go-lib.yml's own:
 
 | Setting | Type and allowed values | Default | Who changes it, and why | Example |
@@ -127,13 +131,14 @@ Every selection setting of [the `changes` action](selection.md#inputs) is accept
 | `api` | boolean | `true` | `false` only before a library's first tag. | `api: false` |
 | `task` | string: the Taskfile target the unit job runs | `ci` | A library whose target has another name. | `task: test` |
 | `checks-os` | JSON list of runners | `["ubuntu-latest"]` | A library whose static checks must also run on Windows. | `checks-os: '["ubuntu-latest", "windows-latest"]'` |
-| `prepare` | path to a script in the caller's repository | empty | A library whose tests need set-up as root first: accounts, a sysctl, a mounted volume. It runs before the unit, os-leg and live jobs, on each system. | `prepare: .github/ci/prepare.sh` |
+| `prepare` | path to a script in the caller's repository | empty | A library whose tests need set-up first: accounts, a sysctl, a mounted volume, a web install. It runs before every job that runs the repository's code (unit, os-leg, live and `extra-check`), on each system. | `prepare: .github/ci/prepare.sh` |
 | `cleanup` | path to a script | empty | Undoes `prepare` where a runner is reused. | `cleanup: .github/ci/cleanup.sh` |
 | `gragas` | `off` · `advisory` · `blocking` | `advisory` | Whether the repository's rule checks fail the run (`blocking`) or only report (`advisory`). | `gragas: blocking` |
 | `cache` | `read` · `off` | `read` | A pull request reads the module and build caches and never writes them; the merge to main or the nightly is the only writer. `off` builds cold. See [the cache](#the-cache). | `cache: off` |
 | `draft` | `public-text` · `full` | `public-text` | A draft pull request runs nothing but public-text. `full` treats a draft as ready. | |
 | `test-timeout` | Go duration | `10m` | The `go test -timeout` of the unit and os-leg jobs. | `test-timeout: 15m` |
-| `deadline-scale` | number, 1 or more | `1` | Multiplies `test-timeout` on hosted macOS runners, which are slower. A test that runs past the scaled deadline is reported as a deadline failure, not as a test failure. | `deadline-scale: 2` |
+| `deadline-scale` | number, 1 or more | `1` | Multiplies `test-timeout` on hosted macOS runners, which are slower, and each such job's `timeout-minutes` with it ([the budget](#the-10-minute-job-budget-and-how-a-caller-meets-it)). A test that runs past the scaled deadline is reported as a deadline failure, not as a test failure. | `deadline-scale: 2` |
+| `proof-from-label` | boolean | `false` | `true` lets a green `ci:full` run name its tree as a proof; a release still accepts it only when its `proof-sources` lists `label` ([SPEC §8](../SPEC.md#8-batch-landing-and-the-release-proof)). | |
 | `run`, `count`, `hunt-os`, `until` | strings | empty | A flake hunt by dispatch: one test (`run`), many times (`count`), on one system (`hunt-os`), until a date (`until`, `YYYY-MM-DD`, after which the hunt refuses to start). A hunt's verdict is always red, so it is never taken for proof. | |
 | `target-repository`, `target-ref` | string | the caller | Only this repository's own canary, which runs a candidate `go-lib.yml` against a library at its main. Refused from any other caller, so no verdict is ever green on another repository's tree. | |
 
@@ -173,7 +178,7 @@ version, and a result that changed with no change in the library can be traced t
 | `public-text` | always, from the caller's own public-text workflow | Private names, secrets and wording in the title, the body and the diff. | Linux |
 | `changes` | the pull request is ready (or `draft: full`) | Reads the diff and decides the rest: [selection.md](selection.md). | Linux, under a minute |
 | `unit <domain>` | `test`, one job per entry of `domains` | `task <task>` over the domain's reached packages, `go test -json` underneath. A skipped test, or a package with no passing test, is red. | Linux |
-| `os-leg <runner> <domain>` | `test`, for each runner of `os` other than Linux | The unit job on that system, over the same packages. | Windows, macOS, and any runner added to `os-pr` |
+| `os-leg <runner> <domain>` | `test`, for each runner of `os` other than Linux | The unit job on that system, over the same packages. On an Intel macOS runner, report-only: printed, never read by `gate`. | Windows, macOS, and any runner added to `os-pr` |
 | `race <domain>` | `test`, one job per entry of `race-parts`, unless `race: off` | The same packages under `-race`. | Linux (every `os` leg with `race: all`) |
 | `static <domain>` | `static`, one job per entry of `domains` | `gofmt` on the changed files, `go vet` over the domain's reached packages, `golangci-lint` (only new findings with `lint-scope: changed`). When `checks.lint` is true (the lint configuration changed), every domain and whole files, and by itself no unit job. | `checks-os` |
 | `workflow-lint` | `full` (a file under `.github/` is tree-wide, so it sets `full`) | `actionlint` and `zizmor` over the workflow files. | Linux |
@@ -209,8 +214,27 @@ no caller setting. `cache` is the only cache setting a caller has, and it is the
 
 ## The 10-minute job budget, and how a caller meets it
 
-No job in a pull request's run takes longer than 10 minutes. It is a rule of the standard, not a target: a
-job over it is split, not tolerated, because the slowest job is the run's wall-clock.
+Each job in a pull request's run has a budget of 10 minutes. A job over it is split, because the slowest job
+is the run's wall-clock. The budget is reported, not enforced: each job prints its time, and one over
+budget adds `budget: <job> took <duration> (budget 10m)` to the summary, which the weekly sweep lists. It
+does not fail the run.
+
+What stops a job is its `timeout-minutes`: the test timeout, scaled, plus a margin for set-up,
+`ceil(test-timeout × deadline-scale) + 5` minutes. With the defaults that is 15 on Linux and Windows, and
+`10m × 2 + 5` = 25 on macOS with `deadline-scale: 2`. So one slow test binary reaches its own deadline
+first and reports `unit: deadline: …` with the scale it used. `go test -timeout` is per binary, though,
+and a domain with more packages than run at once runs its binaries in turns, so a job can run out of
+time with no binary past its own deadline. So go-lib.yml also gives `go test` the job's remaining time:
+the unit, os-leg and race steps hand the task a deadline two minutes short of `timeout-minutes`
+(`CI_JOB_DEADLINE`, an absolute time), and when it passes, go-lib.yml stops `go test` and the step fails
+with `unit: deadline: <job> ran out of job time`, naming the packages still running. A job is never
+cancelled by its timeout with no reason line.
+Jobs that run no tests (`changes`, `static`, the required job) keep a fixed `timeout-minutes` of their
+own. Built with go-lib.yml. Fixture `tests/deadline/timeout-minutes`: the rendered jobs of a call with
+`test-timeout: 12m` and `deadline-scale: 2` carry 17 on Linux and 29 on macOS. Planted break: the scale
+left out of `timeout-minutes`, macOS reads 17 and the fixture goes red. Fixture
+`tests/deadline/job-time`: a task that runs past the job deadline with no test past its own fails with
+the job-time line. Planted break: the job deadline removed, the step runs on and the fixture goes red.
 
 - **Unit and race** meet it through domains. A domain whose job runs long is split into two lines of the
   domains file, and the two halves run side by side. The `unit` and `race` jobs print their own time in
@@ -235,6 +259,7 @@ repository's.
 | `CI_BASE` | 40 hex | The commit the change was read against. |
 | `CI_TARGET` | `GOOS/GOARCH`, or empty | The target of a build-matrix job. |
 | `CI_TEST_TIMEOUT` | Go duration | `test-timeout`, scaled by `deadline-scale` on macOS. |
+| `CI_JOB_DEADLINE` | RFC 3339 time | When the job's time runs out: two minutes short of `timeout-minutes` from the job's start. go-lib.yml stops `go test` at it; a task that runs other long steps may read it too. |
 
 ## Failure messages, and what to do about each
 
@@ -249,6 +274,7 @@ Every message starts with the job's name, so a search of the log finds it.
 | `unit: <package>: no test passed` | A reached package ran no passing test (only skips, or no tests). | Add a test, or, if the package truly has none, a test that asserts that. |
 | `unit: <package>: <TestName> was skipped` | A test called `t.Skip`. | A skip on a pull request is red. Make the test run on this system, or move the skip to a build constraint. |
 | `unit: deadline: <job> passed <duration> (<test-timeout> × <scale> on <runner>)` | `go test` hit its timeout. | Find the slow test in the log above. If the system is simply slower, raise `deadline-scale`; otherwise fix the test. |
+| `unit: deadline: <job> ran out of job time (<minutes>m): <packages still running>` | The job reached its own deadline, two minutes short of `timeout-minutes`, while its packages ran in turns. | Split the domain: its packages together take longer than one job. |
 | `static: gofmt: <file>` | A file is not formatted. | `gofmt -w <file>`. |
 | `api: <symbol>: <change>` | An exported symbol changed incompatibly since the last tag. | Restore it, or plan the next tag as a major version. |
 | `gate: <job> was skipped, but changes said <output>=true` | A job did not run that selection ordered. | A condition in a workflow is wrong; report it here with the run's link. |
