@@ -406,7 +406,9 @@ jobs:
           echo "go-lib: $DOMAIN: ${pkgs:-the whole of each module}"
           echo "CI_PKGS=$pkgs" >> "$GITHUB_ENV"
       - name: test
+        id: test
         env:
+          CI_TEST_JSON: ${{ runner.temp }}/go-lib-test.json
           JOB: unit ${{ matrix.domain }}
           LABEL: ${{ matrix.label }}
           TIMEOUT: ${{ matrix.timeout }}
@@ -417,6 +419,15 @@ jobs:
           CI_DOMAIN: ${{ matrix.domain }}
           CI_FULL: ${{ needs.changes.outputs.full }}
         run: bash .birdtable-ci/go-lib/test.sh
+      # The counts over the events: red on a failed, skipped or unfinished test, a package with no
+      # passing test (not on a hunt, which runs chosen tests), and a non-zero exit with every package green.
+      - name: test counts
+        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
+        uses: ./.birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          json: ${{ runner.temp }}/go-lib-test.json
+          exit-status: ${{ steps.test.outputs.status }}
+          every-package: ${{ inputs.run == '' }}
       - name: cleanup
         if: always() && inputs.cleanup != ''
         env:
@@ -488,7 +499,9 @@ jobs:
           echo "go-lib: $DOMAIN: ${pkgs:-the whole of each module}"
           echo "CI_PKGS=$pkgs" >> "$GITHUB_ENV"
       - name: test
+        id: test
         env:
+          CI_TEST_JSON: ${{ runner.temp }}/go-lib-test.json
           JOB: os-leg ${{ matrix.runner }} ${{ matrix.domain }}
           LABEL: ${{ matrix.label }}
           TIMEOUT: ${{ matrix.timeout }}
@@ -499,6 +512,15 @@ jobs:
           CI_DOMAIN: ${{ matrix.domain }}
           CI_FULL: ${{ needs.changes.outputs.full }}
         run: bash .birdtable-ci/go-lib/test.sh
+      # The counts over the events: red on a failed, skipped or unfinished test, a package with no
+      # passing test (not on a hunt, which runs chosen tests), and a non-zero exit with every package green.
+      - name: test counts
+        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
+        uses: ./.birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          json: ${{ runner.temp }}/go-lib-test.json
+          exit-status: ${{ steps.test.outputs.status }}
+          every-package: ${{ inputs.run == '' }}
       - name: cleanup
         if: always() && inputs.cleanup != ''
         env:
@@ -575,7 +597,9 @@ jobs:
           echo "go-lib: $DOMAIN: ${pkgs:-the whole of each module}"
           echo "CI_PKGS=$pkgs" >> "$GITHUB_ENV"
       - name: test
+        id: test
         env:
+          CI_TEST_JSON: ${{ runner.temp }}/go-lib-test.json
           JOB: os-report ${{ matrix.runner }} ${{ matrix.domain }}
           LABEL: ${{ matrix.label }}
           TIMEOUT: ${{ matrix.timeout }}
@@ -586,6 +610,15 @@ jobs:
           CI_DOMAIN: ${{ matrix.domain }}
           CI_FULL: ${{ needs.changes.outputs.full }}
         run: bash .birdtable-ci/go-lib/test.sh
+      # The counts over the events: red on a failed, skipped or unfinished test, a package with no
+      # passing test (not on a hunt, which runs chosen tests), and a non-zero exit with every package green.
+      - name: test counts
+        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
+        uses: ./.birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          json: ${{ runner.temp }}/go-lib-test.json
+          exit-status: ${{ steps.test.outputs.status }}
+          every-package: ${{ inputs.run == '' }}
       - name: cleanup
         if: always() && inputs.cleanup != ''
         env:
@@ -657,7 +690,9 @@ jobs:
           echo "go-lib: $DOMAIN: ${pkgs:-the whole of each module}"
           echo "CI_PKGS=$pkgs" >> "$GITHUB_ENV"
       - name: test
+        id: test
         env:
+          CI_TEST_JSON: ${{ runner.temp }}/go-lib-test.json
           JOB: race ${{ matrix.runner }} ${{ matrix.domain }}
           LABEL: ${{ matrix.label }}
           TIMEOUT: ${{ matrix.timeout }}
@@ -668,6 +703,15 @@ jobs:
           CI_DOMAIN: ${{ matrix.domain }}
           CI_FULL: ${{ needs.changes.outputs.full }}
         run: bash .birdtable-ci/go-lib/test.sh
+      # The counts over the events: red on a failed, skipped or unfinished test, a package with no
+      # passing test (not on a hunt, which runs chosen tests), and a non-zero exit with every package green.
+      - name: test counts
+        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
+        uses: ./.birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          json: ${{ runner.temp }}/go-lib-test.json
+          exit-status: ${{ steps.test.outputs.status }}
+          every-package: ${{ inputs.run == '' }}
       - name: cleanup
         if: always() && inputs.cleanup != ''
         env:
@@ -1084,7 +1128,9 @@ jobs:
           PREPARE: ${{ inputs.prepare }}
         run: bash "$PREPARE"
       - name: test
+        id: test
         env:
+          CI_TEST_JSON: ${{ runner.temp }}/go-lib-test.json
           JOB: live
           LABEL: ${{ matrix.label }}
           TIMEOUT: ${{ matrix.timeout }}
@@ -1096,6 +1142,15 @@ jobs:
           CI_DOMAIN: live
           CI_FULL: ${{ needs.changes.outputs.full }}
         run: bash .birdtable-ci/go-lib/test.sh
+      # The counts over the events: red on a failed, skipped or unfinished test, a package with no
+      # passing test (not on a hunt, which runs chosen tests), and a non-zero exit with every package green.
+      - name: test counts
+        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
+        uses: ./.birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          json: ${{ runner.temp }}/go-lib-test.json
+          exit-status: ${{ steps.test.outputs.status }}
+          every-package: ${{ inputs.run == '' }}
       - name: cleanup
         if: always() && inputs.cleanup != ''
         env:
@@ -1156,7 +1211,9 @@ jobs:
           PREPARE: ${{ inputs.prepare }}
         run: bash "$PREPARE"
       - name: test
+        id: test
         env:
+          CI_TEST_JSON: ${{ runner.temp }}/go-lib-test.json
           JOB: hunt
           LABEL: ${{ matrix.label }}
           TIMEOUT: ${{ matrix.timeout }}
@@ -1168,6 +1225,15 @@ jobs:
           TASK: ${{ inputs.task }}
           CI_FULL: ${{ needs.changes.outputs.full }}
         run: bash .birdtable-ci/go-lib/test.sh
+      # The counts over the events: red on a failed, skipped or unfinished test, a package with no
+      # passing test (not on a hunt, which runs chosen tests), and a non-zero exit with every package green.
+      - name: test counts
+        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
+        uses: ./.birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          json: ${{ runner.temp }}/go-lib-test.json
+          exit-status: ${{ steps.test.outputs.status }}
+          every-package: ${{ inputs.run == '' }}
       - name: cleanup
         if: always() && inputs.cleanup != ''
         env:

@@ -12,10 +12,9 @@ check() {
   put events.json '{"Action":"start","Package":"example.com/m/slow"}' \
     '{"Action":"output","Package":"example.com/m/slow","Output":"panic: test timed out after 20m0s\n"}' \
     '{"Action":"fail","Package":"example.com/m/slow"}'
-  run go-lib/counts.sh CI_TEST_JSON=events.json STATUS=1 JOB=os-leg "LABEL=$label"
+  run go-lib/deadline.sh CI_TEST_JSON=events.json JOB=os-leg "LABEL=$label"
   want_exit 1
   want_says 'unit: deadline: os-leg passed 20m0s (10m × 2 on macos-latest): example.com/m/slow'
-  want_not_says 'failed with no test failed'
 }
 break_file=go-lib/plan.sh
 break_from='    k=$scale'

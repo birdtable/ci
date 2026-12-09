@@ -9,7 +9,8 @@ pass() { echo "ok   $1"; }
 fail() { echo "FAIL $1: $2"; fails=$((fails + 1)); }
 
 # test-counts: each tests/test-counts/<name>.jsonl, a stream go test -json wrote, is judged by
-# actions/test-counts/run.sh; <name>.want says the exit, an ::error line it must print ("says"),
+# actions/test-counts/run.sh, with the inputs exit-status and every-package when <name>.want sets them;
+# <name>.want says the exit, an ::error line it must print ("says"),
 # and the counts line, which must be in the log and the summary. A red run's log must stop workflow
 # commands before any test's output and resume them at the end.
 for f in tests/test-counts/*.jsonl; do
@@ -18,7 +19,8 @@ for f in tests/test-counts/*.jsonl; do
   [ -f "$want" ] || { fail "test-counts/$name" "no $want"; continue; }
   out=$(mktemp) gho=$(mktemp) ghs=$(mktemp)
   set +e
-  JSON=$f GITHUB_OUTPUT=$gho GITHUB_STEP_SUMMARY=$ghs bash actions/test-counts/run.sh >"$out" 2>&1
+  JSON=$f EXIT_STATUS=$(jq -r '."exit-status" // ""' "$want") EVERY_PACKAGE=$(jq -r '."every-package" // "true"' "$want") \
+    GITHUB_OUTPUT=$gho GITHUB_STEP_SUMMARY=$ghs bash actions/test-counts/run.sh >"$out" 2>&1
   status=$?
   set -e
   want_exit=$(jq -r '.exit' "$want")

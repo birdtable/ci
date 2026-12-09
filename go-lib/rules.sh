@@ -8,6 +8,7 @@
 #                           go-lib is at job.workflow_sha.
 #   the cache               read only: no cache save, and every setup-go-lib passes cache: inputs.cache.
 #   the deadline            a job that runs test.sh takes its timeout from matrix.minutes.
+#   the counts              a job that runs test.sh runs go-lib's own actions/test-counts too.
 #   the plan                every job but changes, gate, proof and os-report runs when, and only
 #                           when, the plan's run object names it: if: reads
 #                           fromJSON(needs.changes.outputs.run).<the job's own id>.
@@ -50,6 +51,7 @@ injobs && job != "" {
   if (code ~ /^      - /) steps++
   if (steps == 1 && code ~ /echo "birdtable\/ci at \$WORKFLOW_SHA"/) first[job] = 1
   if (code ~ /go-lib\/test\.sh/) tests[job] = 1
+  if (code ~ /uses:[ \t]*\.\/\.birdtable-ci\/actions\/test-counts[ \t]*$/) counts[job] = 1
   if (code ~ /uses:.*\/save([@ ]|$)/ || code ~ /uses:.*cache\/save/) bad(NR, "a cache save; the call reads the cache and never writes it")
   if (code ~ /path:[ \t]*\.birdtable-ci[ \t]*$/ && lastref !~ /ref:[ \t]*\$\{\{ job\.workflow_sha \}\}/)
     bad(NR, "go-lib is checked out at another commit than job.workflow_sha")
@@ -65,6 +67,7 @@ END {
     j = jobs[i]
     if (!first[j]) bad(jobline[j], "job " j ": its first step does not print birdtable/ci at its commit")
     if (tests[j] && tmo[j] != "${{ matrix.minutes }}") bad(jobline[j], "job " j ": runs test.sh, and its timeout is not matrix.minutes")
+    if (tests[j] && !counts[j]) bad(jobline[j], "job " j ": runs test.sh, and not actions/test-counts")
     if (j == "changes" || j == "proof" || j == "os-report") continue
     if (j == "gate") continue
     want = "needs.changes.result == '\''success'\'' && fromJSON(needs.changes.outputs.run)." j

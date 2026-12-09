@@ -129,15 +129,16 @@ else
   fail "alls-green runs with the working directory off sys.path" "PYTHONSAFEPATH on its step: $safe; python -P before it: $guard"
 fi
 
-# script-tests runs every suite of tests/run.sh but changes, which has its own job with Go, so no
-# suite is left unrun.
+# script-tests and go-lib-scripts together run every suite of tests/run.sh but changes, which has its
+# own job with Go, so no suite is left unrun.
 suites=$(for d in tests/*/lib.sh; do basename "$(dirname "$d")"; done | grep -vx changes | sort | tr '\n' ' ')
-ran=$(awk '/^  script-tests:$/ {s = 1} s && /for suite in / {sub(/.*for suite in /, ""); sub(/; do.*/, ""); print; exit}' "$wf" |
-  tr ' ' '\n' | grep -v '^$' | sort | tr '\n' ' ')
+ran=$(for job in script-tests go-lib-scripts; do
+  awk -v job="  $job:" '$0 == job {s = 1} s && /for suite in / {sub(/.*for suite in /, ""); sub(/; do.*/, ""); print; exit}' "$wf"
+done | tr ' ' '\n' | grep -v '^$' | sort | tr '\n' ' ')
 if [ "$suites" = "$ran" ]; then
   pass "script-tests runs every suite"
 else
-  fail "script-tests runs every suite" "suites: $suites; script-tests: $ran"
+  fail "script-tests runs every suite" "suites: $suites; script-tests and go-lib-scripts: $ran"
 fi
 
 echo "$fails failed"

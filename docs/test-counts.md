@@ -22,6 +22,9 @@ It is red on:
 - a test that started and never ended: a panic outside the test's own goroutine, or a killed binary;
 - a package that started and never ended: the stream was cut;
 - a package that failed with no failed test of its own, as when `TestMain` exits 1 after its tests;
+- a package with test files and no passing test of its own: all its tests skipped, or `-run`
+  matched none of them (not with `every-package: false`; a package with no test files is not a test);
+- a non-zero `exit-status`, when nothing above made it red: `go test` failed in a way no event shows;
 - no test passed, which includes an empty file and a file that is not `go test -json`'s output.
 
 It is green otherwise. Lines that are not JSON objects are left out, so go's notes on stderr and a
@@ -36,21 +39,29 @@ caller's own `go test -run` or build tags, so the skip never happens. It is not 
     steps:
       # ... checkout and setup-go-lib ...
       - name: go test
-        run: go test -json -count=1 ./... > "$RUNNER_TEMP/go-test.json"
+        id: test
+        run: |
+          status=0
+          go test -json -count=1 ./... > "$RUNNER_TEMP/go-test.json" || status=$?
+          echo "status=$status" >> "$GITHUB_OUTPUT"
       - uses: birdtable/ci/actions/test-counts@main
         if: ${{ !cancelled() }}
         with:
           json: ${{ runner.temp }}/go-test.json
+          exit-status: ${{ steps.test.outputs.status }}
 ```
 
 `if: ${{ !cancelled() }}` makes it run after a red `go test` step too, so the log names each failed
-test and prints its output in one place.
+test and prints its output in one place. go-lib.yml's test jobs run it this way
+([go-lib.md](go-lib.md)).
 
 ## Inputs
 
 | Input | Type | Default | Allowed values | Who changes it | Example |
 |---|---|---|---|---|---|
 | `json` | path, required | none | a file `go test -json` wrote, from the workspace or absolute | the repository, where its test step writes the file | `${{ runner.temp }}/go-test.json` |
+| `exit-status` | number, or empty | empty | the exit status of the step that ran `go test`; empty: not checked | the repository, from its test step's output | `${{ steps.test.outputs.status }}` |
+| `every-package` | `true` · `false` | `true` | `false` only on a run of chosen tests, such as a hunt's `-run`, where most packages hold none of them | the repository's hunt job | `${{ inputs.run == '' }}` |
 
 ## Outputs
 
@@ -98,12 +109,19 @@ Each message is an `::error title=test-counts::` line. A list names at most ten,
 | `package started and never ended (N), the stream is cut: <package>, ...` | the file ends mid-package | The test step was killed or its output cut: check its timeout and the runner's log. |
 | `package failed with no failed test (N): <package>, ...` | a package failed though each test passed | Read the package's output below: `TestMain` exited non-zero, or a test binary's own check failed. |
 | `no test passed: is this go test -json's output, and did any test run?` | nothing passed | Check the step ran `go test -json`, that `-run` matches tests, and the path is right. |
+| `package with no passing test (N), its tests skipped or none run: <package>, ...` | a package ended green and none of its tests passed | Make its tests run here, or fix a `-run` that matches none of them. On a run of chosen tests, pass `every-package: false`. |
+| `go test exited <n>, and every package reads green: see the log above` | `exit-status` is not 0 and no event is red | Read the test step's log: `go test` failed outside any package's events, such as a bad flag or a package pattern it could not load. |
+| `every-package is not true or false` · `exit-status is not a number: pass the exit status of the step that ran go test` | the input holds something else | Pass a boolean, or the step's status output. |
 
 ## Tests
 
 `tests/test-counts/<name>.jsonl` holds one stream per rule, with `<name>.want` beside it: why,
-the exit, the `::error` line and the counts line. All of them but `truncated` and `forged-name` are
-go 1.27.4's own output from a small module, with paths cut to `/tmp/tc` and `/usr/local/go`.
+the exit, the `::error` line and the counts line, and the inputs `exit-status` and `every-package`
+when the case sets them. All of them but `truncated`, `forged-name`, `no-passing-test`,
+`chosen-tests` and `exit-status` are go 1.27.4's own output from a small module, with paths cut to
+`/tmp/tc` and `/usr/local/go`. `no-passing-test` (and `chosen-tests`, the same stream with
+`every-package: false`) is `skip`'s passing package followed by `zero-passes`' package under another
+name; `exit-status` is `all-green` with `exit-status: 2`.
 `truncated` is `all-green` cut after a test's `run` event. `forged-name` is written by hand, since
 go itself escapes such names. `bash tests/run.sh test-counts` (`tests/test-counts/lib.sh`) runs
 `run.sh` on each and checks the exit, the

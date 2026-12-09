@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # One test job's run: go test -json over the job's packages of each module (or the repository's task,
-# when the task setting names one), stopped at the job's own deadline, then the counts. Its page:
-# docs/go-lib.md, "The 10-minute job budget" and "Variables each job hands to the repository's task".
+# when the task setting names one), stopped at the job's own deadline, then go test's own timeout
+# line. Its page: docs/go-lib.md, "The 10-minute job budget" and "Variables each job hands to the repository's task".
 #
 # In (environment): JOB (the job's name, for the messages), LABEL ("<test-timeout> × <scale> on
 # <runner>"), TIMEOUT (go test -timeout, already scaled), MINUTES (the job's timeout-minutes),
 # JOB_START (the epoch second the job started), CI_PKGS, MODULES (JSON list), RACE (true or false),
 # TAGS, RUN, COUNT, TASK, CI_TEST_JSON (where the events go), POLL (seconds between deadline checks).
 # The CI_* variables of the page are exported for the task.
-# Out: the go test -json events in CI_TEST_JSON, the counts' lines, and exit 1 on any red.
+# Out: the go test -json events in CI_TEST_JSON, status=<exit status> to $GITHUB_OUTPUT, and exit 1
+# when the job ran out of time or go test hit its -timeout. The counts are actions/test-counts'.
 set -uo pipefail
 here=$(dirname "${BASH_SOURCE[0]}")
 # shellcheck source=go-lib/lib.sh
@@ -91,4 +92,7 @@ if $timed_out; then
   red "unit: deadline: $JOB ran out of job time (${MINUTES}m): ${running:-${CI_PKGS:-./...}}"
 fi
 
-STATUS=$status bash "$here/counts.sh"
+# The exit status goes to actions/test-counts, the job's next step, which judges the events: a
+# non-zero exit is red there even when every package reads green. Here, go test's own timeout alone.
+echo "status=$status" >>"${GITHUB_OUTPUT:-/dev/stdout}"
+bash "$here/deadline.sh"

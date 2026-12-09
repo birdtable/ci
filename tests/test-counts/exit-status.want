@@ -1,0 +1,7 @@
+{
+  "why": "every package reads green, and go test exited 2",
+  "exit-status": "2",
+  "exit": 1,
+  "says": "go test exited 2, and every package reads green: see the log above",
+  "counts": "tests: 4 passed, 0 failed, 0 skipped, 0 unfinished"
+}

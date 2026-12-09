@@ -16,7 +16,7 @@ echo "{\"Action\":\"pass\",\"Package\":\"$p\"}"'
   run go-lib/test.sh 'MODULES=[".","tools/gate"]' 'CI_PKGS=./kernel/clock ./tools/gate/cmd ./tools/gate' \
     RACE=true TIMEOUT=600s POLL=1 "CALLS=$work/calls"
   want_exit 0
-  want_says 'tests: 2 passed, 0 failed, 0 skipped (race on)'
+  want_out status 0
   called 'work test -json -count=1 -shuffle=on -timeout 600s -race ./kernel/clock'
   called 'gate test -json -count=1 -shuffle=on -timeout 600s -race ./cmd .'
 }

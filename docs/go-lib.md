@@ -114,9 +114,9 @@ jobs:
   `go test -json` itself over its packages of each module. A library whose tests need more than that sets
   `task: <name>`: the job runs that target of its Taskfile instead, which tests the packages in `CI_PKGS`
   and appends its `go test -json` events to the file `CI_TEST_JSON` names
-  ([below](#variables-each-job-hands-to-the-repositorys-task)); the counts are read from that file
-  either way. The task runner is the repository's own: `task` on `PATH` from its tools lock, or pinned in
-  `tools/task.mod`.
+  ([below](#variables-each-job-hands-to-the-repositorys-task)); `actions/test-counts` reads that file
+  either way ([test-counts.md](test-counts.md)). The task runner is the repository's own: `task` on
+  `PATH` from its tools lock, or pinned in `tools/task.mod`.
 - Nothing else. No repository or organisation variable is read, so every setting is in a file a pull request
   can review.
 
@@ -187,7 +187,7 @@ version, and a result that changed with no change in the library can be traced t
 |---|---|---|---|
 | `public-text` | always, from the caller's own public-text workflow | Private names, secrets and wording in the title, the body and the diff. | Linux |
 | `changes` | the pull request is ready (or `draft: full`) | Reads the diff and decides the rest: [selection.md](selection.md). | Linux, under a minute |
-| `unit <domain>` | `test`, one job per entry of `domains` | `go test -json -shuffle=on` over the domain's reached packages of each module (`domain-pkgs`), or the `task` target when one is named. A failed or skipped test, a package with no passing test, a package that failed with no test failed, or no test at all is red. | Linux |
+| `unit <domain>` | `test`, one job per entry of `domains` | `go test -json -shuffle=on` over the domain's reached packages of each module (`domain-pkgs`), or the `task` target when one is named. Then `actions/test-counts`, at `job.workflow_sha`, over its events and exit status: a failed or skipped test, a package with no passing test, a package that failed with no test failed, a non-zero exit with every package green, or no test at all is red. | Linux |
 | `os-leg <runner> <domain>` | `test`, for each runner of `os` other than Linux | The unit job on that system, over the same packages (under `-race` with `race: all`). | Windows, macOS, and any runner added to `os-pr` |
 | `os-report <runner> <domain>` | an Intel macOS runner is among `os` | The unit job there, report-only: it prints `os: <runner> is report-only`, never fails the call (`continue-on-error`), and is not among `gate`'s needs. | Intel macOS |
 | `race <runner> <domain>` | `test`, one job per entry of `race-parts`, unless `race: off` | The domain's packages under `-race`. The race file chooses which domains race; within a domain, every reached package races. | Linux (every `os` runner with `race: all`) |
@@ -294,12 +294,7 @@ Every message starts with the job's name, so a search of the log finds it.
 | `go-lib: refused: count is not a whole number of 1 or more` · `hunt-os is not a runner label` · `until is not a date, YYYY-MM-DD` · `the hunt's until date <date> has passed` | A hunt's settings are wrong, or the hunt is over. | Fix the dispatch's inputs; a hunt past its date is not run. |
 | `go-lib cannot name its own commit: …` | `job.workflow_repository` is not birdtable/ci, or `job.workflow_sha` is not a commit. | The workflow was loaded from another repository, or GitHub gave no commit: report it here with the run's link. |
 | `changes: refused: …` | A selection setting is wrong. | See [selection.md, Failure messages](selection.md#failure-messages). |
-| `unit: <package>: <TestName> failed` | A test failed. | Read its output above the line. |
-| `unit: <package>: no test passed` | A reached package ran no passing test (only skips, or no tests). Not checked in a hunt. | Add a test, or, if the package truly has none, a test that asserts that. |
-| `unit: <package>: <TestName> was skipped` | A test called `t.Skip`. | A skip on a pull request is red. Make the test run on this system, or move the skip to a build constraint. |
-| `unit: <package>: failed with no test failed: …` | The package failed to build, panicked outside a test, or its `TestMain` failed. | Read the log above the line. |
-| `unit: no test ran: CI_TEST_JSON holds no go test -json events` | Nothing ran, or the `task` target wrote no events to `CI_TEST_JSON`. | Make the target append its `go test -json` output to `$CI_TEST_JSON`. |
-| `unit: go test exited <n> with every package green: see the log above` | `go test` (or the task) failed with every package's events green. | Read the log: a vet failure inside `go test`, or a task step after the tests. |
+| `test-counts`: `failed (N): …` · `skipped (N), …` · `package with no passing test (N), …` · `go test exited <n>, and every package reads green: …` · `no test passed: …` and the rest | The test step's events or exit status are red. A hunt (`run` set) passes `every-package: false`, so a package that holds none of the hunted tests is not red there. | [test-counts.md, failure messages](test-counts.md#failure-messages). |
 | `unit: task <task>: no task runner: put task on PATH (tools.lock) or pin it in tools/task.mod` | `task` is set and the repository pins no task runner. | Pin one, or leave `task` empty. |
 | `unit: deadline: <job> passed <duration> (<test-timeout> × <scale> on <runner>): <packages>` | `go test` hit its timeout. | Find the slow test in the log above. If the system is simply slower, raise `deadline-scale`; otherwise fix the test. |
 | `unit: deadline: <job> ran out of job time (<minutes>m): <packages still running>` | The job reached its own deadline, two minutes short of `timeout-minutes`, while its packages ran in turns. | Split the domain: its packages together take longer than one job. |
@@ -334,6 +329,7 @@ workflow that breaks one is red in this repository before any caller runs it:
 - each job's first step prints `birdtable/ci at <sha>`, and each checkout of go-lib is at `job.workflow_sha`;
 - no cache save, and every setup-go-lib is given `cache: ${{ inputs.cache }}`;
 - a job that runs the tests takes its `timeout-minutes` from its matrix entry, as the budget computes it;
+- a job that runs the tests runs `actions/test-counts` from go-lib's own checkout after them;
 - every job but `changes`, `gate`, `proof` and `os-report` runs when, and only when, the plan's run
   object names it: `if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).<job>`;
 - `gate` has `if: always()` and needs every job but itself, `proof` and `os-report`;
@@ -348,8 +344,6 @@ standard-test runs them on every pull request. The canary calls `go-lib.yml` on 
 
 ## Not built yet
 
-- **The counts as an action.** The rule that a skip, a package with no passing test or no test at all is
-  red is `go-lib/counts.sh`, a script, until its action lands.
 - **Licences** in `deps`.
 - **Generated text against its source** in `docs`.
 - **The `cache-write` job.** No run writes the cache yet ([the cache](#the-cache)).

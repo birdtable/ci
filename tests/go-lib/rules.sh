@@ -1,8 +1,8 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2154
 # (A case is sourced by tests/cases.sh; its break strings are text of break_file, taken literally.)
 # The workflow rules: go-lib.yml as it is keeps them; a copy with a cache save added, a job's
-# loaded-commit print taken out, concurrency added, gate short of a need, or a job's if: reading
-# another job's key is red, naming the rule.
+# loaded-commit print taken out, concurrency added, gate short of a need, a job's if: reading
+# another job's key, or a test job without test-counts is red, naming the rule.
 mutate() { # $1 text of go-lib.yml, exactly once, $2 what it becomes, $3 the copy's name in work
   mkdir -p "$work"
   FROM=$1 TO=$2 perl -0777 -ne '$i = index($_, $ENV{FROM}); exit 1 if $i < 0;
@@ -66,6 +66,12 @@ concurrency:
   run go-lib/rules.sh WORKFLOW=if.yml
   want_exit 1
   want_says 'job race: if: is not'
+
+  # The first test-counts step is unit's.
+  mutate 'uses: ./.birdtable-ci/actions/test-counts #' 'uses: ./.birdtable-ci/actions/test-countz #' counts.yml
+  run go-lib/rules.sh WORKFLOW=counts.yml
+  want_exit 1
+  want_says 'job unit: runs test.sh, and not actions/test-counts'
 }
 break_file=go-lib/rules.sh
 break_from='code ~ /(^|[ \t])concurrency:/ { bad'

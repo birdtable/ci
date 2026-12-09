@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # test-counts' judge of one go test -json stream. See docs/test-counts.md.
 #
-# In (environment): JSON, the path of the file go test -json wrote.
+# In (environment): JSON, the path of the file go test -json wrote; EXIT_STATUS, go test's exit
+# status, or empty when the caller does not pass it; EVERY_PACKAGE, true (the default) or false.
 # Out: passed, failed, skipped and unfinished counts to $GITHUB_OUTPUT; the counts and a table of
 # every test or package that made it red to $GITHUB_STEP_SUMMARY (each is stdout when unset); the
 # output of each such test, and of a package that failed with no failed test, to the log, read as
@@ -9,7 +10,8 @@
 #
 # Red on: a failed test or package, a skipped test (a package with no test files is not a test),
 # a build failure, a test or package that started and never ended (a panic outside the test's own
-# goroutine, a killed binary, a cut stream), and no test passed.
+# goroutine, a killed binary, a cut stream), a package with no passing test (unless EVERY_PACKAGE is
+# false), a non-zero EXIT_STATUS when nothing else is red, and no test passed.
 #
 # Starting text: go-proc's "test counts" step in .github/workflows/test.yml (the jq counts and the
 # failed and skipped tests' output), with hatch's rules for an unfinished test and a build failure.
@@ -23,6 +25,15 @@ if [ -z "${JSON:-}" ]; then
 fi
 if [ ! -f "$JSON" ]; then
   say "json names no file: go test -json's output was not written there"
+  exit 1
+fi
+case ${EVERY_PACKAGE:-true} in true | false) ;; *)
+  say "every-package is not true or false"
+  exit 1
+  ;;
+esac
+if [ -n "${EXIT_STATUS:-}" ] && ! [[ $EXIT_STATUS =~ ^[0-9]{1,3}$ ]]; then
+  say "exit-status is not a number: pass the exit status of the step that ran go test"
   exit 1
 fi
 
@@ -47,6 +58,7 @@ report=$(jq -s -c '
   | ([$t[] | select(ended) | key] | unique) as $done
   | ([$p[] | select(.Action == "start") | .Package | shown] | unique) as $pstarted
   | ([$p[] | select(ended) | .Package | shown] | unique) as $pdone
+  | ([$t[] | select(.Action == "pass") | .Package | shown] | unique) as $ppassed
   | {
       passed: [$t[] | select(.Action == "pass")] | length,
       failed: [$t[] | select(.Action == "fail") | key] | unique,
@@ -56,7 +68,10 @@ report=$(jq -s -c '
               + [$p[] | select(.Action == "fail" and (.FailedBuild // "") != "") | .FailedBuild | shown]
              | unique),
       pfailed: [$p[] | select(.Action == "fail" and (.FailedBuild // "") == "") | .Package | shown] | unique,
-      punfinished: ($pstarted - $pdone)
+      punfinished: ($pstarted - $pdone),
+      # A package that ended green and no test of its own passed: all skipped, or none matched. A
+      # package with no test files ends as skip, and is not a test.
+      nopass: (([$p[] | select(.Action == "pass") | .Package | shown] | unique) - $ppassed)
     }
   # A package that failed with no failed, unfinished or unbuilt test of its own is named alone.
   | .plone = (.pfailed - ([.failed[], .unfinished[]] | map(.[0])) - .build)
@@ -77,6 +92,7 @@ unfinished=$(count unfinished)
 build=$(count build)
 punfinished=$(count punfinished)
 plone=$(count plone)
+nopass=$(count nopass)
 
 line="tests: $passed passed, $failed failed, $skipped skipped, $unfinished unfinished"
 echo "$line"
@@ -95,6 +111,14 @@ red=0
 [ "$punfinished" = 0 ] || { say "package started and never ended ($punfinished), the stream is cut: $(names punfinished)"; red=1; }
 [ "$plone" = 0 ] || { say "package failed with no failed test ($plone): $(names plone)"; red=1; }
 [ "$passed" != 0 ] || { say "no test passed: is this go test -json's output, and did any test run?"; red=1; }
+if [ "${EVERY_PACKAGE:-true}" = true ] && [ "$passed" != 0 ] && [ "$nopass" != 0 ]; then
+  say "package with no passing test ($nopass), its tests skipped or none run: $(names nopass)"
+  red=1
+fi
+if [ "$red" = 0 ] && [ -n "${EXIT_STATUS:-}" ] && [ "$EXIT_STATUS" != 0 ]; then
+  say "go test exited $EXIT_STATUS, and every package reads green: see the log above"
+  red=1
+fi
 
 # The summary: the counts, then one row per test or package that made the run red. Pipes and
 # backticks in a name are replaced, so a name cannot break the table.
@@ -111,7 +135,8 @@ red=0
       (.unfinished[] | "| never ended | `\(.[0] | cell)` | `\(.[1] | cell)` |"),
       (.build[] | "| did not build | `\(cell)` | |"),
       (.punfinished[] | "| package never ended | `\(cell)` | |"),
-      (.plone[] | "| package failed | `\(cell)` | |")
+      (.plone[] | "| package failed | `\(cell)` | |"),
+      (if env.EVERY_PACKAGE == "false" or .passed == 0 then empty else .nopass[] | "| no test passed | `\(cell)` | |" end)
     ' <<<"$report"
   fi
 } >>"$summary"
