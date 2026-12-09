@@ -1,13 +1,16 @@
 # canary: the shared units of this pull request's head, run against the public callers at their main,
 # so a change that would turn a caller red is red here first. Its page: docs/canary.md.
 #
-# The callers' units are public-text, setup-go-lib and go-lib.yml, and the caller is go-run:
+# The callers' units are public-text, setup-go-lib, go-lib.yml and content.yml, and the callers are
+# go-run and, for content.yml, this repository itself:
 #
 #   public-text   this head's public-text.yml, run on this pull request as a caller runs it; and
 #                 this head's check.mjs and patterns.json over the last change go-run's main took
 #   go-run        this head's setup-go-lib, set up on go-run's main on each system go-run tests on,
 #                 then go-run's build, vet and tests there
 #   go-lib        this head's go-lib.yml, called on go-run's main, the whole tree, both modules
+#   content-workflow  this head's content.yml, called on this pull request as a content
+#                 repository calls it, with a pinned gragas as its validate
 #   canary        the one check a ruleset requires: actions/verdict over the jobs above
 #
 # It runs nothing from a caller's pull request: go-run is checked out at its main, which its own
@@ -15,8 +18,11 @@
 # a credential. setup-go-lib's cache is read here and never written: no step runs its save.
 name: canary
 
+# ready_for_review too: content.yml runs nothing on a draft and its gate is red there, so a draft's
+# canary is run again when it is marked ready.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 
 concurrency:
   group: canary-${{ github.ref }}
@@ -126,10 +132,22 @@ jobs:
       # go-run lints its root module alone: tools/gate is its tool module, vetted and tidied, not linted.
       lint-modules: '["."]'
 
+  # This head's content.yml, as a content repository calls it, on this pull request: tests/content/
+  # prepare.sh installs gragas v0.1.0 by its sha256, as a caller's prepare script installs its
+  # checker, and validate runs it; links checks this repository's Markdown. The secret scan is off
+  # here: hatch refuses a range that touches public-text's gitleaks*.toml files, and standard-test's
+  # content job runs it, red and green, with the real tools.
+  content-workflow:
+    uses: ./.github/workflows/content.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+    with:
+      validate: gragas version
+      prepare: tests/content/prepare.sh
+      secrets-range: false
+
   # The check a ruleset requires, by this name: red unless every job above is green.
   canary:
     if: ${{ always() }}
-    needs: [public-text-workflow, public-text-go-run, go-run, go-lib]
+    needs: [public-text-workflow, public-text-go-run, go-run, go-lib, content-workflow]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

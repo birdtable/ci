@@ -1,0 +1,357 @@
+# content: the content preset, for a repository of rules, configuration or documents. It validates
+# rather than tests: the repository's own validate command over the tree, its Markdown links, and a
+# secret scan of the commits the run brings. Its page: docs/content.md.
+#
+#   changes ─┬─► validate   the caller's prepare script, then its validate command
+#            ├─► links      lychee, offline, over every tracked Markdown file
+#            └─► secrets    hatch secrets and gitleaks over the run's commits
+#                     │
+#                     ▼
+#   gate ──► actions/verdict: red unless each job is green, or skipped where changes ordered it
+#
+# changes reads the diff with select: paths and the domains file: a pull request that touches only
+# non-code files runs nothing here but changes and gate. Any other runs validate, links and secrets
+# over the whole tree, each switched off only by its setting, since a content repository's checks
+# read the whole tree in a minute or two. The domains changes finds are an output, so the caller's
+# own jobs (a checker module's tests, say) are selected on them and joined at the caller's verdict.
+#
+# A caller, beside its own public-text workflow:
+#
+#   on:
+#     pull_request:
+#       types: [opened, synchronize, reopened, ready_for_review]
+#   jobs:
+#     ci:
+#       uses: birdtable/ci/.github/workflows/content.yml@main
+#       with:
+#         validate: gragas validate && gragas check
+#         prepare: .github/ci/prepare.sh
+#     verdict:
+#       if: always()
+#       needs: [ci]
+#       runs-on: ubuntu-latest
+#       steps:
+#         - uses: birdtable/ci/actions/verdict@main
+#           with:
+#             needs: ${{ toJSON(needs) }}
+#
+# Every job's first step names this workflow's own commit, and is red when job.workflow_repository
+# and job.workflow_sha do not name one in birdtable/ci; each job that runs a script of this
+# repository checks it out at that commit, so the workflow and its scripts are one version. It
+# declares contents: read and nothing more, takes no secret, and no checkout keeps a credential.
+# The caller's prepare script and validate command run in the validate job alone, on the caller's
+# own checkout: the links and secrets jobs run nothing from the repository, only read it. It runs
+# on pull_request and push and refuses any other event, pull_request_target above all.
+name: content
+
+on:
+  workflow_call:
+    inputs:
+      select:
+        description: How changes selects (docs/selection.md); paths, or off for no selection.
+        type: string
+        default: paths
+      domains-file:
+        description: The domains file changes reads at the base commit, one '<domain> <glob>' a line.
+        type: string
+        default: .github/ci/domains.txt
+      validate:
+        description: The repository's validate command, run with bash from its root.
+        type: string
+        required: true
+      prepare:
+        description: A script in the repository, run with bash before validate; empty for none.
+        type: string
+        default: ''
+      links:
+        description: Check the relative links and anchors of every tracked Markdown file.
+        type: boolean
+        default: true
+      secrets-range:
+        description: Scan the commits the run brings for secrets.
+        type: boolean
+        default: true
+    outputs:
+      skip:
+        description: true when only non-code files changed and nothing here ran but changes and gate.
+        value: ${{ jobs.changes.outputs.skip }}
+      full:
+        description: true when changes ran everything.
+        value: ${{ jobs.changes.outputs.full }}
+      domains:
+        description: JSON list of the domains the change reaches, in the domains file's order.
+        value: ${{ jobs.changes.outputs.domains }}
+      docs:
+        description: true when a document changed.
+        value: ${{ jobs.changes.outputs.docs }}
+      reason:
+        description: One line per job, runs or left out, and why.
+        value: ${{ jobs.changes.outputs.reason }}
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    outputs:
+      skip: ${{ steps.changes.outputs.skip }}
+      full: ${{ steps.changes.outputs.full }}
+      domains: ${{ steps.changes.outputs.domains }}
+      docs: ${{ steps.changes.outputs.docs }}
+      reason: ${{ steps.changes.outputs.reason }}
+      validate: ${{ steps.plan.outputs.validate }}
+      links: ${{ steps.plan.outputs.links }}
+      secrets: ${{ steps.plan.outputs.secrets }}
+      skipped: ${{ steps.plan.outputs.skipped }}
+    steps:
+      - name: name the workflow's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=content::the workflow cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+          case $EVENT_NAME in
+            pull_request | push) ;;
+            *) echo "::error title=content::content.yml runs on pull_request and push, and this run is $EVENT_NAME"; exit 1 ;;
+          esac
+      # The repository at the commit under test, with its whole history, so changes reads the base
+      # commit's settings; the workflow's own actions beside it, at the workflow's commit.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          sparse-checkout: actions
+          persist-credentials: false
+      - id: changes
+        uses: ./.birdtable-ci/actions/changes # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+        with:
+          select: ${{ inputs.select }}
+          domains-file: ${{ inputs.domains-file }}
+          os-pr: '["ubuntu-latest"]'
+          macos: never
+      # One switch for each job, and the list of jobs changes ordered skipped, which gate's verdict
+      # reads: a job off by its setting, or every job when only non-code files changed.
+      - id: plan
+        name: plan
+        env:
+          SKIP: ${{ steps.changes.outputs.skip }}
+          LINKS: ${{ inputs.links }}
+          SECRETS: ${{ inputs.secrets-range }}
+          VALIDATE: ${{ inputs.validate }}
+        run: |
+          if [ -z "${VALIDATE//[[:space:]]/}" ]; then
+            echo "::error title=content::the validate setting is empty: name the command that validates the repository"
+            exit 1
+          fi
+          case $SKIP in true | false) ;; *) echo "::error title=content::changes gave skip '$SKIP', not true or false"; exit 1 ;; esac
+          on() { [ "$SKIP" = false ] && [ "$1" = true ] && echo true || echo false; }
+          validate=$(on true) links=$(on "$LINKS") secrets=$(on "$SECRETS")
+          skipped=$(jq -cn --arg v "$validate" --arg l "$links" --arg s "$secrets" \
+            '[if $v == "false" then "validate" else empty end, if $l == "false" then "links" else empty end, if $s == "false" then "secrets" else empty end]')
+          {
+            echo "validate=$validate"
+            echo "links=$links"
+            echo "secrets=$secrets"
+            echo "skipped=$skipped"
+          } >> "$GITHUB_OUTPUT"
+          echo "content: validate $validate, links $links, secrets $secrets"
+
+  # The caller's prepare script and validate command, on its checkout at the commit under test with
+  # its whole history. Each is a step of its own, so what prepare writes to GITHUB_PATH reaches
+  # validate. CI_BASE is the commit the change is read against (empty on a push that names none),
+  # and CI_FULL whether changes ran everything; neither is needed, both are there to read.
+  validate:
+    needs: [changes]
+    if: needs.changes.outputs.validate == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: name the workflow's own commit
+        env:
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=content::the workflow cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      # This checkout is moved out of the tree before the repository's own script runs, so prepare and
+      # validate see the repository's checkout and nothing beside it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: inputs.prepare != ''
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          sparse-checkout: content
+          persist-credentials: false
+      - name: prepare
+        if: inputs.prepare != ''
+        env:
+          PREPARE: ${{ inputs.prepare }}
+        run: |
+          mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+          bash "$RUNNER_TEMP/birdtable-ci/content/prepare.sh" "$PREPARE"
+      - name: validate
+        env:
+          VALIDATE: ${{ inputs.validate }}
+          CI_BASE: ${{ github.event.pull_request.base.sha || (github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || '' }}
+          CI_FULL: ${{ needs.changes.outputs.full }}
+        run: |
+          bash -c "$VALIDATE"
+
+  links:
+    needs: [changes]
+    if: needs.changes.outputs.links == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: name the workflow's own commit
+        env:
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=content::the workflow cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          sparse-checkout: content
+          persist-credentials: false
+      - name: fetch lychee
+        run: |
+          mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+          bash "$RUNNER_TEMP/birdtable-ci/content/tools.sh" "$RUNNER_TEMP/tools" lychee
+      - name: links
+        run: bash "$RUNNER_TEMP/birdtable-ci/content/links.sh" "$RUNNER_TEMP/tools/bin/lychee"
+
+  secrets:
+    needs: [changes]
+    if: needs.changes.outputs.secrets == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: name the workflow's own commit
+        env:
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=content::the workflow cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          sparse-checkout: content
+          persist-credentials: false
+      - name: fetch gitleaks and hatch
+        run: |
+          mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+          bash "$RUNNER_TEMP/birdtable-ci/content/tools.sh" "$RUNNER_TEMP/tools" gitleaks hatch
+      - name: secrets
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/content/secrets.sh" "$RUNNER_TEMP/tools/bin/hatch" "$RUNNER_TEMP/tools/bin/gitleaks"
+
+  # The one result of the call: the caller's verdict reads it as the ci job's. A job changes ordered
+  # skipped may be skipped; any other skip, a failure or a cancel is red. A draft runs public-text
+  # alone (docs/presets.md, draft): changes and every check are skipped, and gate is red, saying so,
+  # never green, so a draft's run cannot stand for the ready pull request's. Marking it ready runs
+  # this again when the caller's pull_request types list ready_for_review.
+  gate:
+    if: always()
+    needs: [changes, validate, links, secrets]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: name the workflow's own commit
+        env:
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=content::the workflow cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          sparse-checkout: actions
+          persist-credentials: false
+      - name: a draft runs nothing here
+        if: github.event.pull_request.draft == true
+        run: |
+          echo "::error title=content::a draft pull request runs public-text alone, and nothing here: mark it ready for review, which runs this again when the caller's pull_request types list ready_for_review"
+          exit 1
+      - uses: ./.birdtable-ci/actions/verdict # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+        with:
+          needs: ${{ toJSON(needs) }}
+          may-skip: '["validate", "links", "secrets"]'
+          skip: ${{ needs.changes.outputs.skipped }}

@@ -28,6 +28,9 @@
 #                     fixture matrix and verdict's needs name everything they should.
 #   go-lib-scripts    go-lib's scripts (tests/run.sh go-lib, deadline, proof and os): every case
 #                     green, and each case's planted break red.
+#   content           content.yml's scripts (tests/run.sh content), green and red, with lychee,
+#                     gitleaks and hatch fetched at their pins by content/tools.sh. Its page:
+#                     docs/content.md.
 #   verdict-fixtures  the whole verdict action on each fixture, which must end as it expects.
 #   test-counts-fixtures  the whole test-counts action on each stream: its result and its outputs.
 #                     Its page: docs/test-counts.md.
@@ -464,6 +467,25 @@ jobs:
             bash tests/run.sh "$suite"
           done
 
+  # content.yml's scripts (tests/run.sh content) with the tools content.yml fetches, each by
+  # content/tools.sh at its pin: lychee, gitleaks, and hatch built from its module with the pinned
+  # Go. Every check is run green and red on small repositories the suite builds, the secret scan
+  # with a token the suite plants at run time; a tool missing is red, never a case left out.
+  content:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: fetch lychee, gitleaks and hatch
+        run: bash content/tools.sh "$RUNNER_TEMP/tools" lychee gitleaks hatch
+      - name: the suite
+        run: CONTENT_TOOLS=$RUNNER_TEMP/tools bash tests/run.sh content
+
   # The whole verdict action, alls-green included, on each fixture of tests/verdict: the action must
   # end as the fixture's expect says. A red fixture is a planted break, so its own step is red in the
   # log while this job stays green. tests/verdict/lib.sh checks that this list names every fixture.
@@ -730,7 +752,7 @@ jobs:
   # may be skipped. tests/verdict/lib.sh checks that needs names every job.
   verdict:
     if: ${{ always() }}
-    needs: [public-text-test, go-proc, wrong-sha, other-sha, actionlint, shellcheck, zizmor, changes, script-tests, verdict-fixtures, verdict-planted, test-counts-fixtures, validate-sha, tree-proof, go-lib-scripts]
+    needs: [public-text-test, go-proc, wrong-sha, other-sha, actionlint, shellcheck, zizmor, changes, script-tests, content, verdict-fixtures, verdict-planted, test-counts-fixtures, validate-sha, tree-proof, go-lib-scripts]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

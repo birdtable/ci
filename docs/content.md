@@ -1,0 +1,180 @@
+# content
+
+`.github/workflows/content.yml` is the `content` preset ([presets.md](presets.md)): the called
+workflow for a repository of rules, configuration or documents. It validates rather than tests. It
+runs the repository's own validate command over the tree, checks the links of its Markdown, and
+scans the commits the run brings for secrets.
+
+```
+  changes ─┬─► validate   the caller's prepare script, then its validate command
+           ├─► links      lychee, offline, over every tracked Markdown file
+           └─► secrets    hatch secrets and gitleaks over the run's commits
+                    │
+                    ▼
+  gate ──► actions/verdict: red unless each job is green, or skipped where changes ordered it
+```
+
+`changes` reads the diff with `select: paths` ([selection.md](selection.md)). A pull request that
+touches only non-code files (an image, `CHANGELOG.md`) runs nothing but `changes` and `gate`, and
+`gate` is green on `changes`' word. Any other pull request runs `validate`, `links` and `secrets`
+over the whole tree, each switched off only by its own setting: a content repository's checks read
+the whole tree in a minute or two, so there is nothing to select among them.
+
+A Markdown file is a document to `changes`, and documents come before domains. So a pull request
+that changes `README.md` runs all three checks, whatever the domains file says. The domains `changes`
+finds are an output, for the caller's own jobs: a checker module's tests, say, selected on
+`needs.ci.outputs.domains` and joined at the caller's verdict.
+
+## Use
+
+A caller, beside its own public-text workflow. The pull request types list `ready_for_review`,
+because a draft runs nothing here:
+
+```yaml
+# .github/workflows/test.yml: the content preset.
+# What each job does and every setting: birdtable/ci docs/content.md
+name: test
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  ci:
+    uses: birdtable/ci/.github/workflows/content.yml@main
+    with:
+      validate: gragas validate && gragas check
+      prepare: .github/ci/prepare.sh
+  verdict:
+    if: always()
+    needs: [ci]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: birdtable/ci/actions/verdict@main
+        with:
+          needs: ${{ toJSON(needs) }}
+```
+
+`.github/ci/prepare.sh` installs the checker `validate` runs: a pinned release, checked against its
+sha256 before it is used, put on `PATH` through `GITHUB_PATH`
+([presets.md, "A prepare script"](presets.md#how-to-override)). This repository's canary calls
+content.yml the same way, with `tests/content/prepare.sh`.
+
+A job of the caller's own reads the call's outputs:
+
+```yaml
+  checkers:
+    needs: [ci]
+    if: contains(fromJSON(needs.ci.outputs.domains), 'checkers')
+    runs-on: ubuntu-latest
+    steps: ...
+```
+
+and the caller's `verdict` then needs `[ci, checkers]`, with `may-skip: '["checkers"]'`.
+
+## Inputs
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `validate` | string | required | The repository's validate command, run with `bash -c` from its root. Empty is refused. |
+| `prepare` | string | empty | A script in the repository, run with `bash` before `validate`, on the same runner. It must be a regular file git tracks, named from the root with `[A-Za-z0-9._/-]` alone and no `.` or `..` part. Empty runs none. |
+| `links` | boolean | `true` | Check the relative links and anchors of every tracked Markdown file. A repository that tracks none sets `false`. |
+| `secrets-range` | boolean | `true` | Scan the commits the run brings for secrets. |
+| `select` | string | `paths` | How `changes` selects: `paths`, or `off` to run everything always ([selection.md](selection.md#the-grains)). |
+| `domains-file` | string | `.github/ci/domains.txt` | The domains file `changes` reads at the base commit: `<domain> <glob>` lines. Without one, any change to a non-code file runs everything. |
+
+## Outputs
+
+`changes`' own outputs, passed through ([selection.md](selection.md#outputs)):
+
+| Output | Meaning |
+|---|---|
+| `skip` | `true` when only non-code files changed and nothing ran but `changes` and `gate`. |
+| `full` | `true` when `changes` ran everything. |
+| `domains` | JSON list of the domains the change reaches, in the domains file's order. |
+| `docs` | `true` when a document changed. |
+| `reason` | One line per job, runs or left out, and why. |
+
+## Jobs and when
+
+| Job | When | What it does | Runner |
+|---|---|---|---|
+| `changes` | the pull request is not a draft | Reads the diff, and decides which checks run. | `ubuntu-latest` |
+| `validate` | `skip` is false | Checks the repository out at the commit under test, with its whole history; runs `prepare`, then `validate`. `CI_BASE` is the commit the change is read against (a pull request's base, a push's earlier commit, or empty) and `CI_FULL` whether `changes` ran everything. | `ubuntu-latest`, 30 minutes |
+| `links` | `skip` is false and `links` is true | lychee 0.24.2, `--offline --include-fragments`, over every Markdown file git tracks, each given as `./<path>` after `--`. A web link is not followed; a relative link must name a file that exists, and an anchor a heading or id in it. | `ubuntu-latest`, 10 minutes |
+| `secrets` | `skip` is false and `secrets-range` is true | hatch v0.19.0's `secrets --range` with gitleaks 8.30.1, over a pull request's commits from its base to its head, or a push's from the earlier commit to the pushed one (the pushed commit alone when no earlier one is named). The rules are the `.gitleaks.toml` of the base the pull request goes into, or gitleaks's own when there is none. | `ubuntu-latest`, 15 minutes |
+| `gate` | always | `actions/verdict` over the four: red unless each is green, or skipped where `changes` ordered it. On a draft, red with a message. | `ubuntu-latest`, 5 minutes |
+
+The tools are fetched by `content/tools.sh` at their pins: lychee and gitleaks as release archives
+checked against their sha256, and hatch built from its Go module, whose sum is checked first, with
+Go 1.27.5 checked against its sha256.
+
+**A draft runs nothing here.** The standard runs public-text alone on a draft
+([SPEC §2](../SPEC.md#2-stages)), so `changes` and every check are skipped, and `gate` is red,
+saying so. It is never green, so a draft's run cannot stand for the ready pull request's. Marking it
+ready runs everything again when the caller's types list `ready_for_review`.
+
+**What secrets refuses.** hatch reads `gitleaks:allow` as any other line. It is red on a
+`.gitleaksignore` anywhere in what it scans, and on any path holding `gitleaks.toml`. So a pull
+request that changes `.gitleaks.toml` itself is red at `secrets`, whatever the change: the rules
+never change inside a range they scan. A repository whose base has no `.gitleaks.toml` is red when
+the pull request adds one, since gitleaks would take the new file's allow-list as its config.
+
+## What it needs from the caller
+
+`permissions: contents: read`, and nothing more. content.yml declares the same, takes no secret, and
+no checkout keeps a credential. It runs on `pull_request` and `push`, and refuses any other event,
+`pull_request_target` above all.
+
+The caller's `prepare` and `validate` run in the `validate` job alone. `links` and `secrets` only read
+the repository: they run nothing from it. Every job first names the commit content.yml was loaded
+from (`job.workflow_sha`), and is red when that is not a commit of birdtable/ci. Each job that runs
+one of this repository's scripts checks it out at that commit, so the workflow and its scripts are
+one version. Each moves that checkout out of the caller's tree before the caller's script runs.
+
+## Failure messages
+
+| Message | Job | What to do |
+|---|---|---|
+| `the workflow cannot name its own commit: job.workflow_repository is '<repo>' and job.workflow_sha is '<sha>'` | any | content.yml was loaded from somewhere other than birdtable/ci, or GitHub gave no commit. Call `birdtable/ci/.github/workflows/content.yml`. |
+| `content.yml runs on pull_request and push, and this run is <event>` | `changes` | Call it from a `pull_request` or `push` workflow. |
+| any `changes` message ([selection.md](selection.md#failure-messages)) | `changes` | A setting or the domains file is wrong: read the message. |
+| `the prepare setting holds a character outside [A-Za-z0-9._/-]: ...`, `... is an absolute path: ...`, `... holds a . or .. part: ...` | `validate` | Name the script from the repository's root, as `.github/ci/prepare.sh`. |
+| `the prepare setting, <path>, is not a file git tracks in the repository` | `validate` | Commit the script, or fix the path. A folder or a link is refused too. |
+| `the prepare setting, <path>, is not a regular file in the checkout` | `validate` | The path is tracked as something other than a file: make it a file. |
+| `the validate setting is empty: name the command that validates the repository` | `changes` | Set `validate`. |
+| the validate command's own output | `validate` | The repository does not validate: read the log. |
+| `the repository tracks no Markdown file, so there is nothing to check: set links: false` | `links` | Set `links: false`, or track a Markdown file. |
+| lychee's `File not found` or `Cannot find fragment`, with the file and link | `links` | Fix the link, or the heading it points at. |
+| `secrets runs on pull_request and push, and this run is '<event>'` | `secrets` | As for `changes`. |
+| `the pull request's base is not a full commit sha`, `... head ...`, `the pushed commit ...` | `secrets` | The event carries no commit to scan from. Re-run; if it stays, report it. |
+| `<sha> is not a commit in the clone` | `secrets` | The range's end is not in the history. Re-run; a force push can cause it. |
+| `hatch secrets: red: gitleaks exited 1: it found a secret, or failed`, after gitleaks's findings | `secrets` | A commit of the range adds a secret. Removing it in a later commit does not clear the range: revoke the secret, and open the change again from a branch no commit of which holds it. |
+| `hatch secrets: red: "<path>" holds gitleaks.toml, ...` or `... is a .gitleaksignore ...` | `secrets` | Rename or delete the file. A change of `.gitleaks.toml` itself cannot pass here. |
+| `hatch secrets: red: a .gitleaks.toml is in the work tree's root, and with no --config ...` | `secrets` | The pull request adds the first `.gitleaks.toml`, which, like any change of it, cannot pass here: see "What secrets refuses" above. |
+| `tools.sh: ...` | `links`, `secrets` | A download did not match its pin, or failed: re-run, and if it stays, report it. Never move a pin to make it pass. |
+| `a draft pull request runs public-text alone, and nothing here: ...` | `gate` | Mark the pull request ready for review. |
+| `❌ <job> → 🔴 failure` (verdict) | `gate` | Read that job's log. |
+
+## Tests
+
+- `tests/content/lib.sh` (`bash tests/run.sh content`), standard-test's `content` job, runs the scripts
+  with the real tools at their pins on repositories it builds. It covers:
+  - prepare's refusals, and a script that runs, and one that fails;
+  - links green, a missing file, a missing anchor, a file named like an option, an untracked file left
+    unread, and no Markdown at all;
+  - secrets green, and red on a token it plants at run time. The token is caught in a pull request,
+    in a push, and in a push with no earlier commit; and, in a pull request or a push of several
+    commits, after a later commit removes it. The scan uses the base's rules and not gitleaks's
+    alone, and is red on a changed and on an added `.gitleaks.toml`. An event it does not take, a
+    short sha and a commit not in the clone are refused;
+  - tools.sh refusing a pin it cannot match: lychee's archive by its sha256, and hatch's module by
+    its sum, with nothing unpacked or built.
+- The canary's `content-workflow` job ([canary.md](canary.md)) calls this head's content.yml on each
+  pull request here, with `tests/content/prepare.sh` installing gragas v0.1.0 and `gragas version` as
+  its validate, and checks this repository's Markdown. Its secret scan is off, since hatch refuses a
+  range that touches public-text's `gitleaks*.toml` files.
