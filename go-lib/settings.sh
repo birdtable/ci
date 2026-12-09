@@ -4,9 +4,9 @@
 # messages". The selection settings are the changes action's to check.
 #
 # In (environment): SELF_REPOSITORY (github.repository), TARGET_REPOSITORY, TARGET_REF, MODULES,
-# LINT_MODULES, LINT_NEW_FROM_REV, LINT_GOOS, NO_TEST_PACKAGES, PACKAGE_LINE, OS_PR, CHECKS_OS, RACE, LINT_SCOPE,
-# GRAGAS, CACHE, DRAFT, API, PROOF_FROM_LABEL, TEST_TIMEOUT, DEADLINE_SCALE, LIVE_TAGS, PREPARE, CLEANUP, RUN, COUNT,
-# HUNT_OS, UNTIL, TODAY (YYYY-MM-DD, the run's date).
+# LINT_MODULES, LINT_NEW_FROM_REV, LINT_GOOS, NO_TEST_PACKAGES, PACKAGE_LINE, OS_PR, OS_EXTRA, FUZZTIME,
+# ONLY_IF_MOVED (these three go-nightly.yml's), CHECKS_OS, RACE, LINT_SCOPE, GRAGAS, CACHE, DRAFT, API,
+# PROOF_FROM_LABEL, TEST_TIMEOUT, DEADLINE_SCALE, LIVE_TAGS, PREPARE, CLEANUP, RUN, COUNT, HUNT_OS, UNTIL, TODAY (YYYY-MM-DD, the run's date).
 # PREPARE and CLEANUP are checked against the working directory, the caller's checkout.
 # Out: exit 1 with one "go-lib: refused: ..." line on the first wrong value.
 set -euo pipefail
@@ -35,8 +35,13 @@ one_of cache "${CACHE:-read}" read off
 one_of draft "${DRAFT:-public-text}" public-text full
 one_of api "${API:-true}" true false
 one_of proof-from-label "${PROOF_FROM_LABEL:-false}" true false
+one_of only-if-moved "${ONLY_IF_MOVED:-true}" true false
+if [ -n "${FUZZTIME:-}" ] && [ "$FUZZTIME" != off ]; then
+  { dur_secs "$FUZZTIME" >/dev/null && [ "$(dur_secs "$FUZZTIME")" -gt 0 ]; } ||
+    refuse "fuzztime is not off or a Go duration of h, m and s, such as 1m"
+fi
 
-for s in modules:MODULES os-pr:OS_PR checks-os:CHECKS_OS; do
+for s in modules:MODULES os-pr:OS_PR os-extra:OS_EXTRA checks-os:CHECKS_OS; do
   var=${s#*:}
   json_lines "${!var:-[]}" >/dev/null || refuse "${s%%:*} is not a JSON list of strings"
 done

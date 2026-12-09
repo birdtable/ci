@@ -1,0 +1,43 @@
+# shellcheck shell=bash disable=SC2016,SC2034,SC2154
+# release-plan.sh: the defaults plan build-matrix for each target and api; an empty build-targets
+# turns build-matrix off and api false turns api off; each setting it cannot read is refused before
+# anything runs, naming the setting.
+plan() { # $@ NAME=value over the defaults
+  run go-lib/release-plan.sh OS_PROOF=report 'OS=["ubuntu-latest","macos-latest"]' \
+    'OS_PROOF_PATHS=[".github/workflows/nightly.yml"]' 'BUILD_TARGETS=["linux/amd64","windows/arm64"]' \
+    API=true 'MODULES=["."]' "$@"
+}
+check() {
+  plan
+  want_exit 0
+  want_out run '{"build-matrix":true,"api":true}'
+  want_out targets '[{"target":"linux/amd64"},{"target":"windows/arm64"}]'
+  want_says 'release-plan: os-proof report; build-matrix linux/amd64 windows/arm64; api true'
+
+  plan 'BUILD_TARGETS=[]' API=false
+  want_exit 0
+  want_out run '{"build-matrix":false,"api":false}'
+  want_says 'build-matrix off; api false'
+
+  plan OS_PROOF=always
+  want_exit 1
+  want_says 'go-release-proof: refused: os-proof is not one of require report off'
+  plan API=yes
+  want_exit 1
+  want_says 'go-release-proof: refused: api is not true or false'
+  plan 'OS=[]'
+  want_exit 1
+  want_says 'go-release-proof: refused: os is not a JSON list of runner labels'
+  plan 'OS_PROOF_PATHS=["nightly.yml"]'
+  want_exit 1
+  want_says 'go-release-proof: refused: os-proof-paths is not a JSON list of files under .github/workflows'
+  plan 'BUILD_TARGETS=["linux"]'
+  want_exit 1
+  want_says 'go-release-proof: refused: build-targets is not a JSON list of GOOS/GOARCH'
+  plan 'MODULES=["../x"]'
+  want_exit 1
+  want_says 'go-release-proof: refused: modules is not a JSON list of folders inside the repository'
+}
+break_file=go-lib/release-plan.sh
+break_from='[unique[] | {target: .}]'
+break_to='[unique[] | {target: .}] | .[:1]'

@@ -1,14 +1,23 @@
 #!/usr/bin/env bash
-# api: each module's exported API against its newest tag, with apidiff: an incompatible change is
-# red, one line per change. A module with no tag yet has nothing to compare and passes, saying so.
+# api: each module's exported API against its newest tag before HEAD, with apidiff: an incompatible
+# change is red, one line per change. A tag at HEAD itself is not compared against: on a release it is
+# the tag being released. A module with no earlier tag has nothing to compare and passes, saying so.
+# go-release-proof.yml passes RELEASE_TAG, the tag being released: a module whose tag it is, with a
+# major version above the earlier tag's, has a new API by design, and passes, saying so.
 # The root module's tags are v*, a module in a folder's are <folder>/v*. Its page: docs/go-lib.md,
 # "Jobs" and "Failure messages".
 #
-# In (environment): MODULES (JSON list), RUNNER_TEMP. Run from the caller's checkout, with its tags.
+# In (environment): MODULES (JSON list), RELEASE_TAG (empty but on a release), RUNNER_TEMP. Run from
+# the caller's checkout, with its tags.
 # Out: "api: <change>" per incompatible change, and exit 1 on any.
 set -uo pipefail
 # shellcheck source=go-lib/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+# major prints a v<major>.<minor>.<patch> tag's major version, 0 when it is not one.
+major() {
+  if [[ $1 =~ ^v([0-9]+)\. ]]; then echo "${BASH_REMATCH[1]}"; else echo 0; fi
+}
 
 apidiff=$(tool apidiff golang.org/x/exp/cmd/apidiff@v0.0.0-20261113113407-e3970619a1a4)
 tmp=${RUNNER_TEMP:-/tmp}/go-lib-api
@@ -19,9 +28,14 @@ while IFS= read -r m; do
   i=$((i + 1))
   prefix=
   [ "$m" = . ] || prefix=$m/
-  tag=$(git tag --list "${prefix}v*" --sort=-v:refname | head -n 1)
+  tag=$(git tag --list "${prefix}v*" --no-contains HEAD --sort=-v:refname | head -n 1)
   if [ -z "$tag" ]; then
-    echo "api: module $m: no ${prefix}v* tag yet, so nothing to compare"
+    echo "api: module $m: no ${prefix}v* tag before HEAD yet, so nothing to compare"
+    continue
+  fi
+  rel=${RELEASE_TAG:-}
+  if [[ $rel == "${prefix}v"* ]] && [ "$(major "${rel#"$prefix"}")" -gt "$(major "${tag#"$prefix"}")" ]; then
+    echo "api: module $m: $rel is a new major version after $tag, so its API is new by design"
     continue
   fi
   path=$(cd "$m" && go list -m) || {

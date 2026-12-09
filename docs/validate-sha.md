@@ -8,14 +8,19 @@ that sha.
 ```
   sha input ──► 1 · run.sh before ──► 2 · actions/checkout ──► 3 · run.sh after ──► green
                  │  40 lower-case hex digits?   at the sha        HEAD is the sha?
-                 │  on main? (GitHub's compare
-                 │  API, main...sha)
+                 │  on main? (refs/heads/main's
+                 │  commit, then GitHub's compare
+                 │  API, <main's head>...sha)
                  └─ red, with nothing fetched
 ```
 
 A branch, a tag or a short hash can move, or name another commit than the one that was reviewed.
 A full sha cannot. A commit that is not on main has not been through main's checks, so a job that
 proves main's code must not run on it.
+
+Main is read by its branch ref, `git/ref/heads/main`, and never by its name: GitHub resolves the name
+`main` to a tag named `main` when the repository has one, and whoever pushes that tag chooses its
+commit. The compare names main's head by its sha, so a tag named `main` changes nothing here.
 
 It is red on:
 
@@ -99,7 +104,10 @@ to be 40 hex digits.
 | `sha is not a commit sha (a branch, a tag or other text): pass the full 40-hex commit sha` | anything else, a second line included | Pass the commit's sha, not a ref. |
 | `on-main is neither true nor false` | `on-main` is another value | Pass `true` or `false`. |
 | `the repository is not owner/name` | `github.repository` is not owner/name | Nothing a caller passes: report it. |
-| `<repo> has no commit <sha> (or no branch main)` | GitHub answered 404 | Check the sha is this repository's, and pushed. |
+| `<repo> has no branch main` | GitHub answered 404 for `refs/heads/main` | The repository's default line must be a branch named main. |
+| `could not ask GitHub for main's head: <gh's error, cut and made printable as below>` | the API refused or failed | Fix the cause gh names and re-run. |
+| `GitHub's answer for refs/heads/main names no commit` | the ref's object is not a commit, or the answer changed | Report it. |
+| `<repo> has no commit <sha>` | GitHub answered 404 for the compare | Check the sha is this repository's, and pushed. |
 | `<sha> is not on main (ahead): this job proves a commit on main alone` | the commit is on main's head plus commits main does not have, such as an open pull request | Land it first, then dispatch at the merged commit. |
 | `<sha> is not on main (diverged): this job proves a commit on main alone` | the commit is on another line than main | Dispatch at a commit on main. |
 | `could not ask GitHub whether <sha> is on main: <gh's error, its first 300 bytes, each control character a space>` | the API refused or failed: a rate limit, a token without `contents: read`, an outage | Fix the cause gh names and re-run. It is never passed over. |
@@ -109,14 +117,16 @@ to be 40 hex digits.
 ## Tests
 
 `tests/validate-sha/<name>.json` holds one case per rule: the input, `on-main`, and GitHub's answer
-to the compare call. The answers were recorded from birdtable/go-proc: its head, a commit 5 behind,
+to the compare call, and to the `refs/heads/main` call when it is not go-proc's head (`tag-main`:
+a tag named main whose compare by name would say `identical`; `no-main`, `main-refused`,
+`main-not-commit`). The answers were recorded from birdtable/go-proc: its head, a commit 5 behind,
 an open pull request's head (ahead), an older pull request's head (diverged), a sha it does not
 have (404), and a rate-limit refusal with its user and request ids replaced. One answer is made:
 an error holding escapes, a bell, a CR and a line of its own, each of which must reach the log
 as a space.
 `bash tests/run.sh validate-sha` (`tests/validate-sha/lib.sh`) runs `run.sh before` on each, with
 a `gh` on PATH that gives the recorded answer. It checks the exit, the line, and that GitHub was
-asked exactly once with the right path, or not at all when the input is refused or `on-main` is
+asked for main's ref and then the compare with the right paths, or not at all when the input is refused or `on-main` is
 false. It also runs `run.sh after` in a scratch repository, at its HEAD
 and at another sha.
 
