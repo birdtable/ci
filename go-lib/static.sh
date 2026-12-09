@@ -7,7 +7,8 @@
 # In (environment): DOMAIN, CI_PKGS (pkgs.sh's answer for the domain), MODULES (JSON list), BASE (the
 # commit the change was read against; empty on a whole-tree run), WHOLE (true when changes answered
 # everything or checks.lint is true), LINT_SCOPE, LINT_MODULES (JSON list of the modules golangci-lint
-# reads; empty: every module), RUNNER_OS. Run from the caller's checkout.
+# reads; empty: every module), LINT_NEW_FROM_REV (a full sha: where golangci-lint would report every
+# finding, only those newer than it; empty: every line), RUNNER_OS. Run from the caller's checkout.
 # Out: one red line per finding, each starting "static:", and exit 1 on any.
 set -uo pipefail
 # shellcheck source=go-lib/lib.sh
@@ -63,6 +64,10 @@ lint=$(tool golangci-lint github.com/golangci/golangci-lint/v2/cmd/golangci-lint
 new=()
 if [ "${LINT_SCOPE:-changed}" = changed ] && ! $whole; then
   new=(--new-from-rev="$base")
+elif [ -n "${LINT_NEW_FROM_REV:-}" ]; then
+  git cat-file -e "$LINT_NEW_FROM_REV^{commit}" 2>/dev/null ||
+    bad "static: lint-new-from-rev: this checkout holds no commit $LINT_NEW_FROM_REV"
+  new=(--new-from-rev="$LINT_NEW_FROM_REV")
 fi
 while IFS= read -r m; do
   pkgs=$(module_pkgs "$m")
