@@ -140,6 +140,8 @@ jobs:
       modules: '[".", "tools/gate"]'
       # go-run lints its root module alone: tools/gate is its tool module, vetted and tidied, not linted.
       lint-modules: '["."]'
+      # go-run builds for three systems, so its Linux static job lints each, as a library's would.
+      lint-goos: '["linux", "darwin", "windows"]'
 
   # This head's content.yml, as a content repository calls it, on this pull request: tests/content/
   # prepare.sh installs gragas v0.1.0 by its sha256, as a caller's prepare script installs its

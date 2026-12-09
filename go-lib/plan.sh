@@ -5,7 +5,8 @@
 #
 # In (environment): the changes outputs SKIP, FULL, TEST, STATIC, DOCS, DEPS, API_ON, DOMAINS,
 # RACE_PARTS, OS, TARGETS, LIVE; the settings RACE, API (the setting), CHECKS_OS, TEST_TIMEOUT,
-# DEADLINE_SCALE, RUN, HUNT_OS; and go-nightly.yml's NIGHTLY (true in its plan alone), MOVED (moved.sh's
+# DEADLINE_SCALE, RUN, HUNT_OS, LEAKS (the setting secrets-range), TARGET_REPOSITORY; EVENT
+# (github.event_name); and go-nightly.yml's NIGHTLY (true in its plan alone), MOVED (moved.sh's
 # answer) and FUZZTIME (a Go duration, or off).
 # Out ($GITHUB_OUTPUT): run (JSON object of job -> true/false, the jobs gate reads), and the matrices
 # unit, legs, report (Intel macOS legs, report-only), race, static, targets, hunt and live (JSON lists of
@@ -93,6 +94,13 @@ for t in $targets; do tgt="$tgt$(jq -n -c --arg target "$t" '{target: $target}')
 
 nonempty() { [ -n "$1" ] && echo true || echo false; }
 on() { [ "${1:-false}" = true ] && echo true || echo false; }
+# leaks scans the commits a pull request or a push brings, whatever changes answered: a secret in a
+# file that reaches no code is still out. Any other event brings no range of its own, and a canary
+# run (TARGET_REPOSITORY) tests a tree this run's event does not describe.
+leaks=false
+if [ "${LEAKS:-true}" = true ] && [ -z "${TARGET_REPOSITORY:-}" ]; then
+  case ${EVENT:-} in pull_request | push) leaks=true ;; esac
+fi
 run=$(jq -n -c \
   --argjson unit "$(nonempty "$unit")" \
   --argjson legs "$(nonempty "$legs")" \
@@ -104,8 +112,9 @@ run=$(jq -n -c \
   --argjson docs "$(on "${DOCS:-}")" \
   --argjson api "$( [ "${API_ON:-false}" = true ] && [ "${API:-true}" = true ] && echo true || echo false)" \
   --argjson live "$(nonempty "$live")" \
+  --argjson leaks "$leaks" \
   '{unit: $unit, "os-leg": $legs, race: $race, static: $static, "build-matrix": $targets,
-    "workflow-lint": $full, deps: $deps, docs: $docs, api: $api, live: $live, hunt: false}')
+    "workflow-lint": $full, deps: $deps, docs: $docs, api: $api, live: $live, leaks: $leaks, hunt: false}')
 
 # go-nightly.yml: the vulnerability scan runs every night; fuzz runs on Linux beside the tests; and
 # cache-write warms and writes the cache entry of each test job a pull request runs (unit on Linux, an

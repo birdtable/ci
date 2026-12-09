@@ -12,7 +12,7 @@ check() {
   local plan
   plan=$(got run)
   run go-lib/gate.sh "RUN=$plan" \
-    'NEEDS={"changes":{"result":"success"},"unit":{"result":"success"},"os-leg":{"result":"success"},"race":{"result":"skipped"},"static":{"result":"skipped"},"build-matrix":{"result":"skipped"},"workflow-lint":{"result":"skipped"},"deps":{"result":"skipped"},"docs":{"result":"skipped"},"api":{"result":"skipped"},"live":{"result":"skipped"},"hunt":{"result":"skipped"}}'
+    'NEEDS={"changes":{"result":"success"},"unit":{"result":"success"},"os-leg":{"result":"success"},"race":{"result":"skipped"},"static":{"result":"skipped"},"build-matrix":{"result":"skipped"},"workflow-lint":{"result":"skipped"},"leaks":{"result":"skipped"},"deps":{"result":"skipped"},"docs":{"result":"skipped"},"api":{"result":"skipped"},"live":{"result":"skipped"},"hunt":{"result":"skipped"}}'
   want_exit 0
   want_out gate success
 }
