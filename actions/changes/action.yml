@@ -1,0 +1,177 @@
+# changes: reads a pull request's diff and says what the rest of the run tests.
+#
+# The contract (inputs, outputs, the sorting table, the reason format and the ten fail-safe rules) is
+# docs/selection.md. Every input reaches run.sh through env:, never through ${{ }} inside run:, since
+# file names, the branch name and labels are chosen by whoever opens the pull request.
+#
+# It needs the repository checked out at the head, with the base commit present or fetchable, and Go
+# on PATH for the built-in selector. Without either, it runs everything; it never narrows on a doubt.
+name: changes
+description: Decide which packages, domains, jobs and systems a pull request's diff reaches.
+
+inputs:
+  select:
+    description: auto, domain, package, module, paths or off.
+    default: auto
+  select-command:
+    description: A selector of your own, run from the base commit (docs/selection.md, "A selector of your own").
+    default: ''
+  domains-file:
+    description: The domains file, read at the base commit.
+    default: .github/ci/domains.txt
+  race-file:
+    description: Packages the race job runs on, one a line; empty for every reached package.
+    default: ''
+  modules:
+    description: JSON list of module folders.
+    default: '["."]'
+  tree-wide:
+    description: Globs, one a line, added to the built-in tree-wide list.
+    default: ''
+  whole-tree-checks:
+    description: '"<check> <glob>" lines, added to "lint .golangci*" and "api api/**".'
+    default: ''
+  non-code:
+    description: Globs, one a line, added to the built-in non-code list.
+    default: ''
+  docs:
+    description: Globs, one a line, added to the built-in documents list.
+    default: ''
+  docs-tests:
+    description: Packages (./path), one a line, whose tests read documents.
+    default: ''
+  deps:
+    description: Globs, one a line, added to the built-in dependency list.
+    default: ''
+  live-paths:
+    description: Globs or domain names that switch the live job on; empty for off.
+    default: ''
+  golden-paths:
+    description: Globs or domain names that switch the golden job on; empty for off.
+    default: ''
+  e2e-paths:
+    description: Globs or domain names that switch the e2e job on; empty for off.
+    default: ''
+  os-pr:
+    description: JSON list of runners for a pull request that reaches code.
+    default: '["ubuntu-latest", "windows-latest"]'
+  macos:
+    description: always, auto, label or never.
+    default: always
+  build-targets:
+    description: JSON list of GOOS/GOARCH, built when a reached package has OS-specific files.
+    default: '[]'
+  batch-branch:
+    description: Glob of branch names whose pull requests are batches.
+    default: ''
+  labels:
+    description: JSON list of the pull request's labels. Filled in; nobody sets it.
+    default: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+  event:
+    description: The event name. Filled in; nobody sets it.
+    default: ${{ github.event_name }}
+  base:
+    description: The base commit, 40 hex. Filled in; nobody sets it.
+    default: ${{ github.event.pull_request.base.sha }}
+  head:
+    description: The commit under test, 40 hex. Filled in; nobody sets it.
+    default: ${{ github.event.pull_request.head.sha || github.sha }}
+  head-ref:
+    description: The pull request's branch name, read only against batch-branch. Filled in; nobody sets it.
+    default: ${{ github.head_ref }}
+
+outputs:
+  skip:
+    description: Nothing runs but public-text.
+    value: ${{ steps.run.outputs.skip }}
+  full:
+    description: Everything runs.
+    value: ${{ steps.run.outputs.full }}
+  test:
+    description: The unit job runs.
+    value: ${{ steps.run.outputs.test }}
+  static:
+    description: The static job runs.
+    value: ${{ steps.run.outputs.static }}
+  docs:
+    description: The docs job runs.
+    value: ${{ steps.run.outputs.docs }}
+  deps:
+    description: The deps job runs.
+    value: ${{ steps.run.outputs.deps }}
+  api:
+    description: The api job runs.
+    value: ${{ steps.run.outputs.api }}
+  checks:
+    description: JSON object, one key per whole-tree check, each true or false.
+    value: ${{ steps.run.outputs.checks }}
+  pkgs:
+    description: The reached packages, ./path entries, space-separated.
+    value: ${{ steps.run.outputs.pkgs }}
+  domains:
+    description: JSON list of the domains the unit and static jobs run.
+    value: ${{ steps.run.outputs.domains }}
+  race-parts:
+    description: JSON list of the domains the race job runs.
+    value: ${{ steps.run.outputs.race-parts }}
+  os:
+    description: JSON list of runners.
+    value: ${{ steps.run.outputs.os }}
+  targets:
+    description: JSON list of GOOS/GOARCH to build.
+    value: ${{ steps.run.outputs.targets }}
+  live:
+    description: The live job runs.
+    value: ${{ steps.run.outputs.live }}
+  golden:
+    description: The golden job runs.
+    value: ${{ steps.run.outputs.golden }}
+  e2e:
+    description: The e2e job runs.
+    value: ${{ steps.run.outputs.e2e }}
+  reason:
+    description: One line per job, runs or left out, and why.
+    value: ${{ steps.run.outputs.reason }}
+
+runs:
+  using: composite
+  steps:
+    # A shallow checkout may lack the base commit. One fetch is tried; whether it worked decides
+    # nothing here: run.sh reads the diff itself, and a diff it cannot read runs everything (rule 1).
+    - name: fetch the base commit
+      shell: bash
+      env:
+        INPUT_BASE: ${{ inputs.base }}
+      run: |
+        if [[ $INPUT_BASE =~ ^[0-9a-f]{40}$ ]] && ! git cat-file -e "$INPUT_BASE^{commit}" 2>/dev/null; then
+          git fetch --no-tags --depth=1 origin "$INPUT_BASE" || echo "changes: the base commit could not be fetched"
+        fi
+    - id: run
+      name: changes
+      shell: bash
+      env:
+        INPUT_SELECT: ${{ inputs.select }}
+        INPUT_SELECT_COMMAND: ${{ inputs.select-command }}
+        INPUT_DOMAINS_FILE: ${{ inputs.domains-file }}
+        INPUT_RACE_FILE: ${{ inputs.race-file }}
+        INPUT_MODULES: ${{ inputs.modules }}
+        INPUT_TREE_WIDE: ${{ inputs.tree-wide }}
+        INPUT_WHOLE_TREE_CHECKS: ${{ inputs.whole-tree-checks }}
+        INPUT_NON_CODE: ${{ inputs.non-code }}
+        INPUT_DOCS: ${{ inputs.docs }}
+        INPUT_DOCS_TESTS: ${{ inputs.docs-tests }}
+        INPUT_DEPS: ${{ inputs.deps }}
+        INPUT_LIVE_PATHS: ${{ inputs.live-paths }}
+        INPUT_GOLDEN_PATHS: ${{ inputs.golden-paths }}
+        INPUT_E2E_PATHS: ${{ inputs.e2e-paths }}
+        INPUT_OS_PR: ${{ inputs.os-pr }}
+        INPUT_MACOS: ${{ inputs.macos }}
+        INPUT_BUILD_TARGETS: ${{ inputs.build-targets }}
+        INPUT_BATCH_BRANCH: ${{ inputs.batch-branch }}
+        INPUT_LABELS: ${{ inputs.labels }}
+        INPUT_EVENT: ${{ inputs.event }}
+        INPUT_BASE: ${{ inputs.base }}
+        INPUT_HEAD: ${{ inputs.head }}
+        INPUT_HEAD_REF: ${{ inputs.head-ref }}
+        RUN_SH: ${{ github.action_path }}/run.sh
+      run: bash "$RUN_SH"
