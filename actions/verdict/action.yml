@@ -36,10 +36,20 @@ runs:
         SKIP: ${{ inputs.skip }}
         HUNT: ${{ inputs.hunt }}
       run: bash "$GITHUB_ACTION_PATH/run.sh"
+    # alls-green runs `python -m normalize_needed_jobs_status` in the caller's working directory,
+    # which python -m puts first on sys.path: a module of that name, or of any it imports, in the
+    # caller's checkout would run in its place. PYTHONSAFEPATH=1 leaves that directory off, and
+    # python -P refuses to start below 3.11, where PYTHONSAFEPATH would be ignored.
+    # tests/verdict/lib.sh checks both lines; standard-test.yml's verdict-planted plants the module.
+    - name: Python 3.11 or later, which keeps the working directory off sys.path
+      shell: bash
+      run: python -P -c ''
     # Red on a failure, a cancellation, an empty needs object or a skip outside allowed-skips.
     # allowed-failures stays at its default, none.
     - name: every job green, or skipped as allowed
       uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1.3.0
+      env:
+        PYTHONSAFEPATH: '1'
       with:
         jobs: ${{ inputs.needs }}
         allowed-skips: ${{ steps.rules.outputs.allowed-skips }}

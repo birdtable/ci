@@ -62,5 +62,16 @@ else
   fail "verdict needs every job" "jobs: $jobs; needs: $needs"
 fi
 
+# alls-green's python -m never imports from the caller's working directory: its step sets
+# PYTHONSAFEPATH=1, and a python -P step before it refuses a Python that would ignore that.
+act=actions/verdict/action.yml
+safe=$(awk '/^    - name: / {step = $0} /^ +uses: re-actors\/alls-green@/ {a = step} /^ +PYTHONSAFEPATH: .1.$/ {p = step} END {print (a != "" && a == p) ? "yes" : "no"}' "$act")
+guard=$(awk '/^ +run: python -P -c / {g = 1} /^ +uses: re-actors\/alls-green@/ {print g ? "yes" : "no"; exit}' "$act")
+if [ "$safe $guard" = "yes yes" ]; then
+  pass "alls-green runs with the working directory off sys.path"
+else
+  fail "alls-green runs with the working directory off sys.path" "PYTHONSAFEPATH on its step: $safe; python -P before it: $guard"
+fi
+
 echo "$fails failed"
 [ "$fails" = 0 ]
