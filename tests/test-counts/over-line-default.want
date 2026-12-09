@@ -1,0 +1,8 @@
+{
+  "why": "a runner with no entry is held to the default line",
+  "package-line": { "default": 45, "macos-latest": 15 },
+  "runner": "ubuntu-latest",
+  "exit": 1,
+  "says": "package over its line of 45 s on ubuntu-latest (1): example.invalid/tc/slow 46 s",
+  "counts": "tests: 1 passed, 0 failed, 0 skipped, 0 unfinished"
+}

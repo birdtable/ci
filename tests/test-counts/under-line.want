@@ -1,0 +1,7 @@
+{
+  "why": "a package at the line, not over it",
+  "package-line": 45,
+  "exit": 0,
+  "says": "",
+  "counts": "tests: 1 passed, 0 failed, 0 skipped, 0 unfinished"
+}
