@@ -48,8 +48,10 @@ fi
 
 # no-test-packages: each entry is the import path of a package in one of the modules, found by the
 # go.mod whose module path is its longest prefix, and a folder holding a .go file that is not a test.
+# An import path holds no empty, . or .. element: go test never names one, so such an entry exempts nothing.
 is_package() { # $1 an import path
   local m mp rel best='' dir=''
+  case /$1/ in *//* | */./* | */../*) return 1 ;; esac
   while IFS= read -r m; do
     [ -f "$m/go.mod" ] || continue
     mp=$(awk '$1 == "module" { v = $2; gsub(/"/, "", v); print v; exit }' "$m/go.mod")

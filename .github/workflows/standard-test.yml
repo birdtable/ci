@@ -582,7 +582,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fixture: [all-green, build-failure, chosen-tests, command-in-output, empty, exit-status, failure, forged-name, goroutine-panic, no-passing-test, no-test-files, not-a-stream, os-exit, skip, subtest-skip, testmain-exit, truncated, zero-passes]
+        fixture: [all-green, build-failure, chosen-tests, command-in-output, empty, exit-status, failure, forged-name, goroutine-panic, no-passing-test, no-test-files, not-a-stream, os-exit, refused-every-package, refused-exit-status, refused-no-test-packages, skip, subtest-skip, testmain-exit, truncated, zero-passes]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -612,13 +612,15 @@ jobs:
         env:
           WANT: tests/test-counts/${{ matrix.fixture }}.want
           OUTCOME: ${{ steps.c.outcome }}
+          PASSED: ${{ steps.c.outputs.passed }}
           GOT: 'tests: ${{ steps.c.outputs.passed }} passed, ${{ steps.c.outputs.failed }} failed, ${{ steps.c.outputs.skipped }} skipped, ${{ steps.c.outputs.unfinished }} unfinished'
         run: |
           want=success
           [ "$(jq -r .exit "$WANT")" = 0 ] || want=failure
           counts=$(jq -r .counts "$WANT")
           echo "$(jq -r .why "$WANT"): $OUTCOME, $GOT; want $want, $counts"
-          [ "$OUTCOME" = "$want" ] && [ "$GOT" = "$counts" ]
+          # An empty counts line: the input is refused before the stream is read, and nothing is counted.
+          if [ -z "$counts" ]; then [ "$OUTCOME" = "$want" ] && [ -z "$PASSED" ]; else [ "$OUTCOME" = "$want" ] && [ "$GOT" = "$counts" ]; fi
 
   # The whole validate-sha action, against this repository, in one job per case:
   #   on-main      this repository's first commit on main with a merged pull request, with

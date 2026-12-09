@@ -11,7 +11,8 @@ fail() { echo "FAIL $1: $2"; fails=$((fails + 1)); }
 # test-counts: each tests/test-counts/<name>.jsonl, a stream go test -json wrote, is judged by
 # actions/test-counts/run.sh, with the inputs exit-status, every-package and no-test-packages when <name>.want sets them;
 # <name>.want says the exit, an ::error line it must print ("says"),
-# and the counts line, which must be in the log and the summary. A red run's log must stop workflow
+# and the counts line, which must be in the log and the summary; an empty counts line is an input
+# refused before anything is read, so no counts line and no output may be written. A red run's log must stop workflow
 # commands before any test's output and resume them at the end.
 for f in tests/test-counts/*.jsonl; do
   name=$(basename "$f" .jsonl)
@@ -33,6 +34,12 @@ for f in tests/test-counts/*.jsonl; do
     fail "test-counts/$name" "run.sh exit $status, want $want_exit: $(tr '\n' ' ' <"$out")"
   elif [ -n "$says" ] && ! grep -qxF -- "::error title=test-counts::$says" "$out"; then
     fail "test-counts/$name" "no line '::error title=test-counts::$says' in: $(grep '^::error' "$out" | tr '\n' ' ')"
+  elif [ -z "$counts" ]; then
+    if [ "$want_exit" != 1 ] || [ -s "$gho" ] || [ -s "$ghs" ] || grep -q '^tests: ' "$out"; then
+      fail "test-counts/$name" "a refused input, yet it read the stream: $(tr '\n' ' ' <"$out")"
+    else
+      pass "test-counts/$name"
+    fi
   elif ! grep -qxF -- "$counts" "$out" || ! grep -qxF -- "$counts" "$ghs"; then
     fail "test-counts/$name" "no line '$counts' in the log and the summary: $(head -1 "$out")"
   elif [ "$(grep -c -E '^(passed|failed|skipped|unfinished)=[0-9]+$' "$gho")" != 4 ]; then

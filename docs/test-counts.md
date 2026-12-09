@@ -124,6 +124,9 @@ the exit, the `::error` line and the counts line, and the inputs `exit-status`, 
 `every-package: false`) is `skip`'s passing package followed by `zero-passes`' package under another
 name; `exit-status` is `all-green` with `exit-status: 2`. `all-green` and `exit-status` name their
 package with no test files in `no-test-packages`; `no-test-files` is the same stream without it, and red.
+The three `refused-*` cases are those streams with an input that is not of its type (`every-package: yes`,
+`exit-status: two`, `no-test-packages` an object): each is red on its refusal, with an empty counts line,
+since nothing is read.
 `truncated` is `all-green` cut after a test's `run` event. `forged-name` is written by hand, since
 go itself escapes such names. `bash tests/run.sh test-counts` (`tests/test-counts/lib.sh`) runs
 `run.sh` on each and checks the exit, the
