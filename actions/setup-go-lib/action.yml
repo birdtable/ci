@@ -15,7 +15,7 @@ inputs:
     description: The library's folder, which holds go.mod, its go.sum files and tools.lock.
     default: .
   go-version-file:
-    description: The file actions/setup-go reads the Go version from, in working-directory.
+    description: The file actions/setup-go reads the Go version from, in working-directory. A go.work with no go.mod beside it stands in for go.mod.
     default: go.mod
   tools-lock:
     description: The tools' lock file, in working-directory. A job with none gets no tools.
@@ -52,10 +52,18 @@ runs:
       shell: bash
       run: echo "at=$(date +%s)" >> "$GITHUB_OUTPUT"
 
+    - name: the Go version file
+      id: version-file
+      shell: bash
+      env:
+        DIR: ${{ inputs.working-directory }}
+        FILE: ${{ inputs.go-version-file }}
+      run: bash "$GITHUB_ACTION_PATH/version-file.sh"
+
     # cache: false: the cache is this action's, keyed and written as below.
     - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
-        go-version-file: ${{ inputs.working-directory }}/${{ inputs.go-version-file }}
+        go-version-file: ${{ inputs.working-directory }}/${{ steps.version-file.outputs.file }}
         cache: false
 
     # The folders the cache holds: the module cache, the build cache, and the tools built from

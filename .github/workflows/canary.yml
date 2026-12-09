@@ -143,6 +143,8 @@ jobs:
       lint-modules: '["."]'
       # go-run builds for three systems, so its Linux static job lints each, as a library's would.
       lint-goos: '["linux", "darwin", "windows"]'
+      # The whole history in every job: each job that sets it up refuses a shallow checkout.
+      fetch-depth: 0
 
   # This head's content.yml, as a content repository calls it, on this pull request: tests/content/
   # prepare.sh installs gragas v0.1.0 by its sha256, as a caller's prepare script installs its
