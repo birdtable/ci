@@ -237,7 +237,9 @@ These are rules, and each shared workflow's tests hold them:
   its first step checks the commit it was loaded from against `ref` and stops when they differ, so it never
   runs at a moving `main`. A composite action has no `job.workflow_sha`, so it reads that commit from
   `github.action_path`: the runner unpacks an action into `_actions/<owner>/<repo>/<ref>/`, where `<ref>`
-  is the ref written in `uses:`. The step takes that segment, and stops when it is empty, is not 40 hex,
+  is the ref written in `uses:`. The step takes the one segment after `_actions/<owner>/<repo>/`, never the
+  path's last: for an action in a subfolder (`birdtable/ci/actions/x@<sha>`), `action_path` ends in
+  `<sha>/actions/x`. It stops when that segment is empty, is not 40 hex,
   differs from `ref`, or differs from `github.action_ref` where GitHub fills that in. Fixture
   `tests/actions/loaded-ref`: a recorded `action_path` with `@main`, one with an empty segment and one with
   a commit other than `ref` each stop the step with the reason; the matching commit passes.
