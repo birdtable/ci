@@ -4,6 +4,14 @@ Callers use `@main`, so each entry is in effect from the commit that merges it.
 
 ## Unreleased
 
+- New: `.github/workflows/go-release.yml`, a Go program's release build, called from its `release.yml` on a `v*` tag. It runs:
+  - `guard`: the settings, an annotated tag, validate-sha on main, the version's notes, the latest, then the caller's `guard-command`;
+  - `verdict`: tree-proof for the tag's tree;
+  - `engine` on each system's own runner, then `build` and `rebuild`, each on its own runner;
+  - `install` and `os` on the runners named;
+  - `check`: the two builds the same to the byte, then the assets and the notes uploaded as one artifact, `release-<tag>`.
+
+  It writes nothing and takes no secret: `contents: read` and `actions: read`. The caller's `publish` job, given on the page to copy, is the one write: it checks the artifact against the `sha` and `asset-count` outputs, runs `gh release create` and reads the release back. Each `*-command` setting reaches its step through `env:` alone. `go-lib/rules.sh` reads it by its own profile, and the canary calls it on a tag this repository never has, red at `guard`. Docs: `docs/go-release.md`.
 - New go-lib setting and `actions/test-counts` input `package-line`: the most seconds one package's `go test` may take, as a number or per runner label, such as `{"default": 45, "macos-latest": 15}`. A package over it fails the job, and the message names the package, its time and the line. Callers that do not set it change nothing.
 - The workflow rules (`go-lib/rules.sh`) now hold `persist-credentials: false` on every checkout in every
   shared workflow, so losing one is red in this repository's own tests. Callers change nothing.
