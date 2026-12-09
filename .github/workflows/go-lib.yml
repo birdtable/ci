@@ -85,6 +85,12 @@ on:
       lint-new-from-rev:
         type: string
         default: ''
+      lint-goos:
+        type: string
+        default: ''
+      secrets-range:
+        type: boolean
+        default: true
       no-test-packages:
         type: string
         default: ''
@@ -280,6 +286,7 @@ jobs:
           MODULES: ${{ inputs.modules }}
           LINT_MODULES: ${{ inputs.lint-modules }}
           LINT_NEW_FROM_REV: ${{ inputs.lint-new-from-rev }}
+          LINT_GOOS: ${{ inputs.lint-goos }}
           NO_TEST_PACKAGES: ${{ inputs.no-test-packages }}
           PACKAGE_LINE: ${{ inputs.package-line }}
           OS_PR: ${{ inputs.os-pr }}
@@ -355,6 +362,9 @@ jobs:
           DEADLINE_SCALE: ${{ inputs.deadline-scale }}
           RUN: ${{ inputs.run }}
           HUNT_OS: ${{ inputs.hunt-os }}
+          LEAKS: ${{ inputs.secrets-range }}
+          TARGET_REPOSITORY: ${{ inputs.target-repository }}
+          EVENT: ${{ github.event_name }}
         run: bash .birdtable-ci/go-lib/plan.sh
       - name: budget
         if: always()
@@ -819,6 +829,7 @@ jobs:
           LINT_SCOPE: ${{ inputs.lint-scope }}
           LINT_MODULES: ${{ inputs.lint-modules }}
           LINT_NEW_FROM_REV: ${{ inputs.lint-new-from-rev }}
+          LINT_GOOS: ${{ inputs.lint-goos }}
         run: bash .birdtable-ci/go-lib/static.sh
       - name: gragas
         if: inputs.gragas != 'off' && strategy.job-index == 0
@@ -911,6 +922,54 @@ jobs:
         env:
           JOB: workflow-lint
         run: bash .birdtable-ci/go-lib/budget.sh
+
+  # The leak scan: hatch and gitleaks over the commits a pull request or a push brings, by the
+  # .gitleaks.toml of the base a pull request goes into, so a pull request cannot loosen its own scan.
+  # One form with content.yml's scan: go-lib/leaks.sh runs the content preset's own scripts at this
+  # workflow's commit, so the tools' pins and the rules are one. go-lib's checkout is moved out of the
+  # caller's before the scan, so only the caller's commits are read.
+  leaks:
+    needs: changes
+    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).leaks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+      - name: check out the caller
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          sparse-checkout: |
+            content
+            go-lib
+          persist-credentials: false
+      - name: move go-lib out of the caller's checkout
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: scan
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/leaks.sh" "$RUNNER_TEMP/tools"
 
   # Checksums, tidiness and known vulnerabilities of each module.
   deps:
@@ -1289,7 +1348,7 @@ jobs:
   # it should run. os-report is not among its needs: an Intel macOS leg is report-only.
   gate:
     if: always()
-    needs: [changes, unit, os-leg, race, static, workflow-lint, deps, docs, api, build-matrix, live, hunt]
+    needs: [changes, unit, os-leg, race, static, workflow-lint, leaks, deps, docs, api, build-matrix, live, hunt]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
