@@ -5,7 +5,7 @@
 check() {
   run go-lib/settings.sh RACE=sometimes
   want_exit 1
-  want_says 'go-lib: refused: race is not one of linux all off'
+  want_says 'go-lib: refused: race is not one of linux all legs off'
   run go-lib/settings.sh CACHE=write
   want_exit 1
   want_says 'go-lib: refused: cache is not one of read off'
