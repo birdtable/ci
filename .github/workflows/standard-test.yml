@@ -29,26 +29,32 @@
 #   go-lib-scripts    go-lib's scripts (tests/run.sh go-lib, deadline, proof and os): every case
 #                     green, and each case's planted break red.
 #   content           content.yml's scripts (tests/run.sh content), green and red, with lychee,
-#                     gitleaks and hatch fetched at their pins by content/tools.sh. Its page:
+#                     gitleaks and hatch fetched at their pins by content/tools.sh. The page:
 #                     docs/content.md.
+#   docs              the docs checks (tests/run.sh docs): each unit's page documents exactly its
+#                     inputs and outputs, each workflow and action names its page, each example
+#                     caller is a fixture that passes actionlint, and each link resolves, web links
+#                     online. Each is run green on this tree and red on repositories the suite builds.
 #   verdict-fixtures  the whole verdict action on each fixture, which must end as it expects.
 #   test-counts-fixtures  the whole test-counts action on each stream: its result and its outputs.
-#                     Its page: docs/test-counts.md.
+#                     The page: docs/test-counts.md.
 #   validate-sha      the whole validate-sha action against this repository: a commit on main, a
 #                     pull request's head with on-main false, and one with on-main true, which must
-#                     be red with nothing checked out. Its page: docs/validate-sha.md.
+#                     be red with nothing checked out. The page: docs/validate-sha.md.
 #   tree-proof        the whole tree-proof action against this repository, which holds no proof:
 #                     its own head must be found not proven, after GitHub is asked with a token that
 #                     reads contents and actions, and a branch name given as the sha must be refused.
-#                     Its page: docs/tree-proof.md.
+#                     The page: docs/tree-proof.md.
 #   verdict           actions/verdict at this commit: green only when every job above is green, the
-#                     one check a ruleset requires. Its page: docs/verdict.md.
+#                     one check a ruleset requires. The page: docs/verdict.md.
 #
 # Each tool is a release binary, refused unless its sha256 is the one pinned here. To move one, take
 # the new release's line from its checksums file, or the asset's digest on its release page.
 #
 # It holds no secret, and its token reads contents alone: validate-sha's compare call needs no more.
 # tree-proof's job alone also reads actions, to list runs, their jobs and their artifacts.
+#
+# Its page: SPEC.md, section 11, how the standard tests itself; each job's unit has its own.
 name: standard-test
 
 on:
@@ -486,6 +492,52 @@ jobs:
       - name: the suite
         run: CONTENT_TOOLS=$RUNNER_TEMP/tools bash tests/run.sh content
 
+  # The docs checks (tests/run.sh docs), with yq, actionlint and shellcheck at the pins of the
+  # actionlint and shellcheck jobs, and lychee by content/tools.sh, the one content.yml runs. Each
+  # check is run green on this tree and red on small repositories the suite builds; a tool missing
+  # is red, never a case left out. The tree's web links are followed, so a dead one is red here.
+  docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The same pins as the actionlint and shellcheck jobs'; the verdict suite is red if a copy differs.
+      - name: fetch yq, actionlint and shellcheck
+        env:
+          YQ_VERSION: 4.54.3
+          YQ_SHA256: 129534601871538efe0ba4c5e62a34fb1d5f469bcb975c4fddeb467d82974973
+          ACTIONLINT_VERSION: 1.7.12
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+          SHELLCHECK_VERSION: 0.12.0
+          SHELLCHECK_SHA256: 28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754
+        run: |
+          mkdir -p "$RUNNER_TEMP/tools/bin"
+          cd "$RUNNER_TEMP/tools"
+          curl -fsSL --retry 3 -o bin/yq \
+            "https://github.com/mikefarah/yq/releases/download/v${YQ_VERSION}/yq_linux_amd64"
+          echo "${YQ_SHA256}  bin/yq" | sha256sum -c -
+          chmod +x bin/yq
+          curl -fsSL --retry 3 -o actionlint.tar.gz \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          echo "${ACTIONLINT_SHA256}  actionlint.tar.gz" | sha256sum -c -
+          tar -xzf actionlint.tar.gz -C bin actionlint
+          curl -fsSL --retry 3 -o shellcheck.tar.xz \
+            "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.xz"
+          echo "${SHELLCHECK_SHA256}  shellcheck.tar.xz" | sha256sum -c -
+          tar -xJf shellcheck.tar.xz --strip-components=1 -C bin "shellcheck-v${SHELLCHECK_VERSION}/shellcheck"
+          bin/yq --version
+          bin/actionlint -version
+          bin/shellcheck --version
+      - name: fetch lychee
+        run: bash content/tools.sh "$RUNNER_TEMP/tools" lychee
+      - name: the suite
+        run: DOCS_TOOLS=$RUNNER_TEMP/tools bash tests/run.sh docs
+
   # The whole verdict action, alls-green included, on each fixture of tests/verdict: the action must
   # end as the fixture's expect says. A red fixture is a planted break, so its own step is red in the
   # log while this job stays green. tests/verdict/lib.sh checks that this list names every fixture.
@@ -752,7 +804,7 @@ jobs:
   # may be skipped. tests/verdict/lib.sh checks that needs names every job.
   verdict:
     if: ${{ always() }}
-    needs: [public-text-test, go-proc, wrong-sha, other-sha, actionlint, shellcheck, zizmor, changes, script-tests, content, verdict-fixtures, verdict-planted, test-counts-fixtures, validate-sha, tree-proof, go-lib-scripts]
+    needs: [public-text-test, go-proc, wrong-sha, other-sha, actionlint, shellcheck, zizmor, changes, script-tests, content, docs, verdict-fixtures, verdict-planted, test-counts-fixtures, validate-sha, tree-proof, go-lib-scripts]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

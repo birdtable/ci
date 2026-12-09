@@ -1,5 +1,5 @@
-# test-counts: one red or green for a go test -json file. Inputs, outputs and failure messages:
-# docs/test-counts.md
+# test-counts: one red or green for a go test -json file.
+# Its page: docs/test-counts.md, its inputs, outputs and failure messages.
 name: test-counts
 description: >-
   Red on a failed or skipped test, a build failure, a test or package that never ended, a package

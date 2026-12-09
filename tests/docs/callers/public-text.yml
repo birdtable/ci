@@ -1,0 +1,9 @@
+name: public-text
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+permissions:
+  contents: read
+jobs:
+  public-text:
+    uses: birdtable/ci/.github/workflows/public-text.yml@main

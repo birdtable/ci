@@ -37,7 +37,7 @@ the workflow and the files it reads are always one commit. The log names that co
 A caller calls it from a workflow file of its own, so an edit to the title or body runs this check
 again and nothing else:
 
-```yaml
+```yaml caller=tests/docs/callers/public-text.yml
 name: public-text
 on:
   pull_request:

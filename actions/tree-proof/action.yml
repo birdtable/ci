@@ -1,5 +1,6 @@
 # tree-proof: find the green whole-tree run that proves a commit's tree, among this repository's own
-# runs, and answer in named outputs. Inputs, the job's permissions and failure messages: docs/tree-proof.md
+# runs, and answer in named outputs.
+# Its page: docs/tree-proof.md, its inputs, the job's permissions and failure messages.
 name: tree-proof
 description: >-
   Finds a green whole-tree run of the sha's tree among this repository's own runs of the caller's

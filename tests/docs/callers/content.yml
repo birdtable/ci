@@ -1,0 +1,26 @@
+# .github/workflows/test.yml: the content preset.
+# What each job does and every setting: birdtable/ci docs/content.md
+name: test
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  ci:
+    uses: birdtable/ci/.github/workflows/content.yml@main
+    with:
+      validate: gragas validate && gragas check
+      prepare: .github/ci/prepare.sh
+  verdict:
+    if: always()
+    needs: [ci]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: birdtable/ci/actions/verdict@main
+        with:
+          needs: ${{ toJSON(needs) }}

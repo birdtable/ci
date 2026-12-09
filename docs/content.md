@@ -30,7 +30,7 @@ finds are an output, for the caller's own jobs: a checker module's tests, say, s
 A caller, beside its own public-text workflow. The pull request types list `ready_for_review`,
 because a draft runs nothing here:
 
-```yaml
+```yaml caller=tests/docs/callers/content.yml
 # .github/workflows/test.yml: the content preset.
 # What each job does and every setting: birdtable/ci docs/content.md
 name: test

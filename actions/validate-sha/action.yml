@@ -1,5 +1,6 @@
 # validate-sha: check out a full commit sha of this repository, refusing anything else, and by
-# default any commit not on main. Inputs, the job's permission and failure messages: docs/validate-sha.md
+# default any commit not on main.
+# Its page: docs/validate-sha.md, its inputs, the job's permission and failure messages.
 name: validate-sha
 description: >-
   Refuses a sha input that is not 40 lower-case hex digits and, unless on-main is false, a commit

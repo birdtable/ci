@@ -66,7 +66,7 @@ jobs:
 A list of globs adds to the preset's list; it never removes an entry. The lists of systems (`os-pr`,
 `macos`) are the exception: a caller may narrow them. A value a setting does not allow (`macos: sometimes`,
 say) is refused with a message that names it. Every setting, its type and its
-allowed values: [go-lib.md](go-lib.md#settings) and [selection.md](selection.md#inputs).
+allowed values: [go-lib.md](go-lib.md#inputs) and [selection.md](selection.md#inputs).
 
 **2. A prepare script.** Set-up a shared job needs before the tests (root accounts, a sysctl, a mounted
 volume) is a script in the repository, named by `prepare`.
