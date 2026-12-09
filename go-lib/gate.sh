@@ -72,6 +72,7 @@ why() {
   workflow-lint) echo "full=true" ;;
   build-matrix) echo "targets=[...]" ;;
   hunt) echo "run=<test>" ;;
+  leaks) echo "leaks=true (the leak scan, on a pull request or a push)" ;;
   *) echo "$1=true" ;;
   esac
 }

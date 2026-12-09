@@ -10,9 +10,9 @@
 #   gate ──► actions/verdict: red unless each job is green, or skipped where changes ordered it
 #
 # changes reads the diff with select: paths and the domains file: a pull request that touches only
-# non-code files runs nothing here but changes and gate. Any other runs validate, links and secrets
-# over the whole tree, each switched off only by its setting, since a content repository's checks
-# read the whole tree in a minute or two. The domains changes finds are an output, so the caller's
+# non-code files runs only secrets here, beside changes and gate, since a secret can sit in any
+# file. Any other runs validate, links and secrets over the whole tree, each switched off only by
+# its setting, since a content repository's checks read the whole tree in a minute or two. The domains changes finds are an output, so the caller's
 # own jobs (a checker module's tests, say) are selected on them and joined at the caller's verdict.
 #
 # A caller, beside its own public-text workflow:
@@ -139,7 +139,9 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: .birdtable-ci
-          sparse-checkout: actions
+          sparse-checkout: |
+            actions
+            content
           persist-credentials: false
       - name: move the workflow out of the caller's tree
         run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
@@ -151,7 +153,7 @@ jobs:
           os-pr: '["ubuntu-latest"]'
           macos: never
       # One switch for each job, and the list of jobs changes ordered skipped, which gate's verdict
-      # reads: a job off by its setting, or every job when only non-code files changed.
+      # reads: content/plan.sh. secrets runs on every change, off only by its setting.
       - id: plan
         name: plan
         env:
@@ -159,23 +161,7 @@ jobs:
           LINKS: ${{ inputs.links }}
           SECRETS: ${{ inputs.secrets-range }}
           VALIDATE: ${{ inputs.validate }}
-        run: |
-          if [ -z "${VALIDATE//[[:space:]]/}" ]; then
-            echo "::error title=content::the validate setting is empty: name the command that validates the repository"
-            exit 1
-          fi
-          case $SKIP in true | false) ;; *) echo "::error title=content::changes gave skip '$SKIP', not true or false"; exit 1 ;; esac
-          on() { [ "$SKIP" = false ] && [ "$1" = true ] && echo true || echo false; }
-          validate=$(on true) links=$(on "$LINKS") secrets=$(on "$SECRETS")
-          skipped=$(jq -cn --arg v "$validate" --arg l "$links" --arg s "$secrets" \
-            '[if $v == "false" then "validate" else empty end, if $l == "false" then "links" else empty end, if $s == "false" then "secrets" else empty end]')
-          {
-            echo "validate=$validate"
-            echo "links=$links"
-            echo "secrets=$secrets"
-            echo "skipped=$skipped"
-          } >> "$GITHUB_OUTPUT"
-          echo "content: validate $validate, links $links, secrets $secrets"
+        run: bash "$RUNNER_TEMP/birdtable-ci/content/plan.sh"
 
   # The caller's prepare script and validate command, on its checkout at the commit under test with
   # its whole history. Each is a step of its own, so what prepare writes to GITHUB_PATH reaches
