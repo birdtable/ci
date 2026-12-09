@@ -426,7 +426,7 @@ jobs:
           TIMEOUT: ${{ matrix.timeout }}
           MINUTES: ${{ matrix.minutes }}
           MODULES: ${{ inputs.modules }}
-          RACE: 'false'
+          RACE: ${{ matrix.race }}
           TASK: ${{ inputs.task }}
           CI_DOMAIN: ${{ matrix.domain }}
           CI_FULL: ${{ needs.changes.outputs.full }}
@@ -521,7 +521,7 @@ jobs:
           TIMEOUT: ${{ matrix.timeout }}
           MINUTES: ${{ matrix.minutes }}
           MODULES: ${{ inputs.modules }}
-          RACE: ${{ inputs.race == 'all' }}
+          RACE: ${{ matrix.race }}
           TASK: ${{ inputs.task }}
           CI_DOMAIN: ${{ matrix.domain }}
           CI_FULL: ${{ needs.changes.outputs.full }}

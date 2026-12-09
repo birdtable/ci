@@ -21,16 +21,21 @@ linux=ubuntu-latest
 base_secs=$(dur_secs "${TEST_TIMEOUT:-10m}")
 scale=${DEADLINE_SCALE:-1}
 
-# entry prints one test job's matrix entry: $1 runner, $2 domain.
+# raced says whether $1, a runner, can run -race: Go has no race detector for windows/arm64.
+raced() { case $1 in windows-*arm*) return 1 ;; *) return 0 ;; esac; }
+
+# entry prints one test job's matrix entry: $1 runner, $2 domain, $3 whether a unit job or os leg runs
+# under -race (default false).
 entry() {
-  local runner=$1 secs=$base_secs k=1
+  local runner=$1 secs=$base_secs k=1 under=${3:-false}
+  raced "$runner" || under=false
   if is_macos "$runner"; then
     k=$scale
     secs=$(scaled_secs "$base_secs" "$k")
   fi
   jq -n -c --arg runner "$runner" --arg domain "$2" --argjson minutes "$(job_minutes "$base_secs" "$scale" "$runner")" \
-    --arg timeout "${secs}s" --arg label "${TEST_TIMEOUT:-10m} × $k on $runner" \
-    '{runner: $runner, domain: $domain, minutes: $minutes, timeout: $timeout, label: $label}'
+    --arg timeout "${secs}s" --arg label "${TEST_TIMEOUT:-10m} × $k on $runner" --argjson race "$under" \
+    '{runner: $runner, domain: $domain, minutes: $minutes, timeout: $timeout, label: $label, race: $race}'
 }
 
 list() { # newline-separated JSON objects -> a JSON list
@@ -46,8 +51,15 @@ targets=$(json_lines "${TARGETS:-[]}")
 unit='' legs='' report='' race='' static='' tgt='' hunt='' live=''
 test_on=false
 [ "${TEST:-false}" = true ] && [ -n "$domains" ] && test_on=true
+# race: legs runs the unit job and each leg under -race, in place of the race jobs; all does the legs
+# and the race jobs on every runner.
+unit_race=false leg_race=false
+case ${RACE:-linux} in
+legs) unit_race=true leg_race=true ;;
+all) leg_race=true ;;
+esac
 if $test_on; then
-  for d in $domains; do unit="$unit$(entry "$linux" "$d")$nl"; done
+  for d in $domains; do unit="$unit$(entry "$linux" "$d" "$unit_race")$nl"; done
   # Each runner of os but the Linux one the unit job runs on is a leg, over the same domains. An Intel
   # macOS runner's legs are report-only: the os-report job runs them and prints them, and gate, which
   # does not need that job, never reads them.
@@ -59,12 +71,13 @@ if $test_on; then
       echo "go-lib: os: $r is report-only"
       continue
     fi
-    for d in $domains; do legs="$legs$(entry "$r" "$d")$nl"; done
+    for d in $domains; do legs="$legs$(entry "$r" "$d" "$leg_race")$nl"; done
   done
   race_os=$linux
   [ "${RACE:-linux}" = all ] && race_os=$(printf '%s\n%s' "$linux" "$os" | awk 'NF && !seen[$0]++')
-  if [ "${RACE:-linux}" != off ]; then
+  if [ "${RACE:-linux}" != off ] && [ "${RACE:-linux}" != legs ]; then
     for r in $race_os; do
+      raced "$r" || continue
       for d in $race_parts; do race="$race$(entry "$r" "$d")$nl"; done
     done
   fi

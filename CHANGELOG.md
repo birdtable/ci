@@ -4,6 +4,8 @@ Callers use `@main`, so each entry is in effect from the commit that merges it.
 
 ## Unreleased
 
+- The workflow rules (`go-lib/rules.sh`) now hold `persist-credentials: false` on every checkout in every
+  shared workflow, so losing one is red in this repository's own tests. Callers change nothing.
 - New go-lib setting `lint-new-from-rev`: where golangci-lint would report every finding, only those newer than the named commit, for a library whose own lint reports from a baseline. Callers that do not set it change nothing.
 - standard-test checks the docs (`tests/run.sh docs`, its new `docs` job). Each workflow and action names its page in its header (`Its page: docs/<page>.md`, or SPEC.md), and the page documents exactly its inputs and outputs. Each example caller in a page is fenced as its fixture, ```` ```yaml caller=tests/docs/callers/<name>.yml ````, and is that file byte for byte, and each fixture passes actionlint and shellcheck. Relative links and anchors resolve, offline, and web links answer. The docs job repeats the yq, actionlint and shellcheck pins of the other jobs, and the verdict suite checks that every copy of a pin in standard-test.yml agrees. Each check is red on a planted break. Callers change nothing.
 - New: `.github/workflows/go-nightly.yml`, the go-lib preset's nightly, called from a library's `nightly.yml` on a schedule. Every night main has moved it runs the whole tree:

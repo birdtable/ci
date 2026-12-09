@@ -25,6 +25,8 @@
 #                           before tree-proof, and no job checks out the caller but through
 #                           validate-sha.
 #   the header              the file's first lines point to its own page, docs/<file>.md.
+#   the checkouts           in every .yml beside the file, each actions/checkout step sets
+#                           persist-credentials: false.
 #
 # In: $1 or WORKFLOW, the workflow file (.github/workflows/go-lib.yml when neither is given); PROFILE,
 # go-lib, go-nightly or go-release-proof, the file's rules (its name's, when unset; go-lib's for any
@@ -140,3 +142,23 @@ END {
   }
   exit broken
 }' "$f"
+broken=$?
+
+# The checkouts, in every shared workflow: each .yml beside the file, itself included.
+for w in "$(dirname "$f")"/*.yml "$(dirname "$f")"/*.yaml; do
+  [ -f "$w" ] || continue
+  awk -v f="$w" '
+  function endstep() {
+    if (co && !kept) { printf "rules: %s:%d: a checkout without persist-credentials: false, which leaves the token in the clone\n", f, co; broken = 1 }
+    co = 0; kept = 0
+  }
+  /^[ \t]*(#|$)/ { next }
+  { code = $0; sub(/[ \t]+#.*$/, "", code); match(code, /^ */); ind = RLENGTH }
+  inside && ind <= depth { endstep(); inside = 0 }
+  !inside && code ~ /^ *- [a-z-]+:/ { inside = 1; depth = ind }
+  code ~ /^ *(- )?uses:[ \t]*actions\/checkout@/ { co = NR }
+  code ~ /^ *persist-credentials:[ \t]*false[ \t]*$/ { kept = 1 }
+  END { endstep(); exit broken }
+  ' "$w" || broken=1
+done
+exit "$broken"
