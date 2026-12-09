@@ -4,7 +4,7 @@
 # bash run.sh before. In (environment): SHA, the input; ON_MAIN, true or false; REPO, owner/name;
 # GH_TOKEN, a token that reads the repository's contents. Refuses anything but a full sha of 40
 # lower-case hex digits and, when ON_MAIN is true, a commit that is not main's head or behind it,
-# asking GitHub's compare API, so nothing is checked out first.
+# asking GitHub for refs/heads/main and then its compare API, so nothing is checked out first.
 #
 # bash run.sh after. In: SHA, and the checkout as the working directory. Red unless HEAD is SHA.
 #
@@ -44,12 +44,25 @@ before)
 
   [[ ${REPO:-} =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || red "the repository is not owner/name"
 
-  # compare/main...<sha>: identical when sha is main's head, behind when it is an ancestor of it.
   err=$(mktemp)
   trap 'rm -f "$err"' EXIT
-  if ! body=$(gh api "repos/$REPO/compare/main...$sha" 2>"$err"); then
+  # main is read by its branch ref, never by its name: GitHub resolves the name "main" to a tag
+  # named main when the repository has one, and whoever pushes that tag chooses its commit. So the
+  # compare below names main's head by its sha.
+  if ! ref=$(gh api "repos/$REPO/git/ref/heads/main" 2>"$err"); then
     if grep -q 'HTTP 404' "$err"; then
-      red "$REPO has no commit $sha (or no branch main)"
+      red "$REPO has no branch main"
+    fi
+    red "could not ask GitHub for main's head: $(head -c 300 "$err" | LC_ALL=C tr -c ' -~' ' ')"
+  fi
+  main=$(jq -r 'if .ref == "refs/heads/main" and .object.type == "commit" then .object.sha else empty end' <<<"$ref" 2>/dev/null || true)
+  [[ $main =~ ^[0-9a-f]{40}$ ]] || red "GitHub's answer for refs/heads/main names no commit"
+
+  # compare/<main's head>...<sha>: identical when sha is main's head, behind when it is an ancestor
+  # of it.
+  if ! body=$(gh api "repos/$REPO/compare/$main...$sha" 2>"$err"); then
+    if grep -q 'HTTP 404' "$err"; then
+      red "$REPO has no commit $sha"
     fi
     # GitHub's text, cut and made printable, as tree-proof's asked() does: no control character
     # reaches the log, so it can start no line of its own.
