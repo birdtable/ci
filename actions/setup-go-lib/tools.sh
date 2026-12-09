@@ -94,8 +94,10 @@ while IFS= read -r line || [ -n "$line" ]; do
 done < "$LOCK"
 
 # ${a[@]+"${a[@]}"}: macOS's bash 3.2 calls an empty array unbound under set -u.
+# No pipe into grep -q: under pipefail, printf can die of SIGPIPE when grep stops early, and the
+# pipeline's failure would read as a missing line (SC2337).
 for name in ${listed[@]+"${listed[@]}"}; do
-  if ! printf '%s\n' ${got[@]+"${got[@]}"} | grep -qx -- "$name"; then red "$LOCK: $name has no line for $goos/$goarch"; fi
+  if ! grep -qx -- "$name" <<<"$(printf '%s\n' ${got[@]+"${got[@]}"})"; then red "$LOCK: $name has no line for $goos/$goarch"; fi
 done
 
 native "$bin" >> "$GITHUB_PATH"
