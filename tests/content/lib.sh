@@ -1,0 +1,195 @@
+#!/usr/bin/env bash
+# The content suite: bash tests/run.sh content from the repository's root. It runs content.yml's
+# scripts (content/prepare.sh, links.sh, secrets.sh) on small repositories it builds, with the real
+# tools: lychee, hatch and gitleaks, named by LYCHEE, HATCH and GITLEAKS, or found in
+# $CONTENT_TOOLS/bin, where standard-test's content job puts them with content/tools.sh. A tool
+# that is not there is a failure, never a case left out. Needs bash, jq and git besides.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+here=$PWD
+
+fails=0
+pass() { echo "ok   $1"; }
+fail() { echo "FAIL $1: $2"; fails=$((fails + 1)); }
+
+tool() { # $1 env value, $2 name -> the path, or empty
+  if [ -n "$1" ]; then echo "$1"
+  elif [ -n "${CONTENT_TOOLS:-}" ] && [ -x "$CONTENT_TOOLS/bin/$2" ]; then echo "$CONTENT_TOOLS/bin/$2"
+  fi
+}
+lychee=$(tool "${LYCHEE:-}" lychee)
+hatch=$(tool "${HATCH:-}" hatch)
+gitleaks=$(tool "${GITLEAKS:-}" gitleaks)
+
+scratch=$(mktemp -d)
+trap 'rm -rf "${scratch:?}"' EXIT
+n=0
+
+# new_repo: an empty repository in a folder of its own, its path in $r.
+new_repo() {
+  n=$((n + 1))
+  r="$scratch/r$n"
+  git init -q -b main "$r"
+}
+# commit <message>: every file of $r, committed; its sha in $c.
+commit() {
+  git -C "$r" add -A
+  git -C "$r" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m "$1"
+  c=$(git -C "$r" rev-parse HEAD)
+}
+# expect <case> <want exit: 0 or red> <line it must print, or empty> -- <command...>: runs the
+# command in $r, with RUNNER_TEMP set as the runner sets it.
+expect() {
+  local name=$1 want=$2 says=$3 out status
+  shift 4
+  out=$(mktemp)
+  set +e
+  (cd "$r" && RUNNER_TEMP="$scratch" "$@") >"$out" 2>&1
+  status=$?
+  set -e
+  if [ "$want" = 0 ] && [ "$status" != 0 ]; then
+    fail "content/$name" "exit $status, want 0: $(tail -c 600 "$out" | tr '\n' ' ')"
+  elif [ "$want" = red ] && [ "$status" = 0 ]; then
+    fail "content/$name" "exit 0, want red: $(tail -c 600 "$out" | tr '\n' ' ')"
+  elif [ -n "$says" ] && ! grep -qF -- "$says" "$out"; then
+    fail "content/$name" "no line holding '$says' in: $(tail -c 600 "$out" | tr '\n' ' ')"
+  else
+    pass "content/$name"
+  fi
+  rm -f "$out"
+}
+
+# ---------------------------------------------------------------------------------------------------
+# prepare.sh: the caller's script runs from a tracked path, and nothing else does.
+
+prep="$here/content/prepare.sh"
+new_repo
+mkdir -p "$r/.github/ci" "$r/docs"
+# shellcheck disable=SC2016 # $RUNNER_TEMP is the written script's, expanded when it runs
+printf '#!/bin/sh\nset -eu\necho prepared >"$RUNNER_TEMP/prepared"\n' >"$r/.github/ci/prepare.sh"
+printf 'exit 3\n' >"$r/.github/ci/fails.sh"
+printf 'echo ran\n' >"$r/docs/x.sh"
+ln -s .github/ci/prepare.sh "$r/link.sh"
+commit one
+printf 'echo untracked\n' >"$r/untracked.sh"
+
+rm -f "$scratch/prepared"
+expect prepare-runs 0 "prepare: .github/ci/prepare.sh" -- bash "$prep" .github/ci/prepare.sh
+if [ "$(cat "$scratch/prepared" 2>/dev/null)" = prepared ]; then pass "content/prepare-runs: the script ran"; else fail "content/prepare-runs" "the script did not run"; fi
+expect prepare-fails red "" -- bash "$prep" .github/ci/fails.sh
+expect prepare-absolute red "is an absolute path" -- bash "$prep" "$r/.github/ci/prepare.sh"
+expect prepare-climbs red "holds a . or .. part" -- bash "$prep" docs/../.github/ci/prepare.sh
+expect prepare-dot red "holds a . or .. part" -- bash "$prep" ./.github/ci/prepare.sh
+expect prepare-character red "holds a character outside" -- bash "$prep" '.github/ci/prepare.sh;echo'
+expect prepare-untracked red "is not a file git tracks" -- bash "$prep" untracked.sh
+expect prepare-folder red "is not a file git tracks" -- bash "$prep" .github/ci
+expect prepare-link red "is not a file git tracks" -- bash "$prep" link.sh
+expect prepare-missing red "is not a file git tracks" -- bash "$prep" nothing.sh
+
+# ---------------------------------------------------------------------------------------------------
+# links.sh: lychee, offline, over every tracked Markdown file.
+
+links="$here/content/links.sh"
+if [ -z "$lychee" ] || [ ! -x "$lychee" ]; then
+  fail "content/links" "no lychee: set LYCHEE, or CONTENT_TOOLS with bin/lychee"
+else
+  new_repo
+  mkdir -p "$r/docs"
+  printf '# Top\n\n## A section\n\n[b](docs/b.md), [b part](docs/b.md#real-one), [self](#a-section), [root](/docs/b.md), [folder](docs/), [web](https://example.invalid/x)\n' >"$r/README.md"
+  printf '# B\n\n## Real one\n' >"$r/docs/b.md"
+  commit good
+  expect links-good 0 "links: 2 Markdown files, offline" -- bash "$links" "$lychee"
+
+  printf 'gone: [x](docs/missing.md)\n' >"$r/docs/c.md"
+  commit missing
+  expect links-missing-file red "File not found" -- bash "$links" "$lychee"
+
+  printf 'gone: [x](b.md#nope)\n' >"$r/docs/c.md"
+  commit anchor
+  expect links-missing-anchor red "Cannot find fragment" -- bash "$links" "$lychee"
+
+  # A file lychee would read as an option, were it given neither after -- nor as ./<path> (each
+  # alone is enough): lychee refuses the argument, and a name it knew would run that option instead.
+  git -C "$r" rm -q docs/c.md
+  printf 'gone: [x](docs/missing.md)\n' >"$r/--version.md"
+  commit option
+  expect links-option-name red "File not found" -- bash "$links" "$lychee"
+
+  # A Markdown file git does not track is not read.
+  git -C "$r" rm -q -- --version.md
+  commit tidy
+  printf 'gone: [x](docs/missing.md)\n' >"$r/untracked.md"
+  expect links-untracked 0 "links: 2 Markdown files, offline" -- bash "$links" "$lychee"
+
+  new_repo
+  printf 'text\n' >"$r/a.txt"
+  commit none
+  expect links-no-markdown red "tracks no Markdown file" -- bash "$links" "$lychee"
+fi
+
+# ---------------------------------------------------------------------------------------------------
+# secrets.sh: hatch secrets over the run's commits, with the base's rules.
+
+sec="$here/content/secrets.sh"
+# A GitHub token's shape, built here so no file holds one, nor a string a scan of this file would
+# take for one: ghp_ and 36 hex characters of a hash.
+token="gh""p_$(printf 'content canary' | git hash-object --stdin | cut -c1-36)"
+[ "${#token}" = 40 ] || fail "content/secrets" "the planted token is ${#token} characters, not 40"
+
+if [ -z "$hatch" ] || [ ! -x "$hatch" ] || [ -z "$gitleaks" ] || [ ! -x "$gitleaks" ]; then
+  fail "content/secrets" "no hatch or gitleaks: set HATCH and GITLEAKS, or CONTENT_TOOLS with bin/hatch and bin/gitleaks"
+else
+  new_repo
+  printf 'base\n' >"$r/a.txt"
+  commit base
+  base=$c
+  printf 'clean\n' >>"$r/a.txt"
+  commit clean
+  expect secrets-clean 0 "with gitleaks's own rules" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
+
+  printf 'token = "%s"\n' "$token" >"$r/b.txt"
+  commit planted
+  planted=$c
+  expect secrets-planted red ":b.txt:github-pat:" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
+  # Removing it in a later commit does not clear the range: the commit that added it is scanned.
+  git -C "$r" rm -q b.txt
+  commit removed
+  expect secrets-planted-then-removed red ":b.txt:github-pat:" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
+  expect secrets-push red ":b.txt:github-pat:" -- env EVENT=push BEFORE="$base" SHA="$planted" bash "$sec" "$hatch" "$gitleaks"
+  expect secrets-push-no-before red ":b.txt:github-pat:" -- env EVENT=push BEFORE=0000000000000000000000000000000000000000 SHA="$planted" bash "$sec" "$hatch" "$gitleaks"
+  expect secrets-push-clean 0 "" -- env EVENT=push BEFORE="$planted" SHA="$c" bash "$sec" "$hatch" "$gitleaks"
+  expect secrets-event red "this run is 'pull_request_target'" -- env EVENT=pull_request_target BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
+  expect secrets-short-sha red "is not a full commit sha" -- env EVENT=pull_request BASE="${base:0:12}" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
+  expect secrets-not-in-clone red "is not a commit in the clone" -- env EVENT=pull_request BASE=0123456789abcdef0123456789abcdef01234567 HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
+
+  # The base's .gitleaks.toml is the rules: a rule only it holds finds what the head adds.
+  new_repo
+  word="CONTENT""CANARY"
+  printf '[extend]\nuseDefault = true\n\n[[rules]]\nid = "content-canary"\nregex = %s%s[0-9]{8}%s\n' "'''" "$word" "'''" >"$r/.gitleaks.toml"
+  commit rules
+  base=$c
+  printf '%s12345678\n' "$word" >"$r/a.txt"
+  commit word
+  expect secrets-base-rules red ":a.txt:content-canary:" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
+
+  # A pull request that changes the rules is red, whatever the change: hatch refuses a scan of commits
+  # that change the rules file, as it would be scanned by rules it brings.
+  git -C "$r" reset -q --hard "$base"
+  printf '# looser\n' >>"$r/.gitleaks.toml"
+  commit looser
+  expect secrets-rules-changed red "holds gitleaks.toml" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
+
+  # With no rules at the base, a .gitleaks.toml the head adds is refused, never taken as the config:
+  # its allow-list would drop the planted token.
+  new_repo
+  printf 'base\n' >"$r/a.txt"
+  commit base
+  base=$c
+  printf '[allowlist]\npaths = ["b.txt"]\n' >"$r/.gitleaks.toml"
+  printf 'token = "%s"\n' "$token" >"$r/b.txt"
+  commit allow
+  expect secrets-rules-added red "with no --config" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
+fi
+
+echo "$fails failed"
+[ "$fails" = 0 ]

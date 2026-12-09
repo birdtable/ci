@@ -3,7 +3,8 @@
 A preset is a reusable workflow whose defaults are right for one kind of project. A repository picks its
 preset by the workflow it calls, and writes down only what differs.
 
-> **Status: design.** `go-lib` is built first. The other presets follow, each when its first repository
+> **Status: design.** `go-lib` is built first. `content` is built: `content.yml`, whose settings and jobs are
+> [content.md](content.md); its `deps` row is not built yet. The other presets follow, each when its first repository
 > moves onto it; until then their columns are the plan.
 
 ## The defaults of each preset
