@@ -27,7 +27,7 @@
 #                           before tree-proof, and no job checks out the caller but through
 #                           validate-sha.
 #   the header              the file's first lines point to its own page, docs/<file>.md.
-#   the history             in go-lib.yml, each checkout of the caller takes fetch-depth: 0 or
+#   the history             in go-lib.yml and go-nightly.yml, each checkout of the caller takes fetch-depth: 0 or
 #                           fetch-depth: inputs.fetch-depth.
 #   the checkouts           in every .yml beside the file, each actions/checkout step sets
 #                           persist-credentials: false.
@@ -52,7 +52,7 @@ function strip(s) { sub(/[ \t]+#.*$/, "", s); return s }
 # A step ends: in the release proof, an actions/checkout step must have been of go-lib (.birdtable-ci).
 function endstep() {
   if (profile == "go-release-proof" && costep && !copath) bad(costep, "job " job ": checks out a commit other than through validate-sha")
-  if (profile == "go-lib" && costep && cocaller && !codepth) bad(costep, "job " job ": checks the caller out without fetch-depth: 0 or the fetch-depth setting")
+  if ((profile == "go-lib" || profile == "go-nightly") && costep && cocaller && !codepth) bad(costep, "job " job ": checks the caller out without fetch-depth: 0 or the fetch-depth setting")
   costep = 0; copath = 0; cocaller = 0; codepth = 0
 }
 BEGIN {
