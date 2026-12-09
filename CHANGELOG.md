@@ -12,6 +12,8 @@ Callers use `@main`, so each entry is in effect from the commit that merges it.
   - `check`: the two builds the same to the byte, then the assets and the notes uploaded as one artifact, `release-<tag>`.
 
   It writes nothing and takes no secret: `contents: read` and `actions: read`. The caller's `publish` job, given on the page to copy, is the one write: it checks the artifact against the `sha` and `asset-count` outputs, runs `gh release create` and reads the release back. Each `*-command` setting reaches its step through `env:` alone. `go-lib/rules.sh` reads it by its own profile, and the canary calls it on a tag this repository never has, red at `guard`. Docs: `docs/go-release.md`.
+- New go-lib setting `unit` (default `true`): `false` runs no unit job, for a caller whose own jobs run
+  its tests on Linux and are needs of its `verdict`. Callers change nothing.
 - New go-lib setting `fetch-depth`: how many commits each checkout of the caller takes, `0` for all, for a library whose tests read history or tags. The default, 1, is what those jobs took before. Callers that do not set it change nothing.
 - `actions/setup-go-lib` reads the Go version from `go.work` where there is no root `go.mod`, so a workspace of modules runs. Callers change nothing.
 - New go-lib setting and `actions/test-counts` input `package-line`: the most seconds one package's `go test` may take, as a number or per runner label, such as `{"default": 45, "macos-latest": 15}`. A package over it fails the job, and the message names the package, its time and the line. Callers that do not set it change nothing.
