@@ -33,9 +33,9 @@ own `report` job, with the caller's token, and never inside a shared workflow. I
       issues: write
       actions: write
     steps:
-      - uses: birdtable/ci/actions/nightly-report@<40-hex commit>
+      - uses: birdtable/ci/actions/nightly-report@263a346b2a84742756b03e2d749325d4c9e834b2 # main
         with:
-          ref: <the same 40-hex commit>
+          ref: 263a346b2a84742756b03e2d749325d4c9e834b2
           result: ${{ needs.nightly.result }}
           moved: ${{ needs.nightly.outputs.moved }}
           vuln: ${{ needs.nightly.outputs.vuln }}
