@@ -1,0 +1,9 @@
+{
+  "why": "a short hash",
+  "sha": "1c78c04",
+  "on-main": "true",
+  "repo": "birdtable/go-proc",
+  "answer": null,
+  "exit": 1,
+  "says": "::error title=validate-sha::sha is a short hash (7 digits): pass the full 40-hex commit sha"
+}

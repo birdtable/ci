@@ -1,0 +1,6 @@
+{
+  "why": "a failing test that prints a workflow command",
+  "exit": 1,
+  "says": "failed (1): example.invalid/tc/inject TestPrintsCommand",
+  "counts": "tests: 1 passed, 1 failed, 0 skipped, 0 unfinished"
+}

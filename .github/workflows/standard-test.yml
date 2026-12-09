@@ -20,16 +20,30 @@
 #   zizmor            every workflow, action and the dependabot file, its online audits included.
 #   changes           the changes action's fixtures (tests/run.sh changes): every case green, and
 #                     each case's planted break red.
-#   script-tests      tests/run.sh verdict: verdict's rules over each fixture of tests/verdict, and
-#                     that verdict-fixtures and verdict's needs name everything they should.
+#   script-tests      tests/run.sh's verdict, test-counts, validate-sha and tree-proof suites:
+#                     verdict's rules over each fixture of tests/verdict, test-counts' over each
+#                     stream of tests/test-counts, validate-sha's over each case of
+#                     tests/validate-sha, tree-proof's over each case of tests/tree-proof (GitHub's
+#                     recorded answers, the proving run on page 3 among them), and that each
+#                     fixture matrix and verdict's needs name everything they should.
 #   verdict-fixtures  the whole verdict action on each fixture, which must end as it expects.
+#   test-counts-fixtures  the whole test-counts action on each stream: its result and its outputs.
+#                     Its page: docs/test-counts.md.
+#   validate-sha      the whole validate-sha action against this repository: a commit on main, a
+#                     pull request's head with on-main false, and one with on-main true, which must
+#                     be red with nothing checked out. Its page: docs/validate-sha.md.
+#   tree-proof        the whole tree-proof action against this repository, which holds no proof:
+#                     its own head must be found not proven, after GitHub is asked with a token that
+#                     reads contents and actions, and a branch name given as the sha must be refused.
+#                     Its page: docs/tree-proof.md.
 #   verdict           actions/verdict at this commit: green only when every job above is green, the
 #                     one check a ruleset requires. Its page: docs/verdict.md.
 #
 # Each tool is a release binary, refused unless its sha256 is the one pinned here. To move one, take
 # the new release's line from its checksums file, or the asset's digest on its release page.
 #
-# It holds no secret, and its token reads contents alone.
+# It holds no secret, and its token reads contents alone: validate-sha's compare call needs no more.
+# tree-proof's job alone also reads actions, to list runs, their jobs and their artifacts.
 name: standard-test
 
 on:
@@ -411,8 +425,9 @@ jobs:
           go version
           bash tests/run.sh changes
 
-  # The verdict suite (tests/run.sh verdict, from tests/verdict/lib.sh): verdict's rules over every
-  # fixture, and the two drift checks of this file.
+  # The suites of tests/run.sh that need bash, jq and git alone, each tests/<suite>/lib.sh: verdict's
+  # (with the two drift checks of this file), test-counts', validate-sha's and tree-proof's. Every
+  # suite runs, and the step is red when any one is.
   script-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -420,9 +435,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: tests/run.sh verdict
+      - name: tests/run.sh, each suite
         shell: bash
-        run: bash tests/run.sh verdict
+        run: |
+          red=0
+          for suite in verdict test-counts validate-sha tree-proof; do
+            bash tests/run.sh "$suite" || red=1
+          done
+          [ "$red" = 0 ]
 
   # The whole verdict action, alls-green included, on each fixture of tests/verdict: the action must
   # end as the fixture's expect says. A red fixture is a planted break, so its own step is red in the
@@ -516,12 +536,148 @@ jobs:
           echo "verdict: $OUTCOME; planted module ran: $(cat "$RUNNER_TEMP/planted" 2>/dev/null || echo no)"
           [ "$OUTCOME" = failure ] && [ ! -e "$RUNNER_TEMP/planted" ]
 
+  # The whole test-counts action on each recorded go test -json stream of tests/test-counts: it must
+  # end as the fixture's .want says, with its four counts as outputs. tests/verdict/lib.sh checks that this
+  # list names every fixture.
+  test-counts-fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        fixture: [all-green, build-failure, command-in-output, empty, failure, forged-name, goroutine-panic, not-a-stream, os-exit, skip, subtest-skip, testmain-exit, truncated, zero-passes]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: test-counts on the fixture
+        id: c
+        continue-on-error: true
+        uses: ./actions/test-counts # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+        with:
+          json: tests/test-counts/${{ matrix.fixture }}.jsonl
+      - name: the result and counts are the fixture's
+        shell: bash
+        env:
+          WANT: tests/test-counts/${{ matrix.fixture }}.want
+          OUTCOME: ${{ steps.c.outcome }}
+          GOT: 'tests: ${{ steps.c.outputs.passed }} passed, ${{ steps.c.outputs.failed }} failed, ${{ steps.c.outputs.skipped }} skipped, ${{ steps.c.outputs.unfinished }} unfinished'
+        run: |
+          want=success
+          [ "$(jq -r .exit "$WANT")" = 0 ] || want=failure
+          counts=$(jq -r .counts "$WANT")
+          echo "$(jq -r .why "$WANT"): $OUTCOME, $GOT; want $want, $counts"
+          [ "$OUTCOME" = "$want" ] && [ "$GOT" = "$counts" ]
+
+  # The whole validate-sha action, against this repository, in one job per case:
+  #   on-main      this repository's first commit on main with a merged pull request, with
+  #                fetch-depth 0: green, and the history is there.
+  #   off-main     the pull request's head (on a push or dispatch, the run's commit) with on-main
+  #                false: green, with the sha alone.
+  #   not-on-main  the pull request's head with on-main true (on a push or dispatch, a sha this
+  #                repository does not have): red, and nothing is checked out.
+  validate-sha:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [on-main, off-main, not-on-main]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: the case's sha
+        id: case
+        shell: bash
+        env:
+          CASE: ${{ matrix.case }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          PR: ${{ github.event_name == 'pull_request' }}
+        run: |
+          case "$CASE" in
+            on-main) echo "sha=33053dad55b0de60b83e8d1118e1e2f807cd3835" ;;
+            off-main) echo "sha=$HEAD" ;;
+            not-on-main) if [ "$PR" = true ]; then echo "sha=$HEAD"; else echo "sha=0123456789abcdef0123456789abcdef01234567"; fi ;;
+          esac >> "$GITHUB_OUTPUT"
+          git rev-parse HEAD > "$RUNNER_TEMP/before"
+      - name: validate-sha on the case
+        id: v
+        continue-on-error: true
+        uses: ./actions/validate-sha # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+        with:
+          sha: ${{ steps.case.outputs.sha }}
+          on-main: ${{ matrix.case != 'off-main' }}
+          fetch-depth: ${{ matrix.case == 'on-main' && '0' || '1' }}
+      - name: the result is the case's
+        shell: bash
+        env:
+          CASE: ${{ matrix.case }}
+          SHA: ${{ steps.case.outputs.sha }}
+          OUTCOME: ${{ steps.v.outcome }}
+        run: |
+          head=$(git rev-parse HEAD) commits=$(git rev-list --count HEAD)
+          echo "$CASE at $SHA: $OUTCOME; HEAD $head, $commits commits"
+          case "$CASE" in
+            on-main) [ "$OUTCOME" = success ] && [ "$head" = "$SHA" ] && [ "$commits" -gt 1 ] ;;
+            off-main) [ "$OUTCOME" = success ] && [ "$head" = "$SHA" ] && [ "$commits" = 1 ] ;;
+            not-on-main) [ "$OUTCOME" = failure ] && [ "$head" = "$(cat "$RUNNER_TEMP/before")" ] ;;
+          esac
+
+  # tree-proof against GitHub itself: this repository uploads no proved-tree artifact, so its own
+  # head is never proven, and the action must say so in its outputs after asking GitHub with the
+  # token this job holds. other-tree passes as tag-sha this repository's first commit on main
+  # (33053da, "Move public-text and setup-go-lib here"), whose tree is not the head's, so GitHub is
+  # asked for both commits. Here it is red either way; the mismatch's own guard is the recorded case
+  # tests/tree-proof/tag-other-tree. The proving cases are those recorded answers (script-tests).
+  tree-proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [not-proven, refused, other-tree]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: tree-proof on the case
+        id: t
+        continue-on-error: true
+        uses: ./actions/tree-proof # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+        with:
+          sha: ${{ matrix.case == 'refused' && 'main' || github.event.pull_request.head.sha || github.sha }}
+          tag-sha: ${{ matrix.case == 'other-tree' && '33053dad55b0de60b83e8d1118e1e2f807cd3835' || github.event.pull_request.head.sha || github.sha }}
+          workflow-paths: '[".github/workflows/standard-test.yml"]'
+          pages: '1'
+      - name: the result is the case's
+        shell: bash
+        env:
+          CASE: ${{ matrix.case }}
+          OUTCOME: ${{ steps.t.outcome }}
+          PROVED: ${{ steps.t.outputs.proved }}
+          TREE: ${{ steps.t.outputs.proved-tree }}
+          RUN: ${{ steps.t.outputs.proof-run }}
+          SOURCE: ${{ steps.t.outputs.proof-source }}
+          JOBS: ${{ steps.t.outputs.proof-jobs }}
+        run: |
+          echo "$CASE: $OUTCOME; proved '$PROVED', tree '$TREE', run '$RUN', source '$SOURCE', jobs '$JOBS'"
+          [ "$OUTCOME" = failure ] && [ "$PROVED" = false ] && [ -z "$RUN" ] && [ -z "$SOURCE" ] && [ "$JOBS" = '{}' ]
+          case "$CASE" in
+            not-proven | other-tree) [ "$TREE" = "$(git rev-parse 'HEAD^{tree}')" ] ;;
+            refused) [ -z "$TREE" ] ;;
+          esac
+
   # The one check a ruleset requires, by the verdict action at this same commit: green only when
   # every job above is green, and red on a failed, cancelled or skipped one, by name. No job here
   # may be skipped. tests/verdict/lib.sh checks that needs names every job.
   verdict:
     if: ${{ always() }}
-    needs: [public-text-test, go-proc, wrong-sha, other-sha, actionlint, shellcheck, zizmor, changes, script-tests, verdict-fixtures, verdict-planted]
+    needs: [public-text-test, go-proc, wrong-sha, other-sha, actionlint, shellcheck, zizmor, changes, script-tests, verdict-fixtures, verdict-planted, test-counts-fixtures, validate-sha, tree-proof]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

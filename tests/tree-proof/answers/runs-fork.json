@@ -1,0 +1,27 @@
+{
+  "total_count": 1,
+  "workflow_runs": [
+    {
+      "id": 46248550402,
+      "name": "test",
+      "path": ".github/workflows/test.yml",
+      "event": "pull_request",
+      "head_branch": "drain-7",
+      "head_sha": "147bb1a1634e894e58ca40f12e9c3fc8f2ab2a9c",
+      "status": "completed",
+      "conclusion": "success",
+      "html_url": "https://github.com/birdtable/go-proc/actions/runs/46248550402",
+      "run_attempt": 1,
+      "head_commit": {
+        "id": "147bb1a1634e894e58ca40f12e9c3fc8f2ab2a9c",
+        "tree_id": "42186e01b35b458a52281a031897ea675525d872"
+      },
+      "repository": {
+        "full_name": "birdtable/go-proc"
+      },
+      "head_repository": {
+        "full_name": "someone/go-proc"
+      }
+    }
+  ]
+}

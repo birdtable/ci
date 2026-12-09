@@ -1,0 +1,27 @@
+{
+  "why": "the tag's commit has another tree than sha's: red before any run is read, so a tested commit passed as sha never proves an untested tag",
+  "repo": "birdtable/go-proc",
+  "sha": "b2838c84d782d44cc02ecf8721df2f9569518da4",
+  "tag-sha": "43b65df723bf38f76b77da07c6dcc44d82cfb3eb",
+  "workflow-paths": "[\".github/workflows/test.yml\"]",
+  "proof-sources": "batch,push,nightly",
+  "batch-branch": "",
+  "pages": "10",
+  "answers": {
+    "repos/birdtable/go-proc/git/commits/b2838c84d782d44cc02ecf8721df2f9569518da4": {
+      "file": "answers/go-proc-commit-b2838c8.json"
+    },
+    "repos/birdtable/go-proc/git/commits/43b65df723bf38f76b77da07c6dcc44d82cfb3eb": {
+      "file": "answers/commit-43b65df-other-tree.json"
+    }
+  },
+  "exit": 1,
+  "says": "::error title=tree-proof::sha b2838c84d782d44cc02ecf8721df2f9569518da4 has the tree 42186e01b35b458a52281a031897ea675525d872, and the tag's commit 43b65df723bf38f76b77da07c6dcc44d82cfb3eb has the tree c43573e39d23623f83d73e7b9f12c005ac749ef1: a proof of sha would not be the tag's",
+  "outputs": {
+    "proved": "false",
+    "proved-tree": "42186e01b35b458a52281a031897ea675525d872",
+    "proof-run": "",
+    "proof-source": "",
+    "proof-jobs": {}
+  }
+}

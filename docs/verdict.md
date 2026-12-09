@@ -105,10 +105,10 @@ It still runs the `python` the job's `PATH` finds, so put no step before it that
 
 ## Tests
 
-`tests/verdict/*.json` holds one fixture per rule. `bash tests/run.sh verdict` (`tests/verdict/lib.sh`) runs each through
-`run.sh`, and
-standard-test.yml's `verdict-fixtures` job runs each through the whole action. A fixture that
-should be red is a planted break: the action must end red on it.
+`tests/verdict/*.json` holds one fixture per rule. `bash tests/run.sh verdict`
+(`tests/verdict/lib.sh`) runs each through `run.sh`, and standard-test.yml's `verdict-fixtures`
+job runs each through the whole action. A fixture that should be red is a planted break: the
+action must end red on it.
 
 `verdict-planted` puts a `normalize_needed_jobs_status.py` in the working directory. Bare
 alls-green must run it, which shows the plant is real. The verdict action must not run it, and

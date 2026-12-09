@@ -1,0 +1,16 @@
+{"Time":"2026-12-09T18:44:14.635737+01:00","Action":"start","Package":"example.invalid/tc/goroutinepanic"}
+{"Time":"2026-12-09T18:44:14.784344+01:00","Action":"run","Package":"example.invalid/tc/goroutinepanic","Test":"TestFirst"}
+{"Time":"2026-12-09T18:44:14.784427+01:00","Action":"output","Package":"example.invalid/tc/goroutinepanic","Test":"TestFirst","Output":"=== RUN   TestFirst\n","OutputType":"frame"}
+{"Time":"2026-12-09T18:44:14.784472+01:00","Action":"output","Package":"example.invalid/tc/goroutinepanic","Test":"TestFirst","Output":"--- PASS: TestFirst (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-09T18:44:14.784482+01:00","Action":"pass","Package":"example.invalid/tc/goroutinepanic","Test":"TestFirst","Elapsed":0}
+{"Time":"2026-12-09T18:44:14.784491+01:00","Action":"run","Package":"example.invalid/tc/goroutinepanic","Test":"TestPanicsAside"}
+{"Time":"2026-12-09T18:44:14.784495+01:00","Action":"output","Package":"example.invalid/tc/goroutinepanic","Test":"TestPanicsAside","Output":"=== RUN   TestPanicsAside\n","OutputType":"frame"}
+{"Time":"2026-12-09T18:44:14.786879+01:00","Action":"output","Package":"example.invalid/tc/goroutinepanic","Test":"TestPanicsAside","Output":"panic: boom in a goroutine\n"}
+{"Time":"2026-12-09T18:44:14.786923+01:00","Action":"output","Package":"example.invalid/tc/goroutinepanic","Test":"TestPanicsAside","Output":"\n"}
+{"Time":"2026-12-09T18:44:14.786934+01:00","Action":"output","Package":"example.invalid/tc/goroutinepanic","Test":"TestPanicsAside","Output":"goroutine 37 [running]:\n"}
+{"Time":"2026-12-09T18:44:14.786941+01:00","Action":"output","Package":"example.invalid/tc/goroutinepanic","Test":"TestPanicsAside","Output":"example.invalid/tc/goroutinepanic.TestPanicsAside.func1()\n"}
+{"Time":"2026-12-09T18:44:14.786952+01:00","Action":"output","Package":"example.invalid/tc/goroutinepanic","Test":"TestPanicsAside","Output":"\t/tmp/tc/goroutinepanic/g_test.go:12 +0x54\n"}
+{"Time":"2026-12-09T18:44:14.786956+01:00","Action":"output","Package":"example.invalid/tc/goroutinepanic","Test":"TestPanicsAside","Output":"created by example.invalid/tc/goroutinepanic.TestPanicsAside in goroutine 36\n"}
+{"Time":"2026-12-09T18:44:14.786962+01:00","Action":"output","Package":"example.invalid/tc/goroutinepanic","Test":"TestPanicsAside","Output":"\t/tmp/tc/goroutinepanic/g_test.go:12 +0x74\n"}
+{"Time":"2026-12-09T18:44:14.787364+01:00","Action":"output","Package":"example.invalid/tc/goroutinepanic","Output":"FAIL\texample.invalid/tc/goroutinepanic\t0.151s\n","OutputType":"frame"}
+{"Time":"2026-12-09T18:44:14.78739+01:00","Action":"fail","Package":"example.invalid/tc/goroutinepanic","Elapsed":0.152}

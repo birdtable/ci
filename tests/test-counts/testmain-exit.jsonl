@@ -1,0 +1,8 @@
+{"Time":"2026-12-09T18:56:06.988852+01:00","Action":"start","Package":"example.invalid/tc/mainexit"}
+{"Time":"2026-12-09T18:56:07.13798+01:00","Action":"run","Package":"example.invalid/tc/mainexit","Test":"TestOne"}
+{"Time":"2026-12-09T18:56:07.138103+01:00","Action":"output","Package":"example.invalid/tc/mainexit","Test":"TestOne","Output":"=== RUN   TestOne\n","OutputType":"frame"}
+{"Time":"2026-12-09T18:56:07.138178+01:00","Action":"output","Package":"example.invalid/tc/mainexit","Test":"TestOne","Output":"--- PASS: TestOne (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-09T18:56:07.138197+01:00","Action":"pass","Package":"example.invalid/tc/mainexit","Test":"TestOne","Elapsed":0}
+{"Time":"2026-12-09T18:56:07.138209+01:00","Action":"output","Package":"example.invalid/tc/mainexit","Output":"PASS\n","OutputType":"frame"}
+{"Time":"2026-12-09T18:56:07.13864+01:00","Action":"output","Package":"example.invalid/tc/mainexit","Output":"FAIL\texample.invalid/tc/mainexit\t0.149s\n","OutputType":"frame"}
+{"Time":"2026-12-09T18:56:07.138664+01:00","Action":"fail","Package":"example.invalid/tc/mainexit","Elapsed":0.15}

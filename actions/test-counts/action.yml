@@ -1,0 +1,35 @@
+# test-counts: one red or green for a go test -json file. Inputs, outputs and failure messages:
+# docs/test-counts.md
+name: test-counts
+description: >-
+  Red on a failed or skipped test, a build failure, a test or package that never ended, or no test
+  passed; green otherwise. Counts in the log and the job summary, each test that made it red named.
+
+inputs:
+  json:
+    description: The path of the file go test -json wrote, from the workspace or absolute.
+    required: true
+
+outputs:
+  passed:
+    description: The number of tests and subtests that passed.
+    value: ${{ steps.counts.outputs.passed }}
+  failed:
+    description: The number of tests and subtests that failed.
+    value: ${{ steps.counts.outputs.failed }}
+  skipped:
+    description: The number of tests and subtests that were skipped.
+    value: ${{ steps.counts.outputs.skipped }}
+  unfinished:
+    description: The number of tests and subtests that started and never ended.
+    value: ${{ steps.counts.outputs.unfinished }}
+
+runs:
+  using: composite
+  steps:
+    - name: test counts
+      id: counts
+      shell: bash
+      env:
+        JSON: ${{ inputs.json }}
+      run: bash "$GITHUB_ACTION_PATH/run.sh"

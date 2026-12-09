@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# The test-counts suite: bash tests/run.sh test-counts from the repository's root. Needs bash and jq.
+# standard-test.yml's test-counts-fixtures job runs the whole action on each fixture.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+fails=0
+pass() { echo "ok   $1"; }
+fail() { echo "FAIL $1: $2"; fails=$((fails + 1)); }
+
+# test-counts: each tests/test-counts/<name>.jsonl, a stream go test -json wrote, is judged by
+# actions/test-counts/run.sh; <name>.want says the exit, an ::error line it must print ("says"),
+# and the counts line, which must be in the log and the summary. A red run's log must stop workflow
+# commands before any test's output and resume them at the end.
+for f in tests/test-counts/*.jsonl; do
+  name=$(basename "$f" .jsonl)
+  want=tests/test-counts/$name.want
+  [ -f "$want" ] || { fail "test-counts/$name" "no $want"; continue; }
+  out=$(mktemp) gho=$(mktemp) ghs=$(mktemp)
+  set +e
+  JSON=$f GITHUB_OUTPUT=$gho GITHUB_STEP_SUMMARY=$ghs bash actions/test-counts/run.sh >"$out" 2>&1
+  status=$?
+  set -e
+  want_exit=$(jq -r '.exit' "$want")
+  says=$(jq -r '.says' "$want")
+  counts=$(jq -r '.counts' "$want")
+  first=$(grep -n -m1 '^::stop-commands::' "$out" | cut -d: -f1 || true)
+  token=$(grep -m1 '^::stop-commands::' "$out" | sed 's/^::stop-commands:://' || true)
+  if [ "$status" != "$want_exit" ]; then
+    fail "test-counts/$name" "run.sh exit $status, want $want_exit: $(tr '\n' ' ' <"$out")"
+  elif [ -n "$says" ] && ! grep -qxF -- "::error title=test-counts::$says" "$out"; then
+    fail "test-counts/$name" "no line '::error title=test-counts::$says' in: $(grep '^::error' "$out" | tr '\n' ' ')"
+  elif ! grep -qxF -- "$counts" "$out" || ! grep -qxF -- "$counts" "$ghs"; then
+    fail "test-counts/$name" "no line '$counts' in the log and the summary: $(head -1 "$out")"
+  elif [ "$(grep -c -E '^(passed|failed|skipped|unfinished)=[0-9]+$' "$gho")" != 4 ]; then
+    fail "test-counts/$name" "outputs: $(tr '\n' ' ' <"$gho")"
+  elif [ "$want_exit" = 1 ] && { [ -z "$token" ] || [ "$(tail -1 "$out")" != "::$token::" ] ||
+    grep -q -v -E '^(tests: |::error title=test-counts::|::stop-commands::)' < <(head -n "$first" "$out"); }; then
+    fail "test-counts/$name" "commands are not stopped around the tests' output: $(tr '\n' ' ' <"$out")"
+  else
+    pass "test-counts/$name"
+  fi
+  rm -f "$out" "$gho" "$ghs"
+done
+
+
+echo "$fails failed"
+[ "$fails" = 0 ]

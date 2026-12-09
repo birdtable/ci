@@ -1,0 +1,13 @@
+{
+  "why": "a commit five behind main's head",
+  "sha": "07fd5bfd6bc7b3e51d2c8e29f33aa1b52b48af52",
+  "on-main": "true",
+  "repo": "birdtable/go-proc",
+  "answer": {
+    "exit": 0,
+    "stdout": "{\"ahead_by\":0,\"behind_by\":5,\"merge_base_commit\":{\"sha\":\"07fd5bfd6bc7b3e51d2c8e29f33aa1b52b48af52\"},\"status\":\"behind\"}\n",
+    "stderr": ""
+  },
+  "exit": 0,
+  "says": "validate-sha: 07fd5bfd6bc7b3e51d2c8e29f33aa1b52b48af52 is on main, 5 commits behind its head"
+}

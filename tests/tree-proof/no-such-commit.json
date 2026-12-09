@@ -1,0 +1,26 @@
+{
+  "why": "GitHub has no such commit (its recorded 404)",
+  "repo": "birdtable/go-proc",
+  "sha": "0123456789abcdef0123456789abcdef01234567",
+  "tag-sha": "0123456789abcdef0123456789abcdef01234567",
+  "workflow-paths": "[\".github/workflows/test.yml\"]",
+  "proof-sources": "batch,push,nightly",
+  "batch-branch": "",
+  "pages": "10",
+  "answers": {
+    "repos/birdtable/go-proc/git/commits/0123456789abcdef0123456789abcdef01234567": {
+      "exit": 1,
+      "stdout": "{\"message\":\"Not Found\",\"documentation_url\":\"https://docs.github.com/rest/git/commits#get-a-commit-object\",\"status\":\"404\"}",
+      "stderr": "gh: Not Found (HTTP 404)\n"
+    }
+  },
+  "exit": 1,
+  "says": "::error title=tree-proof::birdtable/go-proc has no commit 0123456789abcdef0123456789abcdef01234567",
+  "outputs": {
+    "proved": "false",
+    "proved-tree": "",
+    "proof-run": "",
+    "proof-source": "",
+    "proof-jobs": {}
+  }
+}

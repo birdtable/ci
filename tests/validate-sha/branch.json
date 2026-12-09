@@ -1,0 +1,9 @@
+{
+  "why": "a branch name",
+  "sha": "main",
+  "on-main": "true",
+  "repo": "birdtable/go-proc",
+  "answer": null,
+  "exit": 1,
+  "says": "::error title=validate-sha::sha is not a commit sha (a branch, a tag or other text): pass the full 40-hex commit sha"
+}

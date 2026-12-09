@@ -1,0 +1,13 @@
+{
+  "why": "a sha the repository does not have: 404",
+  "sha": "0123456789abcdef0123456789abcdef01234567",
+  "on-main": "true",
+  "repo": "birdtable/go-proc",
+  "answer": {
+    "exit": 1,
+    "stdout": "{\"message\":\"Not Found\",\"documentation_url\":\"https://docs.github.com/rest/commits/commits#compare-two-commits\",\"status\":\"404\"}",
+    "stderr": "gh: Not Found (HTTP 404)\n"
+  },
+  "exit": 1,
+  "says": "::error title=validate-sha::birdtable/go-proc has no commit 0123456789abcdef0123456789abcdef01234567 (or no branch main)"
+}
