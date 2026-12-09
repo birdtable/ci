@@ -156,6 +156,8 @@ else
   commit removed
   expect secrets-planted-then-removed red ":b.txt:github-pat:" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
   expect secrets-push red ":b.txt:github-pat:" -- env EVENT=push BEFORE="$base" SHA="$planted" bash "$sec" "$hatch" "$gitleaks"
+  # A push of several commits is scanned whole, not only the commit pushed last.
+  expect secrets-push-then-removed red ":b.txt:github-pat:" -- env EVENT=push BEFORE="$base" SHA="$c" bash "$sec" "$hatch" "$gitleaks"
   expect secrets-push-no-before red ":b.txt:github-pat:" -- env EVENT=push BEFORE=0000000000000000000000000000000000000000 SHA="$planted" bash "$sec" "$hatch" "$gitleaks"
   expect secrets-push-clean 0 "" -- env EVENT=push BEFORE="$planted" SHA="$c" bash "$sec" "$hatch" "$gitleaks"
   expect secrets-event red "this run is 'pull_request_target'" -- env EVENT=pull_request_target BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
