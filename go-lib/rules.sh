@@ -10,6 +10,8 @@
 #   the cache               read only: no cache save, and every setup-go-lib passes cache: inputs.cache.
 #   the deadline            a job that runs test.sh takes its timeout from matrix.minutes.
 #   the counts              a job that runs test.sh runs go-lib's own actions/test-counts too.
+#   the package line        such a job, but hunt, gives test-counts package-line: inputs.package-line
+#                           and runner: matrix.runner.
 #   the plan                every job but changes, gate, proof and os-report runs when, and only
 #                           when, the plan's run object names it: if: reads
 #                           fromJSON(needs.changes.outputs.run).<the job's own id>.
@@ -57,7 +59,9 @@ injobs && job != "" {
   if (steps == 1 && refuses[job] && code ~ /^[ \t]+exit 1$/) exits[job] = 1
   if (code ~ /go-lib\/test\.sh/) tests[job] = 1
   if (code ~ /uses:[ \t]*\.\/\.birdtable-ci\/actions\/test-counts[ \t]*$/) counts[job] = 1
-  if (code ~ /uses:.*\/save([@ ]|$)/ || code ~ /uses:.*cache\/save/) bad(NR, "a cache save; the call reads the cache and never writes it")
+  if (index(code, "          package-line: ${{ inputs.package-line }}") == 1) lined[job] = 1
+  if (index(code, "          runner: ${{ matrix.runner }}") == 1) labelled[job] = 1
+  if (code ~ /uses:.*\/save([@ ]|$)/|| code ~ /uses:.*cache\/save/) bad(NR, "a cache save; the call reads the cache and never writes it")
   if (code ~ /path:[ \t]*\.birdtable-ci[ \t]*$/ && lastref !~ /ref:[ \t]*\$\{\{ job\.workflow_sha \}\}/)
     bad(NR, "go-lib is checked out at another commit than job.workflow_sha")
   if (code ~ /^[ \t]+ref:/) lastref = code
@@ -74,6 +78,7 @@ END {
     if (!refuses[j] || !exits[j]) bad(jobline[j], "job " j ": its first step does not refuse a commit it cannot name")
     if (tests[j] && tmo[j] != "${{ matrix.minutes }}") bad(jobline[j], "job " j ": runs test.sh, and its timeout is not matrix.minutes")
     if (tests[j] && !counts[j]) bad(jobline[j], "job " j ": runs test.sh, and not actions/test-counts")
+    if (tests[j] && j != "hunt" && (!lined[j] || !labelled[j])) bad(jobline[j], "job " j ": runs test.sh, and does not give test-counts package-line and runner")
     if (j == "changes" || j == "proof" || j == "os-report") continue
     if (j == "gate") continue
     want = "needs.changes.result == '\''success'\'' && fromJSON(needs.changes.outputs.run)." j

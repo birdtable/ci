@@ -137,7 +137,7 @@ as the first row says. The rest are go-lib.yml's own:
 | `race` | `linux` · `all` · `legs` · `off` | `linux` | `all` runs race on every `os` leg; `legs` runs the unit job and every leg under `-race` and no race job, one job per system; neither asks it of a `windows` arm runner, where Go has no race detector; `off` only for a library whose race run cannot work (say why in a comment). | `race: all` |
 | `lint-scope` | `changed` · `all` | `changed` | `all` lints every package of each reached domain, not only new findings in the changed lines. | `lint-scope: all` |
 | `no-test-packages` | JSON list of import paths, each a package of `modules` | empty: none | A package with no tests by design, such as a `main` or a tool. A package with no test files is red in the test jobs unless it is listed here. Each entry must be a package that exists, or the call is refused, and the weekly sweep lists every entry. | `no-test-packages: '["example.com/lib/cmd/probe"]'` |
-| `package-line` | seconds, or a JSON object of runner label to seconds with an optional `default` | empty: no line | A library that holds each package's `go test` to a time. A package over its line fails the unit, os-leg, race or live job that ran it ([test-counts.md](test-counts.md#inputs)). A hunt has no line. | `package-line: '{"default": 45, "macos-latest": 15}'` |
+| `package-line` | seconds, or a JSON object of runner label to seconds with an optional `default` | empty: no line | A library that holds each package's `go test` to a time. A package over its line fails the unit, os-leg, os-report, race or live job that ran it ([test-counts.md](test-counts.md#inputs)); os-report blocks nothing. A hunt has no line. The line holds under `-race` too, which is several times slower, so size it from a `-race` run where the caller has one. | `package-line: '{"default": 45, "macos-latest": 15}'` |
 | `lint-new-from-rev` | a full commit sha of the library | empty: every line | A library whose own lint reports from a baseline commit, older findings standing. Where `golangci-lint` would report every finding (a whole-tree run, or `lint-scope: all`), it reports only those newer than this commit. The weekly sweep lists every caller that sets it. | `lint-new-from-rev: 965ff36b5a5e4d88508b2211d3e67c72a6fd65b7` |
 | `lint-modules` | JSON list of module folders, each listed in `modules` | empty: every module | A module that golangci-lint does not read, such as a tool module of its own that is vetted and tidied but held to no lint configuration. `go vet` and `gofmt` still read it. | `lint-modules: '["."]'` |
 | `api` | boolean | `true` | `false` only before a library's first tag. | `api: false` |
@@ -338,7 +338,8 @@ workflow that breaks one is red in this repository before any caller runs it:
   `birdtable/ci at <sha>`, and each checkout of go-lib is at `job.workflow_sha`;
 - no cache save, and every setup-go-lib is given `cache: ${{ inputs.cache }}`;
 - a job that runs the tests takes its `timeout-minutes` from its matrix entry, as the budget computes it;
-- a job that runs the tests runs `actions/test-counts` from go-lib's own checkout after them;
+- a job that runs the tests runs `actions/test-counts` from go-lib's own checkout after them, and,
+  but for `hunt`, gives it `package-line: ${{ inputs.package-line }}` and `runner: ${{ matrix.runner }}`;
 - every job but `changes`, `gate`, `proof` and `os-report` runs when, and only when, the plan's run
   object names it: `if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).<job>`;
 - `gate` has `if: always()` and needs every job but itself, `proof` and `os-report`;

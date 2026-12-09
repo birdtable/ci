@@ -128,7 +128,7 @@ Each message is an `::error title=test-counts::` line. A list names at most ten,
 `tests/test-counts/<name>.jsonl` holds one stream per rule, with `<name>.want` beside it: why,
 the exit, the `::error` line and the counts line, and the inputs `exit-status`, `every-package` and
 `no-test-packages`, `package-line` and `runner` when the case sets them. `over-line`, `under-line`,
-`over-line-runner`, `under-line-runner` and `refused-package-line` are short streams written by hand,
+`over-line-default`, `over-line-runner`, `under-line-runner` and `refused-package-line` are short streams written by hand,
 with the package's time set, and the suite takes out the comparison to see `over-line` turn green. All
 the others but `truncated`, `forged-name`, `no-passing-test`, `chosen-tests` and `exit-status` are go 1.27.4's own output from a small module, with paths cut to
 `/tmp/tc` and `/usr/local/go`. `no-passing-test` (and `chosen-tests`, the same stream with
