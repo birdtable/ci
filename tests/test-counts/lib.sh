@@ -9,7 +9,8 @@ pass() { echo "ok   $1"; }
 fail() { echo "FAIL $1: $2"; fails=$((fails + 1)); }
 
 # test-counts: each tests/test-counts/<name>.jsonl, a stream go test -json wrote, is judged by
-# actions/test-counts/run.sh, with the inputs exit-status, every-package and no-test-packages when <name>.want sets them;
+# actions/test-counts/run.sh, with the inputs exit-status, every-package, no-test-packages, package-line and
+# runner when <name>.want sets them;
 # <name>.want says the exit, an ::error line it must print ("says"),
 # and the counts line, which must be in the log and the summary; an empty counts line is an input
 # refused before anything is read, so no counts line and no output may be written. A red run's log must stop workflow
@@ -22,6 +23,8 @@ for f in tests/test-counts/*.jsonl; do
   set +e
   JSON=$f EXIT_STATUS=$(jq -r '."exit-status" // ""' "$want") EVERY_PACKAGE=$(jq -r '."every-package" // "true"' "$want") \
     NO_TEST_PACKAGES=$(jq -r '."no-test-packages" // "" | if type == "string" then . else tojson end' "$want") \
+    PACKAGE_LINE=$(jq -r '."package-line" // "" | if type == "string" then . else tojson end' "$want") \
+    RUNNER_LABEL=$(jq -r '.runner // ""' "$want") \
     GITHUB_OUTPUT=$gho GITHUB_STEP_SUMMARY=$ghs bash actions/test-counts/run.sh >"$out" 2>&1
   status=$?
   set -e
@@ -53,6 +56,19 @@ for f in tests/test-counts/*.jsonl; do
   rm -f "$out" "$gho" "$ghs"
 done
 
+# The line's planted break: with the comparison gone, over-line's stream goes green.
+broken=$(mktemp)
+# shellcheck disable=SC2016 # $limit is run.sh's own text, matched as written
+sed 's/(.Elapsed \/\/ 0) > $limit/false/' actions/test-counts/run.sh >"$broken"
+if cmp -s "$broken" actions/test-counts/run.sh; then
+  fail "test-counts/line-break" "the break changed nothing"
+elif JSON=tests/test-counts/over-line.jsonl PACKAGE_LINE=45 GITHUB_OUTPUT=/dev/null GITHUB_STEP_SUMMARY=/dev/null \
+  bash "$broken" >/dev/null 2>&1; then
+  pass "test-counts/line-break"
+else
+  fail "test-counts/line-break" "red with the comparison gone, so over-line is red for another reason"
+fi
+rm -f "$broken"
 
 echo "$fails failed"
 [ "$fails" = 0 ]

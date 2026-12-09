@@ -1,0 +1,4 @@
+{"Action":"start","Package":"example.invalid/tc/slow"}
+{"Action":"run","Package":"example.invalid/tc/slow","Test":"TestOne"}
+{"Action":"pass","Package":"example.invalid/tc/slow","Test":"TestOne","Elapsed":19.9}
+{"Action":"pass","Package":"example.invalid/tc/slow","Elapsed":20}

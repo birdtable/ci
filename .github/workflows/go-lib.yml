@@ -94,6 +94,9 @@ on:
       no-test-packages:
         type: string
         default: ''
+      package-line:
+        type: string
+        default: ''
       api:
         type: boolean
         default: true
@@ -285,6 +288,7 @@ jobs:
           LINT_NEW_FROM_REV: ${{ inputs.lint-new-from-rev }}
           LINT_GOOS: ${{ inputs.lint-goos }}
           NO_TEST_PACKAGES: ${{ inputs.no-test-packages }}
+          PACKAGE_LINE: ${{ inputs.package-line }}
           OS_PR: ${{ inputs.os-pr }}
           CHECKS_OS: ${{ inputs.checks-os }}
           RACE: ${{ inputs.race }}
@@ -452,6 +456,8 @@ jobs:
           exit-status: ${{ steps.test.outputs.status }}
           every-package: ${{ inputs.run == '' }}
           no-test-packages: ${{ inputs.no-test-packages }}
+          package-line: ${{ inputs.package-line }}
+          runner: ${{ matrix.runner }}
       - name: cleanup
         if: always() && inputs.cleanup != ''
         env:
@@ -547,6 +553,8 @@ jobs:
           exit-status: ${{ steps.test.outputs.status }}
           every-package: ${{ inputs.run == '' }}
           no-test-packages: ${{ inputs.no-test-packages }}
+          package-line: ${{ inputs.package-line }}
+          runner: ${{ matrix.runner }}
       - name: cleanup
         if: always() && inputs.cleanup != ''
         env:
@@ -647,6 +655,8 @@ jobs:
           exit-status: ${{ steps.test.outputs.status }}
           every-package: ${{ inputs.run == '' }}
           no-test-packages: ${{ inputs.no-test-packages }}
+          package-line: ${{ inputs.package-line }}
+          runner: ${{ matrix.runner }}
       - name: cleanup
         if: always() && inputs.cleanup != ''
         env:
@@ -742,6 +752,8 @@ jobs:
           exit-status: ${{ steps.test.outputs.status }}
           every-package: ${{ inputs.run == '' }}
           no-test-packages: ${{ inputs.no-test-packages }}
+          package-line: ${{ inputs.package-line }}
+          runner: ${{ matrix.runner }}
       - name: cleanup
         if: always() && inputs.cleanup != ''
         env:
@@ -1234,6 +1246,8 @@ jobs:
           exit-status: ${{ steps.test.outputs.status }}
           every-package: ${{ inputs.run == '' }}
           no-test-packages: ${{ inputs.no-test-packages }}
+          package-line: ${{ inputs.package-line }}
+          runner: ${{ matrix.runner }}
       - name: cleanup
         if: always() && inputs.cleanup != ''
         env:
