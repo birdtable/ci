@@ -1,0 +1,190 @@
+# go-nightly.yml: the nightly workflow for Go libraries
+
+`.github/workflows/go-nightly.yml` is the go-lib preset's nightly (SPEC.md, section 3, "Nightly"). A
+library's own `nightly.yml` calls it on a schedule. It finds what is slow, rare or specific to one
+system, so it runs the whole tree every night main has moved:
+
+- the unit tests on Linux, and an OS leg on every other runner of `os-pr` and `os-extra`;
+- race over every package;
+- go test's shuffle;
+- each fuzz target for `fuzztime`;
+- the live tests.
+
+The vulnerability scan runs every night, moved or not. The nightly writes the cache, from one job.
+It reports nothing itself: the caller's report job runs [nightly-report](nightly-report.md) with its
+own token.
+
+```
+  caller's nightly.yml (schedule) ──► go-nightly.yml
+     changes ─ moved? ─┬─ moved:   unit · os-leg · os-report · race · live · fuzz · deps · cache-write
+                       └─ unmoved: deps alone (the vulnerability scan)
+     gate ◄── every job above          proof ── proof-tree (empty when unmoved)
+  caller's verdict job ── proof: true ──► proved-tree-<tree>
+  caller's report job ─── actions/nightly-report ──► the standing issue · the keeper
+```
+
+## Contents
+
+- [A caller](#a-caller)
+- [When main has not moved](#when-main-has-not-moved)
+- [Settings](#settings)
+- [Outputs](#outputs)
+- [Jobs](#jobs)
+- [The cache](#the-cache)
+- [Failure messages](#failure-messages)
+- [The workflow's own rules](#the-workflows-own-rules)
+- [Tests](#tests)
+
+## A caller
+
+```yaml
+# .github/workflows/nightly.yml: the go-lib preset's nightly.
+# What each job does and every setting: birdtable/ci docs/go-nightly.md
+name: nightly
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  nightly:
+    uses: birdtable/ci/.github/workflows/go-nightly.yml@main
+  verdict:
+    if: always()
+    needs: nightly
+    runs-on: ubuntu-latest
+    steps:
+      - uses: birdtable/ci/actions/verdict@main
+        with:
+          needs: ${{ toJSON(needs) }}
+          proof: true
+  report:
+    if: always()
+    needs: nightly
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      actions: write
+    steps:
+      # The report writes, so it runs at a full commit, passed again as ref.
+      - uses: birdtable/ci/actions/nightly-report@<40-hex commit>
+        with:
+          ref: <the same 40-hex commit>
+          result: ${{ needs.nightly.result }}
+          vuln: ${{ needs.nightly.outputs.vuln }}
+```
+
+The verdict job is the caller's required check. Its `proof: true` uploads `proved-tree-<tree>` once
+every job it needs is green, and [tree-proof](tree-proof.md) takes that run as a release's proof
+(source `nightly`). Only the report job writes, with the caller's own token.
+
+## When main has not moved
+
+`go-lib/moved.sh` answers `moved` first, in the changes job. A night is unmoved when an earlier run
+matches all of these:
+
+- it is a run of the same workflow file;
+- it ran on a schedule or a dispatch, on main;
+- it ran this repository's own code, at this same commit;
+- its unit jobs finished, green or red.
+
+That run tested this commit already. An unmoved night runs deps alone, so the vulnerability scan
+still runs every day. It names no proof tree.
+
+Anything else is moved:
+
+- no such run;
+- a run cancelled before its tests ended;
+- an answer from GitHub that cannot be read.
+
+A question GitHub fails to answer runs the night rather than skipping it. A dispatch, the canary
+(`target-repository`) and `only-if-moved: false` always run in full. Only the newest seven earlier
+runs at the commit are read, so an unmoved main is tested again about once a week.
+
+## Settings
+
+Every go-lib.yml setting of the same name means the same ([go-lib.md](go-lib.md#settings)). These
+differ or are the nightly's own:
+
+| Setting | Type | Default | Notes |
+|---|---|---|---|
+| `os-pr` | JSON list | `["ubuntu-latest", "windows-latest"]` | The pull request's runners; the night runs these and `os-extra`. |
+| `os-extra` | JSON list | `["macos-latest", "macos-15-intel", "ubuntu-24.04-arm", "windows-11-arm"]` | The night's other runners. An Intel macOS runner's legs are report-only (`os-report`). |
+| `fuzztime` | Go duration or `off` | `1m` | How long each fuzz target runs. `off` runs no fuzz. |
+| `only-if-moved` | `true` or `false` | `true` | `false` runs every night in full. |
+| `race` | `linux` and the rest | `linux` | Race runs over every package, not the race parts. |
+| `test-timeout` | Go duration | `30m` | Per test binary. |
+| `cache` | `read` or `off` | `read` | The test jobs' cache; cache-write writes regardless. |
+| `target-repository`, `target-ref` | string | empty | The canary's: another repository's tree, run as a dispatch. |
+
+`domains-file`, `race-file`, `live-paths`, `modules`, `no-test-packages`, `task`, `prepare`,
+`cleanup`, `deadline-scale` and `live-tags` are as in go-lib.yml. There is no time budget: a night
+has 60 minutes.
+
+## Outputs
+
+| Output | Value |
+|---|---|
+| `moved` | `true` when the night ran in full; `false` when main had not moved and deps ran alone. |
+| `vuln` | `success` or `failure`: the vulnerability scan's conclusion; `failure` when it did not run. |
+| `vuln-sha` | The commit the scan read; empty when it did not run. |
+| `os` | The runners the night tested on, as a JSON list. |
+| `gate` | `success` or `failure`, the joined result. |
+| `ci-sha` | The commit of birdtable/ci the run used. |
+| `proof-tree` | The tree a green night over a moved main proved, for the verdict action; empty otherwise. |
+
+## Jobs
+
+| Job | Runs when | What it does |
+|---|---|---|
+| `changes` | always | Settings, `moved`, the night's runners (`os-pr` and `os-extra`), the changes action over the whole tree, and the plan. |
+| `unit`, `os-leg`, `os-report` | moved | As in go-lib.yml, with every package counted (`every-package`). `os-report` holds an Intel macOS runner's legs and never fails the night. |
+| `race` | moved | Race over every package. |
+| `live` | moved, and live tests exist | The live tests. |
+| `fuzz` | moved, and `fuzztime` is not `off` | Each `Fuzz<Name>` target of each module, alone, for `fuzztime`, on Linux. A failing target's inputs are uploaded as `fuzz-inputs`. Targets the job deadline would cut are named in the summary, not red. |
+| `deps` | every night | Checksums, tidiness and govulncheck of each module; outputs `vuln` and `vuln-sha`. |
+| `cache-write` | moved | Warms and writes the cache entry each pull request's test job reads ([the cache](#the-cache)). |
+| `gate` | always | `actions/verdict` over every job above. |
+| `proof` | `gate` is green | Names `proof-tree` when main moved; uploads nothing. |
+
+## The cache
+
+`cache-write` is the one job in the preset that writes the cache. For each pull request job's entry
+(unit on Linux, an OS leg on each `os-pr` runner, race), it builds and compiles the tests with
+`-run '^$'`, with `-race` for race, then runs `setup-go-lib/save`. Save writes only from main's own
+commit, by schedule or dispatch ([setup-go-lib.md](setup-go-lib.md)), so the canary's call and any
+other event save nothing.
+
+## Failure messages
+
+go-lib.yml's messages hold ([go-lib.md](go-lib.md#failure-messages-and-what-to-do-about-each)). The
+nightly adds:
+
+| Message | Why | What to do |
+|---|---|---|
+| `go-lib: refused: only-if-moved is not true or false` | the setting | Pass `true` or `false`. |
+| `go-lib: refused: fuzztime is not off or a Go duration of h, m and s, such as 1m` | the setting | Pass `off` or a duration. |
+| `fuzz: <pkg> <Name> failed: the input is above, and go test wrote it to <pkg>'s testdata/fuzz/<Name>` | a fuzz target failed | Download `fuzz-inputs`, add the input to the package's `testdata/fuzz`, fix the code. |
+| `fuzz: module <m>: go list failed, as above` | the module does not list | Read the log above. |
+| `deps: govulncheck: module <m>: the findings are above` | a known vulnerability is reachable | Update the dependency, or the Go version. |
+| `moved: ...` | not a failure: why the night ran or did not | Nothing. |
+
+## The workflow's own rules
+
+`go-lib/rules.sh` reads go-nightly.yml by go-lib.yml's rules ([go-lib.md](go-lib.md#the-workflows-own-rules)),
+with these differences:
+
+- `permissions` holds `contents: read` and `actions: read`, and nothing else;
+- a cache save is allowed in `cache-write` alone, and `cache-write` must save with
+  `setup-go-lib/save`;
+- `gate` needs `changes`, `unit`, `os-leg`, `race`, `live`, `fuzz`, `deps` and `cache-write`;
+- the file's first lines point to this page.
+
+## Tests
+
+`tests/nightly` holds the nightly's cases, each green on the repository and red under its planted
+break: `moved`, `plan`, `fuzz`, `settings`, `vuln`, `unmoved-proof` and `rules`:
+`bash tests/run.sh nightly`. standard-test runs them. The canary calls go-nightly.yml on go-run's
+main ([canary.md](canary.md)).

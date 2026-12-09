@@ -1,0 +1,21 @@
+{
+  "why": "a repository with no branch main: 404 for refs/heads/main, and nothing compared",
+  "sha": "1c78c04cb6895e9fdc43118e234e2412891a9c5e",
+  "on-main": "true",
+  "repo": "birdtable/go-proc",
+  "main": {
+    "exit": 1,
+    "stdout": "{\"message\":\"Not Found\",\"documentation_url\":\"https://docs.github.com/rest/git/refs#get-a-reference\",\"status\":\"404\"}",
+    "stderr": "gh: Not Found (HTTP 404)\n"
+  },
+  "answer": {
+    "exit": 0,
+    "stdout": "{\"status\":\"identical\"}\n",
+    "stderr": ""
+  },
+  "calls": [
+    "api repos/birdtable/go-proc/git/ref/heads/main"
+  ],
+  "exit": 1,
+  "says": "::error title=validate-sha::birdtable/go-proc has no branch main"
+}

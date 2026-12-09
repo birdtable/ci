@@ -1,0 +1,43 @@
+# shellcheck shell=bash disable=SC2016,SC2034,SC2154
+# The workflow rules of go-nightly.yml: the file as it is keeps them; a copy that saves the cache in
+# another job than cache-write, a cache-write that saves nothing, gate short of fuzz, or a header
+# pointing elsewhere is red, naming the rule.
+wf=.github/workflows/go-nightly.yml
+mutate() { # $1 text of the file, exactly once, $2 what it becomes, $3 the copy's name in work
+  mkdir -p "$work"
+  FROM=$1 TO=$2 perl -0777 -ne '$i = index($_, $ENV{FROM}); exit 1 if $i < 0;
+    substr($_, $i, length $ENV{FROM}) = $ENV{TO}; print' "$CI/$wf" >"$work/$3" ||
+    fail "mutate: '$1' is not in $wf"
+}
+rules() { run go-lib/rules.sh WORKFLOW="$1" PROFILE=go-nightly; }
+check() {
+  run go-lib/rules.sh "WORKFLOW=$CI/$wf"
+  want_exit 0
+
+  # The first fuzz step after the fuzz run is the upload; a save put there is outside cache-write.
+  mutate '      - name: the failing inputs' '      - uses: ./.birdtable-ci/actions/setup-go-lib/save
+      - name: the failing inputs' save.yml
+  rules save.yml
+  want_exit 1
+  want_says 'a cache save outside cache-write, the one job that writes the cache'
+
+  mutate '      - name: write the cache
+        uses: ./.birdtable-ci/actions/setup-go-lib/save' '      - name: write the cache
+        run: "true"' nosave.yml
+  rules nosave.yml
+  want_exit 1
+  want_says 'job cache-write does not write the cache with setup-go-lib/save'
+
+  mutate 'live, fuzz, deps, cache-write]' 'live, deps, cache-write]' needs.yml
+  rules needs.yml
+  want_exit 1
+  want_says 'job gate: needs is not [changes, unit, os-leg, race, live, fuzz, deps, cache-write]'
+
+  mutate 'docs/go-nightly.md' 'docs/go-lib.md' header.yml
+  rules header.yml
+  want_exit 1
+  want_says 'the header does not point to docs/go-nightly.md'
+}
+break_file=go-lib/rules.sh
+break_from='if (profile == "go-nightly" && job == "cache-write") saves = 1'
+break_to='if (profile == "go-nightly") saves = 1'

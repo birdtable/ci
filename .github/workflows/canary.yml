@@ -1,21 +1,30 @@
 # canary: the shared units of this pull request's head, run against the public callers at their main,
 # so a change that would turn a caller red is red here first. Its page: docs/canary.md.
 #
-# The callers' units are public-text, setup-go-lib, go-lib.yml and content.yml, and the callers are
-# go-run and, for content.yml, this repository itself:
+# The callers' units are public-text, setup-go-lib, go-lib.yml, go-nightly.yml, go-release-proof.yml
+# and content.yml, and the callers are go-run and, for content.yml and the release proof, this
+# repository itself:
 #
 #   public-text   this head's public-text.yml, run on this pull request as a caller runs it; and
 #                 this head's check.mjs and patterns.json over the last change go-run's main took
 #   go-run        this head's setup-go-lib, set up on go-run's main on each system go-run tests on,
 #                 then go-run's build, vet and tests there
 #   go-lib        this head's go-lib.yml, called on go-run's main, the whole tree, both modules
+#   go-nightly    this head's go-nightly.yml, called on go-run's main: every runner of os-pr and one
+#                 of os-extra, race, fuzz for 10s, deps
+#   release-proof-on-main, release-proof-off-main  this head's go-release-proof.yml on this
+#                 repository's commits: main's (validate-sha passes, tree-proof finds no proof) and
+#                 this pull request's head (validate-sha refuses it before tree-proof)
+#   release-proof each of the two red, and for its own reason
 #   content-workflow  this head's content.yml, called on this pull request as a content
 #                 repository calls it, with a pinned gragas as its validate
 #   canary        the one check a ruleset requires: actions/verdict over the jobs above
 #
 # It runs nothing from a caller's pull request: go-run is checked out at its main, which its own
-# required checks guard. It holds no secret, its token reads contents alone, and no checkout keeps
-# a credential. setup-go-lib's cache is read here and never written: no step runs its save.
+# required checks guard. It holds no secret, its token reads contents (and actions, for the jobs
+# that read runs) and nothing else, and no checkout keeps a credential. setup-go-lib's cache is read
+# here and never written: the nightly's cache-write runs setup-go-lib/save, whose gate refuses
+# anything but main by schedule or dispatch, so on a pull request it saves nothing.
 name: canary
 
 # ready_for_review too: content.yml runs nothing on a draft and its gate is red there, so a draft's
@@ -144,10 +153,79 @@ jobs:
       prepare: tests/content/prepare.sh
       secrets-range: false
 
+  # This head's go-nightly.yml, as a library's nightly.yml calls it, over go-run's main. target-repository
+  # makes it a dispatch: moved answers true and changes reads the whole tree. One runner of os-extra
+  # (Linux on Arm) and fuzz for 10s keep it short; the proof tree is empty, as for another repository's.
+  go-nightly:
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/go-nightly.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+    with:
+      target-repository: birdtable/go-run
+      target-ref: main
+      modules: '[".", "tools/gate"]'
+      os-extra: '["ubuntu-24.04-arm"]'
+      fuzztime: 10s
+
+  # This head's go-release-proof.yml, as a library's release.yml calls it, on two of this
+  # repository's own commits. Main's (the pull request's base, on main): validate-sha passes and
+  # tree-proof finds no proof, since nothing here uploads proved-tree-<tree>. This pull request's
+  # head, on no main: validate-sha refuses it, so tree-proof is never asked. Both are red, and the
+  # release-proof job below says each is red for its own reason; neither is a need of canary.
+  release-proof-on-main:
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/go-release-proof.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+    with:
+      tag-sha: ${{ github.event.pull_request.base.sha }}
+      workflow-paths: '[".github/workflows/canary.yml"]'
+      os-proof-paths: '[".github/workflows/canary.yml"]'
+
+  release-proof-off-main:
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/go-release-proof.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+    with:
+      tag-sha: ${{ github.event.pull_request.head.sha }}
+      workflow-paths: '[".github/workflows/canary.yml"]'
+
+  # Each release proof red, and for its own reason: main's with its tree named and no proof found;
+  # the head's with no tree named, refused before tree-proof.
+  release-proof:
+    if: ${{ always() }}
+    needs: [release-proof-on-main, release-proof-off-main]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: both red, each for its reason
+        env:
+          ON_RESULT: ${{ needs.release-proof-on-main.result }}
+          ON_PROVED: ${{ needs.release-proof-on-main.outputs.proved }}
+          ON_TREE: ${{ needs.release-proof-on-main.outputs.proved-tree }}
+          OFF_RESULT: ${{ needs.release-proof-off-main.result }}
+          OFF_PROVED: ${{ needs.release-proof-off-main.outputs.proved }}
+          OFF_TREE: ${{ needs.release-proof-off-main.outputs.proved-tree }}
+        run: |
+          echo "canary: main's commit: $ON_RESULT, proved=$ON_PROVED, tree '$ON_TREE'"
+          echo "canary: the head: $OFF_RESULT, proved=$OFF_PROVED, tree '$OFF_TREE'"
+          red=0
+          if [ "$ON_RESULT" != failure ] || [ "$ON_PROVED" != false ] || ! [[ "$ON_TREE" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=canary::go-release-proof on main's commit: want red past validate-sha with no proof (failure, proved=false, a tree)"
+            red=1
+          fi
+          if [ "$OFF_RESULT" != failure ] || [ "$OFF_PROVED" != false ] || [ -n "$OFF_TREE" ]; then
+            echo "::error title=canary::go-release-proof on the head: want refused by validate-sha (failure, proved=false, no tree)"
+            red=1
+          fi
+          exit "$red"
+
   # The check a ruleset requires, by this name: red unless every job above is green.
   canary:
     if: ${{ always() }}
-    needs: [public-text-workflow, public-text-go-run, go-run, go-lib, content-workflow]
+    needs: [public-text-workflow, public-text-go-run, go-run, go-lib, go-nightly, release-proof, content-workflow]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

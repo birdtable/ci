@@ -5,6 +5,25 @@ Callers use `@main`, so each entry is in effect from the commit that merges it.
 ## Unreleased
 
 - standard-test checks the docs (`tests/run.sh docs`, its new `docs` job). Each workflow and action names its page in its header (`Its page: docs/<page>.md`, or SPEC.md), and the page documents exactly its inputs and outputs. Each example caller in a page is fenced as its fixture, ```` ```yaml caller=tests/docs/callers/<name>.yml ````, and is that file byte for byte, and each fixture passes actionlint and shellcheck. Relative links and anchors resolve, offline, and web links answer. The docs job repeats the yq, actionlint and shellcheck pins of the other jobs, and the verdict suite checks that every copy of a pin in standard-test.yml agrees. Each check is red on a planted break. Callers change nothing.
+- New: `.github/workflows/go-nightly.yml`, the go-lib preset's nightly, called from a library's `nightly.yml` on a schedule. Every night main has moved it runs the whole tree:
+  - unit on Linux, and an OS leg on every runner of `os-pr` and `os-extra` (an Intel macOS runner report-only);
+  - race over every package, with shuffle;
+  - each fuzz target for `fuzztime`, a failing input uploaded;
+  - the live tests.
+
+  deps with govulncheck runs every night, moved or not, with `vuln` and `vuln-sha` outputs. `cache-write` is the preset's one cache writer. A night is skipped when an earlier night on main already tested the same commit. It names a `proof-tree` for the caller's verdict job (`proof: true`). It takes `contents: read` and `actions: read`, and no secret. Docs: `docs/go-nightly.md`.
+- New: `actions/nightly-report`, the caller's report step. A red night comments on the repository's one standing issue, opening or reopening it, and a green night closes it. The keeper enables the nightly again when main's last commit is 45 days old, before GitHub switches the schedule off. It writes, so it is called at a 40-hex commit passed again as `ref`, and its first step stops unless it was loaded at that commit (`tests/actions/loaded-ref`). Docs: `docs/nightly-report.md`.
+- New: `.github/workflows/go-release-proof.yml`, the go-lib preset's release proof, called from a library's `release.yml` on a `v*` tag. It runs:
+  - validate-sha on the tag's commit, on main;
+  - tree-proof for its tree;
+  - `os-proof` (`require`, `report` or `off`; default `report`), over the nightly's runs at that tree;
+  - then build for every target and api against the tag before.
+
+  It runs no test and writes nothing; the caller publishes. It takes `contents: read` and `actions: read`. Docs: `docs/go-release-proof.md`.
+- `actions/validate-sha` reads main's head by its branch ref (`git/ref/heads/main`) and compares against that sha, so a tag named `main` no longer stands in for the branch. A missing branch main is now its own message. Callers change nothing.
+- go-lib.yml's `api` compares with the newest tag HEAD does not hold, so at a tag it compares with the tag before; a release of a new major version passes. `go-lib/rules.sh` reads the two new workflows by their own profiles. Callers change nothing.
+- tree-proof's page says to re-run the night's run, or push to main, when no run proves a tree; a dispatch was never proof.
+- The canary calls this head's go-nightly.yml on go-run's main, and go-release-proof.yml on main's commit and on the pull request's head, each red for its own reason. Callers change nothing.
 - New: `.github/workflows/content.yml`, the `content` preset, for a repository of rules, configuration or documents. `changes` reads the diff with `select: paths`. Unless only non-code files changed, it runs three jobs:
   - `validate`: the caller's `prepare` script, a tracked file only, then its required `validate` command;
   - `links`: lychee 0.24.2, offline, over every tracked Markdown file, with anchors;

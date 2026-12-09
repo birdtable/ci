@@ -1,0 +1,76 @@
+# nightly-report: the nightly's red nights on one standing issue, and the keeper of its schedule. It
+# writes, so it runs as a step of the caller's own report job, with the caller's token, called at a
+# full 40-hex commit that is also passed as ref; its first step stops unless it was loaded at that
+# commit. Inputs, the job's permissions and failure messages: docs/nightly-report.md
+name: nightly-report
+description: >-
+  A red night comments on the repository's one standing issue, opening or reopening it, and a green
+  night closes it; the keeper enables the nightly again before GitHub switches its schedule off.
+
+inputs:
+  ref:
+    description: The 40-hex commit of birdtable/ci written in this step's uses line.
+    required: true
+  result:
+    description: The nightly call's result (needs.<job>.result) - success, failure, cancelled or skipped.
+    required: true
+  vuln:
+    description: The nightly's vuln output, named in the comment when it is failure.
+    required: false
+    default: ''
+  sha:
+    description: The commit the night tested.
+    required: false
+    default: ${{ github.sha }}
+  mode:
+    description: issue comments on the standing issue; summary writes the job summary alone; off neither.
+    required: false
+    default: issue
+  keeper:
+    description: true enables the nightly's workflow again when main's last commit is keep-days old.
+    required: false
+    default: 'true'
+  keep-days:
+    description: The age of main's last commit, in days under 60, from which the keeper enables the workflow.
+    required: false
+    default: '45'
+  workflow:
+    description: The nightly's file name under .github/workflows; the calling workflow's when empty.
+    required: false
+    default: ''
+  token:
+    description: The caller's token, with issues - write and actions - write.
+    required: false
+    default: ${{ github.token }}
+outputs:
+  issue:
+    description: The standing issue's number, or empty when nothing was written.
+    value: ${{ steps.report.outputs.issue }}
+
+runs:
+  using: composite
+  steps:
+    - name: the commit this action was loaded from is ref
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        ACTION_REF: ${{ github.action_ref }}
+        REF: ${{ inputs.ref }}
+        NAME: nightly-report
+      run: bash "$GITHUB_ACTION_PATH/loaded-ref.sh"
+    - name: the report and the keeper
+      id: report
+      shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+        RESULT: ${{ inputs.result }}
+        VULN: ${{ inputs.vuln }}
+        SHA: ${{ inputs.sha }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        REPO: ${{ github.repository }}
+        KEEPER: ${{ inputs.keeper }}
+        KEEP_DAYS: ${{ inputs.keep-days }}
+        WORKFLOW: ${{ inputs.workflow }}
+        WORKFLOW_REF: ${{ github.workflow_ref }}
+        GH_TOKEN: ${{ inputs.token }}
+      run: bash "$GITHUB_ACTION_PATH/report.sh"

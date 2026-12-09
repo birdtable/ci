@@ -87,8 +87,8 @@ jobs:
 
 validate-sha refuses a commit that is not on main before tree-proof looks for its proof. `sha` and
 `tag-sha` both default to the tag's commit, `github.sha`. A tag never runs a test: when there is no
-proof, the job is red, and the remedy is a whole-tree run of that tree (a nightly dispatched by
-hand), then the tag's job re-run. A release that reads `proved` itself marks the step
+proof, the job is red, and the remedy is a whole-tree run of that tree (the night's run re-run, or a push to
+main), then the tag's job re-run. A release that reads `proved` itself marks the step
 `continue-on-error: true`. The outputs are written on every path, so a refused or unproven tree
 reads `proved=false`, never an empty value.
 
@@ -178,7 +178,7 @@ cut to 100 characters, and the sha only once it is known to be 40 hex digits.
 | `could not ask GitHub for page <n> of <file>'s green runs: <gh's error>` | the API refused or failed: a rate limit, a token without `actions: read`, an outage | Fix what gh names and re-run. It is never passed over. |
 | `GitHub's answer for page <n> of <file>'s runs is not a list of runs` | GitHub's answer changed | Report it. |
 | `could not ask GitHub for run <id>'s artifacts: <gh's error>` or `... jobs: ...` | as above | As above. |
-| `no green whole-tree run proves the tree <tree> (<sha>'s): N green runs read, M of them of this tree and refused above` | no run passed | Read the lines above it: each run of the tree is named with the reason it was not taken. Run the whole tree on this tree (a nightly dispatched by hand), then re-run the tag's job. |
+| `no green whole-tree run proves the tree <tree> (<sha>'s): N green runs read, M of them of this tree and refused above` | no run passed | Read the lines above it: each run of the tree is named with the reason it was not taken. Run the whole tree on this tree (re-run the night's run, or push to main), then re-run the tag's job. |
 
 The log line for each run of the tree that was not taken is
 `tree-proof: run <id> <sha, 12 digits> (<event> on <branch>) is not proof: <reason>`. The reasons are:
