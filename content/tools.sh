@@ -9,9 +9,13 @@
 # one, take the linux x86_64 archive's line from the new release's checksums (lychee publishes a
 # .sha256 file beside each archive; gitleaks a gitleaks_<version>_checksums.txt). hatch has no
 # release binary: it is built from its module at the pinned version with a Go that is itself a
-# pinned archive, and refused unless go mod download reports the pinned go.sum hash. hatch's
-# version is the one rulebook's own CI ran before it moved here. Linux x86_64 only, as content.yml
-# runs on ubuntu-latest.
+# pinned archive, and refused unless go mod download reports the pinned go.sum hash. hatch v0.19.0
+# is newer than the v0.15.0 rulebook's own CI ran: it refuses all that v0.15.0 refuses, and is red
+# besides on a range that changes the file --config names, on an [extend] path in the rules, and
+# past 1 GiB of patch. Its one new pass, a config in the tree's root that a --config names, never
+# applies here: secrets.sh passes the rules from outside the tree. lychee and gitleaks are Linux
+# x86_64 only, as content.yml runs on ubuntu-latest; Go is pinned for linux/amd64 and darwin/arm64,
+# so hatch builds on a Mac too, and the content suite tests its refusal there.
 set -euo pipefail
 
 LYCHEE_VERSION=0.24.2
@@ -19,7 +23,8 @@ LYCHEE_SHA256=1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a
 GITLEAKS_VERSION=8.30.1
 GITLEAKS_SHA256=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
 GO_VERSION=1.27.5
-GO_SHA256=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
+GO_SHA256_LINUX_AMD64=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
+GO_SHA256_DARWIN_ARM64=fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0
 HATCH_VERSION=v0.19.0
 HATCH_SUM=h1:eVn/uL9HGPaVsU3LoyfFZ/Sno6Xf9RTT6ux5D9+skUE=
 
@@ -35,10 +40,18 @@ mkdir -p "$dir/bin"
 dir=$(cd "$dir" && pwd)
 cd "$dir"
 
+# sha256 <file>: its sha256, by sha256sum on Linux and shasum on macOS.
+sha256() {
+	if command -v sha256sum >/dev/null; then sha256sum -- "$1"; else shasum -a 256 -- "$1"; fi | awk '{ print $1 }'
+}
+
 # fetch <url> <sha256> <file>: the download, refused unless its sha256 is the pin.
 fetch() {
+	local got
 	curl -fsSL --retry 3 -o "$3" "$1"
-	echo "$2  $3" | sha256sum -c -
+	got=$(sha256 "$3")
+	[ "$got" = "$2" ] || refuse "$3 is sha256 $got, not the pinned $2"
+	echo "$3: sha256 $got, the pin"
 }
 
 for tool in "$@"; do
@@ -56,7 +69,12 @@ for tool in "$@"; do
 		bin/gitleaks version
 		;;
 	hatch)
-		fetch "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" "$GO_SHA256" go.tar.gz
+		case $(uname -s)/$(uname -m) in
+		Linux/x86_64) go_os=linux-amd64 go_sum=$GO_SHA256_LINUX_AMD64 ;;
+		Darwin/arm64) go_os=darwin-arm64 go_sum=$GO_SHA256_DARWIN_ARM64 ;;
+		*) refuse "no Go is pinned for $(uname -s)/$(uname -m): linux/amd64 and darwin/arm64 are" ;;
+		esac
+		fetch "https://go.dev/dl/go${GO_VERSION}.${go_os}.tar.gz" "$go_sum" go.tar.gz
 		tar -xzf go.tar.gz
 		mkdir -p mod
 		got=$(cd mod && GOTOOLCHAIN=local GOFLAGS=-mod=readonly GOWORK=off "$dir/go/bin/go" mod download -json "github.com/birdtable/hatch@$HATCH_VERSION" | jq -r .Sum)

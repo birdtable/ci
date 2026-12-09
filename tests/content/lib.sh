@@ -193,5 +193,36 @@ else
   expect secrets-rules-added red "with no --config" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
 fi
 
+# ---------------------------------------------------------------------------------------------------
+# tools.sh: a download that is not its pin is refused. Each case runs a copy of tools.sh with one
+# character of one pin changed, so the real download meets a pin it cannot match: lychee's archive
+# by its sha256, and hatch's module by its go.sum hash, after the pinned Go is fetched. Both fetch
+# over the network.
+
+# pinned <name>: the value tools.sh gives the pin.
+pinned() { awk -v k="$1" 'index($0, k "=") == 1 { print substr($0, length(k) + 2); exit }' content/tools.sh; }
+# wrong_pin <name> <position> <file>: tools.sh with the pin's character at <position> (from 1)
+# changed, written to <file>; the changed pin is printed.
+wrong_pin() {
+  local v ch new
+  v=$(pinned "$1")
+  ch=${v:$(($2 - 1)):1}
+  if [ "$ch" = 0 ]; then new=${v:0:$(($2 - 1))}1${v:$2}; else new=${v:0:$(($2 - 1))}0${v:$2}; fi
+  awk -v k="$1" -v n="$new" 'index($0, k "=") == 1 { print k "=" n; next } { print }' content/tools.sh >"$3"
+  cmp -s content/tools.sh "$3" && { echo "wrong_pin: $1 changed nothing" >&2; return 1; }
+  printf '%s\n' "$new"
+}
+
+new_repo
+lychee_pin=$(pinned LYCHEE_SHA256)
+wrong=$(wrong_pin LYCHEE_SHA256 1 "$scratch/tools-lychee.sh")
+expect tools-wrong-sha256 red "lychee.tar.gz is sha256 $lychee_pin, not the pinned $wrong" -- bash "$scratch/tools-lychee.sh" "$scratch/tools-lychee" lychee
+[ ! -e "$scratch/tools-lychee/bin/lychee" ] || fail content/tools-wrong-sha256 "the archive was unpacked after its sha256 was refused"
+
+hatch_pin=$(pinned HATCH_SUM)
+wrong=$(wrong_pin HATCH_SUM 4 "$scratch/tools-hatch.sh")
+expect tools-wrong-hatch-sum red "hatch $(pinned HATCH_VERSION) downloads as $hatch_pin, not the pinned $wrong" -- bash "$scratch/tools-hatch.sh" "$scratch/tools-hatch" hatch
+[ ! -e "$scratch/tools-hatch/bin/hatch" ] || fail content/tools-wrong-hatch-sum "hatch was built after its sum was refused"
+
 echo "$fails failed"
 [ "$fails" = 0 ]
