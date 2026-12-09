@@ -168,9 +168,12 @@ one version. Each moves that checkout out of the caller's tree before the caller
   - links green, a missing file, a missing anchor, a file named like an option, an untracked file left
     unread, and no Markdown at all;
   - secrets green, and red on a token it plants at run time. The token is caught in a pull request,
-    in a push, in a push with no earlier commit, and after a later commit removes it. The scan uses
-    the base's rules and not gitleaks's alone, and is red on a changed and on an added
-    `.gitleaks.toml`. An event it does not take, a short sha and a commit not in the clone are refused.
+    in a push, and in a push with no earlier commit; and, in a pull request or a push of several
+    commits, after a later commit removes it. The scan uses the base's rules and not gitleaks's
+    alone, and is red on a changed and on an added `.gitleaks.toml`. An event it does not take, a
+    short sha and a commit not in the clone are refused;
+  - tools.sh refusing a pin it cannot match: lychee's archive by its sha256, and hatch's module by
+    its sum, with nothing unpacked or built.
 - The canary's `content-workflow` job ([canary.md](canary.md)) calls this head's content.yml on each
   pull request here, with `tests/content/prepare.sh` installing gragas v0.1.0 and `gragas version` as
   its validate, and checks this repository's Markdown. Its secret scan is off, since hatch refuses a
