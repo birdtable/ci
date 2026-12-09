@@ -97,7 +97,8 @@ run=$(jq -n -c \
 # go-nightly.yml: the vulnerability scan runs every night; fuzz runs on Linux beside the tests; and
 # cache-write warms and writes the cache entry of each test job a pull request runs (unit on Linux, an
 # os-leg on each other runner, Intel macOS aside, and race), under that job's scope. An unmoved main
-# runs the scan alone.
+# runs the scan alone. Its run object holds the nightly's own jobs alone, since its gate reads
+# every key as a job among its needs.
 fuzz='' cache=''
 if [ "${NIGHTLY:-false}" = true ]; then
   if $test_on && [ "${FUZZTIME:-off}" != off ]; then
@@ -118,7 +119,8 @@ if [ "${NIGHTLY:-false}" = true ]; then
     fi
   fi
   run=$(jq -c --argjson fuzz "$(nonempty "$fuzz")" --argjson cache "$(nonempty "$cache")" \
-    '.deps = true | .fuzz = $fuzz | .["cache-write"] = $cache' <<<"$run")
+    '.deps = true | .fuzz = $fuzz | .["cache-write"] = $cache
+      | with_entries(select(.key | IN("unit", "os-leg", "race", "live", "fuzz", "deps", "cache-write")))' <<<"$run")
   if [ "${MOVED:-true}" != true ]; then
     run=$(jq -c 'map_values(false) | .deps = true' <<<"$run")
     unit='' legs='' report='' race='' static='' tgt='' live='' fuzz='' cache=''
