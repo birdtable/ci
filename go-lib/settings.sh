@@ -4,7 +4,7 @@
 # messages". The selection settings are the changes action's to check.
 #
 # In (environment): SELF_REPOSITORY (github.repository), TARGET_REPOSITORY, TARGET_REF, MODULES,
-# LINT_MODULES, LINT_NEW_FROM_REV, LINT_GOOS, NO_TEST_PACKAGES, PACKAGE_LINE, OS_PR, OS_EXTRA, FUZZTIME,
+# LINT_MODULES, LINT_NEW_FROM_REV, LINT_GOOS, LINT_TASK, NO_TEST_PACKAGES, PACKAGE_LINE, OS_PR, OS_EXTRA, FUZZTIME,
 # ONLY_IF_MOVED (these three go-nightly.yml's), CHECKS_OS, RACE, LINT_SCOPE, GRAGAS, CACHE, DRAFT, API,
 # PROOF_FROM_LABEL, TEST_TIMEOUT, DEADLINE_SCALE, LIVE_TAGS, PREPARE, CLEANUP, RUN, COUNT, HUNT_OS, UNTIL, TODAY (YYYY-MM-DD, the run's date).
 # PREPARE and CLEANUP are checked against the working directory, the caller's checkout.
@@ -64,6 +64,14 @@ if [ -n "${LINT_GOOS:-}" ]; then
     esac
   done <<<"$goos"
   [ "$(sort <<<"$goos" | uniq -d)" = "" ] || refuse "lint-goos names a GOOS twice"
+fi
+
+# lint-task is one task's name, never a flag or a variable of the task runner, and replaces the
+# golangci-lint step, so that step's own settings do not go with it.
+if [ -n "${LINT_TASK:-}" ]; then
+  [[ $LINT_TASK =~ ^[A-Za-z0-9_][A-Za-z0-9_:./-]*$ ]] || refuse "lint-task is not a task's name"
+  [ -z "${LINT_MODULES:-}${LINT_GOOS:-}" ] ||
+    refuse "lint-modules and lint-goos are the golangci-lint step's, which lint-task replaces"
 fi
 
 # no-test-packages: each entry is the import path of a package in one of the modules, found by the

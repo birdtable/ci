@@ -9,7 +9,9 @@
 # everything or checks.lint is true), LINT_SCOPE, LINT_MODULES (JSON list of the modules golangci-lint
 # reads; empty: every module), LINT_NEW_FROM_REV (a full sha: where golangci-lint would report every
 # finding, only those newer than it; empty: every line), LINT_GOOS (JSON list of the GOOS values a
-# Linux job lints for; empty: the runner's own), RUNNER_OS. Run from the caller's checkout.
+# Linux job lints for; empty: the runner's own), LINT_TASK (a task of the repository that lints in place
+# of golangci-lint here, run once, with CI_PKGS and CI_LINT_NEW_FROM_REV; empty: golangci-lint),
+# RUNNER_OS. Run from the caller's checkout.
 # Out: one red line per finding, each starting "static:", and exit 1 on any.
 set -uo pipefail
 # shellcheck source=go-lib/lib.sh
@@ -121,6 +123,7 @@ while IFS= read -r m; do
   echo "static: module $m: go vet $pkgs"
   # shellcheck disable=SC2086 # pkgs is a list of ./paths, none with a space
   (cd "$m" && go vet $pkgs) || bad "static: go vet: module $m: the findings are above"
+  [ -z "${LINT_TASK:-}" ] || continue
   if [ -n "${LINT_MODULES:-}" ] && ! grep -qxF -- "$m" < <(json_lines "$LINT_MODULES"); then
     echo "static: module $m: golangci-lint left out, as lint-modules does not list it"
     continue
@@ -129,4 +132,16 @@ while IFS= read -r m; do
     lint_run "$m" "$g"
   done
 done < <(json_lines "${MODULES:-[\".\"]}")
+# lint-task: the repository's own task lints, as one that builds its own golangci-lint does. It is told
+# the commit golangci-lint would have reported from here; empty means every finding.
+if [ -n "${LINT_TASK:-}" ]; then
+  runner=$(tool task '') ||
+    red "static: lint-task $LINT_TASK: no task runner: put task on PATH (tools.lock) or pin it in tools/task.mod"
+  from=${new[*]-}
+  from=${from#--new-from-rev=}
+  echo "static: $DOMAIN: $runner $LINT_TASK (CI_LINT_NEW_FROM_REV=$from)"
+  # shellcheck disable=SC2086 # runner is a command and its arguments
+  CI_LINT_NEW_FROM_REV=$from $runner "$LINT_TASK" ||
+    bad "static: lint-task $LINT_TASK: the findings are above"
+fi
 exit "$failed"

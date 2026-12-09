@@ -88,6 +88,9 @@ on:
       lint-goos:
         type: string
         default: ''
+      lint-task:
+        type: string
+        default: ''
       secrets-range:
         type: boolean
         default: true
@@ -287,6 +290,7 @@ jobs:
           LINT_MODULES: ${{ inputs.lint-modules }}
           LINT_NEW_FROM_REV: ${{ inputs.lint-new-from-rev }}
           LINT_GOOS: ${{ inputs.lint-goos }}
+          LINT_TASK: ${{ inputs.lint-task }}
           NO_TEST_PACKAGES: ${{ inputs.no-test-packages }}
           PACKAGE_LINE: ${{ inputs.package-line }}
           OS_PR: ${{ inputs.os-pr }}
@@ -830,6 +834,7 @@ jobs:
           LINT_MODULES: ${{ inputs.lint-modules }}
           LINT_NEW_FROM_REV: ${{ inputs.lint-new-from-rev }}
           LINT_GOOS: ${{ inputs.lint-goos }}
+          LINT_TASK: ${{ inputs.lint-task }}
         run: bash .birdtable-ci/go-lib/static.sh
       - name: gragas
         if: inputs.gragas != 'off' && strategy.job-index == 0
