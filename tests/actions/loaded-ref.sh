@@ -10,28 +10,28 @@ at() { # $1 action_path, $@ more NAME=value
   run actions/nightly-report/loaded-ref.sh NAME=nightly-report "ACTION_PATH=$1" "REF=$sha" "${@:2}"
 }
 check() {
-  at "/home/runner/work/_actions/birdtable/ci/$sha/actions/nightly-report"
+  at "/opt/runner/work/_actions/birdtable/ci/$sha/actions/nightly-report"
   want_exit 0
   want_says "nightly-report: loaded at $sha, its ref"
   at "D:\\a\\_actions\\birdtable\\ci\\$sha\\actions\\nightly-report" "ACTION_REF=$sha"
   want_exit 0
 
-  at /home/runner/work/_actions/birdtable/ci/main/actions/nightly-report
+  at /opt/runner/work/_actions/birdtable/ci/main/actions/nightly-report
   want_exit 1
   want_says "nightly-report: refused: it was loaded at 'main', not a 40-hex commit"
-  at /home/runner/work/_actions/birdtable/ci//actions/nightly-report
+  at /opt/runner/work/_actions/birdtable/ci//actions/nightly-report
   want_exit 1
   want_says 'nightly-report: refused: its path names no commit after _actions/<owner>/<repo>/'
-  at "/home/runner/work/_actions/birdtable/ci/$other/actions/nightly-report"
+  at "/opt/runner/work/_actions/birdtable/ci/$other/actions/nightly-report"
   want_exit 1
   want_says "nightly-report: refused: it was loaded at $other but ref is $sha"
-  at "/home/runner/work/_actions/birdtable/ci/$sha/actions/nightly-report" ACTION_REF=main
+  at "/opt/runner/work/_actions/birdtable/ci/$sha/actions/nightly-report" ACTION_REF=main
   want_exit 1
   want_says "nightly-report: refused: it was loaded at $sha but github.action_ref is 'main'"
-  at "/home/runner/work/_actions/birdtable/ci/$sha/actions/nightly-report" REF=main
+  at "/opt/runner/work/_actions/birdtable/ci/$sha/actions/nightly-report" REF=main
   want_exit 1
   want_says "nightly-report: refused: ref is 'main', not a 40-hex commit"
-  at /home/runner/work/ci/ci/actions/nightly-report
+  at /opt/runner/work/ci/ci/actions/nightly-report
   want_exit 1
   want_says 'nightly-report: refused: it was not loaded from a uses: line at a commit'
 }
