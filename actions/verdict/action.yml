@@ -1,0 +1,45 @@
+# verdict: one red or green for a whole run, from its needs. Inputs, outputs and failure messages:
+# docs/verdict.md
+name: verdict
+description: >-
+  Red on any failed or cancelled job, a skipped job the caller did not allow (or changes did not
+  order), an empty needs object or a hunt dispatch; green otherwise. One line per job and why.
+
+inputs:
+  needs:
+    description: the needs context as JSON, always toJSON(needs)
+    required: true
+  may-skip:
+    description: JSON list of the job ids that may be skipped, e.g. '["test", "checks"]'
+    required: false
+    default: '[]'
+  skip:
+    description: >-
+      The changes job's skip output (a JSON list of job ids it ordered skipped). Empty when the
+      run has no changes job; then may-skip alone decides.
+    required: false
+    default: ''
+  hunt:
+    description: non-empty on a hunt dispatch (a run by hand of named tests), which is always red
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: the may-skip, skip and hunt rules
+      id: rules
+      shell: bash
+      env:
+        NEEDS: ${{ inputs.needs }}
+        MAY_SKIP: ${{ inputs.may-skip }}
+        SKIP: ${{ inputs.skip }}
+        HUNT: ${{ inputs.hunt }}
+      run: bash "$GITHUB_ACTION_PATH/run.sh"
+    # Red on a failure, a cancellation, an empty needs object or a skip outside allowed-skips.
+    # allowed-failures stays at its default, none.
+    - name: every job green, or skipped as allowed
+      uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1.3.0
+      with:
+        jobs: ${{ inputs.needs }}
+        allowed-skips: ${{ steps.rules.outputs.allowed-skips }}

@@ -1,0 +1,123 @@
+# public-text
+
+`.github/workflows/public-text.yml` is a check every public Birdtable repository runs on each pull
+request. It reads the text the pull request would publish and is red when any of it holds text
+that must stay private: a home folder path, a personal email address, a decision id, a session
+link, an agent name, a private tracker's issue or a private repository's url, or a secret that
+gitleaks finds.
+
+```
+  caller's pull request ──► caller's public-text.yml ──► birdtable/ci public-text.yml@main
+                                                              │
+     1 · name the check's own commit (job.workflow_sha) ◄─────┤
+     2 · refuse any event but pull_request                    │
+     3 · check out public-text/ at that commit                │
+     4 · clone the pull request, no credential                │
+     5 · fetch gitleaks, checked by sha256                    │
+     6 · check.mjs: patterns.json + gitleaks over ────────────┘
+           added lines, paths, title, body and their earlier revisions,
+           each commit's message, identities and own patch
+                     │
+                     ▼
+         red: one line per hit, its place and class, never the text
+```
+
+What it reads, from the merge base to the head:
+
+- the lines the diff adds, and the paths of the files it adds, changes or renames;
+- the title and the body, and every earlier title and body revision GitHub keeps;
+- each commit's message, author and committer, and the commit's own patch, so a line a later
+  commit removes is still read where it stays public. A merge's patch is its own lines alone.
+
+The patterns are `public-text/patterns.json`, read at the commit the workflow was loaded from, so
+the workflow and the files it reads are always one commit. The log names that commit first.
+
+## Use
+
+A caller calls it from a workflow file of its own, so an edit to the title or body runs this check
+again and nothing else:
+
+```yaml
+name: public-text
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+permissions:
+  contents: read
+jobs:
+  public-text:
+    uses: birdtable/ci/.github/workflows/public-text.yml@main
+```
+
+The required check is then `public-text / public-text`.
+
+This repository calls it the same way, at `@main` and not from its own tree
+(`.github/workflows/public-text-pr.yml`). A pull request here that edits `public-text.yml` or
+`public-text/` is checked by main's copy, the check it would replace, so it cannot make its own
+required check pass. The edited copy is proved by standard-test.yml's `public-text-test` job, which
+runs `check.test.mjs`, and by the canary, which runs the edited workflow on the pull request
+(`docs/canary.md`).
+
+## Inputs
+
+None. It reads the pull request from the event, and its patterns from this repository.
+
+## Outputs
+
+None. The result is the job's own conclusion. The log and the job summary end with one line:
+`public-text: no hits over ...` or `public-text: <n> hits (<class> <n>, ...) over ...`.
+
+## Jobs and when
+
+One job, `public-text`, on `ubuntu-latest`, on every `pull_request` event the caller's file names,
+in under a minute. It runs on `pull_request` only, never `pull_request_target`.
+
+## What it needs from the caller
+
+- `permissions: contents: read`, and nothing more. The job's own token reads the pull request's
+  earlier titles and body revisions from GitHub's GraphQL API, which needs no other permission.
+- No secret. A run that cannot read the earlier revisions is red, never read as clean.
+- A public repository: the pull request is cloned without a credential, so a private caller's run
+  is red.
+
+It runs nothing from the pull request: git reads the clone, and check.mjs and gitleaks read text.
+The title and body reach the check through the event's file, never through an expression in a
+script and never through env, which the runner prints.
+
+## Patterns
+
+| Class | Red on | Who changes it |
+|---|---|---|
+| `home` | a home folder path | this repository, by pull request, with a test in `check.test.mjs` |
+| `email` | an email address that is neither a no-reply one nor a reserved name | the same |
+| `decision` | a decision id | the same |
+| `session` | a session link or id | the same |
+| `agent` | an agent name | the same |
+| `private` | a private tracker's issue or a private repository's url | the same |
+| `secret` | what gitleaks 8.30.1 finds | the gitleaks pin, in `public-text.yml` and standard-test.yml together |
+
+A class has a `pattern`, its `flags`, and an optional `allow` pattern for the matches it lets by.
+A new pattern lands with a test that it is red on what it is for and green on a near miss.
+
+## Failure messages
+
+A hit is printed as `public-text <class>::<place>: <what>`: its place is a file and line, the
+title, a line of the body, an earlier revision, or a commit and line. The text it matched is never
+printed, so the log does not publish it a second time.
+
+| Message | Why | What to do |
+|---|---|---|
+| `public-text <class>::<place>: <what>` | the place holds text of that class | Remove it from the place: a new commit for a file, an edit for the title or body. A hit in a commit's message or patch, or in an earlier revision, stays public: rewrite the branch's history only if the repository allows it, else close the pull request and open a new one. |
+| `the check cannot name its own commit: ...` | the workflow was not loaded from birdtable/ci at a full sha | Call it as `birdtable/ci/.github/workflows/public-text.yml@<ref>`, never from a copy. |
+| `public-text runs on pull_request only, and this run is <event>` | the caller's file runs it on another event | Run it on `pull_request` alone. |
+| `the check could not run, so nothing was checked: <reason>` | git, gitleaks or GitHub's API failed | Re-run the job; if it stays red, read the reason. Nothing was checked, so it is never passed. |
+| `the check could not run, so nothing was checked: the pull request's earlier revisions were not read` | the GraphQL read failed | Re-run the job. |
+| `the pull request's <base or head> is not a full commit sha` | the event's file is not a pull request's | Run it on `pull_request` alone. |
+
+## Tests
+
+`public-text/check.test.mjs` runs `check.mjs` against small repositories built for each test, with
+gitleaks when `GITLEAKS` names it. standard-test.yml runs it as `public-text-test`, with the
+gitleaks public-text.yml fetches; a test holds the two pins the same. The workflow itself runs on
+every pull request here twice: main's copy as the required check, and this head's copy in the
+canary.

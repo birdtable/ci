@@ -1,0 +1,125 @@
+# canary: the shared units of this pull request's head, run against the public callers at their main,
+# so a change that would turn a caller red is red here first. Its page: docs/canary.md.
+#
+# Until a shared go-lib.yml exists, the callers' units are public-text and setup-go-lib, and the
+# caller is go-run:
+#
+#   public-text   this head's public-text.yml, run on this pull request as a caller runs it; and
+#                 this head's check.mjs and patterns.json over the last change go-run's main took
+#   go-run        this head's setup-go-lib, set up on go-run's main on each system go-run tests on,
+#                 then go-run's build, vet and tests there
+#   canary        the one check a ruleset requires: actions/verdict over the jobs above
+#
+# It runs nothing from a caller's pull request: go-run is checked out at its main, which its own
+# required checks guard. It holds no secret, its token reads contents alone, and no checkout keeps
+# a credential. setup-go-lib's cache is read here and never written: no step runs its save.
+name: canary
+
+on:
+  pull_request:
+
+concurrency:
+  group: canary-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # This head's public-text.yml, as a caller calls it, on this pull request. The required public-text
+  # check is main's copy (public-text-pr.yml); this proves the copy a merge would publish runs.
+  public-text-workflow:
+    uses: ./.github/workflows/public-text.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+
+  # This head's check over go-run's main: the range from main's first parent to main, with the commit's
+  # subject as the title and the rest of its message as the body. go-run squash-merges, so that is its
+  # last pull request as it landed. A hit means this head's patterns would turn go-run's next pull
+  # request red on text go-run already publishes. The check runs outside Actions' mode, so it reads
+  # the range from env and not from this run's event; the subject and body are set in the script, not
+  # in a step's env, which the runner prints.
+  public-text-go-run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: public-text
+      - name: clone go-run's main
+        env:
+          SERVER_URL: ${{ github.server_url }}
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          git clone --quiet --no-checkout --no-tags --depth 2 --single-branch --branch main \
+            "$SERVER_URL/birdtable/go-run.git" "$RUNNER_TEMP/go-run"
+          echo "canary: go-run at $(git -C "$RUNNER_TEMP/go-run" rev-parse HEAD)"
+      - name: check
+        run: |
+          repo="$RUNNER_TEMP/go-run"
+          head=$(git -C "$repo" rev-parse HEAD)
+          base=$(git -C "$repo" rev-parse HEAD^1)
+          title=$(git -C "$repo" log -1 --format=%s HEAD)
+          body=$(git -C "$repo" log -1 --format=%b HEAD)
+          env -u GITHUB_ACTIONS -u GITHUB_EVENT_PATH -u GITHUB_EVENT_NAME \
+            BASE_SHA="$base" HEAD_SHA="$head" PR_TITLE="$title" PR_BODY="$body" \
+            node public-text/check.mjs --patterns public-text/patterns.json --repo "$repo"
+
+  # This head's setup-go-lib on go-run's main, on the three systems go-run's own test job runs on, as
+  # go-run's test job sets it up, then go-run's two modules built, vetted and tested.
+  go-run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      GOFLAGS: -mod=mod
+      GOPROXY: https://proxy.golang.org
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: birdtable/go-run
+          ref: main
+          path: go-run
+          persist-credentials: false
+      - name: name go-run's commit
+        run: |
+          echo "canary: go-run at $(git -C go-run rev-parse HEAD)"
+      - id: setup
+        uses: ./actions/setup-go-lib # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+        with:
+          working-directory: go-run
+      - name: build, vet and test
+        working-directory: go-run
+        timeout-minutes: 15
+        env:
+          GO_VERSION: ${{ steps.setup.outputs.go-version }}
+        run: |
+          echo "canary: setup-go-lib set up $GO_VERSION"
+          for module in . tools/gate; do
+            (cd "$module" && go build ./... && go vet ./... && go test -shuffle=on -count=1 ./...)
+          done
+
+  # The check a ruleset requires, by this name: red unless every job above is green.
+  canary:
+    if: ${{ always() }}
+    needs: [public-text-workflow, public-text-go-run, go-run]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./actions/verdict # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+        with:
+          needs: ${{ toJSON(needs) }}

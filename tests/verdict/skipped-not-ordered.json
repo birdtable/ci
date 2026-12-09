@@ -1,0 +1,22 @@
+{
+  "why": "a job skipped that changes ordered to run",
+  "needs": {
+    "changes": {
+      "result": "success",
+      "outputs": {}
+    },
+    "test": {
+      "result": "skipped",
+      "outputs": {}
+    }
+  },
+  "may-skip": [
+    "test"
+  ],
+  "skip": [],
+  "expect": "red",
+  "rules": {
+    "allowed-skips": [],
+    "says": "test: skipped, and should have run: changes did not order it skipped"
+  }
+}

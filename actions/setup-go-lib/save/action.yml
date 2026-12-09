@@ -6,6 +6,7 @@
 # commit's code on main's ref, and its save writes nothing (gate.sh). Such a job still does not end
 # with this step, as a library's checkout of another commit in a subfolder is not seen. An exact
 # hit is not written again. The step says which it did, in the log and the job summary.
+# Its page: docs/setup-go-lib.md.
 name: setup-go-lib/save
 description: Write setup-go-lib's cache, only from main's own commit on a schedule or a dispatch.
 

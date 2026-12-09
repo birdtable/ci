@@ -1,0 +1,18 @@
+{
+  "why": "a job skipped that should have run: not in may-skip",
+  "needs": {
+    "lint": {
+      "result": "success",
+      "outputs": {}
+    },
+    "test": {
+      "result": "skipped",
+      "outputs": {}
+    }
+  },
+  "expect": "red",
+  "rules": {
+    "allowed-skips": [],
+    "says": "test: skipped, and should have run: not in may-skip"
+  }
+}
