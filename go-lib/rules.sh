@@ -37,7 +37,7 @@
 #                           env:. Each job that runs build-command sets GORELEASER_CURRENT_TAG to
 #                           inputs.tag. Nothing runs gh release: publishing is the caller's.
 #   the header              the file's first lines point to its own page, docs/<file>.md.
-#   the history             in go-lib.yml, each checkout of the caller takes fetch-depth: 0 or
+#   the history             in go-lib.yml and go-nightly.yml, each checkout of the caller takes fetch-depth: 0 or
 #                           fetch-depth: inputs.fetch-depth.
 #   the checkouts           in every .yml beside the file, each actions/checkout step sets
 #                           persist-credentials: false.
@@ -63,7 +63,7 @@ function strip(s) { sub(/[ \t]+#.*$/, "", s); return s }
 # go-lib (.birdtable-ci); in the release, setup-go and setup-node must have been given no cache.
 function endstep() {
   if (rel && costep && !copath) bad(costep, "job " job ": checks out a commit other than through validate-sha")
-  if (profile == "go-lib" && costep && cocaller && !codepth) bad(costep, "job " job ": checks the caller out without fetch-depth: 0 or the fetch-depth setting")
+  if ((profile == "go-lib" || profile == "go-nightly") && costep && cocaller && !codepth) bad(costep, "job " job ": checks the caller out without fetch-depth: 0 or the fetch-depth setting")
   if (profile == "go-release" && gostep && !gonocache) bad(gostep, "job " job ": setup-go is not given cache: false")
   if (profile == "go-release" && nodestep && !nodenocache) bad(nodestep, "job " job ": setup-node is not given package-manager-cache: false")
   costep = 0; copath = 0; cocaller = 0; codepth = 0; gostep = 0; gonocache = 0; nodestep = 0; nodenocache = 0

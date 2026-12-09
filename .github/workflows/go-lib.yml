@@ -91,6 +91,9 @@ on:
       lint-goos:
         type: string
         default: ''
+      lint-task:
+        type: string
+        default: ''
       secrets-range:
         type: boolean
         default: true
@@ -116,6 +119,9 @@ on:
         type: string
         default: ''
       cleanup:
+        type: string
+        default: ''
+      leg-script:
         type: string
         default: ''
       gragas:
@@ -293,9 +299,12 @@ jobs:
           LINT_MODULES: ${{ inputs.lint-modules }}
           LINT_NEW_FROM_REV: ${{ inputs.lint-new-from-rev }}
           LINT_GOOS: ${{ inputs.lint-goos }}
+          LINT_TASK: ${{ inputs.lint-task }}
           NO_TEST_PACKAGES: ${{ inputs.no-test-packages }}
           PACKAGE_LINE: ${{ inputs.package-line }}
           OS_PR: ${{ inputs.os-pr }}
+          OS_LABEL: ${{ inputs.os-label }}
+          MACOS: ${{ inputs.macos }}
           CHECKS_OS: ${{ inputs.checks-os }}
           RACE: ${{ inputs.race }}
           UNIT: ${{ inputs.unit }}
@@ -310,6 +319,7 @@ jobs:
           LIVE_TAGS: ${{ inputs.live-tags }}
           PREPARE: ${{ inputs.prepare }}
           CLEANUP: ${{ inputs.cleanup }}
+          LEG_SCRIPT: ${{ inputs.leg-script }}
           RUN: ${{ inputs.run }}
           COUNT: ${{ inputs.count }}
           HUNT_OS: ${{ inputs.hunt-os }}
@@ -370,6 +380,7 @@ jobs:
           DEADLINE_SCALE: ${{ inputs.deadline-scale }}
           RUN: ${{ inputs.run }}
           HUNT_OS: ${{ inputs.hunt-os }}
+          LEG_SCRIPT: ${{ inputs.leg-script }}
           LEAKS: ${{ inputs.secrets-range }}
           TARGET_REPOSITORY: ${{ inputs.target-repository }}
           EVENT: ${{ github.event_name }}
@@ -577,6 +588,13 @@ jobs:
           no-test-packages: ${{ inputs.no-test-packages }}
           package-line: ${{ inputs.package-line }}
           runner: ${{ matrix.runner }}
+      # leg-script's script for this runner, in its first leg only (plan.sh puts it on that entry),
+      # after the suite and its counts are green: a caller's step on that system, in this job.
+      - name: leg script
+        if: matrix.script != ''
+        env:
+          LEG_SCRIPT: ${{ matrix.script }}
+        run: bash "$LEG_SCRIPT"
       - name: cleanup
         if: always() && inputs.cleanup != ''
         env:
@@ -865,6 +883,7 @@ jobs:
           LINT_MODULES: ${{ inputs.lint-modules }}
           LINT_NEW_FROM_REV: ${{ inputs.lint-new-from-rev }}
           LINT_GOOS: ${{ inputs.lint-goos }}
+          LINT_TASK: ${{ inputs.lint-task }}
         run: bash .birdtable-ci/go-lib/static.sh
       - name: gragas
         if: inputs.gragas != 'off' && strategy.job-index == 0
