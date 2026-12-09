@@ -23,7 +23,7 @@ workflow is wrong. What is not built yet is listed [at the end](#not-built-yet).
 
 - [A caller](#a-caller)
 - [What it needs from the caller](#what-it-needs-from-the-caller)
-- [Settings](#settings)
+- [Inputs](#inputs)
 - [Outputs](#outputs)
 - [Jobs, and when each runs](#jobs-and-when-each-runs)
 - [The cache](#the-cache)
@@ -123,14 +123,14 @@ jobs:
 The check names a ruleset requires are the caller's: its required job, and `public-text / public-text` from the
 public-text workflow. Jobs inside the call show as `ci / <job>`.
 
-## Settings
+## Inputs
 
-Every selection setting of [the `changes` action](selection.md#inputs) is accepted and passed through:
-`select`, `select-command`, `os-label`, `domains-file`, `race-file`, `tree-wide`, `whole-tree-checks`, `non-code`, `docs`, `docs-tests`,
-`deps`, `live-paths`, `golden-paths`, `e2e-paths`, `build-targets`. These are go-lib.yml's own:
+Every selection setting of [the `changes` action](selection.md#inputs) is accepted and passed through,
+as the first row says. The rest are go-lib.yml's own:
 
 | Setting | Type and allowed values | Default | Who changes it, and why | Example |
 |---|---|---|---|---|
+| `select`, `select-command`, `os-label`, `domains-file`, `race-file`, `tree-wide`, `whole-tree-checks`, `non-code`, `docs`, `docs-tests`, `deps`, `live-paths`, `golden-paths`, `e2e-paths`, `build-targets` | as [`changes`](selection.md#inputs) | as `changes` | Passed to `changes` as they are: what each selects, and who changes it, is on [its page](selection.md#inputs). | `tree-wide: \| hooks/**` |
 | `modules` | JSON list of module folders | `["."]` | A library with more than one Go module: each is tested in its own folder. | `modules: '[".", "tools/gate"]'` |
 | `os-pr` | JSON list of runners | `["ubuntu-latest", "windows-latest"]` | A library that adds runners, such as `ubuntu-24.04-arm`, or one with no system-specific code that narrows the list. A default, not a floor: nothing refuses a shorter list. The OS-abstraction libraries (the go-* libraries and hatch) keep the default; see [systems](#which-systems-a-library-runs). | `os-pr: '["ubuntu-latest"]'` |
 | `macos` | `always` · `auto` · `label` · `never` | `always` | A library with no system-specific code that wants macOS only when a pull request is labelled `ci:os` sets `label`. Nothing refuses another value. | `macos: label` |
@@ -169,12 +169,12 @@ its code needs.
 
 ## Outputs
 
-`go-lib.yml` exposes every output of [`changes`](selection.md#outputs) (`skip`, `full`, `test`, `static`,
-`docs`, `deps`, `api`, `checks`, `pkgs`, `domain-pkgs`, `domains`, `race-parts`, `os`, `targets`, `live`,
-`golden`, `e2e`, `reason`), so an extra job in the caller is selected the same way as the shared ones, and:
+`go-lib.yml` exposes every output of [`changes`](selection.md#outputs), the first row, so an extra job
+in the caller is selected the same way as the shared ones, and its own:
 
 | Output | Type | Meaning |
 |---|---|---|
+| `skip`, `full`, `test`, `static`, `docs`, `deps`, `api`, `checks`, `pkgs`, `domain-pkgs`, `domains`, `race-parts`, `os`, `targets`, `live`, `golden`, `e2e`, `reason` | as [`changes`](selection.md#outputs) | `changes`' own output, passed up as it is. |
 | `gate` | `success` · `failure` | The joined result of every job in the call. |
 | `ci-sha` | 40 hex | The commit of this repository the run used. |
 | `proof-tree` | 40 hex, or empty | The tree a green whole-tree run proved: set when `gate` is green, `full` is true, the run is no hunt, and the event is a proof source (a push, the nightly, a dispatch, a merge-queue run, or a `ci:full` pull request with `proof-from-label: true`). The call uploads nothing: the caller's required job uploads `proved-tree-<tree>` through the verdict action's `proof: true` once every job it needs is green ([verdict.md](verdict.md)). Empty in every other run, and always in the canary. |

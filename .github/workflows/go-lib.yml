@@ -1,6 +1,6 @@
 # go-lib: the pull-request workflow of the go-lib preset, called by a Go library's thin test.yml.
-# Every input, output, job and failure message: docs/go-lib.md. Its starting text is go-run's and
-# go-proc's own test.yml.
+# Its page: docs/go-lib.md, with every input, output, job and failure message. Its starting text is
+# go-run's and go-proc's own test.yml.
 #
 # changes reads the diff and go-lib/plan.sh turns its answer into one "run" object and the matrices;
 # every job's if: reads that object, and so does gate, so a job is expected exactly when it runs. Each
