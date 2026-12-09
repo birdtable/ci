@@ -1,0 +1,7 @@
+# Who reviews a change to each part of this repository. Each line names a team of the birdtable
+# organization, and the organization has no team yet, so no path has an owner below. A line is added
+# with its team:
+#
+#   the Go workflows and the core actions               the platform team
+#   content.yml, and anything touching gragas or rulebook   the rules team
+#   the batch-landing pieces and actions/changes        reviewed by the skein team as well

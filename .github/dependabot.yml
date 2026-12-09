@@ -1,0 +1,17 @@
+# Keeps every third-party action this repository uses current: the workflows' and the actions'
+# own, each pinned by a 40-hex commit with its version in a comment.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /actions/**
+    schedule:
+      interval: weekly
+    # dependabot proposes a release once it is a week old; anyone may still move a pin sooner.
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns:
+          - '*'
