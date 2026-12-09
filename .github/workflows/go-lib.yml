@@ -4,9 +4,11 @@
 #
 # changes reads the diff and go-lib/plan.sh turns its answer into one "run" object and the matrices;
 # every job's if: reads that object, and so does gate, so a job is expected exactly when it runs. Each
-# job checks this repository out at the commit this file was loaded from (job.workflow_sha), into
-# .birdtable-ci beside the caller's checkout, and prints that commit as its first line, so the
-# workflow and its scripts are always one version. A local action is used from there.
+# job checks this repository out at the commit this file was loaded from (job.workflow_sha), moves it
+# at once to $RUNNER_TEMP/birdtable-ci, out of the caller's tree, and prints that commit as its first
+# line, so the workflow and its scripts are always one version. A local action is used from there, by
+# its path from the workspace, ./../../_temp: a hosted runner's temp is _temp beside the folder that
+# holds the workspace.
 #
 # No concurrency of its own: inside a called workflow github.workflow is the caller's, so a group set
 # here could cancel its caller. The token reads contents alone, no secret is asked for, and no
@@ -266,7 +268,7 @@ jobs:
       - name: name the caller's commit
         id: caller
         run: |
-          echo /.birdtable-ci/ >> .git/info/exclude
+          mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
           echo "go-lib: testing $(git rev-parse HEAD)"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: go-lib's settings
@@ -296,16 +298,16 @@ jobs:
           COUNT: ${{ inputs.count }}
           HUNT_OS: ${{ inputs.hunt-os }}
           UNTIL: ${{ inputs.until }}
-        run: bash .birdtable-ci/go-lib/settings.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/settings.sh"
       - name: set up Go, the cache (read) and the tools
-        uses: ./.birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
       # The canary runs another repository's tree, which this run's event does not describe: it is read
       # as a dispatch, the whole tree.
       - name: changes
         id: changes
-        uses: ./.birdtable-ci/actions/changes # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        uses: ./../../_temp/birdtable-ci/actions/changes # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           select: ${{ inputs.select }}
           select-command: ${{ inputs.select-command }}
@@ -351,12 +353,12 @@ jobs:
           DEADLINE_SCALE: ${{ inputs.deadline-scale }}
           RUN: ${{ inputs.run }}
           HUNT_OS: ${{ inputs.hunt-os }}
-        run: bash .birdtable-ci/go-lib/plan.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/plan.sh"
       - name: budget
         if: always()
         env:
           JOB: changes
-        run: bash .birdtable-ci/go-lib/budget.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/budget.sh"
 
   # The reached packages of each domain, on Linux.
   unit:
@@ -396,12 +398,15 @@ jobs:
           persist-credentials: false
       - name: name the caller's commit
         run: |
-          echo /.birdtable-ci/ >> .git/info/exclude
+          mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
           echo "go-lib: testing $(git rev-parse HEAD)"
       - name: set up Go, the cache (read) and the tools
-        uses: ./.birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
+      - name: the tree holds the caller's files alone
+        if: inputs.target-repository != ''
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/tree.sh"
       - name: prepare
         if: inputs.prepare != ''
         env:
@@ -414,7 +419,7 @@ jobs:
           DOMAINS_FILE: ${{ inputs.domains-file }}
           MODULES: ${{ inputs.modules }}
         run: |
-          pkgs=$(bash .birdtable-ci/go-lib/pkgs.sh)
+          pkgs=$(bash "$RUNNER_TEMP/birdtable-ci/go-lib/pkgs.sh")
           echo "go-lib: $DOMAIN: ${pkgs:-the whole of each module}"
           echo "CI_PKGS=$pkgs" >> "$GITHUB_ENV"
       - name: test
@@ -430,13 +435,13 @@ jobs:
           TASK: ${{ inputs.task }}
           CI_DOMAIN: ${{ matrix.domain }}
           CI_FULL: ${{ needs.changes.outputs.full }}
-        run: bash .birdtable-ci/go-lib/test.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/test.sh"
       # The counts over the events: red on a failed, skipped or unfinished test, a package with no
       # passing test (not on a hunt, which runs chosen tests, nor one no-test-packages names), and a
       # non-zero exit with every package green.
       - name: test counts
         if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
-        uses: ./.birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        uses: ./../../_temp/birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           json: ${{ runner.temp }}/go-lib-test.json
           exit-status: ${{ steps.test.outputs.status }}
@@ -451,7 +456,7 @@ jobs:
         if: always()
         env:
           JOB: unit ${{ matrix.domain }}
-        run: bash .birdtable-ci/go-lib/budget.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/budget.sh"
 
   # The unit job on each other runner of os, over the same packages.
   os-leg:
@@ -491,12 +496,15 @@ jobs:
           persist-credentials: false
       - name: name the caller's commit
         run: |
-          echo /.birdtable-ci/ >> .git/info/exclude
+          mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
           echo "go-lib: testing $(git rev-parse HEAD)"
       - name: set up Go, the cache (read) and the tools
-        uses: ./.birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
+      - name: the tree holds the caller's files alone
+        if: inputs.target-repository != ''
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/tree.sh"
       - name: prepare
         if: inputs.prepare != ''
         env:
@@ -509,7 +517,7 @@ jobs:
           DOMAINS_FILE: ${{ inputs.domains-file }}
           MODULES: ${{ inputs.modules }}
         run: |
-          pkgs=$(bash .birdtable-ci/go-lib/pkgs.sh)
+          pkgs=$(bash "$RUNNER_TEMP/birdtable-ci/go-lib/pkgs.sh")
           echo "go-lib: $DOMAIN: ${pkgs:-the whole of each module}"
           echo "CI_PKGS=$pkgs" >> "$GITHUB_ENV"
       - name: test
@@ -525,13 +533,13 @@ jobs:
           TASK: ${{ inputs.task }}
           CI_DOMAIN: ${{ matrix.domain }}
           CI_FULL: ${{ needs.changes.outputs.full }}
-        run: bash .birdtable-ci/go-lib/test.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/test.sh"
       # The counts over the events: red on a failed, skipped or unfinished test, a package with no
       # passing test (not on a hunt, which runs chosen tests, nor one no-test-packages names), and a
       # non-zero exit with every package green.
       - name: test counts
         if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
-        uses: ./.birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        uses: ./../../_temp/birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           json: ${{ runner.temp }}/go-lib-test.json
           exit-status: ${{ steps.test.outputs.status }}
@@ -546,7 +554,7 @@ jobs:
         if: always()
         env:
           JOB: os-leg ${{ matrix.runner }} ${{ matrix.domain }}
-        run: bash .birdtable-ci/go-lib/budget.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/budget.sh"
 
   # An Intel macOS runner's legs: run and printed, never read by gate, which does not need this job,
   # and never failing the call (continue-on-error).
@@ -590,11 +598,11 @@ jobs:
         env:
           RUNNER_LABEL: ${{ matrix.runner }}
         run: |
-          echo /.birdtable-ci/ >> .git/info/exclude
+          mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
           echo "go-lib: testing $(git rev-parse HEAD)"
           echo "os: $RUNNER_LABEL is report-only: gate does not read this job"
       - name: set up Go, the cache (read) and the tools
-        uses: ./.birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
       - name: prepare
@@ -609,7 +617,7 @@ jobs:
           DOMAINS_FILE: ${{ inputs.domains-file }}
           MODULES: ${{ inputs.modules }}
         run: |
-          pkgs=$(bash .birdtable-ci/go-lib/pkgs.sh)
+          pkgs=$(bash "$RUNNER_TEMP/birdtable-ci/go-lib/pkgs.sh")
           echo "go-lib: $DOMAIN: ${pkgs:-the whole of each module}"
           echo "CI_PKGS=$pkgs" >> "$GITHUB_ENV"
       - name: test
@@ -625,13 +633,13 @@ jobs:
           TASK: ${{ inputs.task }}
           CI_DOMAIN: ${{ matrix.domain }}
           CI_FULL: ${{ needs.changes.outputs.full }}
-        run: bash .birdtable-ci/go-lib/test.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/test.sh"
       # The counts over the events: red on a failed, skipped or unfinished test, a package with no
       # passing test (not on a hunt, which runs chosen tests, nor one no-test-packages names), and a
       # non-zero exit with every package green.
       - name: test counts
         if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
-        uses: ./.birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        uses: ./../../_temp/birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           json: ${{ runner.temp }}/go-lib-test.json
           exit-status: ${{ steps.test.outputs.status }}
@@ -646,7 +654,7 @@ jobs:
         if: always()
         env:
           JOB: os-report ${{ matrix.runner }} ${{ matrix.domain }}
-        run: bash .birdtable-ci/go-lib/budget.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/budget.sh"
 
   # The race parts' packages under -race, on Linux, or on every runner of os with race: all.
   race:
@@ -686,10 +694,10 @@ jobs:
           persist-credentials: false
       - name: name the caller's commit
         run: |
-          echo /.birdtable-ci/ >> .git/info/exclude
+          mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
           echo "go-lib: testing $(git rev-parse HEAD)"
       - name: set up Go, the cache (read) and the tools
-        uses: ./.birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
       - name: prepare
@@ -704,7 +712,7 @@ jobs:
           DOMAINS_FILE: ${{ inputs.domains-file }}
           MODULES: ${{ inputs.modules }}
         run: |
-          pkgs=$(bash .birdtable-ci/go-lib/pkgs.sh)
+          pkgs=$(bash "$RUNNER_TEMP/birdtable-ci/go-lib/pkgs.sh")
           echo "go-lib: $DOMAIN: ${pkgs:-the whole of each module}"
           echo "CI_PKGS=$pkgs" >> "$GITHUB_ENV"
       - name: test
@@ -720,13 +728,13 @@ jobs:
           TASK: ${{ inputs.task }}
           CI_DOMAIN: ${{ matrix.domain }}
           CI_FULL: ${{ needs.changes.outputs.full }}
-        run: bash .birdtable-ci/go-lib/test.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/test.sh"
       # The counts over the events: red on a failed, skipped or unfinished test, a package with no
       # passing test (not on a hunt, which runs chosen tests, nor one no-test-packages names), and a
       # non-zero exit with every package green.
       - name: test counts
         if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
-        uses: ./.birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        uses: ./../../_temp/birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           json: ${{ runner.temp }}/go-lib-test.json
           exit-status: ${{ steps.test.outputs.status }}
@@ -741,7 +749,7 @@ jobs:
         if: always()
         env:
           JOB: race ${{ matrix.runner }} ${{ matrix.domain }}
-        run: bash .birdtable-ci/go-lib/budget.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/budget.sh"
 
   # gofmt, go vet and golangci-lint per domain and checks-os runner; gragas once, in the first.
   static:
@@ -782,10 +790,10 @@ jobs:
           persist-credentials: false
       - name: name the caller's commit
         run: |
-          echo /.birdtable-ci/ >> .git/info/exclude
+          mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
           echo "go-lib: testing $(git rev-parse HEAD)"
       - name: set up Go, the cache (read) and the tools
-        uses: ./.birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
       - name: the domain's packages
@@ -795,7 +803,7 @@ jobs:
           DOMAINS_FILE: ${{ inputs.domains-file }}
           MODULES: ${{ inputs.modules }}
         run: |
-          pkgs=$(bash .birdtable-ci/go-lib/pkgs.sh)
+          pkgs=$(bash "$RUNNER_TEMP/birdtable-ci/go-lib/pkgs.sh")
           echo "go-lib: $DOMAIN: ${pkgs:-the whole of each module}"
           echo "CI_PKGS=$pkgs" >> "$GITHUB_ENV"
       - name: gofmt, go vet and golangci-lint
@@ -807,18 +815,18 @@ jobs:
           LINT_SCOPE: ${{ inputs.lint-scope }}
           LINT_MODULES: ${{ inputs.lint-modules }}
           LINT_NEW_FROM_REV: ${{ inputs.lint-new-from-rev }}
-        run: bash .birdtable-ci/go-lib/static.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/static.sh"
       - name: gragas
         if: inputs.gragas != 'off' && strategy.job-index == 0
         continue-on-error: ${{ inputs.gragas == 'advisory' }}
         env:
           GRAGAS: ${{ inputs.gragas }}
-        run: bash .birdtable-ci/go-lib/gragas.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/gragas.sh"
       - name: budget
         if: always()
         env:
           JOB: static ${{ matrix.runner }} ${{ matrix.domain }}
-        run: bash .birdtable-ci/go-lib/budget.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/budget.sh"
 
   # actionlint and zizmor over the caller's workflow files, when changes answered everything (a file
   # under .github/ is tree-wide). zizmor runs its offline audits: the call holds no token for more. A
@@ -856,7 +864,7 @@ jobs:
           persist-credentials: false
       - name: name the caller's commit
         run: |
-          echo /.birdtable-ci/ >> .git/info/exclude
+          mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
           echo "go-lib: testing $(git rev-parse HEAD)"
       # The pins are standard-test.yml's.
       - name: fetch actionlint, shellcheck and zizmor
@@ -889,7 +897,7 @@ jobs:
       - name: zizmor
         run: |
           config=()
-          [ -f zizmor.yml ] || [ -f .github/zizmor.yml ] || config=(--config .birdtable-ci/go-lib/zizmor.yml)
+          [ -f zizmor.yml ] || [ -f .github/zizmor.yml ] || config=(--config "$RUNNER_TEMP/birdtable-ci/go-lib/zizmor.yml")
           mapfile -t files < <(find .github/workflows -maxdepth 1 -type f \( -name '*.yml' -o -name '*.yaml' \) | sort)
           [ "${#files[@]}" -gt 0 ] || { echo "workflow-lint: zizmor: no workflow files"; exit 0; }
           "$RUNNER_TEMP/lint/zizmor" --offline ${config[@]+"${config[@]}"} "${files[@]}" ||
@@ -898,7 +906,7 @@ jobs:
         if: always()
         env:
           JOB: workflow-lint
-        run: bash .birdtable-ci/go-lib/budget.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/budget.sh"
 
   # Checksums, tidiness and known vulnerabilities of each module.
   deps:
@@ -933,21 +941,21 @@ jobs:
           persist-credentials: false
       - name: name the caller's commit
         run: |
-          echo /.birdtable-ci/ >> .git/info/exclude
+          mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
           echo "go-lib: testing $(git rev-parse HEAD)"
       - name: set up Go, the cache (read) and the tools
-        uses: ./.birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
       - name: go mod verify, go mod tidy and govulncheck
         env:
           MODULES: ${{ inputs.modules }}
-        run: bash .birdtable-ci/go-lib/deps.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/deps.sh"
       - name: budget
         if: always()
         env:
           JOB: deps
-        run: bash .birdtable-ci/go-lib/budget.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/budget.sh"
 
   # The relative links of the changed Markdown files. The docs-tests packages run in unit.
   docs:
@@ -983,18 +991,18 @@ jobs:
           persist-credentials: false
       - name: name the caller's commit
         run: |
-          echo /.birdtable-ci/ >> .git/info/exclude
+          mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
           echo "go-lib: testing $(git rev-parse HEAD)"
       - name: links
         env:
           BASE: ${{ env.CI_BASE }}
           WHOLE: ${{ needs.changes.outputs.full }}
-        run: bash .birdtable-ci/go-lib/docs.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/docs.sh"
       - name: budget
         if: always()
         env:
           JOB: docs
-        run: bash .birdtable-ci/go-lib/budget.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/budget.sh"
 
   # Each module's exported API against its newest tag.
   api:
@@ -1030,21 +1038,21 @@ jobs:
           persist-credentials: false
       - name: name the caller's commit
         run: |
-          echo /.birdtable-ci/ >> .git/info/exclude
+          mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
           echo "go-lib: testing $(git rev-parse HEAD)"
       - name: set up Go, the cache (read) and the tools
-        uses: ./.birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
       - name: apidiff against the newest tag
         env:
           MODULES: ${{ inputs.modules }}
-        run: bash .birdtable-ci/go-lib/api.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/api.sh"
       - name: budget
         if: always()
         env:
           JOB: api
-        run: bash .birdtable-ci/go-lib/budget.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/budget.sh"
 
   # go vet and go build of the reached packages for each GOOS/GOARCH of targets, cross-compiled.
   build-matrix:
@@ -1084,10 +1092,10 @@ jobs:
           persist-credentials: false
       - name: name the caller's commit
         run: |
-          echo /.birdtable-ci/ >> .git/info/exclude
+          mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
           echo "go-lib: testing $(git rev-parse HEAD)"
       - name: set up Go, the cache (read) and the tools
-        uses: ./.birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
       - name: go vet and go build
@@ -1095,12 +1103,12 @@ jobs:
           TARGET: ${{ matrix.target }}
           CI_PKGS: ${{ needs.changes.outputs.pkgs }}
           MODULES: ${{ inputs.modules }}
-        run: bash .birdtable-ci/go-lib/build.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/build.sh"
       - name: budget
         if: always()
         env:
           JOB: build-matrix ${{ matrix.target }}
-        run: bash .birdtable-ci/go-lib/budget.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/budget.sh"
 
   # The tests that need a real system, built with live-tags, after prepare, over the whole of each module.
   live:
@@ -1138,10 +1146,10 @@ jobs:
           persist-credentials: false
       - name: name the caller's commit
         run: |
-          echo /.birdtable-ci/ >> .git/info/exclude
+          mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
           echo "go-lib: testing $(git rev-parse HEAD)"
       - name: set up Go, the cache (read) and the tools
-        uses: ./.birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
       - name: prepare
@@ -1163,13 +1171,13 @@ jobs:
           TASK: ${{ inputs.task }}
           CI_DOMAIN: live
           CI_FULL: ${{ needs.changes.outputs.full }}
-        run: bash .birdtable-ci/go-lib/test.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/test.sh"
       # The counts over the events: red on a failed, skipped or unfinished test, a package with no
       # passing test (not on a hunt, which runs chosen tests, nor one no-test-packages names), and a
       # non-zero exit with every package green.
       - name: test counts
         if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
-        uses: ./.birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        uses: ./../../_temp/birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           json: ${{ runner.temp }}/go-lib-test.json
           exit-status: ${{ steps.test.outputs.status }}
@@ -1184,7 +1192,7 @@ jobs:
         if: always()
         env:
           JOB: live
-        run: bash .birdtable-ci/go-lib/budget.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/budget.sh"
 
   # A flake hunt: one test (run), count times, on one system (hunt-os). Its gate is always red.
   hunt:
@@ -1223,10 +1231,10 @@ jobs:
           persist-credentials: false
       - name: name the caller's commit
         run: |
-          echo /.birdtable-ci/ >> .git/info/exclude
+          mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
           echo "go-lib: testing $(git rev-parse HEAD)"
       - name: set up Go, the cache (read) and the tools
-        uses: ./.birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
       - name: prepare
@@ -1248,13 +1256,13 @@ jobs:
           COUNT: ${{ inputs.count }}
           TASK: ${{ inputs.task }}
           CI_FULL: ${{ needs.changes.outputs.full }}
-        run: bash .birdtable-ci/go-lib/test.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/test.sh"
       # The counts over the events: red on a failed, skipped or unfinished test, a package with no
       # passing test (not on a hunt, which runs chosen tests, nor one no-test-packages names), and a
       # non-zero exit with every package green.
       - name: test counts
         if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
-        uses: ./.birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        uses: ./../../_temp/birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           json: ${{ runner.temp }}/go-lib-test.json
           exit-status: ${{ steps.test.outputs.status }}
@@ -1269,7 +1277,7 @@ jobs:
         if: always()
         env:
           JOB: hunt
-        run: bash .birdtable-ci/go-lib/budget.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/budget.sh"
 
   # One result for the call. Red when any job failed, was cancelled, or was skipped while the plan said
   # it should run. os-report is not among its needs: an Intel macOS leg is report-only.
@@ -1298,6 +1306,8 @@ jobs:
           ref: ${{ job.workflow_sha }}
           path: .birdtable-ci
           persist-credentials: false
+      - name: move go-lib out of the caller's tree
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
       - name: gate
         id: gate
         env:
@@ -1305,7 +1315,7 @@ jobs:
           RUN: ${{ needs.changes.outputs.run }}
           DRAFT_SKIP: ${{ github.event.pull_request.draft == true && inputs.draft != 'full' }}
           HUNT: ${{ inputs.run }}
-        run: bash .birdtable-ci/go-lib/gate.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/gate.sh"
 
   # Names the tree a green whole-tree run proved, as the proof-tree output. It uploads nothing: the
   # caller's required job does, through the verdict action's proof: true, once every job it needs is
@@ -1341,6 +1351,8 @@ jobs:
           ref: ${{ job.workflow_sha }}
           path: .birdtable-ci
           persist-credentials: false
+      - name: move go-lib out of the caller's tree
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
       - name: proof
         id: proof
         env:
@@ -1352,4 +1364,4 @@ jobs:
           LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
           PROOF_FROM_LABEL: ${{ inputs.proof-from-label }}
         run: |
-          TREE=$(git rev-parse 'HEAD^{tree}') bash .birdtable-ci/go-lib/proof.sh
+          TREE=$(git rev-parse 'HEAD^{tree}') bash "$RUNNER_TEMP/birdtable-ci/go-lib/proof.sh"

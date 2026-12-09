@@ -128,7 +128,7 @@ jobs:
             *) echo "::error title=content::content.yml runs on pull_request and push, and this run is $EVENT_NAME"; exit 1 ;;
           esac
       # The repository at the commit under test, with its whole history, so changes reads the base
-      # commit's settings; the workflow's own actions beside it, at the workflow's commit.
+      # commit's settings; the workflow's own actions, at the workflow's commit, moved out of that tree.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -141,8 +141,10 @@ jobs:
           path: .birdtable-ci
           sparse-checkout: actions
           persist-credentials: false
+      - name: move the workflow out of the caller's tree
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
       - id: changes
-        uses: ./.birdtable-ci/actions/changes # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+        uses: ./../../_temp/birdtable-ci/actions/changes # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
         with:
           select: ${{ inputs.select }}
           domains-file: ${{ inputs.domains-file }}
@@ -345,12 +347,14 @@ jobs:
           path: .birdtable-ci
           sparse-checkout: actions
           persist-credentials: false
+      - name: move the workflow out of the caller's tree
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
       - name: a draft runs nothing here
         if: github.event.pull_request.draft == true
         run: |
           echo "::error title=content::a draft pull request runs public-text alone, and nothing here: mark it ready for review, which runs this again when the caller's pull_request types list ready_for_review"
           exit 1
-      - uses: ./.birdtable-ci/actions/verdict # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+      - uses: ./../../_temp/birdtable-ci/actions/verdict # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
         with:
           needs: ${{ toJSON(needs) }}
           may-skip: '["validate", "links", "secrets"]'
