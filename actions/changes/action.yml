@@ -1,7 +1,7 @@
 # changes: reads a pull request's diff and says what the rest of the run tests.
 #
-# The contract (inputs, outputs, the sorting table, the reason format and the ten fail-safe rules) is
-# docs/selection.md. Every input reaches run.sh through env:, never through ${{ }} inside run:, since
+# Its page: docs/selection.md, the contract: inputs, outputs, the sorting table, the reason format and
+# the ten fail-safe rules. Every input reaches run.sh through env:, never through ${{ }} inside run:, since
 # file names, the branch name and labels are chosen by whoever opens the pull request.
 #
 # It needs the repository checked out at the head, with the base commit present or fetchable, and Go

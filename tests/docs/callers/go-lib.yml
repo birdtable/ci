@@ -1,0 +1,26 @@
+# .github/workflows/test.yml: the go-lib preset, one override.
+# What each job does and every setting: birdtable/ci docs/go-lib.md
+name: test
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
+  workflow_dispatch:
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  ci:
+    uses: birdtable/ci/.github/workflows/go-lib.yml@main
+    with:
+      modules: '[".", "tools/gate"]'
+  verdict:
+    if: always()
+    needs: [ci]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: birdtable/ci/actions/verdict@main
+        with:
+          needs: ${{ toJSON(needs) }}

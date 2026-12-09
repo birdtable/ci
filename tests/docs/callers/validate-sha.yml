@@ -1,0 +1,21 @@
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: the full sha of the commit on main to release
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  release-tier:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: birdtable/ci/actions/validate-sha@main
+        with:
+          sha: ${{ inputs.sha }}
+          fetch-depth: 0
+      # ... the tier's checks, at the sha ...

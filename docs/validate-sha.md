@@ -28,7 +28,7 @@ It is red on:
 
 ## Use
 
-```yaml
+```yaml caller=tests/docs/callers/validate-sha.yml
 on:
   workflow_dispatch:
     inputs:

@@ -1,5 +1,5 @@
-# verdict: one red or green for a whole run, from its needs. Inputs, outputs and failure messages:
-# docs/verdict.md
+# verdict: one red or green for a whole run, from its needs.
+# Its page: docs/verdict.md, its inputs, outputs and failure messages.
 name: verdict
 description: >-
   Red on any failed or cancelled job, a skipped job the caller did not allow (or changes did not

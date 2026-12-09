@@ -4,8 +4,8 @@
 # Each tests/verdict/<name>.json is run through actions/verdict/run.sh. Its "rules" say what run.sh
 # must do: exit 1 and print "says", or exit 0 with "allowed-skips" (and print "says" when given).
 # The whole action, alls-green included, runs on every fixture in standard-test.yml's
-# verdict-fixtures job, which checks "expect". Two checks of that file follow: verdict-fixtures and
-# test-counts-fixtures name every fixture, and verdict needs every job.
+# verdict-fixtures job, which checks "expect". Checks of that file follow: verdict-fixtures and
+# test-counts-fixtures name every fixture, verdict needs every job, and every copy of a pin agrees.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -69,6 +69,33 @@ else
   fail "verdict needs every job" "jobs: $jobs; needs: $needs"
 fi
 
+# A pin copied into several jobs (actionlint's, shellcheck's and yq's are) has one value in every copy,
+# so no job runs a tool the others refuse. pin_copies <file> prints "KEY value" for each literal
+# <TOOL>_VERSION or <TOOL>_SHA256 line; pins_differ <file> prints each key whose copies differ. The
+# check runs on a file built here with one copy changed, so it is seen red, and on standard-test.yml,
+# where it is green only if it finds a pin with copies at all.
+pin_copies() {
+  awk 'match($0, /^ +[A-Z][A-Z0-9_]*_(VERSION|SHA256): /) { k = $1; sub(/:$/, "", k); print k, substr($0, RLENGTH + 1) }' "$1"
+}
+pins_differ() { pin_copies "$1" | sort -u | awk '{ print $1 }' | uniq -d | tr '\n' ' '; }
+planted=$(mktemp)
+printf '%s\n' 'jobs:' '  a:' '    env:' '      TOOL_VERSION: 1.0.0' '      TOOL_SHA256: aaaa' \
+  '  b:' '    env:' '      TOOL_VERSION: 1.0.0' '      TOOL_SHA256: aaab' >"$planted"
+differ=$(pins_differ "$planted")
+rm -f "$planted"
+if [ "$differ" = "TOOL_SHA256 " ]; then
+  pass "a pin whose copies differ is found"
+else
+  fail "a pin whose copies differ is found" "two copies of TOOL_SHA256, aaaa and aaab; found: '${differ}'"
+fi
+copied=$(pin_copies "$wf" | awk '{ print $1 }' | sort | uniq -d | tr '\n' ' ')
+differ=$(pins_differ "$wf")
+if [ -n "$copied" ] && [ -z "$differ" ]; then
+  pass "every copy of a pin agrees: $copied"
+else
+  fail "every copy of a pin agrees" "pins with copies: '${copied}'; copies that differ: '${differ}'"
+fi
+
 # alls-green's python -m never imports from the caller's working directory: its step sets
 # PYTHONSAFEPATH=1, and a python -P step before it refuses a Python that would ignore that.
 act=actions/verdict/action.yml
@@ -80,16 +107,16 @@ else
   fail "alls-green runs with the working directory off sys.path" "PYTHONSAFEPATH on its step: $safe; python -P before it: $guard"
 fi
 
-# script-tests runs every suite of tests/run.sh but changes and content, which each have a job of
-# their own name, with Go or with the content tools, that runs it; so no suite is left unrun.
-for own in changes content; do
+# script-tests runs every suite of tests/run.sh but changes, content and docs, which each have a job
+# of their own name, with Go or with the tools they read, that runs it; so no suite is left unrun.
+for own in changes content docs; do
   if awk -v job="  $own:" -v run="bash tests/run.sh $own" '$0 == job {s = 1; next} s && /^  [a-z-]+:$/ {exit} s && index($0, run) {found = 1} END {exit !found}' "$wf"; then
     pass "the $own job runs the $own suite"
   else
     fail "the $own job runs the $own suite" "no job '$own' in $wf runs 'bash tests/run.sh $own'"
   fi
 done
-suites=$(for d in tests/*/lib.sh; do basename "$(dirname "$d")"; done | grep -vx -e changes -e content | sort | tr '\n' ' ')
+suites=$(for d in tests/*/lib.sh; do basename "$(dirname "$d")"; done | grep -vx -e changes -e content -e docs | sort | tr '\n' ' ')
 ran=$(awk '/^  script-tests:$/ {s = 1} s && /for suite in / {sub(/.*for suite in /, ""); sub(/; do.*/, ""); print; exit}' "$wf" |
   tr ' ' '\n' | grep -v '^$' | sort | tr '\n' ' ')
 if [ "$suites" = "$ran" ]; then

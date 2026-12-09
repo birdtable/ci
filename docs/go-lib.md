@@ -35,7 +35,7 @@ into one result.
 
 A library with two modules and nothing else particular:
 
-```yaml
+```yaml caller=tests/docs/callers/go-lib.yml
 # .github/workflows/test.yml: the go-lib preset, one override.
 # What each job does and every setting: birdtable/ci docs/go-lib.md
 name: test

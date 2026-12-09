@@ -1,0 +1,24 @@
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: birdtable/ci/actions/validate-sha@main
+        with:
+          sha: ${{ github.sha }}
+      - id: proof
+        uses: birdtable/ci/actions/tree-proof@main
+        with:
+          workflow-paths: '[".github/workflows/test.yml"]'
+          batch-branch: drain-*
+      # ... the release's own checks, reading steps.proof.outputs.proof-run ...
