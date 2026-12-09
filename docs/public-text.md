@@ -97,6 +97,12 @@ script and never through env, which the runner prints.
 | `secret` | what gitleaks 8.30.1 finds | the gitleaks pin, in `public-text.yml` and standard-test.yml together |
 
 A class has a `pattern`, its `flags`, and an optional `allow` pattern for the matches it lets by.
+It may also have `allowLine`: whole lines, anchored by `^` and `$` and matched with case, on
+which the class finds nothing. Only `email` has one: Dependabot's sign-off trailer, as one whole
+line, `Signed-off-by: dependabot[bot] <...>` with GitHub's public support address between the
+brackets (the exact line is in `patterns.json`), so a Dependabot pull request is not red on it.
+That address anywhere else, under another name, or with anything more on the line, stays a hit.
+Each new allow entry is asked for and ruled before it lands.
 A new pattern lands with a test that it is red on what it is for and green on a near miss.
 
 ## Failure messages

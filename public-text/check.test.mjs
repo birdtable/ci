@@ -56,6 +56,8 @@ const cases = {
       j("someone", "@", "host.test"),
       j("someone", "@", "localhost"),
       j("golang.org/toolchain", "@", "v0.0.1-go1.27.4.darwin"),
+      j("Signed-off-by: dependabot[bot] <support", "@", "github.com>"),
+      j("Signed-off-by: dependabot[bot] <support", "@", "github.com>\r"),
     ],
   },
   decision: {
@@ -140,6 +142,41 @@ for (const [name, { hit, miss }] of Object.entries(cases)) {
   });
 }
 
+// Dependabot's sign-off is let through as that one whole line, and nowhere else: the address alone,
+// under another name, in another case, or with anything before or after it on the line, is a hit.
+test("email: Dependabot's sign-off passes as its whole line alone", () => {
+  const address = j("support", "@", "github.com");
+  const line = `Signed-off-by: dependabot[bot] <${address}>`;
+  assert.deepEqual(classesOf(line), []);
+  assert.deepEqual(classesOf(["subject", "", "body", "", line].join("\n")), []);
+  for (const t of [
+    address,
+    `<${address}>`,
+    `Signed-off-by: someone <${address}>`,
+    `Signed-off-by: dependabot <${address}>`,
+    `Co-authored-by: dependabot[bot] <${address}>`,
+    `signed-off-by: dependabot[bot] <${address}>`,
+    `Signed-off-by: Dependabot[bot] <${address}>`,
+    ` ${line}`,
+    `${line} `,
+    `${line} ${address}`,
+    `x ${line}`,
+    `Signed-off-by: dependabot[bot] <${j("support", "@", "github.com.fixture")}>`,
+  ]) {
+    assert.deepEqual([...new Set(classesOf(t))], ["email"], JSON.stringify(t));
+  }
+  // Anything more on the line makes the address a hit again, beside the other class's own.
+  assert.deepEqual(classesOf(`${line} ${j("P", "D-1")}`), ["email", "decision"]);
+});
+
+test("load: allowLine wraps each expression, so no alternative matches part of a line", () => {
+  const [c] = load(JSON.stringify({ version: 1, classes: [{ name: "x", what: "x", pattern: "x", allowLine: ["^ax$|bx$"] }] }));
+  assert.equal(scan([c], "ax").length, 0);
+  assert.equal(scan([c], "bx").length, 0);
+  assert.equal(scan([c], "cbx").length, 1);
+  assert.equal(scan([c], "axx").length, 2);
+});
+
 test("scan: one hit per match, at its line, with a CR at a line's end ignored", () => {
   const text = ["clean", j("P", "D-1 and P", "D-2\r"), j("process", "-1")].join("\n");
   assert.deepEqual(
@@ -165,6 +202,12 @@ test("load: refuses a file it cannot read whole", () => {
     { version: 1, classes: [{ name: "x", what: "x", pattern: "(" }] },
     { version: 1, classes: [{ name: "x", what: "x", pattern: "x", allow: "x" }] },
     { version: 1, classes: [{ name: "x", what: "x", pattern: "x", allowGroup: -1 }] },
+    { version: 1, classes: [{ name: "x", what: "x", pattern: "x", allowLine: "^x$" }] },
+    { version: 1, classes: [{ name: "x", what: "x", pattern: "x", allowLine: ["x$"] }] },
+    { version: 1, classes: [{ name: "x", what: "x", pattern: "x", allowLine: ["^x"] }] },
+    { version: 1, classes: [{ name: "x", what: "x", pattern: "x", allowLine: ["^x\\$"] }] },
+    { version: 1, classes: [{ name: "x", what: "x", pattern: "x", allowLine: ["^($"] }] },
+    { version: 1, classes: [{ name: "x", what: "x", pattern: "x", allowLine: [1] }] },
     { version: 1, classes: [{ name: "x", pattern: "x" }] },
   ];
   assert.equal(load(JSON.stringify(good)).length, 1);
@@ -360,6 +403,19 @@ test("run: each commit's author and committer are checked, and named by place, n
   for (const t of [mail, agent]) assert.ok(!out.includes(t), `the log holds ${t}`);
   // A no-reply author and committer are clean.
   assert.equal(check(repo({ "a.txt": "x\n" }, "m", { GIT_AUTHOR_EMAIL: "noreply@github.com" }), {}).code, 0);
+});
+
+test("run: a commit message signed off by Dependabot is 0, and the address on another line is 1", () => {
+  const address = j("support", "@", "github.com");
+  const signed = `Bump x from 1 to 2\n\nBumps x.\n\nSigned-off-by: dependabot[bot] <${address}>\n`;
+  const ok = check(repo({ "a.txt": "x\n" }, signed), {});
+  assert.equal(ok.code, 0, ok.out);
+  const r = repo({ "a.txt": "x\n" }, `${signed}Mail ${address} for help.\n`);
+  const { code, out } = check(r, {});
+  assert.equal(code, 1, out);
+  assert.match(out, new RegExp(`::error title=public-text email::commit ${r.head}, message line 6: an email address`));
+  assert.match(out, /public-text: 1 hits \(email 1\)/);
+  assert.ok(!out.includes(address), "the log holds the address");
 });
 
 test("run: a body signed with a lent session's label is 1, in each form, and a near miss is 0", () => {
