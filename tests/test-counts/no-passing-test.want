@@ -1,0 +1,6 @@
+{
+  "why": "a package with test files where none ran (-run matched none of them), beside one that passes",
+  "exit": 1,
+  "says": "package with no passing test (1), no test files or its tests skipped or none run: example.invalid/tc/none",
+  "counts": "tests: 4 passed, 0 failed, 0 skipped, 0 unfinished"
+}

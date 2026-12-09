@@ -57,6 +57,7 @@ release lines needs one for every system and architecture it runs on.
 | `go-version-file` | path | `go.mod` | a file actions/setup-go reads, in `working-directory` | the caller, rarely | `go.mod` |
 | `tools-lock` | path | `tools.lock` | a lock file in `working-directory`; a missing file is no tools | the caller, when its lock has another name | `tools.lock` |
 | `scope` | string | empty (the job's id) | letters, digits, dot, dash, underscore | the caller, when two jobs should share an entry | `test` |
+| `cache` | string | `read` | `read` (restore the cache), `off` (restore nothing: a cold build). Neither writes; only `setup-go-lib/save` does | the caller; go-lib.yml passes its own `cache` input | `off` |
 
 `scope` keeps each job's builds apart: without it, a library's jobs on one system would share one
 entry, and whichever saved first would leave the others its builds alone.
@@ -68,7 +69,7 @@ setup-go-lib/save has no inputs.
 | Output | Type | Values | Example |
 |---|---|---|---|
 | `go-version` | string | what `go env GOVERSION` prints | `go1.26.4` |
-| `cache-hit` | string | `exact`, `partial` (a restore-key's entry) or `miss` | `partial` |
+| `cache-hit` | string | `exact`, `partial` (a restore-key's entry), `miss`, or `off` when `cache` is `off` | `partial` |
 | `tools-dir` | path | the folder that holds each tool, on PATH | `$RUNNER_TEMP/setup-go-lib/bin`, expanded |
 | `saved` (save) | boolean | `true` when the save wrote the cache | `false` |
 
@@ -95,6 +96,7 @@ Each is `setup-go-lib::<message>`, and fails the step.
 | Message | Why | What to do |
 |---|---|---|
 | `the scope <s> is not letters, digits, dot, dash and underscore` | `scope` has another character | Rename the scope. |
+| `cache is <c>, not read or off` | `cache` has another value | Set `read` or `off`. |
 | `<lock>:<n>: <name> is no tool's name` | the line's first word is not a tool name | Fix the name. |
 | `<lock>:<n>: <pkg> names no version` | a build line has no `@<version>` | Pin the version. |
 | `<lock>:<n>: go install <pkg> made no <name>` | the package builds no binary of the tool's name | Name the tool as its binary is named. |

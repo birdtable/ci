@@ -1,0 +1,18 @@
+{
+  "why": "the caller skipped its whole call: every need skipped, and call-skipped is true",
+  "needs": {
+    "ci": {"result": "skipped", "outputs": {}},
+    "contained": {"result": "skipped", "outputs": {}}
+  },
+  "call-skipped": true,
+  "expect": "green",
+  "rules": {
+    "says": "verdict: the caller skipped the whole call",
+    "allowed-skips": ["ci", "contained"],
+    "whole-call-skipped": true
+  },
+  "break": {
+    "from": "if [ \"${CALL_SKIPPED:-false}\" = true ] &&",
+    "to": "if false &&"
+  }
+}

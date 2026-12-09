@@ -1,0 +1,8 @@
+{
+  "why": "every package reads green (its package with no test files named in no-test-packages), and go test exited 2",
+  "exit-status": "2",
+  "no-test-packages": ["example.invalid/tc/notests"],
+  "exit": 1,
+  "says": "go test exited 2, and every package reads green: see the log above",
+  "counts": "tests: 4 passed, 0 failed, 0 skipped, 0 unfinished"
+}

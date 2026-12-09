@@ -1,0 +1,13 @@
+{
+  "why": "every need skipped, and call-skipped is false: nothing ordered the skip",
+  "needs": {
+    "ci": {"result": "skipped", "outputs": {}},
+    "contained": {"result": "skipped", "outputs": {}}
+  },
+  "call-skipped": false,
+  "expect": "red",
+  "rules": {
+    "says": "ci: skipped, and should have run: not in may-skip",
+    "allowed-skips": []
+  }
+}

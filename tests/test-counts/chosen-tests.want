@@ -1,0 +1,7 @@
+{
+  "why": "the same stream on a run of chosen tests (every-package false): a package with none of them is not red",
+  "every-package": "false",
+  "exit": 0,
+  "says": "",
+  "counts": "tests: 4 passed, 0 failed, 0 skipped, 0 unfinished"
+}
