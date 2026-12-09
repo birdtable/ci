@@ -41,6 +41,13 @@ inputs:
     required: false
     default: ''
 
+  allowed-skips:
+    description: >-
+      A JSON list of {"package", "test", "system"} objects: a skip of that test of that package on
+      that system (linux, darwin or windows) is not red. Empty: every skip is red.
+    required: false
+    default: ''
+
 outputs:
   passed:
     description: The number of tests and subtests that passed.
@@ -68,4 +75,5 @@ runs:
         NO_TEST_PACKAGES: ${{ inputs.no-test-packages }}
         PACKAGE_LINE: ${{ inputs.package-line }}
         RUNNER_LABEL: ${{ inputs.runner }}
+        ALLOWED_SKIPS: ${{ inputs.allowed-skips }}
       run: bash "$GITHUB_ACTION_PATH/run.sh"

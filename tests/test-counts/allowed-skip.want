@@ -1,0 +1,7 @@
+{
+  "why": "a skip the caller names for this system",
+  "allowed-skips": [{"package": "example.invalid/tc/skip", "test": "TestNeedsCgroup", "system": "linux"}],
+  "exit": 0,
+  "says": "",
+  "counts": "tests: 5 passed, 0 failed, 1 skipped, 0 unfinished"
+}

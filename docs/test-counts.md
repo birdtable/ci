@@ -31,8 +31,10 @@ It is red on:
 It is green otherwise. Lines that are not JSON objects are left out, so go's notes on stderr and a
 runner's carriage returns do no harm.
 
-There is no input to allow a skip. A test that cannot run on a runner is moved off it by the
-caller's own `go test -run` or build tags, so the skip never happens. It is not passed over here.
+A skip is allowed only when `allowed-skips` names its package, its test and the runner's system. An
+allowed skip is still counted as skipped, is printed as `allowed skip: <package> <test> on <system>`
+and is listed in the job summary. A subtest is named as `go test` names it, such as `TestX/sub`. A
+package none of whose tests passed stays red.
 
 ## Use
 
@@ -65,6 +67,7 @@ test and prints its output in one place. go-lib.yml's test jobs run it this way
 | `every-package` | `true` · `false` | `true` | `false` only on a run of chosen tests, such as a hunt's `-run`, where most packages hold none of them | the repository's hunt job | `${{ inputs.run == '' }}` |
 | `no-test-packages` | JSON list of import paths, or empty | empty: none | packages with no tests, which `every-package` does not count; a setting a person reads, never a silent pass | the repository, for a package such as a `main` with no test of its own | `'["example.com/lib/cmd/probe"]'` |
 | `package-line` | seconds, or a JSON object of runner label to seconds with an optional `default`, or empty | empty: no line | numbers above 0 | the repository, to hold each package's time | `'{"default": 45, "macos-latest": 15}'` |
+| `allowed-skips` | JSON list of `{"package", "test", "system"}`, or empty | empty: every skip is red | `system` one of `linux`, `darwin`, `windows`; the names exactly as `go test -json` writes them | the repository, for a test that has nothing to run on one system | `'[{"package": "example.com/lib/x", "test": "TestUnixSocket", "system": "windows"}]'` |
 | `runner` | runner label, or empty | empty | the label of the runner the tests ran on, which picks `package-line`'s entry | the job that calls the action | `${{ matrix.runner }}` |
 
 A package's time is the `Elapsed` of its own `pass` or `fail` event. At the line is green; over it is
@@ -118,6 +121,7 @@ Each message is an `::error title=test-counts::` line. A list names at most ten,
 | `package failed with no failed test (N): <package>, ...` | a package failed though each test passed | Read the package's output below: `TestMain` exited non-zero, or a test binary's own check failed. |
 | `package over its line of <s> s on <runner> (N): <package> <time> s, ...` | a package's tests took longer than `package-line`; "on <runner>" is left out when `runner` is empty | Make the package's tests quicker, or raise the line in the caller's file. |
 | `package-line is not a number of seconds above 0, or a JSON object of such numbers` | the input holds something else | Pass seconds, or an object of them. |
+| `allowed-skips is not a JSON list of {package, test, system} objects, system one of linux, darwin or windows` | an entry lacks a key, holds another, or names another system | Give each entry the three keys and no other. |
 | `no test passed: is this go test -json's output, and did any test run?` | nothing passed | Check the step ran `go test -json`, that `-run` matches tests, and the path is right. |
 | `package with no passing test (N), no test files or its tests skipped or none run: <package>, ...` | a package ended green and none of its tests passed, or it has no test files | Add a test, make its tests run here, or fix a `-run` that matches none of them. A package with no tests by design goes in `no-test-packages`. On a run of chosen tests, pass `every-package: false`. |
 | `go test exited <n>, and every package reads green: see the log above` | `exit-status` is not 0 and no event is red | Read the test step's log: `go test` failed outside any package's events, such as a bad flag or a package pattern it could not load. |

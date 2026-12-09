@@ -1,0 +1,7 @@
+{
+  "why": "an allowed skip with no system",
+  "allowed-skips": [{"package": "example.invalid/tc/skip", "test": "TestNeedsCgroup"}],
+  "exit": 1,
+  "says": "allowed-skips is not a JSON list of {package, test, system} objects, system one of linux, darwin or windows",
+  "counts": ""
+}
