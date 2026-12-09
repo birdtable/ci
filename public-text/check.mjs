@@ -52,11 +52,19 @@ export function load(text) {
     }
     const group = c.allowGroup ?? 0;
     if (!Number.isInteger(group) || group < 0) throw new Error(`patterns: class ${c.name}: allowGroup is a group number`);
+    // allowLine holds whole lines, each written anchored at both ends and matched with case: a line
+    // one matches has no hit of this class. Each is wrapped in ^(?:...)$ too, so no alternative of
+    // it can match part of a line.
+    const allowLine = c.allowLine ?? [];
+    if (!Array.isArray(allowLine) || allowLine.some((a) => typeof a !== "string" || !/^\^.*[^\\]\$$/.test(a))) {
+      throw new Error(`patterns: class ${c.name}: allowLine is a list of expressions anchored by ^ and $`);
+    }
     return {
       name: c.name,
       what: c.what,
       re: new RegExp(c.pattern, flags + "g"),
       allow: allow.map((a) => new RegExp(a, "i")),
+      allowLine: allowLine.map((a) => new RegExp(`^(?:${a})$`)),
       group,
     };
   });
@@ -68,6 +76,7 @@ export function scan(classes, text) {
   (text ?? "").split("\n").forEach((raw, i) => {
     const line = raw.replace(/\r$/, "");
     for (const c of classes) {
+      if (c.allowLine.some((a) => a.test(line))) continue;
       for (const m of line.matchAll(c.re)) {
         const part = m[c.group] ?? "";
         if (c.allow.some((a) => a.test(part))) continue;

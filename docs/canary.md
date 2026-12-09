@@ -27,7 +27,7 @@ All on `pull_request`, every pull request.
 |---|---|---|
 | `public-text-workflow` | `ubuntu-latest` | this head's `public-text.yml` runs on a pull request as a caller runs it, and passes this pull request. The required public-text check is main's copy; this is the copy a merge would publish. |
 | `public-text-go-run` | `ubuntu-latest` | this head's `check.mjs` and `patterns.json` find nothing in the last change go-run's main took: its patch, its commit's message and identities, and its subject and body as the title and body. A hit means the new patterns would turn go-run red on text go-run already publishes. gitleaks is not run here: its pin is proved by `public-text-test`. |
-| `go-run` | Ubuntu, Windows, macOS | this head's setup-go-lib sets go-run's main up as go-run's own test job does, and go-run's two modules (`.` and `tools/gate`) build, vet and pass their tests. |
+| `go-run` | Ubuntu, Windows, macOS | this head's setup-go-lib sets go-run's main up as go-run's own test job does, and go-run's two modules (`.` and `tools/gate`) build, vet and pass their tests, with the race detector on Ubuntu as go-run's own test job runs them. |
 | `canary` | `ubuntu-latest` | `actions/verdict` over the three: the one check a ruleset requires, by this name. |
 
 Each go-run job prints the go-run commit it ran on, as `canary: go-run at <sha>`.

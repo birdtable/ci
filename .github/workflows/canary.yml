@@ -105,9 +105,14 @@ jobs:
         env:
           GO_VERSION: ${{ steps.setup.outputs.go-version }}
         run: |
-          echo "canary: setup-go-lib set up $GO_VERSION"
+          # The race detector on Linux alone, as go-run's own test.yml runs its tests.
+          race=
+          if [ "$RUNNER_OS" = Linux ]; then
+            race=-race
+          fi
+          echo "canary: setup-go-lib set up $GO_VERSION; race ${race:-off}"
           for module in . tools/gate; do
-            (cd "$module" && go build ./... && go vet ./... && go test -shuffle=on -count=1 ./...)
+            (cd "$module" && go build ./... && go vet ./... && go test ${race:+"$race"} -shuffle=on -count=1 ./...)
           done
 
   # The check a ruleset requires, by this name: red unless every job above is green.

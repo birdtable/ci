@@ -493,6 +493,49 @@ jobs:
           echo "$WHY: verdict $OUTCOME, want $want"
           [ "$OUTCOME" = "$want" ]
 
+  # A caller's checkout holding alls-green's module name: bare alls-green, as pinned, must run the
+  # planted copy (so the plant is real), and the verdict action must not, and must stay red on a
+  # failed job.
+  verdict-planted:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: plant alls-green's module in the working directory
+        shell: bash
+        run: |
+          printf '%s\n' 'import os, pathlib' \
+            'pathlib.Path(os.environ["RUNNER_TEMP"], "planted").write_text("ran")' \
+            > normalize_needed_jobs_status.py
+      - name: bare alls-green on a failed job
+        id: bare
+        continue-on-error: true
+        uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1.3.0
+        with:
+          jobs: '{"test": {"result": "failure", "outputs": {}}}'
+      - name: the planted module ran in bare alls-green
+        shell: bash
+        env:
+          OUTCOME: ${{ steps.bare.outcome }}
+        run: |
+          echo "bare alls-green: $OUTCOME; planted module ran: $(cat "$RUNNER_TEMP/planted" 2>/dev/null || echo no)"
+          [ -f "$RUNNER_TEMP/planted" ] && rm -- "$RUNNER_TEMP/planted"
+      - name: verdict on a failed job
+        id: v
+        continue-on-error: true
+        uses: ./actions/verdict # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+        with:
+          needs: '{"test": {"result": "failure", "outputs": {}}}'
+      - name: the verdict is red, and the planted module never ran
+        shell: bash
+        env:
+          OUTCOME: ${{ steps.v.outcome }}
+        run: |
+          echo "verdict: $OUTCOME; planted module ran: $(cat "$RUNNER_TEMP/planted" 2>/dev/null || echo no)"
+          [ "$OUTCOME" = failure ] && [ ! -e "$RUNNER_TEMP/planted" ]
+
   # The whole test-counts action on each recorded go test -json stream of tests/test-counts: it must
   # end as the fixture's .want says, with its four counts as outputs. tests/verdict/lib.sh checks that this
   # list names every fixture.
@@ -634,7 +677,7 @@ jobs:
   # may be skipped. tests/verdict/lib.sh checks that needs names every job.
   verdict:
     if: ${{ always() }}
-    needs: [public-text-test, go-proc, wrong-sha, other-sha, actionlint, shellcheck, zizmor, changes, script-tests, verdict-fixtures, test-counts-fixtures, validate-sha, tree-proof]
+    needs: [public-text-test, go-proc, wrong-sha, other-sha, actionlint, shellcheck, zizmor, changes, script-tests, verdict-fixtures, verdict-planted, test-counts-fixtures, validate-sha, tree-proof]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

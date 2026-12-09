@@ -76,13 +76,17 @@ and one line per job from step 2, with its result and what was required of it.
 ## Jobs and when
 
 It is one step pair in the caller's own `verdict` job, which runs after every other job, whatever
-they ended as. It runs on `ubuntu-latest` (or any runner with bash, jq and Python 3) in a few
-seconds.
+they ended as. It runs on `ubuntu-latest` (or any runner with bash, jq and Python 3.11 or later)
+in a few seconds.
 
 ## What it needs from the caller
 
 The needs context, and nothing else: no secret, no token, no permission. It reads no file of the
-caller's checkout.
+caller's checkout. alls-green runs `python -m` in the job's working directory, which Python
+would search first for the modules it imports, so the action sets `PYTHONSAFEPATH=1` on that
+step and first runs `python -P`, which refuses to start below Python 3.11, where that variable
+does nothing. A module the caller checked out, such as a `json.py`, is then never imported.
+It still runs the `python` the job's `PATH` finds, so put no step before it that changes `PATH`.
 
 ## Failure messages
 
@@ -97,6 +101,7 @@ caller's checkout.
 | `<job>: skipped, and should have run: changes did not order it skipped` | the job may be skipped, but changes said it must run | The job's `if:` disagrees with changes: fix the `if:`. |
 | `❌ <job> → 🔴 failure` or `⚫ cancelled` (alls-green) | the job failed or was cancelled | Read that job's log. A cancelled run is re-run, never passed. |
 | ``❌ Invalid input jobs matrix, please provide a non-empty `needs` context`` (alls-green) | `needs` is `{}` | Give the verdict job a `needs:` list of every other job. |
+| `Unknown option: -P` (the `Python 3.11 or later` step) | the runner's `python` is older than 3.11, which would ignore `PYTHONSAFEPATH` | Run the verdict job on `ubuntu-latest`, or set up Python 3.11 or later before it. |
 
 ## Tests
 
@@ -104,3 +109,8 @@ caller's checkout.
 (`tests/verdict/lib.sh`) runs each through `run.sh`, and standard-test.yml's `verdict-fixtures`
 job runs each through the whole action. A fixture that should be red is a planted break: the
 action must end red on it.
+
+`verdict-planted` puts a `normalize_needed_jobs_status.py` in the working directory. Bare
+alls-green must run it, which shows the plant is real. The verdict action must not run it, and
+must stay red on a failed job. `tests/verdict/lib.sh` checks that action.yml keeps
+`PYTHONSAFEPATH: '1'` on alls-green's step and the `python -P` step before it.
