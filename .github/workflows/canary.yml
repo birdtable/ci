@@ -138,6 +138,7 @@ jobs:
       target-repository: birdtable/go-run
       target-ref: main
       modules: '[".", "tools/gate"]'
+      os-pr: '["ubuntu-latest", "windows-latest", "windows-11-arm"]'
       # go-run lints its root module alone: tools/gate is its tool module, vetted and tidied, not linted.
       lint-modules: '["."]'
       # go-run builds for three systems, so its Linux static job lints each, as a library's would.
