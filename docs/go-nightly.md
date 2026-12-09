@@ -193,7 +193,16 @@ with these differences:
 
 ## Tests
 
+### The scan across runs
+
+A run reads only its own calls' outputs. For another run, such as a tag's release, the `deps` job
+uploads the artifact `vuln-<sha>`, where `<sha>` is `vuln-sha`, holding two files, `vuln` and
+`vuln-sha`, each one line with the output of that name. The artifact's name and files are the
+contract; the job's name is not. It is kept 30 days, and uploaded when the scan is red too. A reader
+takes it from a run of the library's nightly workflow on main, started by schedule or dispatch, and
+holds `vuln` to `success`.
+
 `tests/nightly` holds the nightly's cases, each green on the repository and red under its planted
-break: `moved`, `plan`, `fuzz`, `settings`, `vuln`, `unmoved-proof` and `rules`:
+break: `moved`, `plan`, `fuzz`, `settings`, `vuln`, `unmoved-proof`, `rules` and `vuln-record`:
 `bash tests/run.sh nightly`. standard-test runs them. The canary calls go-nightly.yml on go-run's
 main ([canary.md](canary.md)).

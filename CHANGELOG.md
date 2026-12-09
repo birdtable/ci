@@ -4,6 +4,7 @@ Callers use `@main`, so each entry is in effect from the commit that merges it.
 
 ## Unreleased
 
+- `go-nightly.yml` uploads the vulnerability scan's result as the artifact `vuln-<sha>`, holding the files `vuln` and `vuln-sha`, so a later run, such as a tag's release, can read it without reading job names. Callers change nothing.
 - New go-lib setting and `actions/test-counts` input `package-line`: the most seconds one package's `go test` may take, as a number or per runner label, such as `{"default": 45, "macos-latest": 15}`. A package over it fails the job, and the message names the package, its time and the line. Callers that do not set it change nothing.
 - The workflow rules (`go-lib/rules.sh`) now hold `persist-credentials: false` on every checkout in every
   shared workflow, so losing one is red in this repository's own tests. Callers change nothing.
