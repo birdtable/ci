@@ -53,8 +53,15 @@ A caller sets them in the `with:` block of its workflow file.
 ignored. A list of runners or of targets is a JSON list, because it becomes a job matrix. Globs use the
 `**` and `*` of `git ls-files ':(glob)…'`: `*` stays inside one folder, `**` crosses folders.
 
-**A caller's list adds to the default; it never replaces it.** No setting can remove a built-in entry, so no
-setting can narrow what the standard treats as tree-wide or as code.
+**A caller's list of globs adds to the default; it never replaces it.** No setting can remove a built-in
+entry. And a glob a caller adds never takes a file out of its package: a file that has an [owning
+directory](#the-owning-directory) and matches a caller's own `docs`, `deps`, `whole-tree-checks` or
+`non-code` glob is placed by that row **and** counted as a change to its package (row 8). So no setting can
+narrow what the standard treats as tree-wide or as code. The built-in defaults keep their rows: a package's
+`README.md` is a document, a `.golangci.yml` a lint input.
+
+The lists of runners, `os-pr` and `macos`, are different: they are defaults a caller may narrow. See [Which
+systems](#which-systems-the-os-output).
 
 | Input | Type and allowed values | Default | Who changes it, and why | Example |
 |---|---|---|---|---|
@@ -72,26 +79,35 @@ setting can narrow what the standard treats as tree-wide or as code.
 | `live-paths` | list of globs or domain names | empty: the live job type is off | A repository with tests that need a real system (root, accounts, mounted volumes). | `live-paths: \| live` |
 | `golden-paths` | list of globs or domain names | empty: off | A repository with golden-file suites. | `golden-paths: \| testdata/golden/**` |
 | `e2e-paths` | list of globs or domain names | empty: off | A repository with browser or journey tests. | `e2e-paths: \| web/**` |
-| `os-pr` | JSON list of runners | `["ubuntu-latest", "windows-latest"]` | A repository that adds runners (an arm64 runner, say). A library may add to the list, not shorten it. | `os-pr: '["ubuntu-latest", "windows-latest", "ubuntu-24.04-arm"]'` |
-| `macos` | `always` · `auto` · `label` · `never` | `always` | Set by the preset: libraries `always`, tools `label`. go-lib.yml refuses a value below `always`. | `macos: label` |
+| `os-pr` | JSON list of runners | `["ubuntu-latest", "windows-latest"]` | A repository that adds runners (an arm64 runner, say), or one with no system-specific code that narrows the list. A default, not a floor: nothing refuses a shorter list. | `os-pr: '["ubuntu-latest", "windows-latest", "ubuntu-24.04-arm"]'` |
+| `macos` | `always` · `auto` · `label` · `never` | `always` | Set by the preset: libraries `always`, tools `label`. A caller may set any value; nothing refuses it. | `macos: label` |
 | `build-targets` | JSON list of `GOOS/GOARCH` | `[]`: no build matrix | A repository that ships for several systems and wants each built when OS code is reached. | `build-targets: '["linux/amd64", "darwin/arm64", "windows/amd64"]'` |
 | `batch-branch` | glob of branch names | empty: no branch is a batch | A repository that lands several pull requests together through a batch branch. | `batch-branch: drain-*` |
-| `labels` | JSON list of label names | filled in by the workflow | Nobody. The workflow passes the pull request's labels. | |
+| `labels` | JSON list of label names | filled in by the workflow | Nobody. The workflow passes the pull request's labels. Text from the pull request: see [below](#text-from-the-pull-request). | |
 | `event` | the event name | filled in by the workflow | Nobody. | |
 | `base`, `head` | 40 hex characters | filled in by the workflow | Nobody. `base` is the pull request's base commit, `head` the commit under test. | |
-| `head-ref` | branch name | filled in by the workflow | Nobody. Read only against `batch-branch`. | |
+| `head-ref` | branch name | filled in by the workflow | Nobody. Read only against `batch-branch`. Chosen by whoever opens the pull request, a fork included: see [below](#text-from-the-pull-request). | |
 
 ### A selector of your own
 
-`select-command` runs at the repository root on the head commit, with:
+**The command is the base commit's.** `changes` checks the base commit out into a folder of its own and runs
+`select-command` there. So the command, and every script, program or file it runs or reads from its own
+folder, is the version the pull request was opened against, as the domains file is ([rule 7](#rule-7)). A
+pull request that changes the selector is judged by the old one. The command reads the head through:
 
-- `CI_BASE`: the base commit, 40 hex;
+- `CI_HEAD_DIR`: the path to the head commit's tree, the checkout every other job tests;
+- `CI_BASE`, `CI_HEAD`: the two commits, 40 hex;
 - `CI_CHANGED`: the path to a file that holds the changed files, NUL-separated (the same list `changes` read).
 
 It prints the reached packages, one full import path a line, and exits 0. Every line must be an import
 path inside one of `modules`. Anything else (a non-zero exit, no line at all while Go code changed, a line
-outside the modules) is read as "the selector failed" and runs everything ([rule 2](#rule-2)). A file the
-command names that is in the repository (a script, say) is tree-wide: changing it runs everything.
+outside the modules) is read as "the selector failed" and runs everything ([rule 2](#rule-2)). A pull
+request that adds `select-command` together with its selector runs everything: its workflow file changed,
+and the base has no selector to run.
+
+**A selector can only add.** Its answer is joined with the packages that rows 2, 3 and 8 of the sorting
+name directly: it can add packages to them, never remove one. A selector that prints only its own package
+still leaves every package the pull request changed in the run.
 
 ## Outputs
 
@@ -113,7 +129,7 @@ command names that is in the repository (a script, say) is tree-wide: changing i
 | `live` | `true` · `false` | The live job runs: a changed file matches `live-paths`, or a reached package is in a domain it names, or `full`. | `false` |
 | `golden` | `true` · `false` | The same, for `golden-paths`. | `false` |
 | `e2e` | `true` · `false` | The same, for `e2e-paths`. | `false` |
-| `reason` | text, several lines | One line per job: "runs, for …" or "left out". Also written to the job summary. See [the reason output](#the-reason-output-line-by-line). | |
+| `reason` | text, several lines | One line per job: "runs, for …" or "left out". Also written to the job summary. Text from the pull request in it is [escaped](#text-from-the-pull-request). See [the reason output](#the-reason-output-line-by-line). | |
 
 Every job in a shared workflow is switched by exactly one of these outputs, and `verdict` reads them: a job
 that was skipped while its output said it should run is red ([rule 8](#rule-8)).
@@ -122,6 +138,21 @@ With `full=true`: `test`, `static`, `docs`, `deps` and `api` are all true, `doma
 is every domain that holds a race-list package (every domain when there is no race file), `os` is every
 runner the preset has, `targets` is `build-targets`, every key of `checks` is true, and each of `live`,
 `golden`, `e2e` is true when its paths are set.
+
+### Text from the pull request
+
+Three inputs carry text that whoever opens or labels the pull request chooses: the changed file names (any
+byte but NUL, a newline included), `head-ref` (a fork picks its own branch name) and `labels`. None of it
+may become a command, or a line of `$GITHUB_OUTPUT` that `changes` did not write:
+
+1. **Every value from the pull request reaches a script through `env:` or a file,** never through `${{ }}`
+   inside `run:`. The action reads its inputs as environment variables, and no shared workflow writes
+   `${{ github.head_ref }}`, a label or a title into a script.
+2. **A multi-line output is written with a delimiter drawn at random for each run,** so no file name can
+   close it early and forge a line such as `skip=true`.
+3. **A changed path holding a newline or another control character runs everything** ([rule 3](#rule-3)).
+   Such a path, a branch name and a label are printed escaped wherever `changes` prints them: a newline as
+   `\n`, a tab as `\t`, a backslash as `\\`, any other control byte as `\xHH`.
 
 ## The domains file
 
@@ -201,11 +232,11 @@ Take a repository with `modules: '[".", "tools/gate"]'` and these folders:
 ```
 go.mod
 shell/shell.go
-shell/conf/plugins/fish.yaml         ← walks up: conf/plugins, conf, shell — shell holds shell.go
+shell/conf/plugins/fish.yaml         ← walks up: conf/plugins, conf, shell; shell holds shell.go
 shell/testdata/golden/prompt.txt     ← walks up: golden, testdata (ignored), shell
 tools/gate/go.mod
-tools/gate/rules/default.yaml        ← walks up: rules, gate — gate holds go.mod
-scripts/release.sh                   ← walks up: scripts, the root — the root holds go.mod
+tools/gate/rules/default.yaml        ← walks up: rules, gate; gate holds go.mod
+scripts/release.sh                   ← walks up: scripts, the root; the root holds go.mod
 ```
 
 - `shell/conf/plugins/fish.yaml` belongs to `./shell` (row 8): the package `./shell` and its importers run.
@@ -221,7 +252,9 @@ A few consequences, each held by a fixture in `tests/changes/`:
 - `internal/clock/testdata/logo.png` is package data (row 3), not a non-code image.
 - `internal/clock/README.md` is a document (row 6) unless the package embeds it, when it is package data.
   A test that reads a document from disk without embedding it is what `docs-tests` is for.
-- `internal/clock/schema.json`, neither embedded nor a document, is another file in a package (row 8).
+- `internal/clock/schema.json`, neither embedded nor a document, is another file in a package (row 8). With
+  `whole-tree-checks: | contracts **/schema.json`, it runs the `contracts` check **and** still counts as a
+  change to `./internal/clock`: a caller's glob adds a check, it never takes a file out of its package.
 - `.golangci.yml` alone runs the lint over every domain (row 4) and no test. `api/clock.txt` alone runs the
   api job and no test.
 - `go.sum` alone runs everything (row 1) and the deps job (row 5).
@@ -231,7 +264,8 @@ A few consequences, each held by a fixture in `tests/changes/`:
 
 ## From files to packages: the selector
 
-The built-in selector, for each module in `modules`:
+The built-in selector, for each module in `modules` (a [selector of your own](#a-selector-of-your-own)
+takes the place of steps 1 and 3, and its answer is joined with step 2's):
 
 1. Reads the import graph with `go list -deps -test -json ./...` at the head commit.
 2. Takes the changed packages: those rows 2, 3 and 8 of the sorting name. A file row 8 gives to a module
@@ -250,13 +284,20 @@ package is placed in its domain.
 
 | `macos` | macOS is in `os` when |
 |---|---|
-| `always` | always (go-lib's only allowed value) |
+| `always` | always (go-lib's default) |
 | `auto` | a reached package has a darwin-specific file (`_darwin.go`, `_unix.go`, or a `//go:build` line naming darwin or unix), or `full` |
 | `label` | the pull request carries `ci:os` |
-| `never` | the pull request carries `ci:os` |
+| `never` | never, unless the pull request carries `ci:os` (labels only widen) |
 
 `ci:os` also adds `windows-latest` when `os-pr` lacks it. Every entry of `os` tests the same `pkgs`: one
 selection for every system.
+
+**The lists are defaults, not floors.** A caller may narrow them (`os-pr: '["ubuntu-latest"]'`,
+`macos: label`). Nothing refuses it, the narrowing is in the caller's file where a review sees it, the
+`os` reason line prints the list in force, and the nightly still runs every system. The platform's
+OS-abstraction libraries (the go-* libraries and hatch) keep all three systems: their own required checks
+hold them there, and the weekly sweep flags such a library whose caller narrows its list. Another Go
+repository sets its own list.
 
 ## Labels
 
@@ -294,8 +335,10 @@ changes: skip=false full=false test=true static=true docs=false deps=false api=t
 
 | Line | Form | Says |
 |---|---|---|
-| first | `changed: <file> <file> …` | The changed files, sorted, space-separated. Over 50 files: the first 50 and `… and <n> more`. |
+| first | `changed: <file> <file> …` | The changed files, sorted, space-separated, each [escaped](#text-from-the-pull-request). Over 50 files: the first 50 and `… and <n> more`. |
 | first, instead, when `full` | `changes: everything runs: rule <n>: <why>` | The rule that decided, with its detail. When several rules decide, each one, `; `-separated. |
+| or, when `full` | `changes: everything runs: tree-wide: <file>` | A tree-wide file changed (row 1 of the sorting). Several reasons are `; `-separated, as above. |
+| or, when `full` | `changes: everything runs: select is off` | The caller set `select: off`. |
 | label | `label <name>: <what it switched on>` | One line per label that changed the answer. |
 | unit and static | `unit <domain>, static <domain>: runs, for <pkgs>` or `: left out` | One line per domain, in the domains file's order. With `full`: `runs, for everything`. |
 | race | `race <domain>: runs, for its packages in <race file>` or `: left out` | One line per domain. With no race file: `runs, for <pkgs>`. |
@@ -350,6 +393,9 @@ An empty diff (a pull request that changes nothing, or a base equal to the head)
 > changes: everything runs: rule 3: no rule places scripts/release.sh
 > ```
 >
+> A pull request adds a file whose name holds a newline, `internal/a` then `skip=true`:
+> `rule 3: the path internal/a\nskip=true holds a control character`.
+>
 > A pull request adds the package `internal/newthing`, and the domains file has no line for it:
 > `rule 3: no domain holds ./internal/newthing`. A pull request deletes the package `internal/old`:
 > `rule 3: ./internal/old is gone from the head, so its importers cannot be read`.
@@ -401,9 +447,10 @@ old and its new name.
 <a id="rule-7"></a>
 ### 7. The settings are read from the base commit, and a change to them is tree-wide
 
-The domains file and the race file are read from the base commit. The caller's workflow file, which holds
-the `with:` block, is under `.github/`, so changing it runs everything. A file `select-command` names is
-tree-wide. A pull request cannot talk its way out of its own tests.
+The domains file and the race file are read from the base commit, and `select-command` runs in a checkout
+of the base commit ([its contract](#a-selector-of-your-own)). The caller's workflow file, which holds the
+`with:` block, is under `.github/`, so changing it runs everything. A selector's answer can only add to the
+packages the pull request changes. A pull request cannot talk its way out of its own tests.
 
 > A pull request moves `internal/kernel` from the domain `kernel` to a new domain `fast`, and changes
 > `internal/kernel/clock.go` in the same diff.

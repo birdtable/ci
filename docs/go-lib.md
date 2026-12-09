@@ -2,7 +2,7 @@
 
 `go-lib.yml` is the pull-request workflow of the `go-lib` preset. A Go library calls it from a thin caller,
 sets only what differs from the defaults, and gets the whole pull-request stage: selection, the unit tests
-of the reached packages on Linux, Windows and macOS, race, static checks, the API check and the rest, joined
+of the reached packages on Linux, Windows and macOS by default, race, static checks, the API check and the rest, joined
 into one result.
 
 > **Status: design.** This page is the contract the workflow is built to. Where the workflow and this page
@@ -120,8 +120,8 @@ Every selection setting of [the `changes` action](selection.md#inputs) is accept
 | Setting | Type and allowed values | Default | Who changes it, and why | Example |
 |---|---|---|---|---|
 | `modules` | JSON list of module folders | `["."]` | A library with more than one Go module: each is tested in its own folder. | `modules: '[".", "tools/gate"]'` |
-| `os-pr` | JSON list of runners | `["ubuntu-latest", "windows-latest"]` | A library that adds runners, such as `ubuntu-24.04-arm`. It may add, not remove: a list without `ubuntu-latest` and `windows-latest` is refused. | `os-pr: '["ubuntu-latest", "windows-latest", "ubuntu-24.04-arm"]'` |
-| `macos` | `always` | `always` | Nobody. Libraries are tested on Linux, Windows and macOS on every pull request that reaches code. Any other value is refused here; it exists for the tool and app presets. | |
+| `os-pr` | JSON list of runners | `["ubuntu-latest", "windows-latest"]` | A library that adds runners, such as `ubuntu-24.04-arm`, or one with no system-specific code that narrows the list. A default, not a floor: nothing refuses a shorter list. The OS-abstraction libraries (the go-* libraries and hatch) keep the default; see [systems](#which-systems-a-library-runs). | `os-pr: '["ubuntu-latest"]'` |
+| `macos` | `always` · `auto` · `label` · `never` | `always` | A library with no system-specific code that wants macOS only when a pull request is labelled `ci:os` sets `label`. Nothing refuses another value. | `macos: label` |
 | `race` | `linux` · `all` · `off` | `linux` | `all` runs race on every `os` leg; `off` only for a library whose race run cannot work (say why in a comment). | `race: all` |
 | `lint-scope` | `changed` · `all` | `changed` | `all` lints every package of each reached domain, not only new findings in the changed lines. | `lint-scope: all` |
 | `api` | boolean | `true` | `false` only before a library's first tag. | `api: false` |
@@ -135,11 +135,21 @@ Every selection setting of [the `changes` action](selection.md#inputs) is accept
 | `test-timeout` | Go duration | `10m` | The `go test -timeout` of the unit and os-leg jobs. | `test-timeout: 15m` |
 | `deadline-scale` | number, 1 or more | `1` | Multiplies `test-timeout` on hosted macOS runners, which are slower. A test that runs past the scaled deadline is reported as a deadline failure, not as a test failure. | `deadline-scale: 2` |
 | `run`, `count`, `hunt-os`, `until` | strings | empty | A flake hunt by dispatch: one test (`run`), many times (`count`), on one system (`hunt-os`), until a date (`until`, `YYYY-MM-DD`, after which the hunt refuses to start). A hunt's verdict is always red, so it is never taken for proof. | |
-| `target-repository`, `target-ref` | string | the caller | Only this repository's own canary, which runs a candidate `go-lib.yml` against a library at its main. | |
+| `target-repository`, `target-ref` | string | the caller | Only this repository's own canary, which runs a candidate `go-lib.yml` against a library at its main. Refused from any other caller, so no verdict is ever green on another repository's tree. | |
 
-The commit of this repository that runs is written in the caller's `uses:` line: `@main` normally, or
-`@<40-hex commit>` to hold still while a break is fixed. GitHub allows no expression there, so a freeze is
-always a one-line change to the caller.
+The commit of this repository that runs is written in the caller's `uses:` line: `@main` by default, or
+`@<40-hex commit>` for a caller that pins (every feature works the same pinned: [an
+example](presets.md#a-caller-pinned-by-commit)). GitHub allows no expression there, so a freeze or a pin
+move is always a one-line change to the caller.
+
+### Which systems a library runs
+
+`os-pr` and `macos` are defaults. A caller may narrow them, and nothing refuses it: the narrowing is in its
+own file where a review sees it, the `os` line of the reason output prints the list in force, and the
+nightly still runs every system. The platform's OS-abstraction libraries, the go-* libraries and hatch,
+keep all three systems on every pull request that reaches code: their own required checks hold them there,
+and the weekly sweep flags such a library whose caller narrows its list. Any other library sets the list
+its code needs.
 
 ## Outputs
 
@@ -165,8 +175,8 @@ version, and a result that changed with no change in the library can be traced t
 | `unit <domain>` | `test`, one job per entry of `domains` | `task <task>` over the domain's reached packages, `go test -json` underneath. A skipped test, or a package with no passing test, is red. | Linux |
 | `os-leg <runner> <domain>` | `test`, for each runner of `os` other than Linux | The unit job on that system, over the same packages. | Windows, macOS, and any runner added to `os-pr` |
 | `race <domain>` | `test`, one job per entry of `race-parts`, unless `race: off` | The same packages under `-race`. | Linux (every `os` leg with `race: all`) |
-| `static <domain>` | `static`, one job per entry of `domains` | `gofmt` on the changed files, `go vet` over the domain's reached packages, `golangci-lint` (only new findings with `lint-scope: changed`). When `checks.lint` is true (the lint configuration changed), every domain, whole files, and no unit job. | `checks-os` |
-| `workflow-lint` | a file under `.github/` changed, or `full` | `actionlint` and `zizmor` over the workflow files. | Linux |
+| `static <domain>` | `static`, one job per entry of `domains` | `gofmt` on the changed files, `go vet` over the domain's reached packages, `golangci-lint` (only new findings with `lint-scope: changed`). When `checks.lint` is true (the lint configuration changed), every domain and whole files, and by itself no unit job. | `checks-os` |
+| `workflow-lint` | `full` (a file under `.github/` is tree-wide, so it sets `full`) | `actionlint` and `zizmor` over the workflow files. | Linux |
 | `deps` | `deps` | Known vulnerabilities (`govulncheck`), licences, `go mod tidy` and `go mod verify`. | Linux |
 | `docs` | `docs` | Links, generated text against its source, and the `docs-tests` packages. | Linux |
 | `api` | `api`, and the `api` setting is true | The exported API compared with the last tag. | Linux |
@@ -194,7 +204,8 @@ first test, and on a small change that step is most of the run.
 - `cache: off` builds cold, for a library that suspects its cache.
 
 This default is part of the design under review. Until it is confirmed it stays as stated here, and the
-`cache-write` job is built so it can be switched off without changing any caller.
+`cache-write` job is built so it can be switched off in this repository without changing any caller: it has
+no caller setting. `cache` is the only cache setting a caller has, and it is the reader's.
 
 ## The 10-minute job budget, and how a caller meets it
 
@@ -231,8 +242,7 @@ Every message starts with the job's name, so a search of the log finds it.
 
 | Message | Cause | What to do |
 |---|---|---|
-| `go-lib: refused: macos must be always for a library` | The caller set `macos` to another value. | Remove the setting. A library is tested on every system. |
-| `go-lib: refused: os-pr must keep ubuntu-latest and windows-latest` | The caller's `os-pr` dropped a required runner. | Add runners to the default list; do not remove any. |
+| `go-lib: refused: target-repository is only for birdtable/ci's own canary` | A caller other than this repository set `target-repository` or `target-ref`. | Remove both. A caller tests its own tree. |
 | `go-lib: refused: <setting> is not one of <values>` | A setting has a value it does not allow. | Use a listed value. |
 | `go-lib: refused: prepare script <path> does not exist` | `prepare` or `cleanup` names a missing file. | Fix the path; it is relative to the repository root. |
 | `changes: refused: …` | A selection setting is wrong. | See [selection.md, Failure messages](selection.md#failure-messages). |

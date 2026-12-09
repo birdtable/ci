@@ -31,7 +31,8 @@ The reference pages: [selection.md](docs/selection.md) (the `changes` action), [
   proven once.
 - **A pull request whose diff reaches no code runs only public-text, in every preset.** A change of
   documents, images or a changelog builds, lints and tests nothing. (`changes` runs to decide this, and a
-  documents change also has its links checked by the `docs` job; neither builds Go.) A document reaches code
+  documents change also has its links checked by the `docs` job; neither builds Go, except the `docs-tests`
+  packages a repository names.) A document reaches code
   only when the repository names a test that reads it.
 - **No job takes longer than 10 minutes.** The slowest job is the run's wall-clock, so a longer job is split
   (into domains, or by the repository into named jobs), never tolerated.
@@ -39,9 +40,10 @@ The reference pages: [selection.md](docs/selection.md) (the `changes` action), [
   each rule fails toward running more.
 - **One required check.** A repository requires `verdict` (and `public-text / public-text` where it is
   public). Jobs can be added, renamed or split without touching a ruleset.
-- **Callers use `main`.** A change merged here reaches every caller on its next run. So main is protected,
-  a change that would break callers ships behind a setting, and rollback is a revert.
-- **No secret and no write token in a shared workflow called at `main`.**
+- **Callers use `main` by default.** A change merged here reaches every caller on its next run. So main is
+  protected, a change that would break callers ships behind a setting, and rollback is a revert. A caller
+  may pin by commit instead, and every feature works the same pinned.
+- **No secret and no write token in a shared workflow, at any ref.**
 - **Every setting is in a file a pull request can review.** No organisation or repository variable is read.
 
 ## 2. Stages
@@ -56,11 +58,16 @@ The reference pages: [selection.md](docs/selection.md) (the `changes` action), [
 | Merge | push to main | Nothing: the tree was proven before it merged. | The cache write. No test. | None | No test job. |
 | Nightly | hosted, every system and architecture | Find what is slow, rare or specific to one system. | The whole tree on every runner; race on every package; shuffle; fuzz; golden suites in full; the vulnerability scan every day. | Nothing. A red night is reported on one standing issue. | 60 min. Skipped when main has not moved, except the vulnerability scan. |
 | Dispatch | by hand | Chase one thing. | A flake hunt, one fuzz target, a golden update, a whole-tree run of a named commit. | Never. A hunt's verdict is always red, so it cannot be taken for proof. | Each hunt carries the date it ends. |
-| Tag | hosted | Release what was already proven. | No test. A lookup of a green whole-tree run of this exact tree; the build for every target; the API gate; for tools, build twice, compare, install, publish. | The release proof. | 15 min for a library. |
+| Tag | hosted | Release what was already proven. | No test. A lookup of a green whole-tree run of this exact tree (from a batch, a push to main or the nightly); the other systems' results as `os-proof` says; the build for every target; the API gate; for tools, build twice, compare, install, publish. | The release proof. | 15 min for a library. |
 
-For a library, Linux, Windows and macOS are all required on every pull request whose diff reaches code, each
-over the reached packages. A pull request that changes only documents or images runs no OS leg. Every system
-runs the whole tree nightly.
+**Which systems a pull request runs.** By default a library runs Linux, Windows and macOS on every pull
+request whose diff reaches code, each over the reached packages. The lists (`os-pr`, `macos`) are defaults,
+not refusals: a caller may narrow them, and the narrowing is in its own file where a review sees it. The
+platform's OS-abstraction libraries, the go-* libraries and hatch, keep all three systems, since they exist
+so their callers need not care which system they run on. Their own required checks hold them there, and
+the weekly sweep flags such a library whose caller narrows its list. Any other Go repository sets its own
+list. A pull request that changes only documents or images runs no OS leg. Every system runs the whole tree
+nightly.
 
 ## 3. The required checks
 
@@ -98,10 +105,10 @@ off or wider through its settings.
 | whole-tree check | A check of the repository's own over the whole tree, switched on when one of its input files changes (a contract file, a schema), with no test. An extra job in the caller that reads its key of `checks`. | Ready PR | `whole-tree-checks` |
 | `fuzz` | Every fuzz target for a set time. | Nightly; one target by dispatch | `fuzztime` |
 | `hunt` | One test many times, to find a flake. | Dispatch | `run`, `count`, `hunt-os`, `until` |
-| `cache-write` | Saves the module and build caches. The only writer. | Merge or nightly | `write-cache` |
+| `cache-write` | Saves the module and build caches. The only writer. | Merge or nightly | none: switched in this repository, not by a caller (a caller's `cache` setting is the reader's) |
 | `gate` | Inside a shared workflow, joins every job: red on a failure, a cancellation, or a skip `changes` did not order. | Every hosted run | none |
 | `proof` | Uploads an artifact named for the tree the batch proved. | Batch | `proof-artifact` |
-| `release-proof` | Finds the green whole-tree run of the tag's tree, then runs the tag checks. | Tag | `sha`, `proof`, `retest` |
+| `release-proof` | Finds the green whole-tree run of the tag's tree, then runs the tag checks. Its answer is named outputs, not job names. | Tag | `sha`, `proof`, `proof-sources`, `os-proof`, `retest` |
 
 ## 5. Selection
 
@@ -111,7 +118,8 @@ packages and every package that imports them, read from the import graph, tests 
 (the same packages, grouped by a small file in the repository into named domains, each its own job). For a
 repository that is not Go, **paths** maps folders to jobs with no graph. A repository with a selector of its
 own, one that knows what the import graph cannot see, brings it with `select-command`; no preset assumes a
-repository already selects.
+repository already selects. That command runs from the base commit, as the other settings are read, and its
+answer can only add to the packages the pull request changes.
 
 Every changed file is sorted into one kind, first match wins, and "everything" beats every other answer:
 
@@ -141,7 +149,8 @@ running more:
 6. A file is judged by its kind and place, never by its folder alone. Anything under `testdata/` is code. A
    renamed file counts under both names.
 7. The selection reads its own settings from the base commit, and a change to those settings is tree-wide.
-   A pull request cannot talk its way out of its own tests.
+   A selector of the repository's own runs from the base commit too, and can only add packages. A pull
+   request cannot talk its way out of its own tests.
 8. The verdict is red when a job was skipped that `changes` did not order skipped. A skip is never taken on
    trust.
 9. Every package is in exactly one domain. A self-test in the repository fails until a new package is
@@ -169,8 +178,9 @@ Settings live in three places only:
 | `ci:os` | Adds macOS (and Windows where it is missing) for the selected packages. |
 | `ci:race-all` | The race detector on every reached package, not only the race list. |
 
-A list setting adds to its default and never removes an entry. A new setting always has a default that keeps
-behaviour.
+A list of globs adds to its default and never removes an entry, and a glob a caller adds never takes a file
+out of its package. The lists of systems (`os-pr`, `macos`) are the exception: they are defaults a caller
+may narrow (section 2). A new setting always has a default that keeps behaviour.
 
 **The escape hatch,** in order of preference: a setting (if the need is common to a project type, it becomes
 one); a `prepare` script (set-up a shared job needs); an extra job in the caller, joined at its `verdict`,
@@ -197,7 +207,11 @@ setting, job or artifact, with the test that proves it.
 | `proof: whole-tree` | What a release accepts as proof: a green run that tested the whole tree, never a chain of selected runs. The other value, `selected`, is not the default and is not used by a release that a batch proved. | Fixture `tests/release-proof/whole-tree`: recorded API answers holding a green selected run and a green whole-tree run of the same tree; only the whole-tree run is accepted. A release never re-proves what a batch proved: with a batch's artifact present, the release proof starts no test job. |
 | `proof-artifact: proved-tree-<tree>` | The artifact a batch's `proof` job uploads when every job of the batch is green. `<tree>` is the 40-hex tree id of the proven commit (`git rev-parse HEAD^{tree}`), so any commit with that tree is proven. | Fixture `tests/proof/caller-path`: the canary caller, whose file is `.github/workflows/test.yml`, calls the shared workflow with `landing: batch`; the run that holds `proved-tree-<tree>` reports its workflow path as `.github/workflows/test.yml`, the caller's, not the shared workflow's. A release check that accepts a proof only from its own `test.yml` keeps working. |
 | `extra-checks` | A list of the repository's own task names that the batch proof runs, each as its own job `extra-check <name>`. The proof artifact is uploaded only when each is green. | Fixture `tests/proof/extra-checks`: a caller lists one check that fails; no `proved-tree-<tree>` artifact is uploaded, and `verdict` is red naming the check. |
-| `deadline-scale` | On hosted macOS, `test-timeout` is multiplied by this number. A test that passes the scaled deadline is reported as `deadline` with its own reason line, not as a test failure. | Fixture `tests/deadline/scale`: a recorded `go test -json` stream that ends in a timeout panic is reported as `unit: deadline: …`, and the scaled timeout is printed (`10m × 2 on macos-latest`). |
+| `proof-sources` | The runs a release accepts its whole-tree proof from: any of `batch`, `push` (a push to main), `nightly`. Default: all three. Each is a whole-tree run (fail-safe rule 4), so a repository that lands single pull requests and tests the push to main has its proof there. | Fixture `tests/release-proof/sources`: recorded API answers holding a green whole-tree run of the tag's tree from a push to main and none from a batch; with the default it is accepted, with `proof-sources: batch` it is not. |
+| Proof outputs | `release-proof` answers in named outputs: `proved` (`true` · `false`), `proved-tree` (the 40-hex tree), `proof-run` (the run's URL), `proof-source` (`batch` · `push` · `nightly`) and `proof-jobs` (a JSON object of each job's conclusion in that run). A caller's release reads these, never a job name: inside a call, names become `<caller job> / <job>`. | Fixture `tests/release-proof/outputs`: for a recorded green run, each output is written with the expected value; for a red one, `proved=false` and `proof-jobs` names the red job. |
+| `os-proof` | At a tag, what the results of the other systems mean: `require` (a green run of each system of the nightly on this tree is a condition of the tag), `report` (they are looked up and printed, never a condition) or `off` (not looked up). Default `report`; `require` only where a repository sets it. | Fixture `tests/release-proof/os-proof`: recorded answers with a red macOS leg on the tag's tree; `report` passes and prints it, `require` is red naming the leg, `off` prints nothing. |
+| The nightly's `vuln` output | `go-nightly.yml` exposes `vuln` (the vulnerability scan's conclusion, `success` · `failure`) and `vuln-sha` (the commit it read). The scan runs every night, whether or not main moved, so a release can ask for a green scan of a recent night. | Fixture `tests/nightly/vuln`: a nightly over an unmoved main still writes `vuln` and `vuln-sha`; with a failing scan, `vuln=failure`. |
+| `deadline-scale` | On hosted macOS, `test-timeout` is multiplied by this number. A test that runs past the scaled deadline is reported as `deadline` with its own reason line, not as a test failure. | Fixture `tests/deadline/scale`: a recorded `go test -json` stream that ends in a timeout panic is reported as `unit: deadline: …`, and the scaled timeout is printed (`10m × 2 on macos-latest`). |
 | Tagging | Creating the tag, and publishing a release, stay the caller's own job. | Not in this repository: see section 9. |
 
 Inside a reusable workflow, `github.workflow` and the run's workflow path are the caller's. So the caller
@@ -207,14 +221,22 @@ keeps its own workflow file name, and anything that looks a run up by that path 
 
 These are rules, and each shared workflow's tests hold them:
 
-- **A shared workflow called at `@main` declares `permissions: contents: read`,** plus read scopes only. It
-  takes no `contents: write`, `id-token: write` or `packages: write`, and no secret.
-- **Anything that writes stays in the caller, or is called at a full 40-hex commit.** That covers creating a
-  tag, publishing a release and uploading its assets. A shared unit that writes is called at a commit, with
-  that commit also passed as its `ref` input; its first step checks `job.workflow_sha` against `ref` and
-  stops when they differ, so it never runs at a moving `main`.
+- **A shared workflow, at any ref, declares `permissions: contents: read`,** plus read scopes only. It
+  takes no `contents: write`, `id-token: write` or `packages: write`, and no secret. Pinning it by commit
+  changes which version runs, never what it may do.
+- **Anything that writes stays in the caller.** That covers creating a tag, publishing a release and
+  uploading its assets. A shared action that writes runs as a step of the caller's own job, with the
+  caller's token, and is called at a full 40-hex commit, with that commit also passed as its `ref` input;
+  its first step checks the commit it was loaded from against `ref` and stops when they differ, so it never
+  runs at a moving `main`.
 - **A repository may pin everything by commit.** It writes `@<40-hex commit>` in its `uses:` lines and moves
-  the pin in its own pull requests. `@main` is the default, not a requirement.
+  the pin in its own pull requests. `@main` is the default, not a requirement, and every feature works the
+  same pinned ([an example](docs/presets.md#a-caller-pinned-by-commit)).
+- **Text from a pull request never becomes code.** File names, the branch name, labels, the title and the
+  body are chosen by whoever opens or labels the pull request, a fork included. Each reaches a script only
+  through `env:` or a file, never through `${{ }}` inside `run:`; a multi-line output is written with a
+  delimiter drawn at random for each run; and a changed path holding a newline or another control character
+  runs everything and is printed escaped ([selection.md](docs/selection.md#text-from-the-pull-request)).
 - **Callers keep their workflow file names.** A shared workflow uploads its artifacts under the caller's
   run, so the run's workflow path is the caller's.
 - **A shared workflow declares no workflow-level `concurrency:`.** Inside a call, `github.workflow` is the
@@ -250,8 +272,8 @@ to fail is not counted as a check. The fixtures live in `tests/`, and `tests/run
 | Piece | Fixtures |
 |---|---|
 | `changes`: three known bugs | A diff of 10,000 files read under `pipefail`: everything. A `grep` that exits 2, planted on the `PATH`: everything. A `.go` file under `docs/`: code. |
-| `changes`: sorting | Images only: public-text only. An image under `testdata/`: its package. A file renamed out of a code folder: both names count. An empty diff: everything. A `non-code` glob that could match code: refused. `go.sum` alone: everything, and deps. A document alone: docs and the `docs-tests` packages. |
-| `changes`: selection | A small module tree with a known import graph. A leaf package: that package only. A package three others import: all four, in their domains. A new package no domain holds: everything. A selector that exits 1, prints nothing, or prints a path outside the module: everything. `ci:full`: everything. A changed domains file: everything. Under `macos: always`, a code change: every system in `os`, each with the same packages. A documents-only change: `os` empty. |
+| `changes`: sorting | Images only: public-text only. An image under `testdata/`: its package. A file renamed out of a code folder: both names count. An empty diff: everything. A `non-code` glob that could match code: refused. `go.sum` alone: everything, and deps. A document alone: docs and the `docs-tests` packages. A file in a package that a caller's `whole-tree-checks` glob matches: the check and the package. A path holding a newline: everything, printed escaped, and no forged output line. |
+| `changes`: selection | A small module tree with a known import graph. A leaf package: that package only. A package three others import: all four, in their domains. A new package no domain holds: everything. A selector that exits 1, prints nothing, or prints a path outside the module: everything. A pull request that changes the selector to print only its own package: the base's selector runs, and every changed package is still selected. `ci:full`: everything. A changed domains file: everything. Under `macos: always`, a code change: every system in `os`, each with the same packages. A documents-only change: `os` empty. |
 | `verdict` | All green. One job skipped that should have run: red. One cancelled: red. Non-code only and the rest skipped: green. An empty needs object: red. A hunt: red. |
 | test counts | Recorded `go test -json` streams: one skip, zero passes, a build failure, a panic with no fail event, a timeout. Each red, with the right name in the summary. |
 | release proof | Recorded API answers: the proving run on page 3; a run from a fork; a run of another workflow file; a run of the right tree with one job red. Only an own-repository, all-green whole-tree run of the same tree passes. |
