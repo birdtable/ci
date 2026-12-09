@@ -27,21 +27,30 @@ export CI_TEST_JSON CI_JOB_DEADLINE CI_TEST_TIMEOUT CI_PKGS="${CI_PKGS:-}"
 echo "go-lib: $JOB: go test -timeout $TIMEOUT ($LABEL), job deadline $CI_JOB_DEADLINE"
 
 run_go() {
-  local m pkgs status=0
-  echo "go-lib: $JOB: bash $BASH_VERSION, jq $(command -v jq) $(jq --version), MODULES ${MODULES:-}"
-  echo "go-lib: $JOB: json_lines: [$(json_lines "${MODULES:-[\".\"]}")] status $?"
+  local m mods pkgs status=0 ran=0
+  echo "go-lib: $JOB: bash $BASH_VERSION, $(jq --version)"
+  mods=$(json_lines "${MODULES:-[\".\"]}") || {
+    echo "::error title=go-lib::$JOB: jq did not read modules ${MODULES:-} as a list of strings, so no test ran"
+    return 1
+  }
   local args=(test -json "-count=${COUNT:-1}" -shuffle=on -timeout "$TIMEOUT")
   [ "${RACE:-false}" = true ] && args+=(-race)
   [ -n "${TAGS:-}" ] && args+=(-tags "$TAGS")
   [ -n "${RUN:-}" ] && args+=(-run "$RUN")
   while IFS= read -r m; do
+    # An empty list reads as one empty line.
+    [ -n "$m" ] || continue
     pkgs=$(module_pkgs "$m")
     [ -n "$pkgs" ] || continue
+    ran=$((ran + 1))
     echo "go-lib: $JOB: module $m: go ${args[*]} $pkgs"
     # shellcheck disable=SC2086 # pkgs is a list of ./paths, none with a space
     (cd "$m" && go "${args[@]}" $pkgs) >>"$CI_TEST_JSON" || status=1
-  done < <(json_lines "${MODULES:-[\".\"]}")
-  echo "go-lib: $JOB: run_go ends with $status"
+  done <<<"$mods"
+  if [ "$ran" -eq 0 ]; then
+    echo "::error title=go-lib::$JOB: no module had a package to test (modules ${MODULES:-[\".\"]}, packages ${CI_PKGS:-./...}), so no test ran"
+    return 1
+  fi
   return "$status"
 }
 
@@ -82,9 +91,10 @@ while kill -0 "$pid" 2>/dev/null; do
   fi
   sleep "${POLL:-5}"
 done
+# No 2>/dev/null: bash says here how a job died.
 wait "$pid"
 status=$?
-echo "go-lib: $JOB: wait answers $status"
+[ "$status" -le 1 ] || echo "::error title=go-lib::$JOB: the test run ended with status $status, which neither go test nor go-lib answers"
 set +m
 
 if $timed_out; then
