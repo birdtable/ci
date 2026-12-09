@@ -3,7 +3,9 @@
 #
 # In (environment): JSON, the path of the file go test -json wrote; EXIT_STATUS, go test's exit
 # status, or empty when the caller does not pass it; EVERY_PACKAGE, true (the default) or false;
-# NO_TEST_PACKAGES, a JSON list of import paths that EVERY_PACKAGE does not count, or empty.
+# NO_TEST_PACKAGES, a JSON list of import paths that EVERY_PACKAGE does not count, or empty;
+# PACKAGE_LINE, the most seconds a package may take (a number, or {"<runner>": s, "default": s}),
+# or empty; RUNNER_LABEL, the runner label that picks the object's entry.
 # Out: passed, failed, skipped and unfinished counts to $GITHUB_OUTPUT; the counts and a table of
 # every test or package that made it red to $GITHUB_STEP_SUMMARY (each is stdout when unset); the
 # output of each such test, and of a package that failed with no failed test, to the log, read as
@@ -12,7 +14,8 @@
 # Red on: a failed test or package, a skipped test, a build failure, a test or package that started
 # and never ended (a panic outside the test's own goroutine, a killed binary, a cut stream), a package
 # with no passing test, its test files none (unless EVERY_PACKAGE is false or NO_TEST_PACKAGES names
-# it), a non-zero EXIT_STATUS when nothing else is red, and no test passed.
+# it), a package over PACKAGE_LINE, a non-zero EXIT_STATUS when nothing else is red, and no test
+# passed.
 #
 # Starting text: go-proc's "test counts" step in .github/workflows/test.yml (the jq counts and the
 # failed and skipped tests' output), with hatch's rules for an unfinished test and a build failure.
@@ -43,6 +46,20 @@ if ! jq -e 'type == "array" and all(.[]; type == "string")' >/dev/null 2>&1 <<<"
   exit 1
 fi
 
+# The line for this runner, in seconds; null is no line.
+limit=null
+if [ -n "${PACKAGE_LINE:-}" ]; then
+  if ! limit=$(jq -rn --arg v "$PACKAGE_LINE" --arg r "${RUNNER_LABEL:-}" '
+    def secs: type == "number" and . > 0;
+    $v | fromjson
+    | if secs then .
+      elif type == "object" and length > 0 and all(.[]; secs) then .[$r] // .default // "null"
+      else error("not a line") end' 2>/dev/null); then
+    say 'package-line is not a number of seconds above 0, or a JSON object of such numbers'
+    exit 1
+  fi
+fi
+
 summary=${GITHUB_STEP_SUMMARY:-/dev/stdout}
 output=${GITHUB_OUTPUT:-/dev/stdout}
 
@@ -54,7 +71,7 @@ jq -R -c 'fromjson? | select(type == "object")' "$JSON" >"$events"
 
 # Each name is shown as printable ASCII alone, so a test's name cannot carry a line break or a
 # control character into the log, an annotation or the summary.
-report=$(jq -s -c --argjson exempt "$exempt" '
+report=$(jq -s -c --argjson exempt "$exempt" --argjson limit "$limit" '
   def ended: .Action == "pass" or .Action == "fail" or .Action == "skip";
   def shown: tostring | gsub("[^ -~]"; "?");
   def key: [(.Package // "" | shown), (.Test // "" | shown)];
@@ -78,7 +95,11 @@ report=$(jq -s -c --argjson exempt "$exempt" '
       # A package that ended green and no test of its own passed: all skipped, none matched, or
       # no test files (such a package ends as skip), less the packages no-test-packages names.
       nopass: (([$p[] | select(.Action == "pass" or .Action == "skip") | .Package | shown] | unique)
-               - $ppassed - ($exempt | map(shown)))
+               - $ppassed - ($exempt | map(shown))),
+      # A package whose go test took longer than the line, with its longest time.
+      slow: ([$p[] | select($limit != null and (.Action == "pass" or .Action == "fail")
+                and (.Elapsed // 0) > $limit) | {p: (.Package | shown), s: .Elapsed}]
+             | group_by(.p) | map("\(.[0].p) \(map(.s) | max) s"))
     }
   # A package that failed with no failed, unfinished or unbuilt test of its own is named alone.
   | .plone = (.pfailed - ([.failed[], .unfinished[]] | map(.[0])) - .build)
@@ -100,6 +121,7 @@ build=$(count build)
 punfinished=$(count punfinished)
 plone=$(count plone)
 nopass=$(count nopass)
+slow=$(count slow)
 
 line="tests: $passed passed, $failed failed, $skipped skipped, $unfinished unfinished"
 echo "$line"
@@ -117,6 +139,7 @@ red=0
 [ "$build" = 0 ] || { say "did not build ($build): $(names build)"; red=1; }
 [ "$punfinished" = 0 ] || { say "package started and never ended ($punfinished), the stream is cut: $(names punfinished)"; red=1; }
 [ "$plone" = 0 ] || { say "package failed with no failed test ($plone): $(names plone)"; red=1; }
+[ "$slow" = 0 ] || { say "package over its line of $limit s${RUNNER_LABEL:+ on $RUNNER_LABEL} ($slow): $(names slow)"; red=1; }
 [ "$passed" != 0 ] || { say "no test passed: is this go test -json's output, and did any test run?"; red=1; }
 if [ "${EVERY_PACKAGE:-true}" = true ] && [ "$passed" != 0 ] && [ "$nopass" != 0 ]; then
   say "package with no passing test ($nopass), no test files or its tests skipped or none run: $(names nopass)"
@@ -143,6 +166,7 @@ fi
       (.build[] | "| did not build | `\(cell)` | |"),
       (.punfinished[] | "| package never ended | `\(cell)` | |"),
       (.plone[] | "| package failed | `\(cell)` | |"),
+      (.slow[] | "| over its line | `\(cell)` | |"),
       (if env.EVERY_PACKAGE == "false" or .passed == 0 then empty else .nopass[] | "| no test passed | `\(cell)` | |" end)
     ' <<<"$report"
   fi

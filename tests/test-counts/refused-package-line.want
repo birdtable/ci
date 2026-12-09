@@ -1,0 +1,7 @@
+{
+  "why": "a line that is not seconds",
+  "package-line": "45s",
+  "exit": 1,
+  "says": "package-line is not a number of seconds above 0, or a JSON object of such numbers",
+  "counts": ""
+}

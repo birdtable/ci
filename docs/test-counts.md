@@ -24,6 +24,7 @@ It is red on:
 - a package that failed with no failed test of its own, as when `TestMain` exits 1 after its tests;
 - a package with no passing test of its own: it has no test files, all its tests skipped, or `-run`
   matched none of them (not with `every-package: false`, nor for a package `no-test-packages` names);
+- a package whose `go test` took longer than `package-line`, when the caller sets one;
 - a non-zero `exit-status`, when nothing above made it red: `go test` failed in a way no event shows;
 - no test passed, which includes an empty file and a file that is not `go test -json`'s output.
 
@@ -63,6 +64,12 @@ test and prints its output in one place. go-lib.yml's test jobs run it this way
 | `exit-status` | number, or empty | empty | the exit status of the step that ran `go test`; empty: not checked | the repository, from its test step's output | `${{ steps.test.outputs.status }}` |
 | `every-package` | `true` · `false` | `true` | `false` only on a run of chosen tests, such as a hunt's `-run`, where most packages hold none of them | the repository's hunt job | `${{ inputs.run == '' }}` |
 | `no-test-packages` | JSON list of import paths, or empty | empty: none | packages with no tests, which `every-package` does not count; a setting a person reads, never a silent pass | the repository, for a package such as a `main` with no test of its own | `'["example.com/lib/cmd/probe"]'` |
+| `package-line` | seconds, or a JSON object of runner label to seconds with an optional `default`, or empty | empty: no line | numbers above 0 | the repository, to hold each package's time | `'{"default": 45, "macos-latest": 15}'` |
+| `runner` | runner label, or empty | empty | the label of the runner the tests ran on, which picks `package-line`'s entry | the job that calls the action | `${{ matrix.runner }}` |
+
+A package's time is the `Elapsed` of its own `pass` or `fail` event. At the line is green; over it is
+red. An object's keys are runner labels, matched exactly. A runner with no entry takes `default`, and
+has no line when there is none.
 
 ## Outputs
 
@@ -109,6 +116,8 @@ Each message is an `::error title=test-counts::` line. A list names at most ten,
 | `did not build (N): <package>, ...` | a package or its test binary did not compile | Read the build output below the error lines. |
 | `package started and never ended (N), the stream is cut: <package>, ...` | the file ends mid-package | The test step was killed or its output cut: check its timeout and the runner's log. |
 | `package failed with no failed test (N): <package>, ...` | a package failed though each test passed | Read the package's output below: `TestMain` exited non-zero, or a test binary's own check failed. |
+| `package over its line of <s> s on <runner> (N): <package> <time> s, ...` | a package's tests took longer than `package-line`; "on <runner>" is left out when `runner` is empty | Make the package's tests quicker, or raise the line in the caller's file. |
+| `package-line is not a number of seconds above 0, or a JSON object of such numbers` | the input holds something else | Pass seconds, or an object of them. |
 | `no test passed: is this go test -json's output, and did any test run?` | nothing passed | Check the step ran `go test -json`, that `-run` matches tests, and the path is right. |
 | `package with no passing test (N), no test files or its tests skipped or none run: <package>, ...` | a package ended green and none of its tests passed, or it has no test files | Add a test, make its tests run here, or fix a `-run` that matches none of them. A package with no tests by design goes in `no-test-packages`. On a run of chosen tests, pass `every-package: false`. |
 | `go test exited <n>, and every package reads green: see the log above` | `exit-status` is not 0 and no event is red | Read the test step's log: `go test` failed outside any package's events, such as a bad flag or a package pattern it could not load. |
@@ -118,13 +127,15 @@ Each message is an `::error title=test-counts::` line. A list names at most ten,
 
 `tests/test-counts/<name>.jsonl` holds one stream per rule, with `<name>.want` beside it: why,
 the exit, the `::error` line and the counts line, and the inputs `exit-status`, `every-package` and
-`no-test-packages` when the case sets them. All of them but `truncated`, `forged-name`, `no-passing-test`,
-`chosen-tests` and `exit-status` are go 1.27.4's own output from a small module, with paths cut to
+`no-test-packages`, `package-line` and `runner` when the case sets them. `over-line`, `under-line`,
+`over-line-runner`, `under-line-runner` and `refused-package-line` are short streams written by hand,
+with the package's time set, and the suite takes out the comparison to see `over-line` turn green. All
+the others but `truncated`, `forged-name`, `no-passing-test`, `chosen-tests` and `exit-status` are go 1.27.4's own output from a small module, with paths cut to
 `/tmp/tc` and `/usr/local/go`. `no-passing-test` (and `chosen-tests`, the same stream with
 `every-package: false`) is `skip`'s passing package followed by `zero-passes`' package under another
 name; `exit-status` is `all-green` with `exit-status: 2`. `all-green` and `exit-status` name their
 package with no test files in `no-test-packages`; `no-test-files` is the same stream without it, and red.
-The three `refused-*` cases are those streams with an input that is not of its type (`every-package: yes`,
+The other three `refused-*` cases are those streams with an input that is not of its type (`every-package: yes`,
 `exit-status: two`, `no-test-packages` an object): each is red on its refusal, with an empty counts line,
 since nothing is read.
 `truncated` is `all-green` cut after a test's `run` event. `forged-name` is written by hand, since
