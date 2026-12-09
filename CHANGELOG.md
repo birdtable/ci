@@ -5,6 +5,8 @@ Callers use `@main`, so each entry is in effect from the commit that merges it.
 ## Unreleased
 
 - go-nightly.yml takes `fetch-depth`, as go-lib.yml does: how many commits each checkout of the caller takes, `0` for all, for a library whose tests read history or tags. The default, 1, is what those jobs took before. Callers that do not set it change nothing.
+- New go-lib setting `unit` (default `true`): `false` runs no unit job, for a caller whose own jobs run
+  its tests on Linux and are needs of its `verdict`. Callers change nothing.
 - New go-lib setting `fetch-depth`: how many commits each checkout of the caller takes, `0` for all, for a library whose tests read history or tags. The default, 1, is what those jobs took before. Callers that do not set it change nothing.
 - `actions/setup-go-lib` reads the Go version from `go.work` where there is no root `go.mod`, so a workspace of modules runs. Callers change nothing.
 - New go-lib setting and `actions/test-counts` input `package-line`: the most seconds one package's `go test` may take, as a number or per runner label, such as `{"default": 45, "macos-latest": 15}`. A package over it fails the job, and the message names the package, its time and the line. Callers that do not set it change nothing.
