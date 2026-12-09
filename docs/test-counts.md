@@ -105,7 +105,8 @@ Each message is an `::error title=test-counts::` line. A list names at most ten,
 the exit, the `::error` line and the counts line. All of them but `truncated` and `forged-name` are
 go 1.27.4's own output from a small module, with paths cut to `/tmp/tc` and `/usr/local/go`.
 `truncated` is `all-green` cut after a test's `run` event. `forged-name` is written by hand, since
-go itself escapes such names. `tests/run.sh` runs `run.sh` on each and checks the exit, the
+go itself escapes such names. `bash tests/run.sh test-counts` (`tests/test-counts/lib.sh`) runs
+`run.sh` on each and checks the exit, the
 `::error` line, the counts in the log, the summary and the outputs, and that commands are stopped
 before any test output. standard-test.yml's `test-counts-fixtures` job runs the whole action on
 each, and checks its result and its four outputs.

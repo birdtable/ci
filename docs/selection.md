@@ -80,6 +80,7 @@ systems](#which-systems-the-os-output).
 | `golden-paths` | list of globs or domain names | empty: off | A repository with golden-file suites. | `golden-paths: \| testdata/golden/**` |
 | `e2e-paths` | list of globs or domain names | empty: off | A repository with browser or journey tests. | `e2e-paths: \| web/**` |
 | `os-pr` | JSON list of runners | `["ubuntu-latest", "windows-latest"]` | A repository that adds runners (an arm64 runner, say), or one with no system-specific code that narrows the list. A default, not a floor: nothing refuses a shorter list. | `os-pr: '["ubuntu-latest", "windows-latest", "ubuntu-24.04-arm"]'` |
+| `os-label` | JSON list of runners | `["macos-latest", "windows-latest"]` | A repository whose `ci:os` should add fewer systems (macOS alone, say) or others. The label only widens: a runner already in `os` stays. | `os-label: '["macos-latest"]'` |
 | `macos` | `always` · `auto` · `label` · `never` | `always` | Set by the preset: libraries `always`, tools `label`. A caller may set any value; nothing refuses it. | `macos: label` |
 | `build-targets` | JSON list of `GOOS/GOARCH` | `[]`: no build matrix | A repository that ships for several systems and wants each built when OS code is reached. | `build-targets: '["linux/amd64", "darwin/arm64", "windows/amd64"]'` |
 | `batch-branch` | glob of branch names | empty: no branch is a batch | A repository that lands several pull requests together through a batch branch. | `batch-branch: drain-*` |
@@ -267,14 +268,17 @@ A few consequences, each held by a fixture in `tests/changes/`:
 The built-in selector, for each module in `modules` (a [selector of your own](#a-selector-of-your-own)
 takes the place of steps 1 and 3, and its answer is joined with step 2's):
 
-1. Reads the import graph with `go list -deps -test -json ./...` at the head commit.
+1. Reads the import graph with `go list -deps -test -json ./...` at the head commit, once for each system
+   a run tests, and joins the reads: linux/amd64, windows/amd64 and darwin/arm64, each with cgo on and off,
+   and each `build-targets` entry. `go list` keeps only the files that build for its system, so a package
+   that imports a changed one from a `_windows.go` file is seen only in the Windows read.
 2. Takes the changed packages: those rows 2, 3 and 8 of the sorting name. A file row 8 gives to a module
    names every package of that module.
 3. Adds every package that imports a changed package, directly or not, counting test imports.
 4. Reports each as `./path` from the repository root.
 
-A changed package that exists at the base and not at the head (deleted or moved) cannot be followed in the
-head's graph, so it runs everything. A package the graph cannot load runs everything. Then each reached
+A changed package that exists at the base and on no system at the head (deleted or moved) cannot be
+followed in the head's graph, so it runs everything. A package the graph cannot load runs everything. Then each reached
 package is placed in its domain.
 
 ## Which systems: the `os` output
@@ -287,9 +291,10 @@ package is placed in its domain.
 | `always` | always (go-lib's default) |
 | `auto` | a reached package has a darwin-specific file (`_darwin.go`, `_unix.go`, or a `//go:build` line naming darwin or unix), or `full` |
 | `label` | the pull request carries `ci:os` |
-| `never` | never, unless the pull request carries `ci:os` (labels only widen) |
+| `never` | never, unless the pull request carries `ci:os` and `os-label` holds `macos-latest` (labels only widen) |
 
-`ci:os` also adds `windows-latest` when `os-pr` lacks it. Every entry of `os` tests the same `pkgs`: one
+`ci:os` also adds each runner of `os-label` that `os` lacks (by default `macos-latest` and
+`windows-latest`). Every entry of `os` tests the same `pkgs`: one
 selection for every system.
 
 **The lists are defaults, not floors.** A caller may narrow them (`os-pr: '["ubuntu-latest"]'`,
@@ -306,7 +311,7 @@ Labels only widen a run. No label, title or commit message narrows one.
 | Label | Effect |
 |---|---|
 | `ci:full` | `full=true`: the whole tree, on the systems the preset already runs. It adds no system. |
-| `ci:os` | Adds macOS, and Windows where it is missing, to `os`, over the same packages. |
+| `ci:os` | Adds each `os-label` runner missing from `os` (by default macOS and Windows), over the same packages. |
 | `ci:race-all` | `race-parts` is every domain with a reached package, whatever the race file says. |
 
 A label is read when the run starts. Adding one to an open pull request starts a new run, because the
@@ -421,10 +426,11 @@ Every tool's exit status is checked on its own. `grep` exits 1 for "no match" an
 may switch a job off. No status is lost in a pipe: every command whose answer decides something runs on its
 own, with its output in a file.
 
-> A broken `grep` on the runner's `PATH` exits 2 for every call.
+> A broken `grep` on the runner's `PATH` exits 2 for every call. With `macos: auto`, `grep` reads a reached
+> package's `.go` files for a build line naming darwin or unix:
 >
 > ```
-> changes: everything runs: rule 5: grep exited 2 while sorting docs/guide.md
+> changes: everything runs: rule 5: grep exited 2 while reading internal/watch/watch.go
 > ```
 
 <a id="rule-6"></a>

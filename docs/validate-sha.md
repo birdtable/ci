@@ -107,10 +107,11 @@ to be 40 hex digits.
 `tests/validate-sha/<name>.json` holds one case per rule: the input, `on-main`, and GitHub's answer
 to the compare call. The answers were recorded from birdtable/go-proc: its head, a commit 5 behind,
 an open pull request's head (ahead), an older pull request's head (diverged), a sha it does not
-have (404), and a rate-limit refusal with its user and request ids replaced. `tests/run.sh` runs
-`run.sh before` on each, with a `gh` on PATH that gives the recorded answer. It checks the exit,
-the line, and that GitHub was asked exactly once with the right path, or not at all when the input
-is refused or `on-main` is false. It also runs `run.sh after` in a scratch repository, at its HEAD
+have (404), and a rate-limit refusal with its user and request ids replaced.
+`bash tests/run.sh validate-sha` (`tests/validate-sha/lib.sh`) runs `run.sh before` on each, with
+a `gh` on PATH that gives the recorded answer. It checks the exit, the line, and that GitHub was
+asked exactly once with the right path, or not at all when the input is refused or `on-main` is
+false. It also runs `run.sh after` in a scratch repository, at its HEAD
 and at another sha.
 
 standard-test.yml's `validate-sha` job runs the whole action against this repository in three

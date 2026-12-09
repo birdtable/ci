@@ -174,7 +174,8 @@ its path, the exit, a line the log must hold, and every output. The answers are 
   `proved-tree-<tree>` when they were recorded, so the artifact listings that hold one are written
   in GitHub's shape.
 
-`tests/run.sh` runs `run.sh` on each case, with a `gh` on PATH that answers from the case. It checks
+`bash tests/run.sh tree-proof` (`tests/tree-proof/lib.sh`) runs `run.sh` on each case, with a `gh`
+on PATH that answers from the case. It checks
 that GitHub was asked exactly the case's paths, in their order: a refused run's artifacts are never
 asked for, and the proving run on page 3 is reached. On page 3 of go-proc's runs, one tree has a
 tag's push run, a push to main and a pull request:

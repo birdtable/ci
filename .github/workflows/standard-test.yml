@@ -18,11 +18,14 @@
 #   actionlint        every workflow, with shellcheck over each run: block.
 #   shellcheck        every *.sh file, and each run: block of every composite action.
 #   zizmor            every workflow, action and the dependabot file, its online audits included.
-#   script-tests      tests/run.sh: verdict's rules over each fixture of tests/verdict,
-#                     test-counts' over each stream of tests/test-counts, validate-sha's over each
-#                     case of tests/validate-sha, tree-proof's over each case of tests/tree-proof
-#                     (GitHub's recorded answers, the proving run on page 3 among them), and that
-#                     each fixture matrix and verdict's needs name everything they should.
+#   changes           the changes action's fixtures (tests/run.sh changes): every case green, and
+#                     each case's planted break red.
+#   script-tests      tests/run.sh's verdict, test-counts, validate-sha and tree-proof suites:
+#                     verdict's rules over each fixture of tests/verdict, test-counts' over each
+#                     stream of tests/test-counts, validate-sha's over each case of
+#                     tests/validate-sha, tree-proof's over each case of tests/tree-proof (GitHub's
+#                     recorded answers, the proving run on page 3 among them), and that each
+#                     fixture matrix and verdict's needs name everything they should.
 #   verdict-fixtures  the whole verdict action on each fixture, which must end as it expects.
 #   test-counts-fixtures  the whole test-counts action on each stream: its result and its outputs.
 #                     Its page: docs/test-counts.md.
@@ -393,8 +396,38 @@ jobs:
         run: |
           "$RUNNER_TEMP/lint/zizmor" --format github --strict-collection --collect=all .
 
-  # The standard's own script tests (tests/run.sh): verdict's rules over every fixture, and the two
-  # drift checks of this file.
+  # The changes action's fixtures (tests/changes): each case must be green against the action and red
+  # with its planted break in place. The action builds its graph helper with the Go on PATH.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: fetch go
+        env:
+          GO_VERSION: 1.27.5
+          GO_SHA256: 174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o go.tar.gz "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz"
+          echo "${GO_SHA256}  go.tar.gz" | sha256sum -c -
+          tar -xzf go.tar.gz
+          echo "$RUNNER_TEMP/go/bin" >> "$GITHUB_PATH"
+      - name: the fixtures
+        env:
+          GOTOOLCHAIN: local
+        run: |
+          go version
+          bash tests/run.sh changes
+
+  # The suites of tests/run.sh that need bash, jq and git alone, each tests/<suite>/lib.sh: verdict's
+  # (with the two drift checks of this file), test-counts', validate-sha's and tree-proof's. Every
+  # suite runs, and the step is red when any one is.
   script-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -402,13 +435,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: tests/run.sh
+      - name: tests/run.sh, each suite
         shell: bash
-        run: bash tests/run.sh
+        run: |
+          red=0
+          for suite in verdict test-counts validate-sha tree-proof; do
+            bash tests/run.sh "$suite" || red=1
+          done
+          [ "$red" = 0 ]
 
   # The whole verdict action, alls-green included, on each fixture of tests/verdict: the action must
   # end as the fixture's expect says. A red fixture is a planted break, so its own step is red in the
-  # log while this job stays green. tests/run.sh checks that this list names every fixture.
+  # log while this job stays green. tests/verdict/lib.sh checks that this list names every fixture.
   verdict-fixtures:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -456,7 +494,7 @@ jobs:
           [ "$OUTCOME" = "$want" ]
 
   # The whole test-counts action on each recorded go test -json stream of tests/test-counts: it must
-  # end as the fixture's .want says, with its four counts as outputs. tests/run.sh checks that this
+  # end as the fixture's .want says, with its four counts as outputs. tests/verdict/lib.sh checks that this
   # list names every fixture.
   test-counts-fixtures:
     runs-on: ubuntu-latest
@@ -589,10 +627,10 @@ jobs:
 
   # The one check a ruleset requires, by the verdict action at this same commit: green only when
   # every job above is green, and red on a failed, cancelled or skipped one, by name. No job here
-  # may be skipped. tests/run.sh checks that needs names every job.
+  # may be skipped. tests/verdict/lib.sh checks that needs names every job.
   verdict:
     if: ${{ always() }}
-    needs: [public-text-test, go-proc, wrong-sha, other-sha, actionlint, shellcheck, zizmor, script-tests, verdict-fixtures, test-counts-fixtures, validate-sha, tree-proof]
+    needs: [public-text-test, go-proc, wrong-sha, other-sha, actionlint, shellcheck, zizmor, changes, script-tests, verdict-fixtures, test-counts-fixtures, validate-sha, tree-proof]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
