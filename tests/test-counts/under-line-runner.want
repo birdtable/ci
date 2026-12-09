@@ -1,0 +1,8 @@
+{
+  "why": "a runner with no entry takes the default line",
+  "package-line": { "default": 45, "macos-latest": 15 },
+  "runner": "ubuntu-latest",
+  "exit": 0,
+  "says": "",
+  "counts": "tests: 1 passed, 0 failed, 0 skipped, 0 unfinished"
+}

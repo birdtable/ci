@@ -4,7 +4,8 @@
 # messages". The selection settings are the changes action's to check.
 #
 # In (environment): SELF_REPOSITORY (github.repository), TARGET_REPOSITORY, TARGET_REF, MODULES,
-# LINT_MODULES, LINT_NEW_FROM_REV, NO_TEST_PACKAGES, OS_PR, CHECKS_OS, RACE, LINT_SCOPE, GRAGAS, CACHE, DRAFT, API,
+# LINT_MODULES, LINT_NEW_FROM_REV, LINT_GOOS, NO_TEST_PACKAGES, PACKAGE_LINE, OS_PR, OS_EXTRA, FUZZTIME,
+# ONLY_IF_MOVED (these three go-nightly.yml's), CHECKS_OS, RACE, LINT_SCOPE, GRAGAS, CACHE, DRAFT, API,
 # PROOF_FROM_LABEL, TEST_TIMEOUT, DEADLINE_SCALE, LIVE_TAGS, PREPARE, CLEANUP, RUN, COUNT, HUNT_OS, UNTIL, TODAY (YYYY-MM-DD, the run's date).
 # PREPARE and CLEANUP are checked against the working directory, the caller's checkout.
 # Out: exit 1 with one "go-lib: refused: ..." line on the first wrong value.
@@ -34,8 +35,13 @@ one_of cache "${CACHE:-read}" read off
 one_of draft "${DRAFT:-public-text}" public-text full
 one_of api "${API:-true}" true false
 one_of proof-from-label "${PROOF_FROM_LABEL:-false}" true false
+one_of only-if-moved "${ONLY_IF_MOVED:-true}" true false
+if [ -n "${FUZZTIME:-}" ] && [ "$FUZZTIME" != off ]; then
+  { dur_secs "$FUZZTIME" >/dev/null && [ "$(dur_secs "$FUZZTIME")" -gt 0 ]; } ||
+    refuse "fuzztime is not off or a Go duration of h, m and s, such as 1m"
+fi
 
-for s in modules:MODULES os-pr:OS_PR checks-os:CHECKS_OS; do
+for s in modules:MODULES os-pr:OS_PR os-extra:OS_EXTRA checks-os:CHECKS_OS; do
   var=${s#*:}
   json_lines "${!var:-[]}" >/dev/null || refuse "${s%%:*} is not a JSON list of strings"
 done
@@ -45,6 +51,19 @@ if [ -n "${LINT_MODULES:-}" ]; then
   while IFS= read -r m; do
     grep -qxF -- "$m" < <(json_lines "${MODULES:-[\".\"]}") || refuse "lint-modules names $m, which modules does not list"
   done < <(json_lines "$LINT_MODULES")
+fi
+# lint-goos: a GOOS go knows, each once. The list is go tool dist list's systems at Go 1.27.
+if [ -n "${LINT_GOOS:-}" ]; then
+  goos=$(json_lines "$LINT_GOOS") || refuse "lint-goos is not a JSON list of strings"
+  [ -n "$goos" ] || refuse "lint-goos is empty: leave it unset to lint the runner's own system"
+  known=" aix android darwin dragonfly freebsd illumos ios js linux netbsd openbsd plan9 solaris wasip1 windows "
+  while IFS= read -r g; do
+    case $known in
+    *" $g "*) ;;
+    *) refuse "lint-goos names '$g', which is not a GOOS go knows" ;;
+    esac
+  done <<<"$goos"
+  [ "$(sort <<<"$goos" | uniq -d)" = "" ] || refuse "lint-goos names a GOOS twice"
 fi
 
 # no-test-packages: each entry is the import path of a package in one of the modules, found by the
@@ -69,6 +88,12 @@ if [ -n "${NO_TEST_PACKAGES:-}" ]; then
   while IFS= read -r p; do
     is_package "$p" || refuse "no-test-packages names $p, which is no package of modules"
   done < <(json_lines "$NO_TEST_PACKAGES")
+fi
+
+if [ -n "${PACKAGE_LINE:-}" ]; then
+  jq -en --arg v "$PACKAGE_LINE" 'def secs: type == "number" and . > 0;
+    $v | fromjson | secs or (type == "object" and length > 0 and all(.[]; secs))' >/dev/null 2>&1 ||
+    refuse "package-line is not a number of seconds above 0, or a JSON object of such numbers"
 fi
 
 dur_secs "${TEST_TIMEOUT:-10m}" >/dev/null || refuse "test-timeout is not a Go duration of h, m and s, such as 10m"

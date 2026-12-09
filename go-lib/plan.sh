@@ -5,10 +5,13 @@
 #
 # In (environment): the changes outputs SKIP, FULL, TEST, STATIC, DOCS, DEPS, API_ON, DOMAINS,
 # RACE_PARTS, OS, TARGETS, LIVE; the settings RACE, API (the setting), CHECKS_OS, TEST_TIMEOUT,
-# DEADLINE_SCALE, RUN, HUNT_OS.
+# DEADLINE_SCALE, RUN, HUNT_OS, LEAKS (the setting secrets-range), TARGET_REPOSITORY; EVENT
+# (github.event_name); and go-nightly.yml's NIGHTLY (true in its plan alone), MOVED (moved.sh's
+# answer) and FUZZTIME (a Go duration, or off).
 # Out ($GITHUB_OUTPUT): run (JSON object of job -> true/false, the jobs gate reads), and the matrices
 # unit, legs, report (Intel macOS legs, report-only), race, static, targets, hunt and live (JSON lists of
-# objects). A test job's entry carries runner, domain, minutes (its timeout-minutes), timeout (go
+# objects); with NIGHTLY, also fuzz and cache (cache-write's entries: runner, scope, the reader job
+# whose cache entry it writes, and race), and run names fuzz and cache-write. A test job's entry carries runner, domain, minutes (its timeout-minutes), timeout (go
 # test -timeout, scaled on macOS) and label ("<test-timeout> × <scale> on <runner>", the deadline
 # line's).
 set -euo pipefail
@@ -91,6 +94,13 @@ for t in $targets; do tgt="$tgt$(jq -n -c --arg target "$t" '{target: $target}')
 
 nonempty() { [ -n "$1" ] && echo true || echo false; }
 on() { [ "${1:-false}" = true ] && echo true || echo false; }
+# leaks scans the commits a pull request or a push brings, whatever changes answered: a secret in a
+# file that reaches no code is still out. Any other event brings no range of its own, and a canary
+# run (TARGET_REPOSITORY) tests a tree this run's event does not describe.
+leaks=false
+if [ "${LEAKS:-true}" = true ] && [ -z "${TARGET_REPOSITORY:-}" ]; then
+  case ${EVENT:-} in pull_request | push) leaks=true ;; esac
+fi
 run=$(jq -n -c \
   --argjson unit "$(nonempty "$unit")" \
   --argjson legs "$(nonempty "$legs")" \
@@ -102,8 +112,44 @@ run=$(jq -n -c \
   --argjson docs "$(on "${DOCS:-}")" \
   --argjson api "$( [ "${API_ON:-false}" = true ] && [ "${API:-true}" = true ] && echo true || echo false)" \
   --argjson live "$(nonempty "$live")" \
+  --argjson leaks "$leaks" \
   '{unit: $unit, "os-leg": $legs, race: $race, static: $static, "build-matrix": $targets,
-    "workflow-lint": $full, deps: $deps, docs: $docs, api: $api, live: $live, hunt: false}')
+    "workflow-lint": $full, deps: $deps, docs: $docs, api: $api, live: $live, leaks: $leaks, hunt: false}')
+
+# go-nightly.yml: the vulnerability scan runs every night; fuzz runs on Linux beside the tests; and
+# cache-write warms and writes the cache entry of each test job a pull request runs (unit on Linux, an
+# os-leg on each other runner, Intel macOS aside, and race), under that job's scope. An unmoved main
+# runs the scan alone. Its run object holds the nightly's own jobs alone, since its gate reads
+# every key as a job among its needs.
+fuzz='' cache=''
+if [ "${NIGHTLY:-false}" = true ]; then
+  if $test_on && [ "${FUZZTIME:-off}" != off ]; then
+    fuzz=$(jq -n -c --arg runner "$linux" --arg fuzztime "$FUZZTIME" \
+      '{runner: $runner, domain: "fuzz", minutes: 60, fuzztime: $fuzztime}')$nl
+  fi
+  if $test_on; then
+    cache_entry() { jq -n -c --arg runner "$1" --arg scope "$2" --arg race "$3" '{runner: $runner, scope: $scope, race: $race}'; }
+    cache="$(cache_entry "$linux" unit false)$nl"
+    for r in $os; do
+      { [ "$r" = "$linux" ] || is_intel_macos "$r"; } && continue
+      cache="$cache$(cache_entry "$r" os-leg false)$nl"
+    done
+    if [ -n "$race" ]; then
+      for r in $(jq -r '.runner' <<<"$race" | awk 'NF && !seen[$0]++'); do
+        cache="$cache$(cache_entry "$r" race true)$nl"
+      done
+    fi
+  fi
+  run=$(jq -c --argjson fuzz "$(nonempty "$fuzz")" --argjson cache "$(nonempty "$cache")" \
+    '.deps = true | .fuzz = $fuzz | .["cache-write"] = $cache
+      | with_entries(select(.key | IN("unit", "os-leg", "race", "live", "fuzz", "deps", "cache-write")))' <<<"$run")
+  if [ "${MOVED:-true}" != true ]; then
+    run=$(jq -c 'map_values(false) | .deps = true' <<<"$run")
+    unit='' legs='' report='' race='' static='' tgt='' live='' fuzz='' cache=''
+    summary "plan: main has not moved since the last night that tested it: the vulnerability scan alone"
+    echo "go-lib: plan: main has not moved: deps alone"
+  fi
+fi
 
 # A hunt runs its one test on its one system and nothing else: its verdict is red whatever happens.
 if [ -n "${RUN:-}" ]; then
@@ -121,4 +167,8 @@ out static "$(list "$static")"
 out targets "$(list "$tgt")"
 out hunt "$(list "$hunt")"
 out live "$(list "$live")"
+if [ "${NIGHTLY:-false}" = true ]; then
+  out fuzz "$(list "$fuzz")"
+  out cache "$(list "$cache")"
+fi
 echo "go-lib: plan: $run"

@@ -8,7 +8,8 @@
 # commit the change was read against; empty on a whole-tree run), WHOLE (true when changes answered
 # everything or checks.lint is true), LINT_SCOPE, LINT_MODULES (JSON list of the modules golangci-lint
 # reads; empty: every module), LINT_NEW_FROM_REV (a full sha: where golangci-lint would report every
-# finding, only those newer than it; empty: every line), RUNNER_OS. Run from the caller's checkout.
+# finding, only those newer than it; empty: every line), LINT_GOOS (JSON list of the GOOS values a
+# Linux job lints for; empty: the runner's own), RUNNER_OS. Run from the caller's checkout.
 # Out: one red line per finding, each starting "static:", and exit 1 on any.
 set -uo pipefail
 # shellcheck source=go-lib/lib.sh
@@ -69,6 +70,51 @@ elif [ -n "${LINT_NEW_FROM_REV:-}" ]; then
     bad "static: lint-new-from-rev: this checkout holds no commit $LINT_NEW_FROM_REV"
   new=(--new-from-rev="$LINT_NEW_FROM_REV")
 fi
+
+# The systems golangci-lint reads: on a Linux job, each GOOS lint-goos lists, so a file built for one
+# system only is linted; anywhere else, or with lint-goos empty, the runner's own. A GOOS but linux is
+# read with cgo off, as build-matrix builds it, since a cross cgo build has no C toolchain here.
+goos_list=('')
+if [ -n "${LINT_GOOS:-}" ]; then
+  if [ "${RUNNER_OS:-Linux}" = Linux ]; then
+    goos_list=()
+    while IFS= read -r g; do goos_list+=("$g"); done < <(json_lines "$LINT_GOOS")
+  else
+    echo "static: lint-goos is read by the Linux job of $DOMAIN: this job lints its own system"
+  fi
+fi
+# GOOS set for golangci-lint would also be the system go builds a go-run tool for, which then could
+# not start here. So when a GOOS is set, a tool run through go is built first, for this system, and
+# run by its path: go tool's from the build cache (go tool -n names it), go run's by go install.
+if [ -n "${goos_list[*]}" ]; then
+  # shellcheck disable=SC2086 # lint and its tail are a command and its arguments, split on purpose
+  case $lint in
+  "go tool "*)
+    if ! $lint version >/dev/null || ! built=$(go tool -n ${lint#go tool }) || ! [ -x "$built" ]; then
+      red "static: golangci-lint: $lint could not be built for this system: the error is above"
+    fi
+    lint=$built
+    ;;
+  "go run "*)
+    if ! GOBIN="${RUNNER_TEMP:?}/go-lib-lint" go install ${lint#go run }; then
+      red "static: golangci-lint: ${lint#go run } could not be installed: the error is above"
+    fi
+    lint=$RUNNER_TEMP/go-lib-lint/golangci-lint
+    ;;
+  esac
+fi
+# lint_run runs golangci-lint in module $1 for GOOS $2 (empty: the runner's own) over pkgs.
+lint_run() {
+  local m=$1 g=$2 env=()
+  if [ -n "$g" ]; then
+    env=(GOOS="$g")
+    [ "$g" = linux ] || env+=(CGO_ENABLED=0)
+  fi
+  echo "static: module $m: ${env[*]-}${env[*]+ }$lint run ${new[*]-} $pkgs"
+  # shellcheck disable=SC2086 # lint is a command and its arguments; pkgs a list of ./paths
+  (cd "$m" && env ${env[@]+"${env[@]}"} $lint run ${new[@]+"${new[@]}"} $pkgs) ||
+    bad "static: golangci-lint: module $m${g:+: GOOS=$g}: the findings are above"
+}
 while IFS= read -r m; do
   pkgs=$(module_pkgs "$m")
   [ -n "$pkgs" ] || continue
@@ -79,8 +125,8 @@ while IFS= read -r m; do
     echo "static: module $m: golangci-lint left out, as lint-modules does not list it"
     continue
   fi
-  echo "static: module $m: $lint run ${new[*]-} $pkgs"
-  # shellcheck disable=SC2086 # lint is a command and its arguments; pkgs a list of ./paths
-  (cd "$m" && $lint run ${new[@]+"${new[@]}"} $pkgs) || bad "static: golangci-lint: module $m: the findings are above"
+  for g in "${goos_list[@]}"; do
+    lint_run "$m" "$g"
+  done
 done < <(json_lines "${MODULES:-[\".\"]}")
 exit "$failed"

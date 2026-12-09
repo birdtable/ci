@@ -9,5 +9,5 @@
     "stderr": "gh: Not Found (HTTP 404)\n"
   },
   "exit": 1,
-  "says": "::error title=validate-sha::birdtable/go-proc has no commit 0123456789abcdef0123456789abcdef01234567 (or no branch main)"
+  "says": "::error title=validate-sha::birdtable/go-proc has no commit 0123456789abcdef0123456789abcdef01234567"
 }
