@@ -88,7 +88,7 @@ on:
       lint-goos:
         type: string
         default: ''
-      leaks:
+      secrets-range:
         type: boolean
         default: true
       no-test-packages:
@@ -358,7 +358,7 @@ jobs:
           DEADLINE_SCALE: ${{ inputs.deadline-scale }}
           RUN: ${{ inputs.run }}
           HUNT_OS: ${{ inputs.hunt-os }}
-          LEAKS: ${{ inputs.leaks }}
+          LEAKS: ${{ inputs.secrets-range }}
           TARGET_REPOSITORY: ${{ inputs.target-repository }}
           EVENT: ${{ github.event_name }}
         run: bash .birdtable-ci/go-lib/plan.sh

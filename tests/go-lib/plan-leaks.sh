@@ -1,7 +1,7 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2154
 # (A case is sourced by tests/cases.sh; its break strings are text of break_file, taken literally.)
 # leaks: the plan orders the leak scan on a pull request or a push, even when changes says skip, and
-# on nothing else: not a schedule or a dispatch, not with leaks: false, not on the canary's target
+# on nothing else: not a schedule or a dispatch, not with secrets-range: false, not on the canary's target
 # run, not on a hunt. gate is red when the scan was ordered and skipped.
 plan_leaks() { # $@ NAME=value: prints the plan's run.leaks
   run go-lib/plan.sh SKIP=true TEST=false 'DOMAINS=[]' "$@"

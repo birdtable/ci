@@ -5,7 +5,7 @@
 #
 # In (environment): the changes outputs SKIP, FULL, TEST, STATIC, DOCS, DEPS, API_ON, DOMAINS,
 # RACE_PARTS, OS, TARGETS, LIVE; the settings RACE, API (the setting), CHECKS_OS, TEST_TIMEOUT,
-# DEADLINE_SCALE, RUN, HUNT_OS, LEAKS, TARGET_REPOSITORY; EVENT (github.event_name).
+# DEADLINE_SCALE, RUN, HUNT_OS, LEAKS (the setting secrets-range), TARGET_REPOSITORY; EVENT (github.event_name).
 # Out ($GITHUB_OUTPUT): run (JSON object of job -> true/false, the jobs gate reads), and the matrices
 # unit, legs, report (Intel macOS legs, report-only), race, static, targets, hunt and live (JSON lists of
 # objects). A test job's entry carries runner, domain, minutes (its timeout-minutes), timeout (go
