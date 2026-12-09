@@ -92,8 +92,9 @@ The version and the checksum are in the repository, so moving the pin is a revie
 script is under `.github/`, so changing it runs everything.
 
 **3. An extra job.** Anything else is an ordinary job in the caller beside the `ci` call, joined at the
-caller's `verdict`. It may read the call's outputs (`needs.ci.outputs.test`, `needs.ci.outputs.pkgs`), so it
-is selected like any shared job.
+caller's required job. It may read the call's outputs (`needs.ci.outputs.test`, `needs.ci.outputs.pkgs`), so it
+is selected like any shared job. In a run that proves a tree it gates the proof as well: the required job
+uploads `proved-tree-<tree>` only when every job it needs is green, the extra job among them.
 
 Two rules keep the third from becoming a copy of the standard. A repository does not paste a shared
 workflow into itself. An extra job that turns up in three repositories is proposed for the standard, as a

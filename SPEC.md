@@ -41,12 +41,15 @@ The reference pages: [selection.md](docs/selection.md) (the `changes` action), [
   documents change also has its links checked by the `docs` job; neither builds Go, except the `docs-tests`
   packages a repository names.) A document reaches code
   only when the repository names a test that reads it.
-- **No job takes longer than 10 minutes.** The slowest job is the run's wall-clock, so a longer job is split
-  (into domains, or by the repository into named jobs), never tolerated.
+- **Every job has a 10-minute budget.** The slowest job is the run's wall-clock, so a job over its budget is
+  split (into domains, or by the repository into named jobs). The budget is reported, not enforced: a job's
+  `timeout-minutes` is its test timeout, scaled, plus a margin ([the budget](docs/go-lib.md#the-10-minute-job-budget-and-how-a-caller-meets-it)),
+  so a slow system reaches its own deadline and says so instead of being cancelled.
 - **Any doubt runs everything.** Selection narrows a run only when every one of its rules is satisfied, and
   each rule fails toward running more.
-- **One required check.** A repository requires `verdict` (and `public-text / public-text` where it is
-  public). Jobs can be added, renamed or split without touching a ruleset.
+- **One required check.** A repository requires one job of its own, `verdict` in every example here (and
+  `public-text / public-text` where it is public). Jobs can be added, renamed or split without touching a
+  ruleset.
 - **Callers use `main` by default.** A change merged here reaches every caller on its next run. So main is
   protected, a change that would break callers ships behind a setting, and rollback is a revert. A caller
   may pin by commit instead, and every feature works the same pinned.
@@ -60,7 +63,7 @@ The reference pages: [selection.md](docs/selection.md) (the `changes` action), [
 | Commit | local hook | Stop what one second of checking can find. | Format; a secret scan of the staged lines. | The hook itself. | 2 s |
 | Push | local hook | Stop a leak before it leaves the machine. | Leak check: secrets, private names, public wording. A repository may add tests and lint of the packages the push reaches. | The hook itself. | 10 s; with local tests, the repository sets its own. |
 | Draft pull request | hosted Linux | Let work be pushed and reviewed without spending runners. | `public-text` only. | `public-text` | 1 min |
-| Ready pull request | hosted | Prove the change: everything it reaches, on the systems where the result can differ. | `changes`, then only the jobs it names: unit and race over the reached packages, static on the changed Go, docs, deps, the build matrix, the OS legs of the preset, and live, golden and e2e jobs when their paths are reached. | `verdict`, `public-text` | Verdict within 10 min at the median and 15 at the 90th percentile. No job over 10 min: a longer one is split into domains. |
+| Ready pull request | hosted | Prove the change: everything it reaches, on the systems where the result can differ. | `changes`, then only the jobs it names: unit and race over the reached packages, static on the changed Go, docs, deps, the build matrix, the OS legs of the preset, and live, golden and e2e jobs when their paths are reached. | `verdict`, `public-text` | Verdict within 10 min at the median and 15 at the 90th percentile. A 10-minute budget for each job, reported: a job over it is split into domains. |
 | Batch landing | hosted Linux; optional | Prove the tree that will become main, once, where several pull requests land together. | The whole tree, one job per domain; static over everything; the build matrix; the repository's `extra-checks`; a proof artifact named for the tree. | `verdict` | 10 min of wall-clock whatever the size of the tree: more domains, not longer jobs. |
 | Merge | push to main | Nothing: the tree was proven before it merged. | The cache write. No test, by default. A repository that lands single pull requests may add `push` to its own caller's `on:`; `changes` then answers everything (fail-safe rule 4), and that run can be a release's proof. | None | No test job, unless the repository adds one. |
 | Nightly | hosted, every system and architecture | Find what is slow, rare or specific to one system. | The whole tree on every runner; race on every package; shuffle; fuzz; golden suites in full; the vulnerability scan every day. | Nothing. A red night is reported on one standing issue. | 60 min. Skipped when main has not moved, except the vulnerability scan. |
@@ -80,8 +83,21 @@ nightly.
 
 A repository's ruleset requires two checks, both jobs of the repository's own workflow files:
 
-- **`verdict`**, a small job in the caller that needs the shared call and any extra job. It is green only
-  when every job it needs succeeded, or was skipped because `changes` ordered the skip.
+- **The required job**, a small job in the caller that needs the shared call and any extra job, and runs
+  the `verdict` action. It is green only when every job it needs succeeded, or was skipped because
+  `changes` ordered the skip, or because the caller skipped the whole call (below). Its name is the
+  caller's: `verdict` in every example, any other where the name is taken (a repository whose `verdict`
+  job already means something else names it, say, `required`). No shared workflow, action or test here
+  reads the name; the ruleset names it.
+
+**A caller may skip the whole call.** A caller that runs nothing on some pull requests (a bot's, say) puts
+an `if:` on its `ci` job, and passes the verdict action the same condition, negated, as `call-skipped`.
+When `call-skipped` is true and every job the required job needs was skipped, the skip counts as ordered:
+the required job is green and prints `verdict: the caller skipped the whole call`. When any need ran, the
+ordinary rules apply, so the input never turns a red or a cancelled job green. Fixture
+`tests/verdict/whole-call-skip`: every need skipped with `call-skipped: true`, green; the same with
+`false`, red; `true` with one need failed, red. Planted break: the every-need-skipped check removed, the
+third goes green. Built with the verdict action.
 - **`public-text / public-text`**, the public-text workflow's job, on public repositories.
 
 The ruleset also requires a branch to be up to date with main before it merges, and allows squash merges
@@ -104,7 +120,7 @@ off or wider through its settings.
 | `docs` | Links, generated text against its source, the tests that read documents. | Ready PR, when the `docs` files change | `docs`, `docs-tests` |
 | `api` | The exported API compared with the last tag. | Ready PR when a library's Go or its API listing changed; tag | `api`, `whole-tree-checks` |
 | `build-matrix` | vet and build for each target, cross-compiled. | Ready PR when a reached package has OS-specific files; batch; tag | `build-targets` |
-| `os-leg` | The unit job on another system, over the same packages. | Ready PR per `os-pr` and `macos`; nightly over the tree | `os-pr`, `macos`, `deadline-scale`; label `ci:os` |
+| `os-leg` | The unit job on another system, over the same packages. | Ready PR per `os-pr` and `macos`; nightly over the tree | `os-pr`, `macos`, `os-label`, `deadline-scale`; label `ci:os` |
 | `live` | Tests that need the real system: set-up as root, accounts, mounted volumes, a database. | Ready PR when `live-paths` are reached; nightly | `live-paths`, `prepare`, `cleanup` |
 | `golden` | Golden-file suites, split into shards by measured time. | Ready PR when `golden-paths` are reached; in full nightly; update by dispatch | `golden-paths`, `shards-file` |
 | `e2e` | Browser or journey tests of the built program. | Ready PR when `e2e-paths` are reached; batch; nightly | `e2e-task`, `e2e-paths` |
@@ -114,8 +130,8 @@ off or wider through its settings.
 | `hunt` | One test many times, to find a flake. | Dispatch | `run`, `count`, `hunt-os`, `until` |
 | `cache-write` | Saves the module and build caches. The only writer. | Merge or nightly | none: switched in this repository, not by a caller (a caller's `cache` setting is the reader's) |
 | `gate` | Inside a shared workflow, joins every job: red on a failure, a cancellation, or a skip `changes` did not order. | Every hosted run | none |
-| `proof` | Uploads an artifact named for the tree a whole-tree run proved, only when `changes` answered everything and every job is green. | Batch, Nightly, a tested push to main | `proof-artifact` |
-| `release-proof` | Finds the green whole-tree run of the tag's tree, then runs the tag checks. Its answer is named outputs, not job names. | Tag | `sha`, `proof`, `proof-sources`, `os-proof`, `retest` |
+| `proof` | Names the tree a whole-tree run proved, as the call's `proof-tree` output, only when `changes` answered everything, the run is a proof source (section 8) and every job of the call is green. It uploads nothing: the caller's required job does, once every job it needs is green (section 8). | Batch, Nightly, a tested push to main | `proof-artifact`, `proof-from-label` |
+| `release-proof` | Finds the green whole-tree run of the tag's tree, then runs the tag checks. Its answer is named outputs, not job names. It never runs a test. | Tag | `sha`, `proof`, `proof-sources`, `workflow-paths`, `os-proof` |
 
 ## 5. Selection
 
@@ -158,8 +174,8 @@ running more:
 7. The selection reads its own settings from the base commit, and a change to those settings is tree-wide.
    A selector of the repository's own runs from the base commit too, and can only add packages. A pull
    request cannot talk its way out of its own tests.
-8. The verdict is red when a job was skipped that `changes` did not order skipped. A skip is never taken on
-   trust.
+8. The verdict is red when a job was skipped that `changes` did not order skipped, unless the caller skipped
+   the whole call and said so (section 3). A skip is never taken on trust.
 9. Every package is in exactly one domain. A self-test in the repository fails until a new package is
    placed.
 10. Labels only widen a run. No label, title or commit message narrows one.
@@ -182,12 +198,18 @@ Settings live in three places only:
 | Label | Effect |
 |---|---|
 | `ci:full` | Selection is off for this pull request: the whole tree, on the systems the preset already runs. |
-| `ci:os` | Adds macOS (and Windows where it is missing) for the selected packages. |
+| `ci:os` | Adds each runner of `os-label` missing from `os` (by default macOS and Windows) for the selected packages. A repository with no Windows support sets `os-label: '["macos-latest"]'`. |
 | `ci:race-all` | The race detector on every reached package, not only the race list. |
 
 A list of globs adds to its default and never removes an entry, and a glob a caller adds never takes a file
 out of its package. The lists of systems (`os-pr`, `macos`) are the exception: they are defaults a caller
 may narrow (section 2). A new setting always has a default that keeps behaviour.
+
+**A selector that outputs more than packages** (named flags that switch a repository's own legs) stays the
+repository's: it runs as an extra job beside the call and feeds the legs that read it. `select-command`
+prints packages only. The extra job keeps one rule: when the call's `full` output is true, every leg it
+feeds runs, so the call's fail-safe rules reach it too. An extra selector that turns up in three
+repositories is proposed for the standard (below).
 
 **The escape hatch,** in order of preference: a setting (if the need is common to a project type, it becomes
 one); a `prepare` script (set-up a shared job needs); an extra job in the caller, joined at its `verdict`,
@@ -212,10 +234,12 @@ setting, job or artifact, with the test that proves it.
 |---|---|---|
 | `landing: batch` and `batch-branch` | A pull request whose branch matches `batch-branch` (for example `drain-*`) is a batch: `changes` answers "everything" (fail-safe rule 4). | Fixture `tests/changes/batch-branch`: a diff of one document from a branch matching `batch-branch` answers `full=true`, reason `rule 4: a batch`. Planted break: the branch check removed, the fixture goes red. |
 | `proof: whole-tree` | What a release accepts as proof: a green run that tested the whole tree, as its jobs show (see `proof-sources`), never a chain of selected runs. The other value, `selected`, is not the default and is not used by a release that a batch proved. | Fixture `tests/release-proof/whole-tree`: recorded API answers holding a green selected run and a green whole-tree run of the same tree; only the whole-tree run is accepted. A release never re-proves what a batch proved: with a batch's artifact present, the release proof starts no test job. |
-| `proof-artifact: proved-tree-<tree>` | The artifact the `proof` job uploads when `changes` answered everything and every job of the run is green: a batch, a nightly, or a push to main that was tested. `<tree>` is the 40-hex tree id of the proven commit (`git rev-parse HEAD^{tree}`), so any commit with that tree is proven. | Fixture `tests/proof/caller-path`: the canary caller, whose file is `.github/workflows/test.yml`, calls the shared workflow with `landing: batch`; the run that holds `proved-tree-<tree>` reports its workflow path as `.github/workflows/test.yml`, the caller's, not the shared workflow's. A release check that accepts a proof only from its own `test.yml` keeps working. |
-| `extra-checks` | A list of the repository's own task names that the batch proof runs, each as its own job `extra-check <name>`. The proof artifact is uploaded only when each is green. | Fixture `tests/proof/extra-checks`: a caller lists one check that fails; no `proved-tree-<tree>` artifact is uploaded, and `verdict` is red naming the check. |
-| `proof-sources` | Which runs a release looks at for its proof: any of `batch`, `push` (a push to main), `nightly`. Default: all three. The event only narrows where a release looks; it never makes a run proof. A run is accepted only when it holds `proved-tree-<tree>`, which its `proof` job uploads only when `changes` answered everything and every job of the run, the unit job of each domain and static over everything among them, is green. A push to main that runs only the cache write, the default Merge row, holds none and is never accepted. A repository that lands single pull requests gets its proof from a push only by testing the push (the Merge row says how). | Fixture `tests/release-proof/sources`, recorded API answers for the tag's tree: (a) a green push run with no unit job, only `cache-write`, and no batch run: not accepted, `proved=false`; (b) a green push run that holds `proved-tree-<tree>`: accepted with the default, refused with `proof-sources: batch`; (c) a green pull-request run of the same tree, where `changes` answered a selection: its `proof` job uploads nothing, so it is not accepted. Planted break: the artifact check removed, (a) goes red; the `full` condition removed from the `proof` job, (c) goes red. |
+| `proof-artifact: proved-tree-<tree>` | The artifact a whole-tree run holds when every part of it is green: a batch, a nightly, or a push to main that was tested. `<tree>` is the 40-hex tree id of the proven commit (`git rev-parse HEAD^{tree}`), so any commit with that tree is proven. **The caller's required job uploads it,** not a job inside the call: the call cannot see the caller's own jobs, which join only at the required job. The verdict action, given `needs` and `proof: true`, uploads `proved-tree-<tree>` only when the call's `proof-tree` output is set and every job it needs succeeded. So a red job of the caller's own, beside the call, means no artifact, whether or not it is an `extra-checks` entry. Built with go-lib.yml and the verdict action. Fixture `tests/proof/caller-red`: a caller whose own job beside the call fails, with every job of the call green: `proof-tree` is set, no artifact is uploaded, and the required job is red naming the caller's job. Planted break: the needs check removed from the upload, the artifact appears and the fixture goes red. | Fixture `tests/proof/caller-path`: the canary caller, whose file is `.github/workflows/test.yml`, calls the shared workflow with `landing: batch`; the run that holds `proved-tree-<tree>` reports its workflow path as `.github/workflows/test.yml`, the caller's, not the shared workflow's. A release check that accepts a proof only from its own `test.yml` keeps working. |
+| `extra-checks` | A list of the repository's own task names that the batch proof runs, each as its own job `extra-check <name>`, after `prepare` on its runner (`prepare` runs before every job that runs the repository's code: unit, os-leg, live and extra-check). The proof artifact is uploaded only when each is green. An extra job beside the call gates the proof as well (`proof-artifact`, above); `extra-checks` is for a check that should run only in the batch. | Fixture `tests/proof/extra-checks`: a caller lists one check that fails; no `proved-tree-<tree>` artifact is uploaded, and `verdict` is red naming the check. |
+| `proof-sources` | Which runs a release looks at for its proof: any of `batch`, `push` (a push to main), `nightly`, `merge_group` (a merge-queue run), `label` (a pull request labelled `ci:full`). Default: `batch`, `push`, `nightly` and `merge_group`. `label` is never a default: a `ci:full` run tests the whole tree of a pull request's head, which is not a tree main will hold unless that pull request merges as it is. **A `ci:full` run proves nothing by default:** its `proof` job sets no `proof-tree` unless the caller sets `proof-from-label: true` (default `false`), and a release accepts such a run only when its `proof-sources` lists `label`. Fixture `tests/proof/full-label`: a green `ci:full` run with the defaults sets no `proof-tree`; with `proof-from-label: true` it does, and `release-proof` refuses it with the default `proof-sources` and accepts it with `label` listed. Planted break: the label check removed from `proof`, the default run sets `proof-tree` and goes red. Built with go-lib.yml and release-proof. The event only narrows where a release looks; it never makes a run proof. A run is accepted only when it holds `proved-tree-<tree>`, which its `proof` job uploads only when `changes` answered everything and every job of the run, the unit job of each domain and static over everything among them, is green. A push to main that runs only the cache write, the default Merge row, holds none and is never accepted. A repository that lands single pull requests gets its proof from a push only by testing the push (the Merge row says how). | Fixture `tests/release-proof/sources`, recorded API answers for the tag's tree: (a) a green push run with no unit job, only `cache-write`, and no batch run: not accepted, `proved=false`; (b) a green push run that holds `proved-tree-<tree>`: accepted with the default, refused with `proof-sources: batch`; (c) a green pull-request run of the same tree, where `changes` answered a selection: its `proof` job uploads nothing, so it is not accepted. Planted break: the artifact check removed, (a) goes red; the `full` condition removed from the `proof` job, (c) goes red. |
+| `release-proof` inputs | `sha`: the commit whose tree is looked up; default the commit the tag names (`github.sha`). `workflow-paths`: a JSON list of the caller's workflow files a proving run may come from, such as `[".github/workflows/test.yml"]`; required, since the release runs from another file than the run it reads. A run of any other file is refused, and the reason names the file it saw and the list. There is no `retest`: a tag never runs a test. A tag with no proof is red, and the remedy is a whole-tree run of that tree (a nightly dispatched by hand), then the tag job re-run. | Fixture `tests/release-proof/workflow-paths`: recorded answers holding a green proving run of `.github/workflows/other.yml`; refused with `workflow-paths: [".github/workflows/test.yml"]`, and the reason names both. Planted break: the path check removed, the run is accepted and the fixture goes red. Built with release-proof. |
 | Proof outputs | `release-proof` answers in named outputs: `proved` (`true` · `false`), `proved-tree` (the 40-hex tree), `proof-run` (the run's URL), `proof-source` (`batch` · `push` · `nightly`) and `proof-jobs` (a JSON object of each job's conclusion in that run). A caller's release reads these, never a job name: inside a call, names become `<caller job> / <job>`. | Fixture `tests/release-proof/outputs`: for a recorded green run, each output is written with the expected value; for a red one, `proved=false` and `proof-jobs` names the red job. |
+| Intel macOS | An os-leg on an Intel macOS runner (`macos-15-intel`, say) is report-only, wherever a caller adds one: the leg continues on error, its result is printed in the summary, and neither `gate`, the required job nor `os-proof: require` reads it. Hosted Intel macOS is being retired and runs slower than any deadline is set for. | Fixture `tests/os/intel-report`: a red Intel macOS leg beside green legs: the gate and the required job are green and the summary names the leg. Planted break: the leg read by the gate, the fixture goes red. Built with go-lib.yml. |
 | `os-proof` | At a tag, what the results of the other systems mean: `require` (a green run of each system of the nightly on this tree is a condition of the tag), `report` (they are looked up and printed, never a condition) or `off` (not looked up). Default `report`; `require` only where a repository sets it. | Fixture `tests/release-proof/os-proof`: recorded answers with a red macOS leg on the tag's tree; `report` passes and prints it, `require` is red naming the leg, `off` prints nothing. |
 | The nightly's `vuln` output | `go-nightly.yml` exposes `vuln` (the vulnerability scan's conclusion, `success` · `failure`) and `vuln-sha` (the commit it read). The scan runs every night, whether or not main moved, so a release can ask for a green scan of a recent night. | Fixture `tests/nightly/vuln`: a nightly over an unmoved main still writes `vuln` and `vuln-sha`; with a failing scan, `vuln=failure`. |
 | `deadline-scale` | On hosted macOS, `test-timeout` is multiplied by this number. A test that runs past the scaled deadline is reported as `deadline` with its own reason line, not as a test failure. | Fixture `tests/deadline/scale`: a recorded `go test -json` stream that ends in a timeout panic is reported as `unit: deadline: …`, and the scaled timeout is printed (`10m × 2 on macos-latest`). |
@@ -288,11 +312,13 @@ to fail is not counted as a check. The fixtures live in `tests/`, and `tests/run
 | `changes`: three known bugs | A diff of 10,000 files read under `pipefail`: everything. A `grep` that exits 2, planted on the `PATH`: everything. A `.go` file under `docs/`: code. |
 | `changes`: sorting | Images only: public-text only. An image under `testdata/`: its package. A file renamed out of a code folder: both names count. An empty diff: everything. A `non-code` glob that could match code: refused. `go.sum` alone: everything, and deps. A document alone: docs and the `docs-tests` packages. A file in a package that a caller's `whole-tree-checks` glob matches: the check and the package. A path holding a newline: everything, printed escaped, and no forged output line. |
 | `changes`: selection | A small module tree with a known import graph. A leaf package: that package only. A package three others import: all four, in their domains. A new package no domain holds: everything. A selector that exits 1, prints nothing, or prints a path outside the module: everything. A pull request that changes the selector to print only its own package: the base's selector runs, and every changed package is still selected. `ci:full`: everything. A changed domains file: everything. Under `macos: always`, a code change: every system in `os`, each with the same packages. A documents-only change: `os` empty. |
-| `verdict` | All green. One job skipped that should have run: red. One cancelled: red. Non-code only and the rest skipped: green. An empty needs object: red. A hunt: red. |
+| `verdict` | All green. One job skipped that should have run: red. One cancelled: red. Non-code only and the rest skipped: green. An empty needs object: red. A hunt: red. Every need skipped with `call-skipped: true`: green; the same with one need failed: red. With `proof: true`, a red caller job: no artifact. |
 | test counts | Recorded `go test -json` streams: one skip, zero passes, a build failure, a panic with no fail event, a timeout. Each red, with the right name in the summary. |
 | release proof | Recorded API answers: the proving run on page 3; a run from a fork; a run of another workflow file; a run of the right tree with one job red; a green push to main that ran only the cache write. Only an own-repository, all-green whole-tree run of the same tree, holding `proved-tree-<tree>`, passes. |
 | loaded ref | A writing action's first step, over recorded `github.action_path` values: `@main`, an empty segment, a commit other than `ref`. Each stops the step; only the matching commit passes. |
 | every workflow | actionlint, zizmor and shellcheck with nothing switched off; the permission rules of section 9; then the canary runs, required before merge. |
+| read-only rule | A copy of a shared workflow with `contents: write` planted in one job, and one with a secret read: the section 9 check is red, naming the job and the scope. Built with the workflow-rules check go-lib.yml brings. |
+| loaded commit | A copy of a shared workflow whose job checks out `github.sha` (or the default ref) for its scripts instead of `job.workflow_sha`, and one whose first log line is not that commit: the check is red, naming the job. |
 
 ## 12. What is not standardised
 
