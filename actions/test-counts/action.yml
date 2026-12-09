@@ -28,6 +28,18 @@ inputs:
       count. Empty: none.
     required: false
     default: ''
+  package-line:
+    description: >-
+      The most seconds one package's go test may take: a number, or a JSON object of runner label
+      to seconds, with "default" for every other runner. Red names each package over it. Empty: no
+      line.
+    required: false
+    default: ''
+  runner:
+    description: >-
+      The runner's label, which picks package-line's entry when package-line is an object.
+    required: false
+    default: ''
 
 outputs:
   passed:
@@ -54,4 +66,6 @@ runs:
         EXIT_STATUS: ${{ inputs.exit-status }}
         EVERY_PACKAGE: ${{ inputs.every-package }}
         NO_TEST_PACKAGES: ${{ inputs.no-test-packages }}
+        PACKAGE_LINE: ${{ inputs.package-line }}
+        RUNNER_LABEL: ${{ inputs.runner }}
       run: bash "$GITHUB_ACTION_PATH/run.sh"

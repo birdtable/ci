@@ -127,6 +127,7 @@ differ or are the nightly's own:
 | `no-test-packages` | JSON list | empty | As go-lib.yml's. |
 | `task` | string | empty | As go-lib.yml's: a Taskfile target, or each job runs `go test -json` itself. |
 | `prepare`, `cleanup` | path | empty | As go-lib.yml's. |
+| `fetch-depth` | number of commits, `0` for all | `1` | As go-lib.yml's: a library whose tests read history or tags sets `0`, for each checkout of the caller. |
 | `deadline-scale` | number | `1` | As go-lib.yml's. |
 | `live-tags` | comma-separated tags | `live` | As go-lib.yml's. |
 

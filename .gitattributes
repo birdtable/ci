@@ -1,3 +1,4 @@
-# go-lib.yml checks this repository out on Windows runners, whose git turns line ends to CRLF by
-# default; bash refuses a script with CRLF ends, so the scripts keep LF everywhere.
-*.sh text eol=lf
+# The shared workflows check this repository out on Windows runners, whose git turns line ends to CRLF by
+# default. bash refuses a script with CRLF ends, and gofmt, run by a caller's test over its own tree, lists
+# every .go file that has them. So every text file keeps LF everywhere.
+* text=auto eol=lf

@@ -4,10 +4,11 @@
 # messages". The selection settings are the changes action's to check.
 #
 # In (environment): SELF_REPOSITORY (github.repository), TARGET_REPOSITORY, TARGET_REF, MODULES,
-# LINT_MODULES, LINT_NEW_FROM_REV, LINT_GOOS, NO_TEST_PACKAGES, OS_PR, OS_EXTRA, FUZZTIME,
+# LINT_MODULES, LINT_NEW_FROM_REV, LINT_GOOS, LINT_TASK, NO_TEST_PACKAGES, PACKAGE_LINE, OS_PR, OS_LABEL,
+# MACOS (these two read for leg-script's runners), OS_EXTRA, UNIT, FUZZTIME,
 # ONLY_IF_MOVED (these three go-nightly.yml's), CHECKS_OS, RACE, LINT_SCOPE, GRAGAS, CACHE, DRAFT, API,
-# PROOF_FROM_LABEL, TEST_TIMEOUT, DEADLINE_SCALE, LIVE_TAGS, PREPARE, CLEANUP, RUN, COUNT, HUNT_OS, UNTIL, TODAY (YYYY-MM-DD, the run's date).
-# PREPARE and CLEANUP are checked against the working directory, the caller's checkout.
+# PROOF_FROM_LABEL, TEST_TIMEOUT, DEADLINE_SCALE, LIVE_TAGS, PREPARE, CLEANUP, LEG_SCRIPT, RUN, COUNT, HUNT_OS, UNTIL, TODAY (YYYY-MM-DD, the run's date).
+# PREPARE, CLEANUP and LEG_SCRIPT's scripts are checked against the working directory, the caller's checkout.
 # Out: exit 1 with one "go-lib: refused: ..." line on the first wrong value.
 set -euo pipefail
 # shellcheck source=go-lib/lib.sh
@@ -28,6 +29,7 @@ one_of() { # $1 setting, $2 value, $3... allowed
   refuse "$name is not one of $*"
 }
 one_of race "${RACE:-linux}" linux all legs off
+one_of unit "${UNIT:-true}" true false
 one_of lint-scope "${LINT_SCOPE:-changed}" changed all
 [[ ${LINT_NEW_FROM_REV:-} =~ ^([0-9a-f]{40})?$ ]] || refuse "lint-new-from-rev is not a full commit sha"
 one_of gragas "${GRAGAS:-advisory}" off advisory blocking
@@ -41,7 +43,7 @@ if [ -n "${FUZZTIME:-}" ] && [ "$FUZZTIME" != off ]; then
     refuse "fuzztime is not off or a Go duration of h, m and s, such as 1m"
 fi
 
-for s in modules:MODULES os-pr:OS_PR os-extra:OS_EXTRA checks-os:CHECKS_OS; do
+for s in modules:MODULES os-pr:OS_PR os-label:OS_LABEL os-extra:OS_EXTRA checks-os:CHECKS_OS; do
   var=${s#*:}
   json_lines "${!var:-[]}" >/dev/null || refuse "${s%%:*} is not a JSON list of strings"
 done
@@ -64,6 +66,14 @@ if [ -n "${LINT_GOOS:-}" ]; then
     esac
   done <<<"$goos"
   [ "$(sort <<<"$goos" | uniq -d)" = "" ] || refuse "lint-goos names a GOOS twice"
+fi
+
+# lint-task is one task's name, never a flag or a variable of the task runner, and replaces the
+# golangci-lint step, so that step's own settings do not go with it.
+if [ -n "${LINT_TASK:-}" ]; then
+  [[ $LINT_TASK =~ ^[A-Za-z0-9_][A-Za-z0-9_:./-]*$ ]] || refuse "lint-task is not a task's name"
+  [ -z "${LINT_MODULES:-}${LINT_GOOS:-}" ] ||
+    refuse "lint-modules and lint-goos are the golangci-lint step's, which lint-task replaces"
 fi
 
 # no-test-packages: each entry is the import path of a package in one of the modules, found by the
@@ -90,6 +100,12 @@ if [ -n "${NO_TEST_PACKAGES:-}" ]; then
   done < <(json_lines "$NO_TEST_PACKAGES")
 fi
 
+if [ -n "${PACKAGE_LINE:-}" ]; then
+  jq -en --arg v "$PACKAGE_LINE" 'def secs: type == "number" and . > 0;
+    $v | fromjson | secs or (type == "object" and length > 0 and all(.[]; secs))' >/dev/null 2>&1 ||
+    refuse "package-line is not a number of seconds above 0, or a JSON object of such numbers"
+fi
+
 dur_secs "${TEST_TIMEOUT:-10m}" >/dev/null || refuse "test-timeout is not a Go duration of h, m and s, such as 10m"
 [ "$(dur_secs "${TEST_TIMEOUT:-10m}")" -gt 0 ] || refuse "test-timeout is zero"
 scale=${DEADLINE_SCALE:-1}
@@ -107,6 +123,32 @@ for s in prepare:PREPARE cleanup:CLEANUP; do
   case $p in /* | ../* | */../* | *\\*) refuse "${s%%:*} script $p is not a path inside the repository" ;; esac
   [ -f "$p" ] || refuse "${s%%:*} script $p does not exist"
 done
+
+# leg-script: runner -> a script in the repository, run in that runner's first os leg. Only a runner
+# with a gating leg: not the Linux runner (the unit job is not a leg) nor an Intel macOS one (report-only).
+# And only a runner some run of this call can give an os leg, as the changes action builds os: os-pr,
+# os-label (a ci:os pull request), and macos-latest unless macos is never. A key no run reaches (a typo,
+# macos-latest beside macos: never with no os-label runner of that name) would never run its script.
+if [ -n "${LEG_SCRIPT:-}" ]; then
+  pairs=$(jq -r 'if type == "object" and all(.[]; type == "string") then to_entries[] | "\(.key)\t\(.value)" else error end' \
+    <<<"$LEG_SCRIPT" 2>/dev/null) || refuse "leg-script is not a JSON object of runner to script"
+  leg_runners=$(
+    json_lines "${OS_PR:-[\"ubuntu-latest\", \"windows-latest\"]}"
+    json_lines "${OS_LABEL:-[\"macos-latest\", \"windows-latest\"]}"
+    [ "${MACOS:-always}" = never ] || echo macos-latest
+  )
+  while IFS=$'\t' read -r r script; do
+    [ -n "$r" ] || continue
+    script=${script%$'\r'}
+    [[ $r =~ ^[A-Za-z0-9._-]+$ ]] || refuse "leg-script names $r, which is not a runner label"
+    if [ "$r" = ubuntu-latest ] || is_intel_macos "$r"; then
+      refuse "leg-script names $r, which has no os leg that gate reads"
+    fi
+    grep -qxF -- "$r" <<<"$leg_runners" || refuse "leg-script names $r, which no os leg of this call runs on"
+    case $script in '' | /* | ../* | */../* | *\\*) refuse "leg-script script $script is not a path inside the repository" ;; esac
+    [ -f "$script" ] || refuse "leg-script script $script does not exist"
+  done <<<"$pairs"
+fi
 
 # A hunt: one test, many times, on one system, until a date.
 if [ -n "${RUN:-}" ]; then
