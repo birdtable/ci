@@ -1,0 +1,949 @@
+# go-nightly: the nightly workflow of the go-lib preset, called by a Go library's own nightly.yml on a
+# schedule. Its page: docs/go-nightly.md, with every input, output, job and failure message, and
+# the caller's file.
+#
+# The whole tree, every night main has moved: unit on Linux and an os-leg on every other runner of
+# os-pr and os-extra (an Intel macOS runner's legs report-only, in os-report), race over every
+# package, go test's shuffle, each fuzz target for fuzztime, and the live tests. deps, with the
+# vulnerability scan, runs every night, moved or not, and its conclusion is the vuln output.
+# cache-write is the one job here that writes the cache, and setup-go-lib/save writes only from
+# main's own commit on a schedule or a dispatch. go-lib/moved.sh answers "moved" in the changes job,
+# and go-lib/plan.sh turns it, with the changes action's answer, into the "run" object every job's
+# if: reads, and so does gate.
+#
+# As in go-lib.yml: each job checks this repository out at job.workflow_sha into .birdtable-ci and
+# prints that commit first; no concurrency of its own; the token reads contents and actions (the
+# moved lookup reads the caller's runs) and nothing else, and no secret is asked for. It writes no
+# issue and uploads no proof: the caller's required job uploads proved-tree-<tree> through the
+# verdict action, and the caller's report job runs actions/nightly-report with its own token.
+name: go-nightly
+
+on:
+  workflow_call:
+    inputs:
+      # The selection settings, passed to the changes action: docs/selection.md. A night is always the
+      # whole tree; these name its domains, race parts and live tests.
+      domains-file:
+        type: string
+        default: .github/ci/domains.txt
+      race-file:
+        type: string
+        default: ''
+      live-paths:
+        type: string
+        default: ''
+      # Settings: docs/go-nightly.md, "Settings". Those go-lib.yml also has mean the same here.
+      modules:
+        type: string
+        default: '["."]'
+      os-pr:
+        type: string
+        default: '["ubuntu-latest", "windows-latest"]'
+      os-extra:
+        type: string
+        default: '["macos-latest", "macos-15-intel", "ubuntu-24.04-arm", "windows-11-arm"]'
+      race:
+        type: string
+        default: linux
+      fuzztime:
+        type: string
+        default: 1m
+      only-if-moved:
+        type: string
+        default: 'true'
+      no-test-packages:
+        type: string
+        default: ''
+      task:
+        type: string
+        default: ''
+      prepare:
+        type: string
+        default: ''
+      cleanup:
+        type: string
+        default: ''
+      cache:
+        type: string
+        default: read
+      test-timeout:
+        type: string
+        default: 30m
+      deadline-scale:
+        type: string
+        default: '1'
+      live-tags:
+        type: string
+        default: live
+      # The canary's: another repository's tree, read as a dispatch. A library leaves both empty.
+      target-repository:
+        type: string
+        default: ''
+      target-ref:
+        type: string
+        default: ''
+    outputs:
+      moved:
+        description: true when tonight ran in full; false when main had not moved and deps ran alone.
+        value: ${{ jobs.changes.outputs.moved }}
+      vuln:
+        description: success or failure, the vulnerability scan's conclusion; failure when the scan did not run.
+        value: ${{ jobs.deps.outputs.vuln || 'failure' }}
+      vuln-sha:
+        description: The commit the vulnerability scan read; empty when it did not run.
+        value: ${{ jobs.deps.outputs.vuln-sha }}
+      os:
+        description: The runners the night tested on, as a JSON list.
+        value: ${{ jobs.changes.outputs.os }}
+      gate:
+        description: success or failure, the joined result of every job in the call.
+        value: ${{ jobs.gate.outputs.gate }}
+      ci-sha:
+        description: The commit of birdtable/ci the run used.
+        value: ${{ jobs.changes.outputs.ci-sha }}
+      proof-tree:
+        description: The tree a green night over a moved main proved, for the verdict action's proof; empty otherwise.
+        value: ${{ jobs.proof.outputs.proof-tree }}
+
+permissions:
+  contents: read
+  actions: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CI_STAGE: ${{ github.event_name == 'schedule' && 'nightly' || 'dispatch' }}
+
+jobs:
+  # Has main moved since the last finished night? Then the changes action, which reads any event but
+  # a pull request as the whole tree, names the domains, race parts and runners, and the plan orders
+  # the night. Unmoved, the plan orders deps alone.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      full: ${{ steps.changes.outputs.full }}
+      domain-pkgs: ${{ steps.changes.outputs.domain-pkgs }}
+      os: ${{ steps.changes.outputs.os }}
+      ci-sha: ${{ steps.commit.outputs.sha }}
+      moved: ${{ steps.moved.outputs.moved }}
+      run: ${{ steps.plan.outputs.run }}
+      unit: ${{ steps.plan.outputs.unit }}
+      legs: ${{ steps.plan.outputs.legs }}
+      report: ${{ steps.plan.outputs.report }}
+      race: ${{ steps.plan.outputs.race }}
+      live-job: ${{ steps.plan.outputs.live }}
+      fuzz: ${{ steps.plan.outputs.fuzz }}
+      cache: ${{ steps.plan.outputs.cache }}
+    steps:
+      - name: name go-lib's own commit
+        id: commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+          echo "sha=$WORKFLOW_SHA" >> "$GITHUB_OUTPUT"
+      - name: check out the caller
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.target-repository || github.repository }}
+          ref: ${{ inputs.target-ref || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: name the caller's commit
+        id: caller
+        run: |
+          echo /.birdtable-ci/ >> .git/info/exclude
+          echo "go-lib: testing $(git rev-parse HEAD)"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: go-lib's settings
+        env:
+          SELF_REPOSITORY: ${{ github.repository }}
+          TARGET_REPOSITORY: ${{ inputs.target-repository }}
+          TARGET_REF: ${{ inputs.target-ref }}
+          MODULES: ${{ inputs.modules }}
+          NO_TEST_PACKAGES: ${{ inputs.no-test-packages }}
+          OS_PR: ${{ inputs.os-pr }}
+          OS_EXTRA: ${{ inputs.os-extra }}
+          RACE: ${{ inputs.race }}
+          CACHE: ${{ inputs.cache }}
+          TEST_TIMEOUT: ${{ inputs.test-timeout }}
+          DEADLINE_SCALE: ${{ inputs.deadline-scale }}
+          LIVE_TAGS: ${{ inputs.live-tags }}
+          PREPARE: ${{ inputs.prepare }}
+          CLEANUP: ${{ inputs.cleanup }}
+          FUZZTIME: ${{ inputs.fuzztime }}
+          ONLY_IF_MOVED: ${{ inputs.only-if-moved }}
+        run: bash .birdtable-ci/go-lib/settings.sh
+      - name: has main moved
+        id: moved
+        env:
+          EVENT: ${{ github.event_name }}
+          ONLY_IF_MOVED: ${{ inputs.only-if-moved }}
+          TARGET_REPOSITORY: ${{ inputs.target-repository }}
+          REPO: ${{ github.repository }}
+          WORKFLOW_REF: ${{ github.workflow_ref }}
+          SHA: ${{ steps.caller.outputs.sha }}
+          RUN_ID: ${{ github.run_id }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash .birdtable-ci/go-lib/moved.sh
+      # Every runner of os-pr and then os-extra, once each, in that order; the changes action adds none
+      # of its own (macos: never), so a runner left out of both is not run.
+      - name: the night's runners
+        id: runners
+        env:
+          OS_PR: ${{ inputs.os-pr }}
+          OS_EXTRA: ${{ inputs.os-extra }}
+        run: |
+          os=$(jq -n -c --argjson a "$OS_PR" --argjson b "$OS_EXTRA" 'reduce ($a + $b)[] as $r ([]; if index([$r]) then . else . + [$r] end)')
+          echo "go-lib: runners $os"
+          echo "os=$os" >> "$GITHUB_OUTPUT"
+      - name: set up Go, the cache (read) and the tools
+        uses: ./.birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          cache: ${{ inputs.cache }}
+      - name: changes
+        id: changes
+        uses: ./.birdtable-ci/actions/changes # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          domains-file: ${{ inputs.domains-file }}
+          race-file: ${{ inputs.race-file }}
+          modules: ${{ inputs.modules }}
+          live-paths: ${{ inputs.live-paths }}
+          os-pr: ${{ steps.runners.outputs.os }}
+          macos: never
+          event: ${{ inputs.target-repository != '' && 'workflow_dispatch' || github.event_name }}
+          labels: '[]'
+          base: ''
+          head: ${{ steps.caller.outputs.sha }}
+      - name: plan
+        id: plan
+        env:
+          NIGHTLY: 'true'
+          MOVED: ${{ steps.moved.outputs.moved }}
+          FUZZTIME: ${{ inputs.fuzztime }}
+          FULL: ${{ steps.changes.outputs.full }}
+          TEST: ${{ steps.changes.outputs.test }}
+          DEPS: 'true'
+          DOMAINS: ${{ steps.changes.outputs.domains }}
+          RACE_PARTS: ${{ steps.changes.outputs.race-parts }}
+          OS: ${{ steps.changes.outputs.os }}
+          LIVE: ${{ steps.changes.outputs.live }}
+          RACE: ${{ inputs.race }}
+          TEST_TIMEOUT: ${{ inputs.test-timeout }}
+          DEADLINE_SCALE: ${{ inputs.deadline-scale }}
+        run: bash .birdtable-ci/go-lib/plan.sh
+
+  # The reached packages of each domain, on Linux.
+  unit:
+    name: unit ${{ matrix.domain }}
+    needs: changes
+    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).unit
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.unit) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.minutes }}
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+          echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+      - name: check out the caller
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.target-repository || github.repository }}
+          ref: ${{ inputs.target-ref || github.sha }}
+          persist-credentials: false
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: name the caller's commit
+        run: |
+          echo /.birdtable-ci/ >> .git/info/exclude
+          echo "go-lib: testing $(git rev-parse HEAD)"
+      - name: set up Go, the cache (read) and the tools
+        uses: ./.birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          cache: ${{ inputs.cache }}
+      - name: prepare
+        if: inputs.prepare != ''
+        env:
+          PREPARE: ${{ inputs.prepare }}
+        run: bash "$PREPARE"
+      - name: the domain's packages
+        env:
+          DOMAIN: ${{ matrix.domain }}
+          DOMAIN_PKGS: ${{ needs.changes.outputs.domain-pkgs }}
+          DOMAINS_FILE: ${{ inputs.domains-file }}
+          MODULES: ${{ inputs.modules }}
+        run: |
+          pkgs=$(bash .birdtable-ci/go-lib/pkgs.sh)
+          echo "go-lib: $DOMAIN: ${pkgs:-the whole of each module}"
+          echo "CI_PKGS=$pkgs" >> "$GITHUB_ENV"
+      - name: test
+        id: test
+        env:
+          CI_TEST_JSON: ${{ runner.temp }}/go-lib-test.json
+          JOB: unit ${{ matrix.domain }}
+          LABEL: ${{ matrix.label }}
+          TIMEOUT: ${{ matrix.timeout }}
+          MINUTES: ${{ matrix.minutes }}
+          MODULES: ${{ inputs.modules }}
+          RACE: 'false'
+          TASK: ${{ inputs.task }}
+          CI_DOMAIN: ${{ matrix.domain }}
+          CI_FULL: ${{ needs.changes.outputs.full }}
+        run: bash .birdtable-ci/go-lib/test.sh
+      # The counts over the events: red on a failed, skipped or unfinished test, a package with no
+      # passing test (not on a hunt, which runs chosen tests, nor one no-test-packages names), and a
+      # non-zero exit with every package green.
+      - name: test counts
+        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
+        uses: ./.birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          json: ${{ runner.temp }}/go-lib-test.json
+          exit-status: ${{ steps.test.outputs.status }}
+          every-package: true
+          no-test-packages: ${{ inputs.no-test-packages }}
+      - name: cleanup
+        if: always() && inputs.cleanup != ''
+        env:
+          CLEANUP: ${{ inputs.cleanup }}
+        run: bash "$CLEANUP"
+
+  # The unit job on each other runner of os, over the same packages.
+  os-leg:
+    name: os-leg ${{ matrix.runner }} ${{ matrix.domain }}
+    needs: changes
+    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).os-leg
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.legs) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.minutes }}
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+          echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+      - name: check out the caller
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.target-repository || github.repository }}
+          ref: ${{ inputs.target-ref || github.sha }}
+          persist-credentials: false
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: name the caller's commit
+        run: |
+          echo /.birdtable-ci/ >> .git/info/exclude
+          echo "go-lib: testing $(git rev-parse HEAD)"
+      - name: set up Go, the cache (read) and the tools
+        uses: ./.birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          cache: ${{ inputs.cache }}
+      - name: prepare
+        if: inputs.prepare != ''
+        env:
+          PREPARE: ${{ inputs.prepare }}
+        run: bash "$PREPARE"
+      - name: the domain's packages
+        env:
+          DOMAIN: ${{ matrix.domain }}
+          DOMAIN_PKGS: ${{ needs.changes.outputs.domain-pkgs }}
+          DOMAINS_FILE: ${{ inputs.domains-file }}
+          MODULES: ${{ inputs.modules }}
+        run: |
+          pkgs=$(bash .birdtable-ci/go-lib/pkgs.sh)
+          echo "go-lib: $DOMAIN: ${pkgs:-the whole of each module}"
+          echo "CI_PKGS=$pkgs" >> "$GITHUB_ENV"
+      - name: test
+        id: test
+        env:
+          CI_TEST_JSON: ${{ runner.temp }}/go-lib-test.json
+          JOB: os-leg ${{ matrix.runner }} ${{ matrix.domain }}
+          LABEL: ${{ matrix.label }}
+          TIMEOUT: ${{ matrix.timeout }}
+          MINUTES: ${{ matrix.minutes }}
+          MODULES: ${{ inputs.modules }}
+          RACE: ${{ inputs.race == 'all' }}
+          TASK: ${{ inputs.task }}
+          CI_DOMAIN: ${{ matrix.domain }}
+          CI_FULL: ${{ needs.changes.outputs.full }}
+        run: bash .birdtable-ci/go-lib/test.sh
+      # The counts over the events: red on a failed, skipped or unfinished test, a package with no
+      # passing test (not on a hunt, which runs chosen tests, nor one no-test-packages names), and a
+      # non-zero exit with every package green.
+      - name: test counts
+        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
+        uses: ./.birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          json: ${{ runner.temp }}/go-lib-test.json
+          exit-status: ${{ steps.test.outputs.status }}
+          every-package: true
+          no-test-packages: ${{ inputs.no-test-packages }}
+      - name: cleanup
+        if: always() && inputs.cleanup != ''
+        env:
+          CLEANUP: ${{ inputs.cleanup }}
+        run: bash "$CLEANUP"
+
+  # An Intel macOS runner's legs: run and printed, never read by gate, which does not need this job,
+  # and never failing the call (continue-on-error).
+  os-report:
+    name: os-report ${{ matrix.runner }} ${{ matrix.domain }}
+    needs: changes
+    if: needs.changes.result == 'success' && needs.changes.outputs.report != '[]' && needs.changes.outputs.report != ''
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.report) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.minutes }}
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+          echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+      - name: check out the caller
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.target-repository || github.repository }}
+          ref: ${{ inputs.target-ref || github.sha }}
+          persist-credentials: false
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: name the caller's commit
+        env:
+          RUNNER_LABEL: ${{ matrix.runner }}
+        run: |
+          echo /.birdtable-ci/ >> .git/info/exclude
+          echo "go-lib: testing $(git rev-parse HEAD)"
+          echo "os: $RUNNER_LABEL is report-only: gate does not read this job"
+      - name: set up Go, the cache (read) and the tools
+        uses: ./.birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          cache: ${{ inputs.cache }}
+      - name: prepare
+        if: inputs.prepare != ''
+        env:
+          PREPARE: ${{ inputs.prepare }}
+        run: bash "$PREPARE"
+      - name: the domain's packages
+        env:
+          DOMAIN: ${{ matrix.domain }}
+          DOMAIN_PKGS: ${{ needs.changes.outputs.domain-pkgs }}
+          DOMAINS_FILE: ${{ inputs.domains-file }}
+          MODULES: ${{ inputs.modules }}
+        run: |
+          pkgs=$(bash .birdtable-ci/go-lib/pkgs.sh)
+          echo "go-lib: $DOMAIN: ${pkgs:-the whole of each module}"
+          echo "CI_PKGS=$pkgs" >> "$GITHUB_ENV"
+      - name: test
+        id: test
+        env:
+          CI_TEST_JSON: ${{ runner.temp }}/go-lib-test.json
+          JOB: os-report ${{ matrix.runner }} ${{ matrix.domain }}
+          LABEL: ${{ matrix.label }}
+          TIMEOUT: ${{ matrix.timeout }}
+          MINUTES: ${{ matrix.minutes }}
+          MODULES: ${{ inputs.modules }}
+          RACE: 'false'
+          TASK: ${{ inputs.task }}
+          CI_DOMAIN: ${{ matrix.domain }}
+          CI_FULL: ${{ needs.changes.outputs.full }}
+        run: bash .birdtable-ci/go-lib/test.sh
+      # The counts over the events: red on a failed, skipped or unfinished test, a package with no
+      # passing test (not on a hunt, which runs chosen tests, nor one no-test-packages names), and a
+      # non-zero exit with every package green.
+      - name: test counts
+        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
+        uses: ./.birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          json: ${{ runner.temp }}/go-lib-test.json
+          exit-status: ${{ steps.test.outputs.status }}
+          every-package: true
+          no-test-packages: ${{ inputs.no-test-packages }}
+      - name: cleanup
+        if: always() && inputs.cleanup != ''
+        env:
+          CLEANUP: ${{ inputs.cleanup }}
+        run: bash "$CLEANUP"
+
+  # The race parts' packages under -race, on Linux, or on every runner of os with race: all.
+  race:
+    name: race ${{ matrix.runner }} ${{ matrix.domain }}
+    needs: changes
+    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).race
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.race) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.minutes }}
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+          echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+      - name: check out the caller
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.target-repository || github.repository }}
+          ref: ${{ inputs.target-ref || github.sha }}
+          persist-credentials: false
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: name the caller's commit
+        run: |
+          echo /.birdtable-ci/ >> .git/info/exclude
+          echo "go-lib: testing $(git rev-parse HEAD)"
+      - name: set up Go, the cache (read) and the tools
+        uses: ./.birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          cache: ${{ inputs.cache }}
+      - name: prepare
+        if: inputs.prepare != ''
+        env:
+          PREPARE: ${{ inputs.prepare }}
+        run: bash "$PREPARE"
+      - name: the domain's packages
+        env:
+          DOMAIN: ${{ matrix.domain }}
+          DOMAIN_PKGS: ${{ needs.changes.outputs.domain-pkgs }}
+          DOMAINS_FILE: ${{ inputs.domains-file }}
+          MODULES: ${{ inputs.modules }}
+        run: |
+          pkgs=$(bash .birdtable-ci/go-lib/pkgs.sh)
+          echo "go-lib: $DOMAIN: ${pkgs:-the whole of each module}"
+          echo "CI_PKGS=$pkgs" >> "$GITHUB_ENV"
+      - name: test
+        id: test
+        env:
+          CI_TEST_JSON: ${{ runner.temp }}/go-lib-test.json
+          JOB: race ${{ matrix.runner }} ${{ matrix.domain }}
+          LABEL: ${{ matrix.label }}
+          TIMEOUT: ${{ matrix.timeout }}
+          MINUTES: ${{ matrix.minutes }}
+          MODULES: ${{ inputs.modules }}
+          RACE: 'true'
+          TASK: ${{ inputs.task }}
+          CI_DOMAIN: ${{ matrix.domain }}
+          CI_FULL: ${{ needs.changes.outputs.full }}
+        run: bash .birdtable-ci/go-lib/test.sh
+      # The counts over the events: red on a failed, skipped or unfinished test, a package with no
+      # passing test (not on a hunt, which runs chosen tests, nor one no-test-packages names), and a
+      # non-zero exit with every package green.
+      - name: test counts
+        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
+        uses: ./.birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          json: ${{ runner.temp }}/go-lib-test.json
+          exit-status: ${{ steps.test.outputs.status }}
+          every-package: true
+          no-test-packages: ${{ inputs.no-test-packages }}
+      - name: cleanup
+        if: always() && inputs.cleanup != ''
+        env:
+          CLEANUP: ${{ inputs.cleanup }}
+        run: bash "$CLEANUP"
+
+  # The tests that need a real system, built with live-tags, after prepare, over the whole of each module.
+  live:
+    needs: changes
+    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).live
+    strategy:
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.live-job) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.minutes }}
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+          echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+      - name: check out the caller
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.target-repository || github.repository }}
+          ref: ${{ inputs.target-ref || github.sha }}
+          persist-credentials: false
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: name the caller's commit
+        run: |
+          echo /.birdtable-ci/ >> .git/info/exclude
+          echo "go-lib: testing $(git rev-parse HEAD)"
+      - name: set up Go, the cache (read) and the tools
+        uses: ./.birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          cache: ${{ inputs.cache }}
+      - name: prepare
+        if: inputs.prepare != ''
+        env:
+          PREPARE: ${{ inputs.prepare }}
+        run: bash "$PREPARE"
+      - name: test
+        id: test
+        env:
+          CI_TEST_JSON: ${{ runner.temp }}/go-lib-test.json
+          JOB: live
+          LABEL: ${{ matrix.label }}
+          TIMEOUT: ${{ matrix.timeout }}
+          MINUTES: ${{ matrix.minutes }}
+          MODULES: ${{ inputs.modules }}
+          RACE: 'false'
+          TAGS: ${{ inputs.live-tags }}
+          TASK: ${{ inputs.task }}
+          CI_DOMAIN: live
+          CI_FULL: ${{ needs.changes.outputs.full }}
+        run: bash .birdtable-ci/go-lib/test.sh
+      # The counts over the events: red on a failed, skipped or unfinished test, a package with no
+      # passing test (not on a hunt, which runs chosen tests, nor one no-test-packages names), and a
+      # non-zero exit with every package green.
+      - name: test counts
+        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
+        uses: ./.birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          json: ${{ runner.temp }}/go-lib-test.json
+          exit-status: ${{ steps.test.outputs.status }}
+          every-package: true
+          no-test-packages: ${{ inputs.no-test-packages }}
+      - name: cleanup
+        if: always() && inputs.cleanup != ''
+        env:
+          CLEANUP: ${{ inputs.cleanup }}
+        run: bash "$CLEANUP"
+
+  # Each fuzz target of each module for fuzztime, on Linux. A failing input is uploaded as fuzz-inputs.
+  fuzz:
+    needs: changes
+    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).fuzz
+    strategy:
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.fuzz) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.minutes }}
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+          echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+      - name: check out the caller
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.target-repository || github.repository }}
+          ref: ${{ inputs.target-ref || github.sha }}
+          persist-credentials: false
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: name the caller's commit
+        run: |
+          echo /.birdtable-ci/ >> .git/info/exclude
+          echo "go-lib: fuzzing $(git rev-parse HEAD)"
+      - name: set up Go, the cache (read) and the tools
+        uses: ./.birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          cache: ${{ inputs.cache }}
+      - name: prepare
+        if: inputs.prepare != ''
+        env:
+          PREPARE: ${{ inputs.prepare }}
+        run: bash "$PREPARE"
+      - name: fuzz
+        env:
+          MODULES: ${{ inputs.modules }}
+          FUZZTIME: ${{ matrix.fuzztime }}
+          MINUTES: ${{ matrix.minutes }}
+        run: bash .birdtable-ci/go-lib/fuzz.sh
+      - name: the failing inputs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-inputs
+          path: '**/testdata/fuzz/**'
+          if-no-files-found: ignore
+          retention-days: 30
+      - name: cleanup
+        if: always() && inputs.cleanup != ''
+        env:
+          CLEANUP: ${{ inputs.cleanup }}
+        run: bash "$CLEANUP"
+
+  # Checksums, tidiness and known vulnerabilities of each module, every night, moved or not: the plan
+  # orders deps always, and its vuln and vuln-sha are the call's outputs (SPEC §8).
+  deps:
+    needs: changes
+    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).deps
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      vuln: ${{ steps.deps.outputs.vuln }}
+      vuln-sha: ${{ steps.deps.outputs.vuln-sha }}
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+          echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+      - name: check out the caller
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.target-repository || github.repository }}
+          ref: ${{ inputs.target-ref || github.sha }}
+          persist-credentials: false
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: name the caller's commit
+        run: |
+          echo /.birdtable-ci/ >> .git/info/exclude
+          echo "go-lib: testing $(git rev-parse HEAD)"
+      - name: set up Go, the cache (read) and the tools
+        uses: ./.birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          cache: ${{ inputs.cache }}
+      - name: go mod verify, go mod tidy and govulncheck
+        id: deps
+        env:
+          MODULES: ${{ inputs.modules }}
+        run: bash .birdtable-ci/go-lib/deps.sh
+
+  # The only writer of the cache: for each test job a pull request runs (unit on Linux, an os-leg on
+  # each other runner, race), that job's entry, by its scope, warmed by building every package and its
+  # tests, then written by setup-go-lib/save, which writes only from main's own commit on a schedule or
+  # a dispatch, and not over an entry of the same key.
+  cache-write:
+    name: cache-write ${{ matrix.scope }} ${{ matrix.runner }}
+    needs: changes
+    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).cache-write
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.cache) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+      - name: check out the caller
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.target-repository || github.repository }}
+          ref: ${{ inputs.target-ref || github.sha }}
+          persist-credentials: false
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: name the caller's commit
+        run: |
+          echo /.birdtable-ci/ >> .git/info/exclude
+          echo "go-lib: warming the cache at $(git rev-parse HEAD)"
+      - name: set up Go, the cache (read) and the tools
+        uses: ./.birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          scope: ${{ matrix.scope }}
+          cache: ${{ inputs.cache }}
+      - name: build every package and its tests
+        env:
+          MODULES: ${{ inputs.modules }}
+          RACE: ${{ matrix.race }}
+        run: |
+          flags=()
+          if [ "$RACE" = true ]; then flags=(-race); fi
+          while IFS= read -r m; do
+            echo "go-lib: cache-write: module $m"
+            (cd "$m" && go build "${flags[@]}" ./... && go test "${flags[@]}" -count=1 -run '^$' ./... >/dev/null)
+          done < <(jq -r '.[]' <<<"$MODULES" | tr -d '\r')
+      - name: write the cache
+        uses: ./.birdtable-ci/actions/setup-go-lib/save # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+
+  # One result for the call. Red when any job failed, was cancelled, or was skipped while the plan said
+  # it should run. os-report is not among its needs: an Intel macOS leg is report-only.
+  gate:
+    if: always()
+    needs: [changes, unit, os-leg, race, live, fuzz, deps, cache-write]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      gate: ${{ steps.gate.outputs.gate }}
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: gate
+        id: gate
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          RUN: ${{ needs.changes.outputs.run }}
+        run: bash .birdtable-ci/go-lib/gate.sh
+
+  # Names the tree a green night proved, as the proof-tree output: never on an unmoved main, which
+  # tested nothing. It uploads nothing: the caller's required job does, through the verdict action's
+  # proof: true, once every job it needs is green.
+  proof:
+    needs: [changes, gate]
+    if: always() && needs.gate.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      proof-tree: ${{ steps.proof.outputs.proof-tree }}
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+      - name: check out the caller
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.target-repository || github.repository }}
+          ref: ${{ inputs.target-ref || github.sha }}
+          persist-credentials: false
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: proof
+        id: proof
+        env:
+          GATE: ${{ needs.gate.outputs.gate }}
+          FULL: ${{ needs.changes.outputs.full }}
+          MOVED: ${{ needs.changes.outputs.moved }}
+          TARGET_REPOSITORY: ${{ inputs.target-repository }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          TREE=$(git rev-parse 'HEAD^{tree}') bash .birdtable-ci/go-lib/proof.sh

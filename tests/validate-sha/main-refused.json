@@ -1,0 +1,21 @@
+{
+  "why": "GitHub refuses the question for main's head: red, never green",
+  "sha": "1c78c04cb6895e9fdc43118e234e2412891a9c5e",
+  "on-main": "true",
+  "repo": "birdtable/go-proc",
+  "main": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "gh: Resource not accessible by integration (HTTP 403)\n"
+  },
+  "answer": {
+    "exit": 0,
+    "stdout": "{\"status\":\"identical\"}\n",
+    "stderr": ""
+  },
+  "calls": [
+    "api repos/birdtable/go-proc/git/ref/heads/main"
+  ],
+  "exit": 1,
+  "says": "::error title=validate-sha::could not ask GitHub for main's head: gh: Resource not accessible by integration (HTTP 403) "
+}

@@ -197,7 +197,7 @@ version, and a result that changed with no change in the library can be traced t
 | `workflow-lint` | `full` (a file under `.github/` is tree-wide, so it sets `full`) | `actionlint`, with `shellcheck` over each `run:` block, over the caller's workflows, and `zizmor --offline` over `.github/workflows/`. A caller with no `zizmor.yml` of its own gets go-lib's (`go-lib/zizmor.yml`): birdtable's own workflows and actions may be used by branch, every other action by commit. The pins are standard-test.yml's. | Linux |
 | `deps` | `deps` | `go mod verify`, `go mod tidy -diff` and `govulncheck ./...` in each module. Licences are not checked yet. | Linux |
 | `docs` | `docs` | The relative links of the changed Markdown files (every tracked one on a whole-tree run) lead to a file. A file under changie's `changesDir` (from `.changie.yaml`) is copied into its changelog, so its links lead from the changelog's folder. The `docs-tests` packages run in the `unit` job, which `docs-tests` selects. | Linux |
-| `api` | `api`, and the `api` setting is true | Each module's exported API (`apidiff -m -incompatible`) against its newest tag by version: `v*` for the root module, `<folder>/v*` for a module in a folder. A module with no tag yet says so and passes. | Linux |
+| `api` | `api`, and the `api` setting is true | Each module's exported API (`apidiff -m -incompatible`) against its newest tag by version that HEAD does not hold: `v*` for the root module, `<folder>/v*` for a module in a folder, so a release run at a tag compares it with the tag before. A module with no such tag says so and passes; at a release (`RELEASE_TAG`, go-release-proof.yml's) of a new major version, the API is new by design and passes. | Linux |
 | `build-matrix <target>` | `targets` is not empty | `go vet` and `go build` of the reached packages for each `GOOS/GOARCH`, cross-compiled with `CGO_ENABLED=0`. | Linux |
 | `live` | `live` | After `prepare`, `go test -tags <live-tags>` over the whole of each module (or the `task` target, with `CI_PKGS` empty). | Linux |
 | `hunt <runner>` | a dispatch with `run` set | `run`, `count` times, on `hunt-os`, and nothing else runs. | `hunt-os` |
@@ -220,16 +220,15 @@ first test, and on a small change that step is most of the run.
 - **A pull request reads the cache by default** (`cache: read`): the module cache and the build cache, keyed
   by the runner's system, the Go version and `go.sum`, falling back to the newest entry of the same system
   and Go version.
-- **A pull request never writes the cache.** The only writer is the `cache-write` job, on the merge to main
-  or the nightly, so a pull request cannot poison what the next one reads, and branches do not fill the
-  repository's cache quota.
+- **A pull request never writes the cache.** The only writer is the nightly's `cache-write` job
+  ([go-nightly.md](go-nightly.md#the-cache)), on main by schedule or dispatch, so a pull request cannot
+  poison what the next one reads, and branches do not fill the repository's cache quota.
 - `cache: off` builds cold, for a library that suspects its cache.
 
 This default is part of the design under review. Until it is confirmed it stays as stated here, and the
 `cache-write` job is built so it can be switched off in this repository without changing any caller: it has
-no caller setting. `cache` is the only cache setting a caller has, and it is the reader's. The
-`cache-write` job is not built yet: until it is, no run of `go-lib.yml` writes the cache, and a caller
-reads only what another workflow of its own saved.
+no caller setting. `cache` is the only cache setting a caller has, and it is the reader's. No run of
+`go-lib.yml` writes the cache.
 
 ## The 10-minute job budget, and how a caller meets it
 
@@ -325,8 +324,12 @@ Every message starts with the job's name, so a search of the log finds it.
 
 ## The workflow's own rules
 
-`go-lib/rules.sh` reads `go-lib.yml`'s text and is red when it breaks one of these, so a change to the
-workflow that breaks one is red in this repository before any caller runs it:
+`go-lib/rules.sh` reads a workflow's text and is red when it breaks one of these, so a change to the
+workflow that breaks one is red in this repository before any caller runs it. It reads `go-lib.yml`
+by the rules below, and `go-nightly.yml` and `go-release-proof.yml` by the same rules with the
+differences their pages list ([go-nightly.md](go-nightly.md#the-workflows-own-rules),
+[go-release-proof.md](go-release-proof.md#the-workflows-own-rules)); the profile is the file's name.
+For `go-lib.yml`:
 
 - no `concurrency:` (a group set in a called workflow can cancel its caller);
 - `permissions: contents: read`, once, at the top; no job sets its own, nothing is `write`, no secret is read;
@@ -344,13 +347,12 @@ workflow that breaks one is red in this repository before any caller runs it:
 
 Each script under `go-lib/` has cases in `tests/go-lib` (and `tests/deadline`, `tests/proof`,
 `tests/os`), each green on the repository and red under its planted break: `bash tests/run.sh go-lib`.
-standard-test runs them on every pull request. The canary calls `go-lib.yml` on go-run's main
+standard-test runs them on every pull request; `tests/go-lib/api.sh` holds a release's cases (the tag before, a new major version). The canary calls `go-lib.yml` on go-run's main
 ([canary.md](canary.md)), so the workflow itself runs on a real caller before it merges.
 
 ## Not built yet
 
 - **Licences** in `deps`.
 - **Generated text against its source** in `docs`.
-- **The `cache-write` job.** No run writes the cache yet ([the cache](#the-cache)).
 - **Stopping a Windows job's tests at the job deadline** (`taskkill /T`) is untested until it runs on a
   Windows runner.

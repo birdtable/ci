@@ -1,7 +1,8 @@
-# actionlint's settings. One ignore, for three files: actionlint 1.7.12 does not yet know the job
+# actionlint's settings. One ignore, for five files: actionlint 1.7.12 does not yet know the job
 # context's workflow_repository and workflow_sha, which GitHub documents and public-text.yml,
-# go-lib.yml and content.yml read (rhysd/actionlint#705). Each job's first step in each file is red
-# when either is empty, so a run never reads them as absent. Drop this file when actionlint learns them.
+# go-lib.yml, content.yml, go-nightly.yml and go-release-proof.yml read (rhysd/actionlint#705).
+# Each job's first step in each file is red when either is empty, so a run never reads them as
+# absent. Drop this file when actionlint learns them.
 paths:
   .github/workflows/public-text.yml:
     ignore:
@@ -10,5 +11,11 @@ paths:
     ignore:
       - 'property "workflow_(repository|sha)" is not defined in object type'
   .github/workflows/content.yml:
+    ignore:
+      - 'property "workflow_(repository|sha)" is not defined in object type'
+  .github/workflows/go-nightly.yml:
+    ignore:
+      - 'property "workflow_(repository|sha)" is not defined in object type'
+  .github/workflows/go-release-proof.yml:
     ignore:
       - 'property "workflow_(repository|sha)" is not defined in object type'
