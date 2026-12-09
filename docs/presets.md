@@ -37,7 +37,9 @@ by their own required checks and by the weekly sweep. `os-proof` is `report` unl
 `require`: the other systems' nightly results are printed at a tag, never a condition of it.
 
 Three rows do most of the saving: `select`, `draft` and `cancel-in-progress`. One absence does the rest: no
-preset tests on a push to main, because the tree was proven before it merged.
+preset tests on a push to main, because the tree was proven before it merged. A repository that lands single
+pull requests and wants its push to main as a release's proof adds `push` to its own caller's `on:`: that
+run tests everything and uploads `proved-tree-<tree>` when green ([SPEC §8](../SPEC.md#8-batch-landing-and-the-release-proof)).
 
 **No preset assumes a repository already selects.** `select: auto` uses the built-in selector (the import
 graph). A repository that has a selector of its own, one that knows something the graph cannot see, brings
