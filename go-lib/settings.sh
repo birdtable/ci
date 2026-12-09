@@ -26,7 +26,7 @@ one_of() { # $1 setting, $2 value, $3... allowed
   for a in "$@"; do [ "$v" = "$a" ] && return 0; done
   refuse "$name is not one of $*"
 }
-one_of race "${RACE:-linux}" linux all off
+one_of race "${RACE:-linux}" linux all legs off
 one_of lint-scope "${LINT_SCOPE:-changed}" changed all
 [[ ${LINT_NEW_FROM_REV:-} =~ ^([0-9a-f]{40})?$ ]] || refuse "lint-new-from-rev is not a full commit sha"
 one_of gragas "${GRAGAS:-advisory}" off advisory blocking
