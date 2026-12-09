@@ -10,6 +10,7 @@
 #   go-run        this head's setup-go-lib, set up on go-run's main on each system go-run tests on,
 #                 then go-run's build, vet and tests there
 #   go-lib        this head's go-lib.yml, called on go-run's main, the whole tree, both modules
+#   go-lib-lint-task  the same, with lint-task naming go-run's own lint task
 #   go-nightly    this head's go-nightly.yml, called on go-run's main: every runner of os-pr and one
 #                 of os-extra, race, fuzz for 10s, deps
 #   release-proof-on-main, release-proof-off-main  this head's go-release-proof.yml on this
@@ -146,6 +147,20 @@ jobs:
       # The whole history in every job: each job that sets it up refuses a shallow checkout.
       fetch-depth: 0
 
+  # lint-task on go-run's own lint task, which replaces the golangci-lint step: its pinned task runner
+  # and linter, from tools/. One os-pr runner and no race, to keep the call small.
+  go-lib-lint-task:
+    uses: ./.github/workflows/go-lib.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+    with:
+      target-repository: birdtable/go-run
+      target-ref: main
+      modules: '[".", "tools/gate"]'
+      os-pr: '["ubuntu-latest"]'
+      race: off
+      api: false
+      gragas: off
+      lint-task: lint
+
   # This head's content.yml, as a content repository calls it, on this pull request: tests/content/
   # prepare.sh installs gragas v0.1.0 by its sha256, as a caller's prepare script installs its
   # checker, and validate runs it; links checks this repository's Markdown. The secret scan is off
@@ -232,7 +247,7 @@ jobs:
   # The check a ruleset requires, by this name: red unless every job above is green.
   canary:
     if: ${{ always() }}
-    needs: [public-text-workflow, public-text-go-run, go-run, go-lib, go-nightly, release-proof, content-workflow]
+    needs: [public-text-workflow, public-text-go-run, go-run, go-lib, go-lib-lint-task, go-nightly, release-proof, content-workflow]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
