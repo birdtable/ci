@@ -237,12 +237,15 @@ function goosOfJob(job) {
   return [...out].filter((g) => GOOS.has(g)).sort();
 }
 
-// The lines of a job's runs that are not its generic work (as `work` matches) nor shell around it: what
-// a drop as an input would lose, for the notes to name.
+// The commands of a job's runs that are neither its generic work (a command `work` matches) nor bare
+// shell around it (cd, export, echo, set, a loop's head, do, done): what a drop as an input would
+// lose, for the notes to name. Each line is split into its commands on newlines, &&, ||, ; and |, so
+// a test chained after the build, or after a cd, is named as well.
 function otherLines(job, work) {
-  const shell = /^(#.*|for\s.*|do|done|fi|then|else|set\s.*|export\s.*|echo\s.*|cd\s.*|\}|[\w-]+\(\)\s*\{)?$/;
-  return (job.steps ?? []).flatMap((s) => String(s.run ?? '').split('\n')).map((l) => l.trim().replace(/;\s*(do|done|then|fi)$/, ''))
-    .filter((l) => !shell.test(l) && !work.test(l));
+  const shell = /^(#.*|for\s.*|do|done|fi|then|else|set(\s.*)?|export\s.*|echo(\s.*)?|cd(\s.*)?|\{|\}|[\w-]+\(\)\s*\{?|true|:)?$/;
+  const cmds = (job.steps ?? []).flatMap((s) => String(s.run ?? '').split(/\n|&&|\|\||;|\|/))
+    .map((c) => c.trim().replace(/^(do|then|else)\s+/, '').trim());
+  return [...new Set(cmds.filter((c) => !shell.test(c) && !work.test(c)))];
 }
 
 function systemsOf(job, flags) {
