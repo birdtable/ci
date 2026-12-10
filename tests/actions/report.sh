@@ -72,6 +72,16 @@ check() {
   want_calls ''
   want_out issue ''
 
+  # The nightly's unused-skips: each entry named in the summary and the comment, nothing else in it.
+  answers '[{"number":4,"state":"open","body":"'"$marked"'"}]' 2025-12-01T00:00:00Z
+  report success 'UNUSED_SKIPS=[{"package":"example.invalid/p","system":"linux","test":"TestGone`@x"}]'
+  want_exit 0
+  want_summary 'nightly-report: listed skip did not happen: `example.invalid/p TestGone?@x` on linux; take it out of allowed-skips'
+  case $(calls) in *'listed skip did not happen: `example.invalid/p TestGone?@x` on linux'*) ;; *) fail "the comment does not name the skip: $(calls)" ;; esac
+  report success UNUSED_SKIPS=nonsense
+  want_exit 1
+  want_says "nightly-report: refused: unused-skips is not the nightly's unused-skips output"
+
   # The keeper: 45 days enables the calling workflow again, 44 does not.
   answers '[]' 2025-10-25T00:00:00Z
   report skipped KEEPER=true WORKFLOW_REF='birdtable/go-proc/.github/workflows/nightly.yml@refs/heads/main'

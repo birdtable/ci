@@ -18,13 +18,11 @@ first, before any caller picks it up at `@main`.
                        │                          two tests, 2 shards × 2 systems
                        ├─► release-proof          head's go-release-proof.yml on main's commit
                        │                          and on this head, each red for its reason
-                       ├─► release                head's go-release.yml on a tag that does
-                       │                          not exist, red at guard
                        └─► content-workflow       head's content.yml on this pull request,
                                                   with gragas as its validate
                                        │
                                        ▼
-                       canary ──► actions/verdict: red unless all ten are green
+                       canary ──► actions/verdict: red unless all nine are green
 ```
 
 The shared units callers use are public-text, setup-go-lib, `go-lib.yml`, `go-nightly.yml`,
@@ -48,8 +46,7 @@ All on `pull_request`, every pull request, and again when a draft is marked read
 | `go-nightly` | as go-nightly.yml places each job | this head's `go-nightly.yml`, called with `target-repository: birdtable/go-run`, `target-ref: main`, both modules, `os-extra: ["ubuntu-24.04-arm"]` and `fuzztime: 10s`, is green on go-run's main. `target-repository` makes it a dispatch, so `moved` is true and every job runs. Its `cache-write` runs setup-go-lib/save, whose gate refuses a pull request, so nothing is written. The job grants `actions: read` for the moved lookup. |
 | `go-flake-hunt` | as go-flake-hunt.yml places each job | this head's `go-flake-hunt.yml`, called with `target-repository: birdtable/go-run`, `target-ref: main`, a `test` pattern naming two of the `exit` package's tests, `packages: ./exit`, `count: 3`, `shards: 2`, `systems: ["ubuntu-latest", "windows-11-arm"]`, `race: true` and `minutes: 5`, is green on go-run's main: the plan names four hunt jobs, race on Linux and off on `windows-11-arm`, each runs the two tests 3 times, and the gate joins them. The empty plan, of no job, is the `find` case of `tests/flake-hunt`. The token reads contents alone. |
 | `release-proof` | `ubuntu-latest` | this head's `go-release-proof.yml` is called twice on this repository, as `release-proof-on-main` and `release-proof-off-main`, and each must be red for its own reason. At the pull request's base, on main, validate-sha passes and tree-proof finds no proof, since nothing here uploads one: `proved=false` with the tree named. At the pull request's head, validate-sha refuses it: `proved=false` with no tree. The two calls are not needs of `canary`; this job is. |
-| `release` | `ubuntu-latest` | this head's `go-release.yml` is called as `release-no-tag` with `tag: v0.0.0-ci-test.0`, which this repository never has. GitHub reads the whole called file when the run starts, so a file it refuses turns the canary red; and guard must refuse the tag, since GitHub names no commit for it: red, with no `sha` and no `artifact`. Nothing is built. The call is not a need of `canary`; this job is. |
-| `canary` | `ubuntu-latest` | `actions/verdict` over every job above but the two release-proof calls and the release call: the one check a ruleset requires, by this name. |
+| `canary` | `ubuntu-latest` | `actions/verdict` over every job above but the two release-proof calls: the one check a ruleset requires, by this name. |
 
 Each go-run job prints the go-run commit it ran on, as `canary: go-run at <sha>`.
 
@@ -60,12 +57,34 @@ None. It is not called: it runs on this repository's pull requests. go-run is al
 ## What it needs
 
 `permissions: contents: read`, and nothing more: no secret, and no checkout keeps a credential.
+No pull_request run holds `contents: write`, so go-release.yml is not called here: see
+[canary-release](#canary-release).
 It runs nothing from a caller's pull request: go-run is checked out at its main, which go-run's
 own required checks guard. setup-go-lib's cache is read and never written, since no job runs the
 save.
 
 A pull request from a fork runs `public-text-workflow` red: public-text refuses a workflow loaded
 from any repository but birdtable/ci.
+
+## canary-release
+
+`.github/workflows/canary-release.yml` calls this repository's `go-release.yml` as
+`release-no-tag`, with `tag: v0.0.0-ci-test.0`, which this repository never has. GitHub reads the
+whole called file when the run starts, so a file it refuses is red; and guard must refuse the tag,
+since GitHub names no commit for it: the `release` job is red unless the call is red with no `sha`
+and no `artifact`. Nothing is built, and `publish` never runs: the run is on a branch, not the tag,
+and guard is red.
+
+The call grants `contents: write` and `actions: read`, since GitHub refuses a call whose `publish`
+job asks for more than its caller grants. No pull_request run holds `contents: write`, so it is not
+a leg of the canary: it runs on each push to main, and by hand, by whoever lands a pull request that
+changes go-release.yml, before it lands: `gh workflow run canary-release.yml --ref <branch>`. On a
+pull request, go-release.yml is held by actionlint, zizmor, `go-lib/rules.sh` and
+`bash tests/run.sh release`. It holds no secret, and no checkout keeps a credential.
+
+| Message | Job | What to do |
+|---|---|---|
+| `canary-release::go-release on a missing tag: want refused by guard (failure, no sha, no artifact)` | `release` | go-release.yml ran past guard on a tag with no commit, or GitHub refused the file: read `release-no-tag`'s log. |
 
 ## The private canary
 

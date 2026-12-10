@@ -1,9 +1,11 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2154
 # The workflow rules of go-release.yml, which hold what a release workflow must keep: the file as it
 # is keeps them; a copy that puts ${{ }} in a run: script (a one-line run and a block), gives setup-go
-# or setup-node a cache, drops GORELEASER_CURRENT_TAG from a build, publishes with gh release, asks
-# to write, drops a need of check, checks the caller out but through validate-sha, or runs no
-# tree-proof in verdict is red, naming the rule.
+# or setup-node a cache, drops GORELEASER_CURRENT_TAG from a build, runs gh release in the file, asks
+# to write anywhere but publish's contents: write, drops a need of check, checks the caller out but
+# through validate-sha, or runs no tree-proof in verdict is red, naming the rule. So is a publish
+# that runs off the tag (no tag: skipped) or past a red verdict (red verdict: skipped), asks for more
+# than contents: write or for none, or a job besides publish that sets permissions or publishes.
 wf=.github/workflows/go-release.yml
 mutate() { # $1 text of the file (its first place), $2 what it becomes, $3 the copy's name in work
   mkdir -p "$work"
@@ -47,14 +49,14 @@ check() {
       - id: upload' publish.yml
   rules publish.yml
   want_exit 1
-  want_says 'gh release is run; the caller publishes, not the release'
+  want_says 'gh release is run in the workflow; publish runs it through release-publish.sh alone'
 
   mutate '  contents: read
   actions: read' '  contents: write
   actions: read' write.yml
   rules write.yml
   want_exit 1
-  want_says 'a write permission; the token reads and never writes'
+  want_says "a write permission besides publish's contents: write; publish alone writes"
 
   mutate '    needs: [guard, build, rebuild, install, os]' '    needs: [guard, build, rebuild]' needs.yml
   rules needs.yml
@@ -69,6 +71,74 @@ check() {
   rules checkout.yml
   want_exit 1
   want_says 'job os: checks out a commit other than through validate-sha'
+
+  # No tag: skipped. publish's if: must ask guard whether the run is on the tag.
+  mutate "    if: needs.guard.outputs.publish == 'true' && needs.guard.result" "    if: needs.guard.result" no-tag.yml
+  rules no-tag.yml
+  want_exit 1
+  want_says "job publish: if: is not needs.guard.outputs.publish == 'true' && needs.guard.result == 'success' && needs.verdict.result == 'success' && needs.check.result == 'success'"
+
+  # Red verdict: skipped. publish's if: must ask for a green verdict.
+  mutate " && needs.verdict.result == 'success' && needs.check.result" " && needs.check.result" verdict-red.yml
+  rules verdict-red.yml
+  want_exit 1
+  want_says 'job publish: if: is not'
+
+  # A tag off main, or with no .changes file: guard is red, so publish's if: must ask for a green guard.
+  mutate "publish == 'true' && needs.guard.result == 'success' && " "publish == 'true' && " guard-red.yml
+  rules guard-red.yml
+  want_exit 1
+  want_says 'job publish: if: is not'
+
+  mutate '    needs: [guard, verdict, check]' '    needs: [guard, check]' publish-needs.yml
+  rules publish-needs.yml
+  want_exit 1
+  want_says 'job publish: needs is not [guard, verdict, check]'
+
+  mutate '    permissions:
+      contents: write
+' '    permissions:
+      contents: write
+      actions: write
+' publish-more.yml
+  rules publish-more.yml
+  want_exit 1
+  want_says 'job publish: permissions holds more than contents: write'
+
+  mutate '    permissions:
+      contents: write
+' '    permissions: write-all
+' publish-all.yml
+  rules publish-all.yml
+  want_exit 1
+  want_says 'job publish: permissions is not contents: write alone'
+
+  mutate '    permissions:
+      contents: write
+' '' publish-none.yml
+  rules publish-none.yml
+  want_exit 1
+  want_says 'job publish: permissions is not contents: write'
+
+  mutate '    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      artifact:' '    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      artifact:' check-write.yml
+  rules check-write.yml
+  want_exit 1
+  want_says 'a job sets its own permissions; publish alone does'
+
+  mutate '      - id: upload' '      - name: publish from check
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-publish.sh" create
+      - id: upload' check-publish.yml
+  rules check-publish.yml
+  want_exit 1
+  want_says 'job check: runs release-publish.sh; publish alone does'
 
   mutate '        uses: ./../../_temp/birdtable-ci/actions/tree-proof # zizmor' '        uses: ./../../_temp/birdtable-ci/actions/verdict # zizmor' proof.yml
   rules proof.yml

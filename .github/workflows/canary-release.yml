@@ -1,0 +1,58 @@
+# canary-release: this repository's go-release.yml, called as a program's release.yml calls it, on
+# a tag that does not exist. GitHub reads the whole called file when the run starts, so a file it
+# refuses is red here; and guard refuses the tag before anything builds, so publish never runs.
+# Its page: docs/canary.md.
+#
+# The call grants contents: write, since go-release.yml's publish job asks for it and GitHub refuses
+# a call whose job asks for more than its caller grants. No pull_request run holds contents: write,
+# so this is not a leg of canary.yml: it runs on a push to main, and by hand (gh workflow run
+# canary-release.yml), never on a pull request. publish runs on the tag alone, after a green guard,
+# and this run is on a branch with a tag guard refuses, so nothing is written. It holds no secret,
+# and no checkout keeps a credential.
+name: canary-release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: canary-release-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # This head's go-release.yml, red by design: GitHub names no commit for the tag. It is the one
+  # job here that grants a write, and the job below is the check.
+  release-no-tag:
+    name: release-no-tag, red by design
+    # contents: write for publish, which never runs here: the run is not on the tag, and guard is red.
+    permissions:
+      contents: write
+      actions: read
+    uses: ./.github/workflows/go-release.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+    with:
+      tag: v0.0.0-ci-test.0
+      workflow-paths: '[".github/workflows/canary-release.yml"]'
+      build-command: exit 1
+
+  # go-release red at guard, for its reason: the tag has no commit, so no sha and no artifact.
+  release:
+    if: ${{ always() }}
+    needs: [release-no-tag]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: red at guard, with no commit named
+        env:
+          RESULT: ${{ needs.release-no-tag.result }}
+          SHA: ${{ needs.release-no-tag.outputs.sha }}
+          ARTIFACT: ${{ needs.release-no-tag.outputs.artifact }}
+        run: |
+          echo "canary-release: go-release on a missing tag: $RESULT, sha '$SHA', artifact '$ARTIFACT'"
+          if [ "$RESULT" != failure ] || [ -n "$SHA" ] || [ -n "$ARTIFACT" ]; then
+            echo "::error title=canary-release::go-release on a missing tag: want refused by guard (failure, no sha, no artifact)"
+            exit 1
+          fi

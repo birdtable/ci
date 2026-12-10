@@ -36,6 +36,13 @@ inputs:
     required: false
     default: 'false'
 
+  own-ci:
+    description: >-
+      true to also be red when a workflow of the repository is more than a call of birdtable/ci
+      (docs/own-ci.md). Needs contents: read.
+    required: false
+    default: 'false'
+
 outputs:
   proof-tree:
     description: the tree uploaded as proved-tree-<tree>, or empty
@@ -74,6 +81,13 @@ runs:
       with:
         jobs: ${{ inputs.needs }}
         allowed-skips: ${{ steps.rules.outputs.allowed-skips }}
+    # Before the proof, so a red repository proves nothing.
+    - name: own-ci, no workflow but a thin caller
+      if: inputs.own-ci != 'false'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: bash "$GITHUB_ACTION_PATH/own-ci.sh"
     # The proof runs only once the verdict is green: each step here runs only when the ones before
     # it succeeded. The file names the tree and the run; the artifact's name is what a release
     # looks up.
