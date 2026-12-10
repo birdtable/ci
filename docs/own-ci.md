@@ -29,12 +29,15 @@ Anything else is red: a `run:` step anywhere, a job with another action's step (
 `actions/checkout` too), and a call of any other reusable workflow, a local `./` one included.
 
 One list of deferred workflows is the exception: `actions/verdict/own-ci-exceptions.txt`, in this
-repository, names each by `<owner>/<repository> <file>`. own-ci does not judge such a file as a
-caller, whatever steps it holds, and says so in its log; it is still red on `pull_request_target`
-and `workflow_run`. The match is on the running repository and the file name together, so the same
-file name in another repository is red, and a caller has no input to extend the list. An entry
-leaves the list when its workflow becomes a call of birdtable/ci. Today: gragas `golden-update.yml`
-and `install-run.yml`, gragas-plugins `golden-update.yml` and `red-bundle.yml`.
+repository, names each by `<owner>/<repository> <file> <sha256 of the file's bytes>`. own-ci does
+not judge such a file as a caller, whatever steps it holds, and says so in its log; it is still red
+on `pull_request_target` and `workflow_run`. The entry pins the content: a deferred file whose bytes
+differ from its pin is judged as a caller, which is red, and the line says its entry changes only by
+a change to birdtable/ci, so every edit to a deferred workflow is reviewed here. The match is on
+`GITHUB_REPOSITORY` (which no job can set) and the file name together, so the same file name in
+another repository is red, and a caller has no input to extend the list. An entry leaves the list
+when its workflow becomes a call of birdtable/ci. Today: gragas `golden-update.yml` and
+`install-run.yml`, gragas-plugins `golden-update.yml` and `red-bundle.yml`.
 
 What a repository would keep as a job of its own is one of three things: something the standard
 already does, which it drops; something the standard lacks and more than one repository uses, which

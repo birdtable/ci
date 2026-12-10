@@ -1,0 +1,9 @@
+name: golden
+on: issue_comment
+permissions:
+  contents: write
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - run: make golden

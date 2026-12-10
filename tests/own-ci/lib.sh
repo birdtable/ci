@@ -18,7 +18,7 @@ judge() {
   local d=$1 script=$2 out status=0 want says
   # A case may name its repository ("repo" in case.json) and hold its own "exceptions" list; with
   # none, no workflow is deferred.
-  out=$(CASE_DIR=$d WORKFLOWS_DIR=$d REPO=$(jq -r '.repo // ""' "$d/case.json") EXCEPTIONS_FILE=$d/exceptions bash "$script" 2>&1) || status=$?
+  out=$(CASE_DIR=$d WORKFLOWS_DIR=$d GITHUB_REPOSITORY=$(jq -r '.repo // ""' "$d/case.json") EXCEPTIONS_FILE=$d/exceptions bash "$script" 2>&1) || status=$?
   want=$(jq -r '.exit // 0' "$d/case.json")
   says=$(jq -r '.says' "$d/case.json")
   if [ "$status" != "$want" ]; then

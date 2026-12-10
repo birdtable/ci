@@ -67,21 +67,30 @@ for f in "${files[@]}"; do
   jq -c --arg file "$name" '{file: $file, keys: keys, on: .on, permissions: .permissions, jobs: .jobs}' <<<"$doc" >>"$tmp/all"
 done
 
-# The workflows deferred for now: own-ci-exceptions.txt, beside this script, names each by repository and
-# file, "birdtable/<repo> <file>.yml", one a line. A caller has no input for it: the list is this
-# repository's, so no repository can name its own. An excepted file is not judged as a caller, but it
-# is still read as YAML, and red on pull_request_target or workflow_run.
-repo=${REPO:-${GITHUB_REPOSITORY:-}}
+# The workflows deferred for now: own-ci-exceptions.txt, beside this script, names each by repository,
+# file and the sha256 of its bytes, "<owner>/<repository> <file> <sha256>", one a line. A caller has no
+# input for it: the list is this repository's. An excepted file is not judged as a caller, but it is
+# still read as YAML, and red on pull_request_target or workflow_run. The pin is to its content: a
+# deferred file that changed is judged as a caller, which is red, and says its entry needs a change
+# here. The repository is GITHUB_REPOSITORY, which no job can set, never REPO.
+self=${GITHUB_REPOSITORY:-}
 exfile=${EXCEPTIONS_FILE:-${BASH_SOURCE[0]%/*}/own-ci-exceptions.txt}
 excepted='[]'
-if [ -n "$repo" ] && [ -r "$exfile" ]; then
-  repo_lc=$(tr '[:upper:]' '[:lower:]' <<<"$repo")
-  excepted=$(awk -v r="$repo_lc" 'NF == 2 && $1 !~ /^#/ && tolower($1) == r { print $2 }' "$exfile" | jq -R -s -c 'split("\n") | map(select(length > 0))')
-  for f in "${files[@]}"; do
-    if jq -e --arg n "${f##*/}" 'index($n)' >/dev/null <<<"$excepted"; then
-      echo "own-ci: ${f##*/} is a deferred workflow of $repo and is not read as a caller"
+changed=''
+if [ -n "$self" ] && [ -r "$exfile" ]; then
+  self_lc=$(tr '[:upper:]' '[:lower:]' <<<"$self")
+  while read -r f; do
+    name=${f##*/}
+    want=$(awk -v r="$self_lc" -v n="$name" 'NF == 3 && $1 !~ /^#/ && tolower($1) == r && $2 == n { print $3; exit }' "$exfile")
+    [ -n "$want" ] || continue
+    have=$(shasum -a 256 "$f" | cut -d' ' -f1)
+    if [ "$have" = "$want" ]; then
+      excepted=$(jq -c --arg n "$name" '. + [$n]' <<<"$excepted")
+      echo "own-ci: $name is a deferred workflow of $self, as pinned, and is not read as a caller"
+    else
+      changed+="${changed:+$'\n'}$name: a deferred workflow of $self that is not the file its entry pins: it is judged as a caller, and its entry in own-ci-exceptions.txt changes only by a change to birdtable/ci"
     fi
-  done
+  done < <(printf '%s\n' "${files[@]}")
 fi
 
 report=$(jq -r --argjson exc "$excepted" '
@@ -172,6 +181,8 @@ while IFS= read -r sha; do
     ;;
   esac
 done <<<"$pins"
+
+report+="${changed:+${report:+$'\n'}$changed}"
 
 if [ -n "$report" ]; then
   while IFS= read -r line; do
