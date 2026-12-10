@@ -56,6 +56,12 @@ on:
       extra-checks:
         type: string
         default: '[]'
+      prepare:
+        type: string
+        default: ''
+      cleanup:
+        type: string
+        default: ''
     outputs:
       proved:
         description: true when a green whole-tree run proves the tag's tree, else false.
@@ -137,6 +143,8 @@ jobs:
           API: ${{ inputs.api }}
           MODULES: ${{ inputs.modules }}
           EXTRA_CHECKS: ${{ inputs.extra-checks }}
+          PREPARE: ${{ inputs.prepare }}
+          CLEANUP: ${{ inputs.cleanup }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-plan.sh"
       # validate-sha's checkout replaces the workspace; go-lib is out of it by now.
       - name: check out the tag's commit, on main
@@ -316,6 +324,17 @@ jobs:
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: off
+      - name: the scripts exist
+        if: inputs.prepare != '' || inputs.cleanup != ''
+        env:
+          PREPARE: ${{ inputs.prepare }}
+          CLEANUP: ${{ inputs.cleanup }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-scripts.sh"
+      - name: prepare
+        if: inputs.prepare != ''
+        env:
+          PREPARE: ${{ inputs.prepare }}
+        run: bash "$PREPARE"
       - name: the check
         env:
           JOB: extra-check ${{ matrix.task }} ${{ matrix.runner }}
@@ -323,4 +342,9 @@ jobs:
           MINUTES: ${{ matrix.minutes }}
           CI_FULL: 'true'
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/extra-check.sh"
+      - name: cleanup
+        if: always() && inputs.cleanup != ''
+        env:
+          CLEANUP: ${{ inputs.cleanup }}
+        run: bash "$CLEANUP"
 

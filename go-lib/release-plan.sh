@@ -4,7 +4,8 @@
 #
 # In (environment): OS_PROOF (require, report or off), OS (JSON list of runners), OS_PROOF_PATHS (JSON
 # list of workflow files), BUILD_TARGETS (JSON list of GOOS/GOARCH), API (true or false), MODULES
-# (JSON list of module folders), EXTRA_CHECKS (the extra-checks list; a system an entry names is one of OS).
+# (JSON list of module folders), EXTRA_CHECKS (the extra-checks list; a system an entry names is one of OS),
+# PREPARE and CLEANUP (paths of scripts the extra-check jobs run before and after, inside the repository).
 # Out: run={"build-matrix": <any target>, "api": <api>, "extra-check": <any entry>}, targets=[{"target": ...}]
 # and extra=[{task, runner, minutes}] to
 # $GITHUB_OUTPUT, one line saying what runs, and exit 1 on a setting it refuses.
@@ -24,6 +25,13 @@ jq -e 'type == "array" and all(.[]; type == "string" and test("^[a-z0-9]+/[a-z0-
   refuse "build-targets is not a JSON list of GOOS/GOARCH"
 jq -e 'type == "array" and length > 0 and all(.[]; type == "string" and length > 0 and (test("(^|/)\\.\\.(/|$)") | not) and (startswith("/") | not))' >/dev/null 2>&1 <<<"${MODULES:-}" ||
   refuse "modules is not a JSON list of folders inside the repository"
+
+for s in prepare:PREPARE cleanup:CLEANUP; do
+  var=${s#*:}
+  p=${!var:-}
+  [ -n "$p" ] || continue
+  case $p in /* | ../* | */../* | *\\*) refuse "${s%%:*} script $p is not a path inside the repository" ;; esac
+done
 
 why=$(extra_checks_refusal "${EXTRA_CHECKS:-[]}" "$OS" os) || refuse "$why"
 # A tag is the whole tree, so an entry's paths do not narrow it.
