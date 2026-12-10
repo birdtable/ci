@@ -147,7 +147,7 @@ as the first row says. The rest are go-lib.yml's own:
 | `lint-goos` | JSON list of GOOS values go knows, each once | empty: the runner's own system | A library with code for more than one system: the Linux static job runs `golangci-lint` once for each listed system, with `CGO_ENABLED=0` for all but `linux`, so a finding in a `_windows.go` or `_darwin.go` file is red on the pull request. A static job on another runner of `checks-os` lints its own system only. | `lint-goos: '["linux", "darwin", "windows"]'` |
 | `secrets-range` | boolean | `true` | As content.yml's: `false` leaves out [the leak scan](#leaks) for a repository that runs one of its own. Say why in a comment. | `secrets-range: false` |
 | `api` | boolean | `true` | `false` only before a library's first tag. | `api: false` |
-| `extra-checks` | JSON list: a task's name, or `{"task", "timeout"?, "systems"?}` | `[]` | A repository's own checks, which are neither a test job nor a lint: each runs as its own job, [`extra-check`](#extra-checks). A name, or an object with no `systems`, runs on `ubuntu-latest`; each of `systems` must be a runner of `checks-os`. `timeout` is a Go duration that takes `test-timeout`'s place for that job. | `extra-checks: '["gate-lists", {"task": "databases", "timeout": "20m"}]'` |
+| `extra-checks` | JSON list: a task's name, or `{"task", "timeout"?, "systems"?}` | `[]` | A repository's own checks, which are neither a test job nor a lint: each runs as its own job, [`extra-check`](#extra-checks). A name, or an object with no `systems`, runs on `ubuntu-latest`; each of `systems` must be a runner of `checks-os`. `timeout` is the job's `timeout-minutes`: a whole number from 1 to 10, and 10 when absent. | `extra-checks: '["gate-lists", {"task": "databases", "timeout": 5}]'` |
 | `task` | string: a Taskfile target, or empty | empty | Empty: each test job runs `go test -json` itself. A library whose tests need its own steps names its target; the target tests `CI_PKGS` and appends its `go test -json` events to `CI_TEST_JSON`. | `task: ci` |
 | `checks-os` | JSON list of runners | `["ubuntu-latest"]` | A library whose static checks must also run on Windows. | `checks-os: '["ubuntu-latest", "windows-latest"]'` |
 | `fetch-depth` | number of commits, `0` for all | `1` | A library whose tests read history: tags, a merge base, commits past main. It applies to every checkout of the caller that does not already take the whole history (`changes`, `static`, `docs` and `api` always do). At `0`, a job that checks that checkout refuses a shallow one. | `fetch-depth: 0` |
@@ -232,6 +232,9 @@ task runs with the task runner on PATH, else `tools/task.mod`, and reads the [va
 `CI_TEST_TIMEOUT` and `CI_JOB_DEADLINE`. Its exit status is the job's. test-counts does not read it: tests
 belong in the `unit`, `race` and `live` jobs.
 
+Each job has at most 10 minutes: its `timeout-minutes` is the entry's `timeout`, else 10, and neither
+`test-timeout` nor `deadline-scale` moves it. A check that does not fit is split into more tasks.
+
 A system other than Linux must be in `checks-os`, which also gives that system a `static` job.
 
 A draft pull request runs `public-text` alone. A pull request whose diff reaches no code runs
@@ -304,7 +307,7 @@ repository's.
 | `CI_DOMAIN` | a domain name, or empty | This job's domain. |
 | `CI_BASE` | 40 hex, or empty | The commit the change was read against: a pull request's base, empty in any other run. |
 | `CI_TARGET` | `GOOS/GOARCH`, or empty | The target of a build-matrix job. |
-| `CI_TEST_TIMEOUT` | Go duration | `test-timeout` (an `extra-check`'s own `timeout`), scaled by `deadline-scale` on macOS. |
+| `CI_TEST_TIMEOUT` | Go duration | `test-timeout`, scaled by `deadline-scale` on macOS. |
 | `CI_TEST_JSON` | a file path | Where the job reads the `go test -json` events from. A `task` target appends its events there. |
 | `CI_JOB_DEADLINE` | RFC 3339 time | When the job's time runs out: two minutes short of `timeout-minutes` from the job's start. go-lib.yml stops `go test` at it; a task that runs other long steps may read it too. |
 | `CI_LINT_NEW_FROM_REV` | 40 hex, or empty | A static job's `lint-task` alone: report only findings newer than this commit, as the `golangci-lint` step would have (the base with `lint-scope: changed`, else `lint-new-from-rev`). Empty means every finding. |
@@ -337,7 +340,7 @@ Every message starts with the job's name, so a search of the log finds it.
 | `unit: deadline: <job> ran out of job time (<minutes>m): <packages still running>` | The job reached its own deadline, two minutes short of `timeout-minutes`, while its packages ran in turns. | Split the domain: its packages together take longer than one job. |
 | `os: <runner> is report-only: gate does not read this job` | Not a failure: the line an Intel macOS leg prints first. | Nothing; read its result if it matters to you. |
 | `static: gofmt: <file>` | A file is not formatted. | `gofmt -w <file>`. |
-| `go-lib: refused: extra-checks is not a JSON list of task names and … objects` · `extra-checks holds an entry that is not a task's name` · `extra-checks names a system that checks-os does not list` · `extra-checks names a task twice on one system` · `extra-checks holds a timeout that is not a Go duration …` | An entry is of the wrong shape, is a flag or holds a space or `=`, names a system outside `checks-os`, repeats a task on a system, or has a timeout such as `5` or `0m`. | Fix the entry, or list the system in `checks-os`. |
+| `go-lib: refused: extra-checks is not a JSON list of task names and … objects` · `extra-checks holds an entry that is not a task's name` · `extra-checks names a system that checks-os does not list` · `extra-checks names a task twice on one system` · `extra-checks holds a timeout that is not a whole number of minutes from 1 to 10` | An entry is of the wrong shape, is a flag or holds a space or `=`, names a system outside `checks-os`, repeats a task on a system, or has a timeout such as `0`, `11`, `5.5` or `"5m"`. | Fix the entry, or list the system in `checks-os`. |
 | `extra-check <task> <runner>: task <task> failed: its output is above` | The task exited non-zero. | Read its output above the line; `task <task>` runs it on any machine. |
 | `extra-check <task> <runner>: no task runner: put task on PATH (tools.lock) or pin it in tools/task.mod` | The repository pins no task runner. | Pin one. |
 | `the caller's tree holds files git does not track: they are listed above` · `gofmt -l . over the caller's tree lists the files above` | On the canary: something wrote into the target's tree before its tests, or a file there is not gofmt's. | Write it under `$RUNNER_TEMP`; if go-run's main is itself unformatted, fix go-run. |

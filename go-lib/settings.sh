@@ -77,21 +77,19 @@ if [ -n "${LINT_TASK:-}" ]; then
 fi
 
 # extra-checks: the repository's own tasks, each its own job. A name is one task's, never a flag or a
-# variable of the task runner; a system an entry names is one of checks-os; a timeout is a Go duration.
+# variable of the task runner; a system an entry names is one of checks-os; a timeout is the job's minutes, at most 10.
 if [ -n "${EXTRA_CHECKS:-}" ]; then
   extra=$(extra_checks "$EXTRA_CHECKS") ||
-    refuse 'extra-checks is not a JSON list of task names and {"task": name, "timeout": duration, "systems": [runner]} objects'
+    refuse 'extra-checks is not a JSON list of task names and {"task": name, "timeout": minutes, "systems": [runner]} objects'
   jq -e 'all(.[]; .task | test("\\A[A-Za-z0-9_][A-Za-z0-9_:./-]*\\z"))' <<<"$extra" >/dev/null ||
     refuse "extra-checks holds an entry that is not a task's name"
   jq -e --argjson os "${CHECKS_OS:-[\"ubuntu-latest\"]}" '[.[] | objects | .systems // [] | .[]] - $os == []' \
     <<<"$EXTRA_CHECKS" >/dev/null || refuse "extra-checks names a system that checks-os does not list"
   jq -e '(map([.task, .runner]) | unique | length) == length' <<<"$extra" >/dev/null ||
     refuse "extra-checks names a task twice on one system"
-  while IFS= read -r d; do
-    [ -z "$d" ] && continue
-    { dur_secs "$d" >/dev/null && [ "$(dur_secs "$d")" -gt 0 ]; } ||
-      refuse "extra-checks holds a timeout that is not a Go duration of h, m and s above zero, such as 5m"
-  done < <(jq -r '.[].timeout' <<<"$extra" | tr -d '\r')
+  jq -e '[.[] | objects | select(has("timeout")) | .timeout
+    | select((type == "number" and . == floor and . >= 1 and . <= 10) | not)] == []' <<<"$EXTRA_CHECKS" >/dev/null ||
+    refuse "extra-checks holds a timeout that is not a whole number of minutes from 1 to 10"
 fi
 
 # no-test-packages: each entry is the import path of a package in one of the modules, found by the

@@ -108,15 +108,14 @@ fi
 for t in $targets; do tgt="$tgt$(jq -n -c --arg target "$t" '{target: $target}')$nl"; done
 
 # extra-checks: one job per task and system, on every run that reaches code, whatever domains it
-# reaches: the task is the repository's own, and go-lib does not know what it reads. An entry's timeout
-# takes test-timeout's place for its job.
+# reaches: the task is the repository's own, and go-lib does not know what it reads. Its
+# timeout-minutes is the entry's timeout, else 10, whatever test-timeout and deadline-scale are.
 if [ "${TEST:-false}" = true ]; then
-  while IFS=$'\t' read -r task r t; do
+  while IFS=$'\t' read -r task r minutes; do
     [ -n "$task" ] || continue
-    t=${t:-${TEST_TIMEOUT:-10m}}
-    extra="$extra$(base_secs=$(dur_secs "$t") TEST_TIMEOUT=$t entry "$r" extra-check |
-      jq -c --arg task "$task" '. + {task: $task}')$nl"
-  done < <(extra_checks "${EXTRA_CHECKS:-[]}" | jq -r '.[] | "\(.task)\t\(.runner)\t\(.timeout)"' | tr -d '\r')
+    extra="$extra$(entry "$r" extra-check |
+      jq -c --arg task "$task" --argjson minutes "$minutes" '. + {task: $task, minutes: $minutes}')$nl"
+  done < <(extra_checks "${EXTRA_CHECKS:-[]}" | jq -r '.[] | "\(.task)\t\(.runner)\t\(.minutes)"' | tr -d '\r')
 fi
 
 nonempty() { [ -n "$1" ] && echo true || echo false; }

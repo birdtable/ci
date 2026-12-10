@@ -92,8 +92,8 @@ json_lines() {
   [ -z "$s" ] || printf '%s\n' "${s//$'\r'/}"
 }
 
-# extra_checks prints extra-checks' jobs as a JSON list of {task, runner, timeout}, timeout empty when
-# the entry names none. An entry is a task's name, or an object with task and, as it likes, timeout and
+# extra_checks prints extra-checks' jobs as a JSON list of {task, runner, minutes}, minutes 10 when
+# the entry names no timeout (settings.sh checks the number). An entry is a task's name, or an object with task and, as it likes, timeout and
 # systems. A name, and an object with no systems, runs on ubuntu-latest; else once on each system.
 # Fails on any other shape.
 extra_checks() {
@@ -101,9 +101,8 @@ extra_checks() {
     if type != "array" then error("shape") else . end
     | map(if str then {task: .} else . end
         | if type == "object" and (keys - ["systems", "task", "timeout"]) == [] and (.task | str)
-            and (if has("timeout") then (.timeout | str and . != "") else true end)
             and (if has("systems") then (.systems | type == "array" and length > 0 and all(.[]; str)) else true end)
-          then . as $e | (.systems // ["ubuntu-latest"])[] | {task: $e.task, runner: ., timeout: ($e.timeout // "")}
+          then . as $e | (.systems // ["ubuntu-latest"])[] | {task: $e.task, runner: ., minutes: ($e.timeout // 10)}
           else error("shape") end)' <<<"$1" 2>/dev/null
 }
 

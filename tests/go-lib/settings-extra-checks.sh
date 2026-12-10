@@ -8,13 +8,9 @@ refused() { # $1 the setting, $2 the message, $3... other settings
   want_says "go-lib: refused: $2"
 }
 check() {
-  local shape='extra-checks is not a JSON list of task names and {"task": name, "timeout": duration, "systems": [runner]} objects'
-  local long='extra-checks holds a timeout that is not a Go duration of h, m and s above zero, such as 5m'
-  run go-lib/settings.sh 'MODULES=["."]' 'EXTRA_CHECKS=[{"task":"a"},{"task":"b","timeout":"1h30m"}]'
+  local shape='extra-checks is not a JSON list of task names and {"task": name, "timeout": minutes, "systems": [runner]} objects'
+  run go-lib/settings.sh 'MODULES=["."]' 'EXTRA_CHECKS=[{"task":"a"},{"task":"b","timeout":10}]'
   want_exit 0
-  refused '[{"task":"a","timeout":"5"}]' "$long"
-  refused '[{"task":"a","timeout":"0m"}]' "$long"
-  refused '[{"task":"a","timeout":5}]' "$shape"
   local name="extra-checks holds an entry that is not a task's name"
   refused '["a",{"task":"b","systems":["windows-latest"]}]' 'extra-checks names a system that checks-os does not list'
   run go-lib/settings.sh 'MODULES=["."]' 'EXTRA_CHECKS=["a:b",{"task":"b","systems":["windows-latest"]}]' \
