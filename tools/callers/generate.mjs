@@ -243,10 +243,12 @@ function goLibCaller(file, preset, wf, call, settings, pins, proof) {
   on += '  workflow_dispatch:\n';
   const name = wf.name ?? file.replace(/\.ya?ml$/, '');
   const cancel = push || 'merge_group' in t ? "${{ github.event_name == 'pull_request' }}" : 'true';
+  // A run on main or the merge queue keeps a group of its own: a pending one is never cancelled by the next.
+  const group = cancel === 'true' ? '${{ github.ref }}' : "${{ github.event_name == 'pull_request' && github.ref || github.run_id }}";
   return HEAD(file, preset) + `name: ${scalar(name)}\n` + on +
-    `concurrency:\n  group: ${name}-\${{ github.ref }}\n  cancel-in-progress: ${cancel}\n` +
+    `concurrency:\n  group: ${name}-${group}\n  cancel-in-progress: ${cancel}\n` +
     'permissions:\n  contents: read\n' + (wf.permissions?.actions === 'read' ? '  actions: read\n' : '') +
-    `jobs:\n  ci:\n    uses: birdtable/ci/.github/workflows/${preset}.yml@${call.ref}\n` + withBlock(settings) +
+    `jobs:\n  ci:\n    uses: birdtable/ci/.github/workflows/${preset}.yml@${call.ref}${/^[0-9a-f]{40}$/.test(call.ref) ? ' # main' : ''}\n` + withBlock(settings) +
     verdictJob(pins, ['ci'], proof);
 }
 
@@ -413,6 +415,9 @@ export function generate(dir, { leave = [] } = {}) {
       }
       if (job.uses) { notes.hand.push({ file, job: name, flags: [`called \`${job.uses}\`, a workflow of this repository's own`] }); continue; }
       if (isHunt(name, job)) { notes.dropped.push({ file, job: name, why: 'a flake hunt by dispatch: owed go-flake-hunt' }); notes.owed.add('go-flake-hunt'); continue; }
+      // A job of birdtable/ci's verdict or nightly-report action, whatever its name, is the caller's own.
+      const action = (job.steps ?? []).map((st) => /^birdtable\/ci\/actions\/(verdict|nightly-report)@/.exec(st.uses ?? '')).find(Boolean);
+      if (action) { notes.dropped.push({ file, job: name, why: `written again: the ${action[1]} action at a commit` }); continue; }
       const same = SAME[kind]?.[name];
       if (same) { notes.dropped.push({ file, job: name, why: same }); continue; }
       const flags = [];
