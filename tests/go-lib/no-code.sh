@@ -3,7 +3,7 @@
 # A change that reaches no code (changes says skip), on no pull request or push, runs nothing but
 # public-text: every key of the plan's run is false, and gate is green on every job skipped. (On a
 # pull request or a push the leak scan still runs: plan-leaks.)
-skipped_all='{"changes":{"result":"success"},"unit":{"result":"skipped"},"os-leg":{"result":"skipped"},"race":{"result":"skipped"},"parts":{"result":"skipped"},"static":{"result":"skipped"},"build-matrix":{"result":"skipped"},"workflow-lint":{"result":"skipped"},"deps":{"result":"skipped"},"docs":{"result":"skipped"},"api":{"result":"skipped"},"live":{"result":"skipped"},"leaks":{"result":"skipped"},"hunt":{"result":"skipped"}}'
+skipped_all='{"changes":{"result":"success"},"unit":{"result":"skipped"},"os-leg":{"result":"skipped"},"race":{"result":"skipped"},"parts":{"result":"skipped"},"static":{"result":"skipped"},"build-matrix":{"result":"skipped"},"workflow-lint":{"result":"skipped"},"deps":{"result":"skipped"},"docs":{"result":"skipped"},"api":{"result":"skipped"},"live":{"result":"skipped"},"extra-check":{"result":"skipped"},"leaks":{"result":"skipped"},"hunt":{"result":"skipped"}}'
 check() {
   run go-lib/plan.sh SKIP=true FULL=false TEST=false STATIC=false DOCS=false DEPS=false API_ON=false \
     'DOMAINS=[]' 'RACE_PARTS=[]' 'OS=[]' 'TARGETS=[]' LIVE=false

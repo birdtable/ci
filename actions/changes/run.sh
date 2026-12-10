@@ -192,15 +192,20 @@ check_names=''
 check_res=''      # one "<name><tab><ERE>" line per check
 n=0
 check_lines=''
+# "extra-check:<task>" is the name of go-lib's path-gated extra-checks entry.
+check_name_re='^([a-z0-9-]+|extra-check:[A-Za-z0-9_:./-]+)$'
 add_check_line() { # $1 line, $2 its number in the setting
 	local cname cglob crest
 	IFS=' ' read -r cname cglob crest <<<"$1" || true
-	if [ -z "${cglob:-}" ] || [ -n "${crest:-}" ] || ! [[ $cname =~ ^[a-z0-9-]+$ ]]; then
+	if [ -z "${cglob:-}" ] || [ -n "${crest:-}" ] || ! [[ $cname =~ $check_name_re ]]; then
 		refuse "whole-tree-checks line $2 is not \"<check> <glob>\""
 	fi
 	has "$check_names" "$cname" || check_names="$check_names$cname$nl"
 	check_lines="$check_lines$cname$tab$cglob$nl"
-	[ "$2" -gt 0 ] && caller_globs="$caller_globs$cglob$nl"
+	case $cname in
+	extra-check:*) ;; # asks whether a file changed, and places none
+	*) [ "$2" -gt 0 ] && caller_globs="$caller_globs$cglob$nl" ;;
+	esac
 	return 0
 }
 for line in $default_checks; do add_check_line "$line" 0; done
@@ -574,7 +579,7 @@ if [ -z "$full_reasons" ]; then
 		for line in $check_res; do
 			if matches "$f" "${line#*"$tab"}"; then
 				check_hits="$check_hits${line%%"$tab"*}$tab$fe$nl"
-				placed_by_check=true
+				case $line in extra-check:*) ;; *) placed_by_check=true ;; esac
 			fi
 		done
 

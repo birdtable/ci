@@ -9,7 +9,8 @@
 # checked it: an object of runner -> script); TASK (the setting task); PARTS (the changes output domain-parts:
 # an object of domain -> its number of parts, which go-nightly.yml does not pass); EVENT (github.event_name);
 # and go-nightly.yml's NIGHTLY
-# (true in its plan alone), MOVED (moved.sh's answer) and FUZZTIME (a Go duration, or off).
+# (true in its plan alone), MOVED (moved.sh's answer) and FUZZTIME (a Go duration, or off); and
+# CHECKS, the changes output checks, read for the extra-checks entries that name paths.
 # Out ($GITHUB_OUTPUT): run (JSON object of job -> true/false, the jobs gate reads), and the matrices
 # unit, legs, report (Intel macOS legs, report-only), race, static, targets, hunt and live (JSON lists of
 # objects); with NIGHTLY, also fuzz and cache (cache-write's entries: runner, scope, the reader job
@@ -71,7 +72,7 @@ os=$(json_lines "${OS:-[]}")
 checks_os=$(json_lines "${CHECKS_OS:-[\"$linux\"]}")
 targets=$(json_lines "${TARGETS:-[]}")
 
-unit='' legs='' report='' race='' static='' tgt='' hunt='' live=''
+unit='' legs='' report='' race='' static='' tgt='' hunt='' live='' extra=''
 test_on=false
 [ "${TEST:-false}" = true ] && [ -n "$domains" ] && test_on=true
 # race: legs runs the unit job and each leg under -race, in place of the race jobs; all does the legs
@@ -122,6 +123,25 @@ fi
 [ "${LIVE:-false}" = true ] && live=$(entry "$linux" live)$nl
 for t in $targets; do tgt="$tgt$(jq -n -c --arg target "$t" '{target: $target}')$nl"; done
 
+# extra-checks: one job per task and system. An entry without paths runs on every run that reaches
+# code, whatever domains it reaches: the task is the repository's own, and go-lib does not know what
+# it reads. An entry with paths runs when the changes action switched its check on: a changed file
+# matched, or the run is not narrowed (every push, tag and schedule). A check that changes does not
+# name runs too. Its timeout-minutes is the entry's timeout, else 10, whatever test-timeout and
+# deadline-scale are.
+checks=${CHECKS:-}
+[ -n "$checks" ] || checks='{}'
+test_said=false
+[ "${TEST:-false}" = true ] && test_said=true
+while IFS=$'\t' read -r task r minutes; do
+  [ -n "$task" ] || continue
+  extra="$extra$(entry "$r" extra-check |
+    jq -c --arg task "$task" --argjson minutes "$minutes" '. + {task: $task, minutes: $minutes}')$nl"
+done < <(extra_checks "${EXTRA_CHECKS:-[]}" |
+  jq -r --argjson test "$test_said" --argjson checks "$checks" '.[]
+    | select(if .paths == [] then $test else $checks["extra-check:" + .task] != false end)
+    | "\(.task)\t\(.runner)\t\(.minutes)"' | tr -d '\r')
+
 nonempty() { [ -n "$1" ] && echo true || echo false; }
 on() { [ "${1:-false}" = true ] && echo true || echo false; }
 # leaks scans the commits a pull request or a push brings, whatever changes answered: a secret in a
@@ -143,8 +163,10 @@ run=$(jq -n -c \
   --argjson api "$( [ "${API_ON:-false}" = true ] && [ "${API:-true}" = true ] && echo true || echo false)" \
   --argjson live "$(nonempty "$live")" \
   --argjson leaks "$leaks" \
-  '{unit: $unit, "os-leg": $legs, race: $race, parts: false, static: $static,"build-matrix": $targets,
-    "workflow-lint": $full, deps: $deps, docs: $docs, api: $api, live: $live, leaks: $leaks, hunt: false}')
+  --argjson extra "$(nonempty "$extra")" \
+  '{unit: $unit, "os-leg": $legs, race: $race, parts: false, static: $static, "build-matrix": $targets,
+    "workflow-lint": $full, deps: $deps, docs: $docs, api: $api, live: $live, leaks: $leaks, "extra-check": $extra,
+    hunt: false}')
 
 # go-nightly.yml: the vulnerability scan runs every night; fuzz runs on Linux beside the tests; and
 # cache-write warms and writes the cache entry of each test job a pull request runs (unit on Linux, an
@@ -185,7 +207,7 @@ fi
 if [ -n "${RUN:-}" ]; then
   hunt=$(entry "${HUNT_OS:-$linux}" hunt)$nl
   run=$(jq -c 'map_values(false) | .hunt = true' <<<"$run")
-  unit='' legs='' report='' race='' static='' tgt='' live=''
+  unit='' legs='' report='' race='' static='' tgt='' live='' extra=''
 fi
 
 # A domain in parts: the parts job checks that between them the parts ran every test once.
@@ -204,6 +226,7 @@ out static "$(list "$static")"
 out targets "$(list "$tgt")"
 out hunt "$(list "$hunt")"
 out live "$(list "$live")"
+out extra "$(list "$extra")"
 if [ "${NIGHTLY:-false}" = true ]; then
   out fuzz "$(list "$fuzz")"
   out cache "$(list "$cache")"

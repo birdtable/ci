@@ -10,7 +10,7 @@
 #   go-run        this head's setup-go-lib, set up on go-run's main on each system go-run tests on,
 #                 then go-run's build, vet and tests there
 #   go-lib        this head's go-lib.yml, called on go-run's main, the whole tree, both modules
-#   go-lib-lint-task  the same, with lint-task naming go-run's own lint task
+#   go-lib-lint-task  the same, with lint-task and extra-checks naming go-run's own lint task
 #   go-nightly    this head's go-nightly.yml, called on go-run's main: every runner of os-pr and one
 #                 of os-extra, race, fuzz for 10s, deps
 #   release-proof-on-main, release-proof-off-main  this head's go-release-proof.yml on this
@@ -166,6 +166,7 @@ jobs:
       api: false
       gragas: off
       lint-task: lint
+      extra-checks: '["lint"]'
 
   # This head's content.yml, as a content repository calls it, on this pull request: tests/content/
   # prepare.sh installs gragas v0.1.0 by its sha256, as a caller's prepare script installs its
