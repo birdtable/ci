@@ -125,6 +125,7 @@ differ or are the nightly's own:
 | `race-file`, `live-paths` | path, JSON list | empty | As go-lib.yml's. |
 | `modules` | JSON list | `["."]` | Module folders, as in go-lib.yml. |
 | `no-test-packages` | JSON list | empty | As go-lib.yml's. |
+| `vuln-goos` | JSON list | empty | As go-lib.yml's: govulncheck once for each listed system. |
 | `task` | string | empty | As go-lib.yml's: a Taskfile target, or each job runs `go test -json` itself. |
 | `prepare`, `cleanup` | path | empty | As go-lib.yml's. |
 | `fetch-depth` | number of commits, `0` for all | `1` | As go-lib.yml's: a library whose tests read history or tags sets `0`, for each checkout of the caller. |
@@ -154,7 +155,7 @@ There is no time budget: a night has 60 minutes.
 | `race` | moved | Race over every package. |
 | `live` | moved, and live tests exist | The live tests. |
 | `fuzz` | moved, and `fuzztime` is not `off` | Each `Fuzz<Name>` target of each module, alone, for `fuzztime`, on Linux. A failing target's inputs are uploaded as `fuzz-inputs`. Targets the job deadline would cut are named in the summary, not red. |
-| `deps` | every night | Checksums, tidiness and govulncheck of each module; outputs `vuln` and `vuln-sha`. |
+| `deps` | every night | Checksums, tidiness and govulncheck of each module, once for each system of `vuln-goos`; outputs `vuln` and `vuln-sha`. |
 | `cache-write` | moved | Warms and writes the cache entry each pull request's test job reads ([the cache](#the-cache)). |
 | `gate` | always | `actions/verdict` over every job above. |
 | `proof` | `gate` is green | Names `proof-tree` when main moved; uploads nothing. |
@@ -178,7 +179,7 @@ nightly adds:
 | `go-lib: refused: fuzztime is not off or a Go duration of h, m and s, such as 1m` | the setting | Pass `off` or a duration. |
 | `fuzz: <pkg> <Name> failed: the input is above, and go test wrote it to <pkg>'s testdata/fuzz/<Name>` | a fuzz target failed | Download `fuzz-inputs`, add the input to the package's `testdata/fuzz`, fix the code. |
 | `fuzz: module <m>: go list failed, as above` | the module does not list | Read the log above. |
-| `deps: govulncheck: module <m>: the findings are above` | a known vulnerability is reachable | Update the dependency, or the Go version. |
+| `deps: govulncheck: module <m>: the findings are above` · `… GOOS=<goos>: the findings are above` | a known vulnerability is reachable | Update the dependency, or the Go version. |
 | `moved: ...` | not a failure: why the night ran or did not | Nothing. |
 
 ## The workflow's own rules
