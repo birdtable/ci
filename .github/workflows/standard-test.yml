@@ -659,7 +659,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fixture: [all-green, build-failure, chosen-tests, command-in-output, empty, exit-status, failure, forged-name, goroutine-panic, no-passing-test, no-test-files, not-a-stream, os-exit, over-line, over-line-default, over-line-runner,refused-every-package, refused-exit-status, refused-no-test-packages, refused-package-line, skip, subtest-skip, testmain-exit, truncated, under-line, under-line-runner, zero-passes]
+        fixture: [all-green, allowed-skip, allowed-skip-other-system, allowed-skip-unlisted, listed-skip-gone, refused-allowed-skips, build-failure, chosen-tests,command-in-output, empty, exit-status, failure, forged-name, goroutine-panic, no-passing-test, no-test-files, not-a-stream, os-exit, over-line, over-line-default, over-line-runner,refused-every-package, refused-exit-status, refused-no-test-packages, refused-package-line, skip, subtest-skip, testmain-exit, truncated, under-line, under-line-runner, zero-passes]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -676,6 +676,7 @@ jobs:
             echo "no-test-packages=$(jq -r '."no-test-packages" // "" | if type == "string" then . else tojson end' "$WANT")"
             echo "package-line=$(jq -r '."package-line" // "" | if type == "string" then . else tojson end' "$WANT")"
             echo "runner=$(jq -r '.runner // ""' "$WANT")"
+            echo "allowed-skips=$(jq -r '."allowed-skips" // "" | if type == "string" then . else tojson end' "$WANT")"
           } >> "$GITHUB_OUTPUT"
       - name: test-counts on the fixture
         id: c
@@ -688,6 +689,7 @@ jobs:
           no-test-packages: ${{ steps.in.outputs.no-test-packages }}
           package-line: ${{ steps.in.outputs.package-line }}
           runner: ${{ steps.in.outputs.runner }}
+          allowed-skips: ${{ steps.in.outputs.allowed-skips }}
       - name: the result and counts are the fixture's
         shell: bash
         env:

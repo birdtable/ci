@@ -4,7 +4,7 @@
 # messages". The selection settings are the changes action's to check.
 #
 # In (environment): SELF_REPOSITORY (github.repository), TARGET_REPOSITORY, TARGET_REF, MODULES,
-# LINT_MODULES, LINT_NEW_FROM_REV, LINT_GOOS, LINT_TASK, VULN_GOOS, NO_TEST_PACKAGES, PACKAGE_LINE, OS_PR, OS_LABEL,
+# LINT_MODULES, LINT_NEW_FROM_REV, LINT_GOOS, LINT_TASK, VULN_GOOS, NO_TEST_PACKAGES, PACKAGE_LINE, ALLOWED_SKIPS, OS_PR, OS_LABEL,
 # MACOS (these two read for leg-script's runners), OS_EXTRA, UNIT, FUZZTIME,
 # ONLY_IF_MOVED (these three go-nightly.yml's), CHECKS_OS, RACE, LINT_SCOPE, GRAGAS, CACHE, DRAFT, API,
 # PROOF_FROM_LABEL, TEST_TIMEOUT, DEADLINE_SCALE, LIVE_TAGS, PREPARE, CLEANUP, LEG_SCRIPT, RUN, COUNT, HUNT_OS, UNTIL, TODAY (YYYY-MM-DD, the run's date).
@@ -132,6 +132,12 @@ if [ -n "${PACKAGE_LINE:-}" ]; then
   jq -en --arg v "$PACKAGE_LINE" 'def secs: type == "number" and . > 0;
     $v | fromjson | secs or (type == "object" and length > 0 and all(.[]; secs))' >/dev/null 2>&1 ||
     refuse "package-line is not a number of seconds above 0, or a JSON object of such numbers"
+fi
+
+if [ -n "${ALLOWED_SKIPS:-}" ]; then
+  jq -e 'type == "array" and all(.[]; type == "object" and keys == ["package", "system", "test", "why"]
+      and all(.[]; type == "string" and . != "") and (.system | IN("linux", "darwin", "windows")))' >/dev/null 2>&1 <<<"$ALLOWED_SKIPS" ||
+    refuse "allowed-skips is not a JSON list of {package, test, system, why} objects, system one of linux, darwin or windows"
 fi
 
 dur_secs "${TEST_TIMEOUT:-10m}" >/dev/null || refuse "test-timeout is not a Go duration of h, m and s, such as 10m"

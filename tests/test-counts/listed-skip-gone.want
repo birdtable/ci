@@ -1,0 +1,14 @@
+{
+  "why": "a listed test that ran and did not skip is reported, and the run stays green; an entry for a package not run, or another system, is not",
+  "allowed-skips": [
+    {"package": "example.invalid/tc/skip", "test": "TestNeedsCgroup", "system": "linux", "why": "no cgroup is delegated"},
+    {"package": "example.invalid/tc/skip", "test": "TestRuns", "system": "linux", "why": "once had nothing to run"},
+    {"package": "example.invalid/tc/elsewhere", "test": "TestX", "system": "linux", "why": "not in this stream"},
+    {"package": "example.invalid/tc/skip", "test": "TestRuns", "system": "windows", "why": "another system"}
+  ],
+  "exit": 0,
+  "says": "",
+  "warns": "listed skip did not happen on linux: example.invalid/tc/skip TestRuns",
+  "counts": "tests: 5 passed, 0 failed, 1 skipped, 0 unfinished",
+  "record": {"ran":[{"package":"example.invalid/tc/skip","test":"TestNeedsCgroup","system":"linux"},{"package":"example.invalid/tc/skip","test":"TestRuns","system":"linux"}],"skipped":[{"package":"example.invalid/tc/skip","test":"TestNeedsCgroup","system":"linux"}]}
+}
