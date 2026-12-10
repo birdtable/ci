@@ -4,6 +4,7 @@
 # tools: lychee, hatch and gitleaks, named by LYCHEE, HATCH and GITLEAKS, or found in
 # $CONTENT_TOOLS/bin, where standard-test's content job puts them with content/tools.sh. A tool
 # that is not there is a failure, never a case left out. Needs bash, jq and git besides.
+# shellcheck disable=SC2016 # bash -c scripts take their own $1 and $2
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 here=$PWD
@@ -229,10 +230,13 @@ extra_case() {
   if [ "$got" = "$want" ]; then pass "content/$name"; else fail "content/$name" "want '$want', got '$got'"; fi
 }
 xs='["lint",{"task":"cross","paths":["tools/**"],"timeout":4}]'
-extra_case plan-extra-code 'true [{"task":"lint","runner":"ubuntu-latest","minutes":10}]' SKIP=false LINKS=true SECRETS=true VALIDATE=v EXTRA_CHECKS="$xs" CHECKS='{"extra-check:cross":false}'
-extra_case plan-extra-paths 'true [{"task":"lint","runner":"ubuntu-latest","minutes":10},{"task":"cross","runner":"ubuntu-latest","minutes":4}]' SKIP=false LINKS=true SECRETS=true VALIDATE=v EXTRA_CHECKS="$xs" CHECKS='{"extra-check:cross":true}'
-extra_case plan-extra-docs-only 'true [{"task":"cross","runner":"ubuntu-latest","minutes":4}]' SKIP=true LINKS=true SECRETS=true VALIDATE=v EXTRA_CHECKS="$xs" CHECKS='{"extra-check:cross":true}'
+extra_case plan-extra-code 'true [{"task":"lint","runner":"ubuntu-latest","minutes":10,"go":"","node":""}]' SKIP=false LINKS=true SECRETS=true VALIDATE=v EXTRA_CHECKS="$xs" CHECKS='{"extra-check:cross":false}'
+extra_case plan-extra-paths 'true [{"task":"lint","runner":"ubuntu-latest","minutes":10,"go":"","node":""},{"task":"cross","runner":"ubuntu-latest","minutes":4,"go":"","node":""}]' SKIP=false LINKS=true SECRETS=true VALIDATE=v EXTRA_CHECKS="$xs" CHECKS='{"extra-check:cross":true}'
+extra_case plan-extra-docs-only 'true [{"task":"cross","runner":"ubuntu-latest","minutes":4,"go":"","node":""}]' SKIP=true LINKS=true SECRETS=true VALIDATE=v EXTRA_CHECKS="$xs" CHECKS='{"extra-check:cross":true}'
 extra_case plan-extra-none 'false []' SKIP=false LINKS=true SECRETS=true VALIDATE=v
+# An entry's toolchain files ride in its matrix row, as go and node, and "" when it names none.
+tc='[{"task":"checkers","go-version-file":"m/go.mod"},{"task":"nodes","node-version-file":".node-version"},{"task":"both","go-version-file":"m/go.mod","node-version-file":".node-version"}]'
+extra_case plan-extra-toolchain 'true [{"task":"checkers","runner":"ubuntu-latest","minutes":10,"go":"m/go.mod","node":""},{"task":"nodes","runner":"ubuntu-latest","minutes":10,"go":"","node":".node-version"},{"task":"both","runner":"ubuntu-latest","minutes":10,"go":"m/go.mod","node":".node-version"}]' SKIP=false LINKS=true SECRETS=true VALIDATE=v EXTRA_CHECKS="$tc" CHECKS='{}'
 
 # extra.sh: the extra-checks setting, refused before a job runs; each path a line of whole-tree checks.
 extra="$here/content/extra.sh"
@@ -243,6 +247,43 @@ expect extra-not-a-list red "content: refused: extra-checks is not a JSON list" 
 expect extra-flag red "content: refused: extra-checks holds an entry that is not a task's name" -- env EXTRA_CHECKS='["--help"]' bash "$extra"
 expect extra-system red "content: refused: extra-checks names a system that" -- env EXTRA_CHECKS='[{"task":"a","systems":["windows-latest"]}]' bash "$extra"
 expect extra-timeout red "content: refused: extra-checks holds a timeout" -- env EXTRA_CHECKS='[{"task":"a","timeout":11}]' bash "$extra"
+expect extra-toolchain-ok 0 "" -- env -u GITHUB_OUTPUT EXTRA_CHECKS="$tc" bash "$extra"
+for bad in '/etc/go.mod' '../go.mod' 'a/../go.mod' './go.mod' 'a//go.mod' 'a b/go.mod' '-x/go.mod' 'a/' ''; do
+  [ -n "$bad" ] || continue
+  expect "extra-toolchain-path ($bad)" red "content: refused: extra-checks holds a go-version-file or node-version-file that is not a path" -- \
+    env EXTRA_CHECKS="$(jq -cn --arg p "$bad" '[{task: "a", "go-version-file": $p}]')" bash "$extra"
+  expect "extra-toolchain-node-path ($bad)" red "content: refused: extra-checks holds a go-version-file or node-version-file that is not a path" -- \
+    env EXTRA_CHECKS="$(jq -cn --arg p "$bad" '[{task: "a", "node-version-file": $p}]')" bash "$extra"
+done
+expect extra-toolchain-type red "content: refused: extra-checks is not a JSON list" -- env EXTRA_CHECKS='[{"task":"a","go-version-file":7}]' bash "$extra"
+
+# go-lib.yml's extra-checks refuse the two fields: its toolchain is pinned already.
+# shellcheck disable=SC2016 # the inner shell's own $1 and $2
+expect extra-toolchain-go-lib red "extra-checks holds go-version-file or node-version-file, which only content.yml takes" -- \
+  bash -c '. "$1/go-lib/lib.sh"; extra_checks_refusal "$2" "[\"ubuntu-latest\"]" checks-os' _ "$here" "$tc"
+
+# toolchain.sh: each file is a regular file git tracks, and holds a version.
+# shellcheck disable=SC2016 # the inner shells' own $1 and $2
+tcs="$here/content/toolchain.sh"
+new_repo
+mkdir "$r/m"
+printf 'module x\n\ngo 1.27.4\n' >"$r/m/go.mod"
+printf '24.23.0\n' >"$r/.node-version"
+printf 'module x\n' >"$r/m/nogo.mod"
+printf 'lts\n' >"$r/.nvmrc"
+ln -s m/go.mod "$r/link.mod"
+git -C "$r" add m .node-version m/nogo.mod .nvmrc link.mod 2>/dev/null
+git -C "$r" -c user.name=t -c user.email=t@example.invalid commit -q -m files
+printf 'module x\n\ngo 1.27.4\n' >"$r/untracked.mod"
+expect toolchain-none 0 "" -- bash -c 'cd "$1" && env GO_FILE= NODE_FILE= bash "$2"' _ "$r" "$tcs"
+expect toolchain-go 0 "content: Go from m/go.mod, the toolchain local" -- bash -c 'cd "$1" && env -u GITHUB_ENV GO_FILE=m/go.mod bash "$2"' _ "$r" "$tcs"
+expect toolchain-go-env 0 "GOTOOLCHAIN=local" -- bash -c 'cd "$1" && env -u GITHUB_ENV GO_FILE=m/go.mod bash "$2"' _ "$r" "$tcs"
+expect toolchain-node 0 "content: Node from .node-version" -- bash -c 'cd "$1" && env NODE_FILE=.node-version bash "$2"' _ "$r" "$tcs"
+expect toolchain-untracked red "untracked.mod, is not a regular file git tracks" -- bash -c 'cd "$1" && env GO_FILE=untracked.mod bash "$2"' _ "$r" "$tcs"
+expect toolchain-link red "link.mod, is not a regular file git tracks" -- bash -c 'cd "$1" && env GO_FILE=link.mod bash "$2"' _ "$r" "$tcs"
+expect toolchain-folder red "m, is not a regular file git tracks" -- bash -c 'cd "$1" && env GO_FILE=m bash "$2"' _ "$r" "$tcs"
+expect toolchain-no-go-line red "has no go line naming a version" -- bash -c 'cd "$1" && env GO_FILE=m/nogo.mod bash "$2"' _ "$r" "$tcs"
+expect toolchain-no-node-version red "holds no version on its first line" -- bash -c 'cd "$1" && env NODE_FILE=.nvmrc bash "$2"' _ "$r" "$tcs"
 
 # task.sh: the task runner comes from the repository's tools.lock, a release binary checked against its
 # sha256, with no Go. A curl that serves a local archive stands in for the download.

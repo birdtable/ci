@@ -28,7 +28,7 @@ secrets=false
 extra=$(extra_checks "${EXTRA_CHECKS:-[]}" |
   jq -c --argjson code "$([ "$SKIP" = false ] && echo true || echo false)" --argjson checks "${CHECKS:-}" '[.[]
     | select(if .paths == [] then $code else $checks["extra-check:" + .task] != false end)
-    | {task, runner, minutes}]')
+    | {task, runner, minutes, go, node}]')
 extra_check=$(jq -r 'length > 0' <<<"$extra")
 [ "${SECRETS:-}" = true ] && secrets=true
 skipped=$(jq -cn --arg v "$validate" --arg l "$links" --arg s "$secrets" --arg e "$extra_check" \

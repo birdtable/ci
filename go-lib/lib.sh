@@ -94,16 +94,19 @@ json_lines() {
 
 # extra_checks prints extra-checks' jobs as a JSON list of {task, runner, minutes, paths}, minutes 10
 # when the entry names no timeout, paths [] when it names none (settings.sh checks both values). An
-# entry is a task's name, or an object with task and, as it likes, timeout, systems and paths. A name,
+# entry is a task's name, or an object with task and, as it likes, timeout, systems, paths, and
+# go-version-file and node-version-file (content.yml's alone: rows carry them as go and node, "" for
+# none; extra_checks_refusal's fourth argument allows them). A name,
 # and an object with no systems, runs on ubuntu-latest; else once on each system. Fails on any other
 # shape.
 extra_checks() {
   jq -c 'def str: type == "string";
     if type != "array" then error("shape") else . end
     | map(if str then {task: .} else . end
-        | if type == "object" and (keys - ["paths", "systems", "task", "timeout"]) == [] and (.task | str)
+        | if type == "object" and (keys - ["go-version-file", "node-version-file", "paths", "systems", "task", "timeout"]) == [] and (.task | str)
             and (if has("systems") then (.systems | type == "array" and length > 0 and all(.[]; str)) else true end)
-          then . as $e | (.systems // ["ubuntu-latest"])[] | {task: $e.task, runner: ., minutes: ($e.timeout // 10 | if type == "number" then floor else . end), paths: ($e.paths // [])}
+            and ((.["go-version-file"] // "") | str) and ((.["node-version-file"] // "") | str)
+          then . as $e | (.systems // ["ubuntu-latest"])[] | {task: $e.task, runner: ., minutes: ($e.timeout // 10 | if type == "number" then floor else . end), paths: ($e.paths // []), go: ($e["go-version-file"] // ""), node: ($e["node-version-file"] // "")}
           else error("shape") end)' <<<"$1" 2>/dev/null
 }
 
@@ -119,6 +122,21 @@ extra_checks_refusal() {
     echo "extra-checks holds an entry that is not a task's name"
     return 1
   }
+  # go-version-file and node-version-file: content.yml's ($4 is toolchain). Each a path inside the
+  # repository, written from its root as [A-Za-z0-9._/-]+, not absolute, with no . or .. part and no
+  # leading -; whether it is a tracked file is read in the job (content/toolchain.sh).
+  if [ "${4:-}" != toolchain ]; then
+    jq -e '[.[] | select(.go != "" or .node != "")] == []' <<<"$extra" >/dev/null || {
+      echo "extra-checks holds go-version-file or node-version-file, which only content.yml takes"
+      return 1
+    }
+  else
+    jq -e 'all(.[] | .go, .node; . == "" or (test("\\A[A-Za-z0-9._/-]+\\z") and (startswith("/") or startswith("-") | not)
+      and (split("/") | all(.[]; . != "" and . != "." and . != ".."))))' <<<"$extra" >/dev/null || {
+      echo "extra-checks holds a go-version-file or node-version-file that is not a path from the repository's root of [A-Za-z0-9._/-], with no . or .. part"
+      return 1
+    }
+  fi
   jq -e --argjson os "$2" '[.[] | objects | .systems // [] | .[]] - $os == []' <<<"$1" >/dev/null || {
     echo "extra-checks names a system that $3 does not list"
     return 1
