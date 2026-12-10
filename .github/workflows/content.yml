@@ -74,7 +74,8 @@ on:
       extra-checks:
         description: >-
           The repository's own tasks, each its own job (docs/go-lib.md, "extra-checks"): a JSON list of task
-          names and {"task", "timeout", "paths"} objects. The task runner is pinned in the repository's tools.lock.
+          names and {"task", "timeout", "paths", "go-version-file", "node-version-file"} objects (the last two
+          install that toolchain before the task: docs/content.md, "extra-checks"). The task runner is pinned in the repository's tools.lock.
         type: string
         default: '[]'
     outputs:
@@ -368,6 +369,25 @@ jobs:
           persist-credentials: false
       - name: move the workflow out of the caller's tree
         run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      # The entry's own toolchain, when it names a file (go-version-file, node-version-file): the file is
+      # read first (content/toolchain.sh), then the setup action, at the commit birdtable/ci pins,
+      # installs the version it names, with no cache. The caller's own steps install nothing.
+      - name: the toolchain files
+        if: matrix.go != '' || matrix.node != ''
+        env:
+          GO_FILE: ${{ matrix.go }}
+          NODE_FILE: ${{ matrix.node }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/content/toolchain.sh"
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        if: matrix.go != ''
+        with:
+          go-version-file: ${{ matrix.go }}
+          cache: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: matrix.node != ''
+        with:
+          node-version-file: ${{ matrix.node }}
+          package-manager-cache: false
       - name: the task runner, from tools.lock
         env:
           LOCK: tools.lock

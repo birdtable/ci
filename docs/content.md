@@ -151,6 +151,18 @@ repository's own `tools.lock`, the file setup-go-lib reads, so there is one pin:
 so a line that builds `task` from source is refused. `prepare` runs first, as for `validate`. The task
 reads `CI_FULL`, `CI_JOB_DEADLINE` and the other variables of [go-lib.md](go-lib.md#variables-each-job-hands-to-the-repositorys-task).
 
+An entry may also name its toolchain, which the job installs before `prepare` and the task, so the
+repository's own steps install nothing: `go-version-file` (a go.mod: `actions/setup-go` at birdtable/ci's
+pinned commit, no cache, and `GOTOOLCHAIN=local`, so the version the file names is the one that runs) and
+`node-version-file` (a file such as `.node-version`: `actions/setup-node`, no package-manager cache). Each is
+a path from the repository's root of `[A-Za-z0-9._/-]`, not absolute, with no `.` or `..` part, naming a
+regular file git tracks at the commit under test. go-lib.yml refuses both fields: its Go is pinned already.
+
+```json
+[{"task": "checkers", "go-version-file": "checkers/go-analyzers/go.mod"},
+ {"task": "checkers-node", "node-version-file": ".node-version"}]
+```
+
 ## Failure messages
 
 | Message | Job | What to do |
@@ -160,6 +172,9 @@ reads `CI_FULL`, `CI_JOB_DEADLINE` and the other variables of [go-lib.md](go-lib
 | `content: refused: extra-checks ...` (the messages of go-lib.yml's setting, with `names a system that content.yml (ubuntu-latest alone) does not list`) | `changes` | Fix the setting: read the message. |
 | `task.sh: no tools.lock: ...`, `... has no task line: ...`, `... builds task from source, which needs Go: ...`, `... has no task line for linux amd64 ...` | `extra-check` | Pin `task linux amd64 <sha256> <url>` in `tools.lock`. |
 | `tools.lock:<n>: task for linux/amd64 is sha256 <got>, and the lock says <want>` | `extra-check` | The download is not the pin: take the sha256 from the release's checksums. |
+| `content: go-version-file, <path>, is not a regular file git tracks in the repository` (also `node-version-file`; `... in the checkout`; `... has no go line naming a version`; `... holds no version on its first line`) | `extra-check` | Commit the file, or fix the path; a go.mod needs a `go` line, a node file a version first. |
+| `content: refused: extra-checks holds a go-version-file or node-version-file that is not a path ...` | `changes` | Write it from the repository's root, with no `.` or `..` part. |
+| `extra-checks holds go-version-file or node-version-file, which only content.yml takes` | `changes` | go-lib.yml pins its Go: drop the field. |
 | `extra-check <task> ubuntu-latest: task <task> failed: its output is above` | `extra-check` | The task failed: read its output. |
 | any `changes` message ([selection.md](selection.md#failure-messages)) | `changes` | A setting or the domains file is wrong: read the message. |
 | `the prepare setting holds a character outside [A-Za-z0-9._/-]: ...`, `... is an absolute path: ...`, `... holds a . or .. part: ...` | `validate` | Name the script from the repository's root, as `.github/ci/prepare.sh`. |

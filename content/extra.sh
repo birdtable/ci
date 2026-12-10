@@ -11,7 +11,7 @@ set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../go-lib/lib.sh"
 
 [ -n "${EXTRA_CHECKS:-}" ] || exit 0
-why=$(extra_checks_refusal "$EXTRA_CHECKS" '["ubuntu-latest"]' 'content.yml (ubuntu-latest alone)') ||
+why=$(extra_checks_refusal "$EXTRA_CHECKS" '["ubuntu-latest"]' 'content.yml (ubuntu-latest alone)' toolchain) ||
   red "content: refused: $why"
 lines=$(extra_checks "$EXTRA_CHECKS" |
   jq -r '[.[] | .task as $t | .paths[] | "extra-check:\($t) \(.)"] | unique | .[]' | tr -d '\r')
