@@ -49,6 +49,8 @@ prose() {
 n=0
 while IFS= read -r f; do
   [ -n "$f" ] && [ -f "$f" ] || continue
+  # testdata/ is a test's input, which Go passes over: its links may be broken on purpose.
+  case /$f in */testdata/*) continue ;; esac
   n=$((n + 1))
   dir=$(dirname "$f")
   if [ -n "$changes_dir" ] && [[ $f == "${changes_dir%/}/"* ]]; then dir=$changelog_dir; fi
