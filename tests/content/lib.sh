@@ -267,14 +267,14 @@ expect extra-toolchain-go-lib red "extra-checks holds go-version-file or node-ve
 tcs="$here/content/toolchain.sh"
 new_repo
 mkdir "$r/m"
-printf 'module x\n\ngo 1.27.4\n' >"$r/m/go.mod"
+printf 'module x\n\ngo 1.27.5\n' >"$r/m/go.mod"
 printf '24.23.0\n' >"$r/.node-version"
 printf 'module x\n' >"$r/m/nogo.mod"
 printf 'lts\n' >"$r/.nvmrc"
 ln -s m/go.mod "$r/link.mod"
 git -C "$r" add m .node-version m/nogo.mod .nvmrc link.mod 2>/dev/null
 git -C "$r" -c user.name=t -c user.email=t@example.invalid commit -q -m files
-printf 'module x\n\ngo 1.27.4\n' >"$r/untracked.mod"
+printf 'module x\n\ngo 1.27.5\n' >"$r/untracked.mod"
 expect toolchain-none 0 "" -- bash -c 'cd "$1" && env GO_FILE= NODE_FILE= bash "$2"' _ "$r" "$tcs"
 expect toolchain-go 0 "content: Go from m/go.mod, the toolchain local" -- bash -c 'cd "$1" && env -u GITHUB_ENV GO_FILE=m/go.mod bash "$2"' _ "$r" "$tcs"
 expect toolchain-go-env 0 "GOTOOLCHAIN=local" -- bash -c 'cd "$1" && : >"$3" && env GITHUB_ENV="$3" GO_FILE=m/go.mod bash "$2" >/dev/null && cat "$3"' _ "$r" "$tcs" "$scratch/gh-env"
