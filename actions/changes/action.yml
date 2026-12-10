@@ -61,6 +61,9 @@ inputs:
   os-label:
     description: JSON list of runners the label ci:os adds to os, over the same packages.
     default: '["macos-latest", "windows-latest"]'
+  label-implies:
+    description: JSON object from a ci:* label to the ci:* labels it also gives, one level, never through a chain. {} adds none.
+    default: '{}'
   macos:
     description: always, auto, label or never.
     default: always
@@ -178,6 +181,7 @@ runs:
         INPUT_E2E_PATHS: ${{ inputs.e2e-paths }}
         INPUT_OS_PR: ${{ inputs.os-pr }}
         INPUT_OS_LABEL: ${{ inputs.os-label }}
+        INPUT_LABEL_IMPLIES: ${{ inputs.label-implies }}
         INPUT_MACOS: ${{ inputs.macos }}
         INPUT_BUILD_TARGETS: ${{ inputs.build-targets }}
         INPUT_BATCH_BRANCH: ${{ inputs.batch-branch }}

@@ -29,6 +29,9 @@ on:
       os-label:
         type: string
         default: '["macos-latest", "windows-latest"]'
+      label-implies:
+        type: string
+        default: '{}'
       domains-file:
         type: string
         default: .github/ci/domains.txt
@@ -380,6 +383,7 @@ jobs:
           e2e-paths: ${{ inputs.e2e-paths }}
           os-pr: ${{ inputs.os-pr }}
           os-label: ${{ inputs.os-label }}
+          label-implies: ${{ inputs.label-implies }}
           macos: ${{ inputs.macos }}
           build-targets: ${{ inputs.build-targets }}
           batch-branch: ${{ inputs.batch-branch }}
