@@ -1,18 +1,20 @@
 #!/usr/bin/env bash
-# The workflow rules: what go-lib.yml, go-nightly.yml and go-release-proof.yml must keep, read from
-# their text, so a change that breaks one is red here before any caller runs it. Its page:
-# docs/go-lib.md, "The workflow's own rules".
+# The workflow rules: what go-lib.yml, go-nightly.yml, go-release-proof.yml and go-release.yml must
+# keep, read from their text, so a change that breaks one is red here before any caller runs it. Its
+# page: docs/go-lib.md, "The workflow's own rules"; go-release.yml's are in docs/go-release.md too.
 #
 #   no concurrency          a group set in a called workflow can cancel its caller.
 #   the token               permissions is set once, at the top: contents: read in go-lib.yml, and
-#                           contents: read with actions: read in the other two, which read the
-#                           caller's runs; no secret; no write.
+#                           contents: read with actions: read in the others, which read the
+#                           caller's runs; no job sets its own; no secret; no write.
 #   its own commit          each job's first step refuses a commit it cannot name (the refusal's if:
 #                           line and exit 1) and prints "birdtable/ci at", and each checkout of
 #                           go-lib is at job.workflow_sha.
 #   the cache               go-lib.yml reads it only: no cache save, and every setup-go-lib passes
 #                           cache: inputs.cache. go-nightly.yml likewise, but for its cache-write
 #                           job, which saves and must. go-release-proof.yml passes cache: off.
+#                           go-release.yml gives each setup-go cache: false and each setup-node
+#                           package-manager-cache: false.
 #   the deadline            a job that runs test.sh takes its timeout from matrix.minutes.
 #   the counts              a job that runs test.sh runs go-lib's own actions/test-counts too.
 #   the package line        in go-lib.yml, such a job, but hunt, gives test-counts
@@ -21,19 +23,29 @@
 #                           gate, proof and os-report runs when, and only when, the plan's run
 #                           object names it: if: reads
 #                           fromJSON(needs.<planner>.outputs.run).<the job's own id>.
+#                           go-release.yml has no plan of this form: its needs are below.
 #   gate                    if: always(), and it needs every job but itself, proof and os-report.
-#                           go-release-proof.yml has none: its proof job is red on its own.
+#                           go-release-proof.yml and go-release.yml have none: a red job is red on
+#                           its own.
 #   the release proof       go-release-proof.yml runs no test.sh; its proof job runs validate-sha
 #                           before tree-proof, and no job checks out the caller but through
-#                           validate-sha.
+#                           validate-sha. go-release.yml likewise, with verdict as that job.
+#   the release             go-release.yml's needs are verdict: guard; engine: guard, verdict;
+#                           build and rebuild: guard, verdict, engine; install: guard, build; os:
+#                           guard, verdict; check: guard, build, rebuild, install, os. A run: script
+#                           reads no ${{ }}: each input and each *-command reaches it through
+#                           env:. Each job that runs build-command sets GORELEASER_CURRENT_TAG to
+#                           inputs.tag. Nothing runs gh release: publishing is the caller's.
 #   the header              the file's first lines point to its own page, docs/<file>.md.
 #   the scan's record       go-nightly.yml's deps job uploads the artifact vuln-<vuln-sha>.
+#   the history             in go-lib.yml and go-nightly.yml, each checkout of the caller takes fetch-depth: 0 or
+#                           fetch-depth: inputs.fetch-depth.
 #   the checkouts           in every .yml beside the file, each actions/checkout step sets
 #                           persist-credentials: false.
 #
 # In: $1 or WORKFLOW, the workflow file (.github/workflows/go-lib.yml when neither is given); PROFILE,
-# go-lib, go-nightly or go-release-proof, the file's rules (its name's, when unset; go-lib's for any
-# other name). Out: one line per broken rule, "rules: <file>:<line>: <what>", and exit 1 when any rule
+# go-lib, go-nightly, go-release-proof or go-release, the file's rules (its name's, when unset;
+# go-lib's for any other name). Out: one line per broken rule, "rules: <file>:<line>: <what>", and exit 1 when any rule
 # is broken.
 set -uo pipefail
 
@@ -41,20 +53,35 @@ f=${1:-${WORKFLOW:-.github/workflows/go-lib.yml}}
 [ -f "$f" ] || { echo "rules: $f: no such file"; exit 1; }
 profile=${PROFILE:-$(basename "$f" .yml)}
 case $profile in
-go-lib | go-nightly | go-release-proof) ;;
+go-lib | go-nightly | go-release-proof | go-release) ;;
 *) profile=go-lib ;;
 esac
 
 awk -v f="$f" -v profile="$profile" '
 function bad(n, msg) { printf "rules: %s:%d: %s\n", f, n, msg; broken = 1 }
 function strip(s) { sub(/[ \t]+#.*$/, "", s); return s }
-# A step ends: in the release proof, an actions/checkout step must have been of go-lib (.birdtable-ci).
+# A step ends: in the release proof and the release, an actions/checkout step must have been of
+# go-lib (.birdtable-ci); in the release, setup-go and setup-node must have been given no cache.
 function endstep() {
-  if (profile == "go-release-proof" && costep && !copath) bad(costep, "job " job ": checks out a commit other than through validate-sha")
-  costep = 0; copath = 0
+  if (rel && costep && !copath) bad(costep, "job " job ": checks out a commit other than through validate-sha")
+  if ((profile == "go-lib" || profile == "go-nightly") && costep && cocaller && !codepth) bad(costep, "job " job ": checks the caller out without fetch-depth: 0 or the fetch-depth setting")
+  if (profile == "go-release" && gostep && !gonocache) bad(gostep, "job " job ": setup-go is not given cache: false")
+  if (profile == "go-release" && nodestep && !nodenocache) bad(nodestep, "job " job ": setup-node is not given package-manager-cache: false")
+  costep = 0; copath = 0; cocaller = 0; codepth = 0; gostep = 0; gonocache = 0; nodestep = 0; nodenocache = 0
 }
 BEGIN {
+  rel = profile == "go-release-proof" || profile == "go-release"
   planner = profile == "go-release-proof" ? "proof" : "changes"
+  proofjob = profile == "go-release" ? "verdict" : "proof"
+  split("guard|verdict|engine|build|rebuild|install|os|check", relorder, "|")
+  relneeds["guard"] = ""
+  relneeds["verdict"] = "guard"
+  relneeds["engine"] = "[guard, verdict]"
+  relneeds["build"] = "[guard, verdict, engine]"
+  relneeds["rebuild"] = "[guard, verdict, engine]"
+  relneeds["install"] = "[guard, build]"
+  relneeds["os"] = "[guard, verdict]"
+  relneeds["check"] = "[guard, build, rebuild, install, os]"
   cachewant = profile == "go-release-proof" ? "off" : "${{ inputs.cache }}"
 }
 { line = $0 }
@@ -63,6 +90,7 @@ line ~ /^[ \t]*#/ { if (NR <= 5 && index(line, "docs/" profile ".md")) header = 
 code ~ /(^|[ \t])concurrency:/ { bad(NR, "concurrency: is set; a called workflow sets none") }
 code ~ /secrets\./ || code ~ /^[ \t]+secrets:/ { bad(NR, "a secret is read; go-lib asks for none") }
 code ~ /:[ \t]*write[ \t]*$/ { bad(NR, "a write permission; the token reads and never writes") }
+profile == "go-release" && code ~ /(^|[^a-z-])gh[ \t]+release/ { bad(NR, "gh release is run; the caller publishes, not the release") }
 code ~ /^permissions:/ { perms++; permline = NR; inperms = 1; next }
 inperms && code ~ /^  [a-z-]+:/ {
   if (code ~ /^  contents:[ \t]*read[ \t]*$/) permok = 1
@@ -76,9 +104,27 @@ code ~ /^jobs:/ { injobs = 1; next }
 injobs && code ~ /^  [a-z][a-z0-9-]*:[ \t]*$/ {
   endstep()
   job = code; sub(/^  /, "", job); sub(/:.*/, "", job)
-  jobs[++njobs] = job; jobline[job] = NR; steps = 0; next
+  jobs[++njobs] = job; jobline[job] = NR; steps = 0; inrun = 0; next
 }
 injobs && job != "" {
+  # A run: script, in the release: it reads no ${{ }}.
+  if (inrun) {
+    match(line, /^ */)
+    if (code ~ /^[ \t]*$/ || RLENGTH > runind) {
+      if (index(line, "${{")) bad(NR, "job " job ": a run: script reads ${{ }}; an input reaches it through env:")
+      if (index(line, "$BUILD_COMMAND\"")) builds[job] = NR
+    } else inrun = 0
+  }
+  if (profile == "go-release" && !inrun && code ~ /^(        |      - )run:/) {
+    if (index(code, "${{")) bad(NR, "job " job ": a run: script reads ${{ }}; an input reaches it through env:")
+    if (index(code, "$BUILD_COMMAND\"")) builds[job] = NR
+    if (code ~ /run:[ \t]*[|>][-+]?[ \t]*$/) { inrun = 1; match(line, /^ */); runind = RLENGTH }
+  }
+  if (index(code, "GORELEASER_CURRENT_TAG: ${{ inputs.tag }}")) tagged[job] = 1
+  if (code ~ /uses:[ \t]*actions\/setup-go@/) gostep = NR
+  if (gostep && code ~ /^[ \t]+cache:[ \t]*false[ \t]*$/) gonocache = 1
+  if (code ~ /uses:[ \t]*actions\/setup-node@/) nodestep = NR
+  if (nodestep && code ~ /^[ \t]+package-manager-cache:[ \t]*false[ \t]*$/) nodenocache = 1
   if (code ~ /^      - /) { endstep(); steps++ }
   if (code ~ /^    if:/) { v = code; sub(/^    if:[ \t]*/, "", v); ifs[job] = v; ifline[job] = NR }
   if (code ~ /^    needs:/) { v = code; sub(/^    needs:[ \t]*/, "", v); needs[job] = v }
@@ -88,7 +134,7 @@ injobs && job != "" {
   if (steps == 1 && refuses[job] && code ~ /^[ \t]+exit 1$/) exits[job] = 1
   if (code ~ /go-lib\/test\.sh/) {
     tests[job] = 1
-    if (profile == "go-release-proof") bad(NR, "job " job ": runs test.sh; the release proof runs no test")
+    if (rel) bad(NR, "job " job ": runs test.sh; the release proof runs no test")
   }
   if (code ~ /uses:[ \t]*\.\/\.birdtable-ci\/actions\/test-counts[ \t]*$/) counts[job] = 1
   if (index(code, "          package-line: ${{ inputs.package-line }}") == 1) lined[job] = 1
@@ -99,12 +145,14 @@ injobs && job != "" {
   }
   if (code ~ /uses:[ \t]*actions\/checkout@/) costep = NR
   if (job == "deps" && index(code, "          name: vuln-${{ steps.deps.outputs.vuln-sha }}") == 1) record = 1
+  if (costep && index(code, "          repository: ${{ inputs.target-repository ||") == 1) cocaller = 1
+  if (costep && (code ~ /^          fetch-depth: 0[ \t]*$/ || index(code, "          fetch-depth: ${{ inputs.fetch-depth }}") == 1)) codepth = 1
   if (costep && code ~ /path:[ \t]*\.birdtable-ci[ \t]*$/) copath = 1
   if (code ~ /path:[ \t]*\.birdtable-ci[ \t]*$/ && lastref !~ /ref:[ \t]*\$\{\{ job\.workflow_sha \}\}/)
     bad(NR, "go-lib is checked out at another commit than job.workflow_sha")
   if (code ~ /^[ \t]+ref:/) lastref = code
-  if (job == "proof" && code ~ /uses:[ \t]*\.\/\.birdtable-ci\/actions\/validate-sha[ \t]*$/ && !validate) validate = NR
-  if (job == "proof" && code ~ /uses:[ \t]*\.\/\.birdtable-ci\/actions\/tree-proof[ \t]*$/ && !treeproof) treeproof = NR
+  if (job == proofjob && code ~ /uses:[ \t]*\.\/\.birdtable-ci\/actions\/validate-sha[ \t]*$/ && !validate) validate = NR
+  if (job == proofjob && code ~ /uses:[ \t]*\.\/\.birdtable-ci\/actions\/tree-proof[ \t]*$/ && !treeproof) treeproof = NR
   if (code ~ /uses:.*actions\/setup-go-lib[ \t]*$/) setup = NR
   if (setup && code ~ /^[ \t]+cache:/) {
     v = code; sub(/^[ \t]+cache:[ \t]*/, "", v); sub(/[ \t]+$/, "", v)
@@ -120,11 +168,12 @@ END {
   if (profile != "go-lib" && !actionsok) bad(permline + 0, "permissions does not hold actions: read, which the runs lookup needs")
   if (profile == "go-nightly" && !record) bad(jobline["deps"] + 0, "job deps does not upload the artifact vuln-<vuln-sha>, which a release reads")
   if (profile == "go-nightly" && !saves) bad(jobline["cache-write"] + 0, "job cache-write does not write the cache with setup-go-lib/save")
-  if (profile == "go-release-proof") {
-    if (!validate) bad(jobline["proof"] + 0, "job proof does not run validate-sha")
-    if (!treeproof) bad(jobline["proof"] + 0, "job proof does not run tree-proof")
-    if (validate && treeproof && validate > treeproof) bad(treeproof, "job proof runs tree-proof before validate-sha")
+  if (rel) {
+    if (!validate) bad(jobline[proofjob] + 0, "job " proofjob " does not run validate-sha")
+    if (!treeproof) bad(jobline[proofjob] + 0, "job " proofjob " does not run tree-proof")
+    if (validate && treeproof && validate > treeproof) bad(treeproof, "job " proofjob " runs tree-proof before validate-sha")
   }
+  if (profile == "go-release") for (i = 1; i in relorder; i++) if (!(relorder[i] in jobline)) bad(1, "no job " relorder[i] "; the release has eight jobs")
   for (i = 1; i <= njobs; i++) {
     j = jobs[i]
     if (!first[j]) bad(jobline[j], "job " j ": its first step does not print birdtable/ci at its commit")
@@ -132,13 +181,19 @@ END {
     if (tests[j] && tmo[j] != "${{ matrix.minutes }}") bad(jobline[j], "job " j ": runs test.sh, and its timeout is not matrix.minutes")
     if (tests[j] && !counts[j]) bad(jobline[j], "job " j ": runs test.sh, and not actions/test-counts")
     if (profile == "go-lib" && tests[j] && j != "hunt" && (!lined[j] || !labelled[j])) bad(jobline[j], "job " j ": runs test.sh, and does not give test-counts package-line and runner")
+    if (profile == "go-release") {
+      if (!(j in relneeds)) bad(jobline[j], "job " j ": not a job of the release")
+      else if (needs[j] != relneeds[j]) bad(jobline[j], "job " j ": needs is not " (relneeds[j] == "" ? "nothing" : relneeds[j]))
+      if (builds[j] && !tagged[j]) bad(builds[j], "job " j ": runs build-command, and does not set GORELEASER_CURRENT_TAG to inputs.tag")
+      continue
+    }
     if (j == planner || j == "gate" || j == "os-report") continue
     if (j == "proof" && profile != "go-release-proof") continue
     want = "needs." planner ".result == '\''success'\'' && fromJSON(needs." planner ".outputs.run)." j
     if (ifs[j] != want) bad(ifline[j] ? ifline[j] : jobline[j], "job " j ": if: is not " want)
     gatewant = gatewant (gatewant == "" ? "" : ", ") j
   }
-  if (profile == "go-release-proof") {
+  if (rel) {
     if ("gate" in jobline) bad(jobline["gate"], "a gate job; the release proof has none")
     exit broken
   }

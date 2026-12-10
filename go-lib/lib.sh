@@ -87,7 +87,7 @@ module_of() {
 # not a JSON list of strings. jq's -e is not used: it fails an empty list, which prints nothing.
 json_lines() {
   local s
-  s=$(jq -r 'if type == "array" and all(.[]; type == "string") then .[] else error end' <<<"$1" 2>/dev/null) ||
+  s=$(jq -r 'if type == "array" and all(.[]; type == "string") then .[] else error end' <<<"$1") ||
     return 1
   [ -z "$s" ] || printf '%s\n' "${s//$'\r'/}"
 }
