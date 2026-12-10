@@ -10,7 +10,7 @@ check() {
   cp "$fixture/Taskfile.yml" "$fixture/go.mod" "$work/repo/"
   status=0
   (cd "$work" && env -i PATH="$PATH" HOME="${HOME:-/tmp}" ${YQ:+YQ="$YQ"} \
-    node "$CI/tools/callers/generate.mjs" repo --pending go-lib:extra-checks --notes notes.md) >"$work/log" 2>&1 || status=$?
+    node "$CI/tools/callers/generate.mjs" repo --notes notes.md) >"$work/log" 2>&1 || status=$?
   [ "$status" = 0 ] || { fail "exit status: want 0, got $status: $(tr '\n' '|' <"$work/log")"; return; }
   for f in "$want"/workflows/*.yml; do
     diff -u "$f" "$work/repo/.github/workflows/$(basename "$f")" >"$work/diff" ||

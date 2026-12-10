@@ -12,7 +12,7 @@ check() {
     "      - uses: birdtable/ci/actions/verdict@$sha" '        with:' '          needs: ${{ toJSON(needs) }}'
   status=0
   (cd "$work" && env -i PATH="$PATH" HOME="${HOME:-/tmp}" ${YQ:+YQ="$YQ"} \
-    node "$CI/tools/callers/generate.mjs" repo --pending go-lib:extra-checks --notes notes.md) >"$work/log" 2>&1 || status=$?
+    node "$CI/tools/callers/generate.mjs" repo --notes notes.md) >"$work/log" 2>&1 || status=$?
   [ "$status" = 0 ] || { fail "exit status: want 0, got $status: $(tr '\n' '|' <"$work/log")"; return; }
   local w=$work/repo/.github/workflows/ci.yml
   ! grep -q 'ci-gate' "$work/repo/Taskfile.yml" 2>/dev/null || fail "Taskfile.yml: want no task for the gate job, got ci-gate"

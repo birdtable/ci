@@ -19,7 +19,7 @@ check() {
   diff -r "$work/before" "$work/repo" >/dev/null || fail "--private without --pin: the repository changed though it was refused"
   status=0
   (cd "$work" && env -i PATH="$PATH" HOME="${HOME:-/tmp}" ${YQ:+YQ="$YQ"} \
-    node "$CI/tools/callers/generate.mjs" repo --private --pin "$pin" --pending go-lib:extra-checks --notes notes.md) >"$work/log" 2>&1 || status=$?
+    node "$CI/tools/callers/generate.mjs" repo --private --pin "$pin" --notes notes.md) >"$work/log" 2>&1 || status=$?
   [ "$status" = 0 ] || { fail "exit status: want 0, got $status: $(tr '\n' '|' <"$work/log")"; return; }
   local w=$work/repo/.github/workflows on
   on=$(awk '/^on:/{p=1;next} /^[a-z]/{p=0} p && /^  [a-z_]+:/' "$w/test.yml" | tr -d ' ' | tr '\n' ' ')

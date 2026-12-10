@@ -26,7 +26,7 @@ check() {
     cp -R "$work/$c" "$work/$c.before"
     status=0
     (cd "$work" && env -i PATH="$PATH" HOME="${HOME:-/tmp}" ${YQ:+YQ="$YQ"} \
-      node "$CI/tools/callers/generate.mjs" "$c" --pending go-lib:extra-checks) >"$work/$c.log" 2>&1 || status=$?
+      node "$CI/tools/callers/generate.mjs" "$c") >"$work/$c.log" 2>&1 || status=$?
     [ "$status" = 1 ] || fail "$c: exit status: want 1, got $status"
     diff -r "$work/$c.before" "$work/$c" >/dev/null || fail "$c: the repository changed though the generator refused: $(diff -r "$work/$c.before" "$work/$c" | head -5 | tr '\n' '|')"
   done

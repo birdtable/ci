@@ -11,7 +11,7 @@ check() {
     '    uses: birdtable/ci/.github/workflows/public-text.yml@main'
   status=0
   (cd "$work" && env -i PATH="$PATH" HOME="${HOME:-/tmp}" ${YQ:+YQ="$YQ"} \
-    node "$CI/tools/callers/generate.mjs" repo --pending go-lib:extra-checks --notes notes.md) >"$work/log" 2>&1 || status=$?
+    node "$CI/tools/callers/generate.mjs" repo --notes notes.md) >"$work/log" 2>&1 || status=$?
   [ "$status" = 0 ] || { fail "exit status: want 0, got $status: $(tr '\n' '|' <"$work/log")"; return; }
   local w=$work/repo/.github/workflows f want
   for f in test.yml:unit-'${{ github.head_ref }}':false public-text.yml:public-text-'${{ github.ref }}':true; do

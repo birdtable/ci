@@ -249,6 +249,9 @@ function triggersOf(wf) {
 
 // A preset as this checkout's main has it: its inputs and jobs.
 const presetDocs = {};
+// go-lib's extra-checks: a job has at most this many minutes (go-lib/settings.sh, docs/go-lib.md).
+const EXTRA_MINUTES = 10;
+
 function presetDoc(name) {
   presetDocs[name] ??= yamlToJSON(join(ciRoot, '.github', 'workflows', `${name}.yml`)) ?? {};
   return presetDocs[name];
@@ -602,16 +605,20 @@ export function generate(dir, { leave = [], pending = [], private: priv = false,
       }
       if (kind === 'go-nightly' && nightlyVulnIsDeps(name, systems)) { acc.dropped.push({ file, job: name, why: "go-nightly's deps" }); continue; }
       if (!hasInput(kind, 'extra-checks')) { acc.unrun.push(name); continue; }
+      // An extra-checks job has at most 10 minutes; a longer one is split by hand, not cut short.
+      const minutes = job['timeout-minutes'];
+      if (Number(minutes) > EXTRA_MINUTES) { block(acc, `job \`${name}\` has timeout-minutes ${minutes}, over the ${EXTRA_MINUTES} an extra-checks job has: split it into tasks that fit`); continue; }
       if (/gragas/.test(name) && kind === 'go-lib') {
         acc.hand.push({ file, job: name, flags: ["go-lib's gragas step now adds the plugins named in `.gragas/plugins`, and `lint-goos` lints each system: set `gragas` and `lint-goos` from this job, then drop its task"] });
       }
       const t = taskOf(file, name, job, wf.env, wf.defaults);
       const task = nameTask(acc, `${prefix}-${name}`.replace(/[^a-z0-9-]/gi, '-').toLowerCase());
-      const timeout = Number(job['timeout-minutes']) || 0;
+      const timeout = Number.isInteger(Number(minutes)) && Number(minutes) >= 1 ? Number(minutes) : 0;
+      if (!timeout) flags.push(minutes === undefined ? `it set no timeout-minutes, and an extra-checks job has ${EXTRA_MINUTES}` : `its timeout-minutes ${scalar(minutes)} is no whole number of minutes, and an extra-checks job has ${EXTRA_MINUTES}`);
       const owed = pending.includes(`${kind}:extra-checks`) ? `extra-checks on ${kind}` : '';
       if (owed) acc.owed.add(owed);
       acc.tasks.push({ task, ...t });
-      entries.push({ task, systems, timeout: timeout && timeout <= 120 ? timeout : 0 });
+      entries.push({ task, systems, timeout: timeout < EXTRA_MINUTES ? timeout : 0 });
       acc.extra.push({ task, file, job: name, systems, owed });
       if (flags.length || t.flags.length) acc.hand.push({ file, job: name, task, flags: [...flags, ...t.flags] });
     }

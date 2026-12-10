@@ -6,7 +6,7 @@
 gen() { # $1 the case's folder under work
   status=0
   (cd "$work" && env -i PATH="$PATH" HOME="${HOME:-/tmp}" ${YQ:+YQ="$YQ"} \
-    node "$CI/tools/callers/generate.mjs" "$1" --pending go-lib:extra-checks --notes "$1.md") >"$work/$1.log" 2>&1 || status=$?
+    node "$CI/tools/callers/generate.mjs" "$1" --notes "$1.md") >"$work/$1.log" 2>&1 || status=$?
   [ "$status" = 0 ] || fail "$1: exit status: want 0, got $status: $(tr '\n' '|' <"$work/$1.log")"
 }
 targets() { # $1 the case's folder: the build-targets line of its test.yml
