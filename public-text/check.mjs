@@ -235,8 +235,9 @@ const revisionQueries = {
 // API (GITHUB_GRAPHQL_URL) with the token GITHUB_TOKEN: the body's every revision that GitHub keeps
 // (userContentEdits, whose diff is the whole body as edited), and the title before each rename
 // (RenamedTitleEvent). A revision whose owner deleted it from the history is not public, and is left
-// out; a body edit that is not deleted and has no diff, or a rename with no earlier title or time, is
-// one that could not be read, and throws. get is fetch, or a stand-in. Any failure throws, so a history
+// out; an edit with a null diff and a time changed nothing and is left out too; a body edit with a diff
+// that is neither text nor null, or a rename with no earlier title or time, is one that could not be
+// read, and throws. get is fetch, or a stand-in. Any failure throws, so a history
 // that could not be read is never read as an empty one; nothing it read is ever in what it throws.
 //
 // It takes the token: env's GITHUB_TOKEN is deleted before anything else is done, read or refused, so
@@ -278,6 +279,9 @@ export async function fetchRevisions(env, get = fetch) {
   const body = [];
   for (const n of await all("userContentEdits")) {
     if (n && n.deletedAt != null) continue;
+    // An edit GitHub answers with a null diff and a time changed nothing: there is no text in it to
+    // read. Anything else that is not a text (a missing field, a number, a null node) is unreadable.
+    if (n?.diff === null && typeof n.editedAt === "string") continue;
     if (typeof n?.diff !== "string") throw new Error("GitHub's GraphQL API answered a body edit that is not deleted and has no diff");
     body.push({ at: n.editedAt, text: n.diff });
   }

@@ -909,6 +909,9 @@ test("fetchRevisions reads every page of the body's edits and the title's rename
       endCursor: null,
       nodes: [
         { editedAt: "2026-12-07T08:01:00Z", deletedAt: "2026-12-07T08:02:00Z", diff: null },
+        // an edit with no diff and no deletion changed nothing: it is read as nothing, and the real
+        // edits around it are read in full
+        { editedAt: "2026-12-07T08:00:30Z", deletedAt: null, diff: null },
         { editedAt: "2026-12-07T08:00:00Z", deletedAt: null, diff: "first" },
       ],
     },
@@ -969,9 +972,11 @@ test("fetchRevisions reads every page of the body's edits and the title's rename
     [env, answer({ data: { node: null } }), /answered no userContentEdits for the pull request/],
     [env, answerPage({ hasNextPage: true, endCursor: null }, []), /answered a page of userContentEdits with no cursor/],
     [env, answerPage({ hasNextPage: false }, [{ editedAt: "now", deletedAt: null, diff: "x" }]), /the pull request's earlier bodys are not a list of texts and times/],
-    // A revision that is there but could not be read: a body edit not deleted with no diff, a null
-    // node, and a rename with no earlier title, or none of its fields, or no time.
-    [env, answerPage({ hasNextPage: false, endCursor: null }, [{ editedAt: "2026-12-07T08:00:00Z", deletedAt: null, diff: null }]), edit],
+    // A revision that is there but could not be read: a body edit not deleted whose diff is neither
+    // text nor null, or with a null diff and no time, a null node, and a rename with no earlier
+    // title, or none of its fields, or no time.
+    [env, answerPage({ hasNextPage: false, endCursor: null }, [{ deletedAt: null, diff: null }]), edit],
+    [env, answerPage({ hasNextPage: false, endCursor: null }, [{ editedAt: "2026-12-07T08:00:00Z" }]), edit],
     [env, answerPage({ hasNextPage: false, endCursor: null }, [{ editedAt: "2026-12-07T08:00:00Z", diff: 7 }]), edit],
     [env, answerPage({ hasNextPage: false, endCursor: null }, [null]), edit],
     [env, answerTimeline([{ createdAt: "2026-12-07T08:03:00Z", previousTitle: null }]), rename],
