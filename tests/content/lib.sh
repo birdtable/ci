@@ -277,7 +277,7 @@ git -C "$r" -c user.name=t -c user.email=t@example.invalid commit -q -m files
 printf 'module x\n\ngo 1.27.4\n' >"$r/untracked.mod"
 expect toolchain-none 0 "" -- bash -c 'cd "$1" && env GO_FILE= NODE_FILE= bash "$2"' _ "$r" "$tcs"
 expect toolchain-go 0 "content: Go from m/go.mod, the toolchain local" -- bash -c 'cd "$1" && env -u GITHUB_ENV GO_FILE=m/go.mod bash "$2"' _ "$r" "$tcs"
-expect toolchain-go-env 0 "GOTOOLCHAIN=local" -- bash -c 'cd "$1" && env -u GITHUB_ENV GO_FILE=m/go.mod bash "$2"' _ "$r" "$tcs"
+expect toolchain-go-env 0 "GOTOOLCHAIN=local" -- bash -c 'cd "$1" && : >"$3" && env GITHUB_ENV="$3" GO_FILE=m/go.mod bash "$2" >/dev/null && cat "$3"' _ "$r" "$tcs" "$scratch/gh-env"
 expect toolchain-node 0 "content: Node from .node-version" -- bash -c 'cd "$1" && env NODE_FILE=.node-version bash "$2"' _ "$r" "$tcs"
 expect toolchain-untracked red "untracked.mod, is not a regular file git tracks" -- bash -c 'cd "$1" && env GO_FILE=untracked.mod bash "$2"' _ "$r" "$tcs"
 expect toolchain-link red "link.mod, is not a regular file git tracks" -- bash -c 'cd "$1" && env GO_FILE=link.mod bash "$2"' _ "$r" "$tcs"
