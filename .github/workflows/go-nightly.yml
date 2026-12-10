@@ -54,6 +54,9 @@ on:
       no-test-packages:
         type: string
         default: ''
+      vuln-goos:
+        type: string
+        default: ''
       task:
         type: string
         default: ''
@@ -180,6 +183,7 @@ jobs:
           TARGET_REF: ${{ inputs.target-ref }}
           MODULES: ${{ inputs.modules }}
           NO_TEST_PACKAGES: ${{ inputs.no-test-packages }}
+          VULN_GOOS: ${{ inputs.vuln-goos }}
           OS_PR: ${{ inputs.os-pr }}
           OS_EXTRA: ${{ inputs.os-extra }}
           RACE: ${{ inputs.race }}
@@ -857,6 +861,7 @@ jobs:
         id: deps
         env:
           MODULES: ${{ inputs.modules }}
+          VULN_GOOS: ${{ inputs.vuln-goos }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/deps.sh"
       # The scan's two outputs for another run to read, such as a tag's release: a run reads only its
       # own calls' outputs. Uploaded when the scan is red too, since the reader must see that.
