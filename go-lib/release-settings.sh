@@ -6,8 +6,9 @@
 # In (environment): TAG; NOTES_DIR; GO_VERSION_FILE; NODE_VERSION; ENGINE_TARGETS (JSON list of
 # {target, os}), ENGINE_COMMAND, ENGINE_PATH; BUILD_COMMAND; DIST, ASSETS (one glob a line, inside
 # DIST), CHECKSUMS (a file name inside DIST); INSTALL (JSON list of {os, archive}), INSTALL_COMMAND;
-# OS (JSON list of runner labels), OS_COMMAND, OS_TIMEOUT_MINUTES.
-# Out: run={"engine", "install", "os"}, engine, install and os (each a matrix's include list), and
+# OS (JSON list of runner labels), OS_COMMAND, OS_TIMEOUT_MINUTES; PRIVATE_MODULES (JSON list of
+# repository names).
+# Out: run={"modules", "engine", "install", "os"}, engine, install and os (each a matrix's include list), and
 # upload (the paths build uploads, one a line) to $GITHUB_OUTPUT; one line saying what runs; exit 1
 # on a setting it refuses.
 set -uo pipefail
@@ -65,11 +66,16 @@ oses=$(jq length <<<"$OS")
 [ "$oses" -eq 0 ] || [ -n "${OS_COMMAND//[[:space:]]/}" ] || refuse "os names runners but os-command is empty"
 [[ ${OS_TIMEOUT_MINUTES:-} =~ ^[1-9][0-9]{0,2}$ ]] || refuse "os-timeout-minutes is not a number of minutes from 1 to 999"
 
+jq -e --arg l "$label" 'type == "array" and all(.[]; type == "string" and test($l)) and (length == (unique | length))' \
+  >/dev/null 2>&1 <<<"${PRIVATE_MODULES:-}" ||
+  refuse "private-modules is not a JSON list of repository names, each once"
+modules=$(jq length <<<"$PRIVATE_MODULES")
+
 engine=$(jq -c '[.[] as $t | ("build", "rebuild") | {pass: ., target: $t.target, os: $t.os}]' <<<"$ENGINE_TARGETS")
 install=$(jq -c '.' <<<"$INSTALL")
 os=$(jq -c '[.[] | {os: .}]' <<<"$OS")
-run=$(jq -n -c --argjson e "$engines" --argjson i "$installs" --argjson o "$oses" \
-  '{engine: ($e > 0), install: ($i > 0), os: ($o > 0)}')
+run=$(jq -n -c --argjson m "$modules" --argjson e "$engines" --argjson i "$installs" --argjson o "$oses" \
+  '{modules: ($m > 0), engine: ($e > 0), install: ($i > 0), os: ($o > 0)}')
 out run "$run"
 out engine "$engine"
 out install "$install"
@@ -81,4 +87,4 @@ out os "$os"
   echo "$DIST/$CHECKSUMS"
   echo "RELEASE_UPLOAD_EOF"
 } >>"${GITHUB_OUTPUT:-/dev/stdout}"
-echo "release-settings: $TAG; engine $(jq -r 'if length > 0 then [.[].target] | join(" ") else "off" end' <<<"$ENGINE_TARGETS"); install $(jq -r 'if length > 0 then [.[].os] | join(" ") else "off" end' <<<"$INSTALL"); os $(jq -r 'if length > 0 then join(" ") else "off" end' <<<"$OS"); assets ${globs[*]} and $CHECKSUMS in $DIST"
+echo "release-settings: $TAG; private modules $(jq -r 'if length > 0 then join(" ") else "none" end' <<<"$PRIVATE_MODULES"); engine $(jq -r 'if length > 0 then [.[].target] | join(" ") else "off" end' <<<"$ENGINE_TARGETS"); install $(jq -r 'if length > 0 then [.[].os] | join(" ") else "off" end' <<<"$INSTALL"); os $(jq -r 'if length > 0 then join(" ") else "off" end' <<<"$OS"); assets ${globs[*]} and $CHECKSUMS in $DIST"

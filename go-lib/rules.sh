@@ -8,7 +8,9 @@
 #                           contents: read with actions: read in the others, which read the
 #                           caller's runs; no job sets its own; no secret; no write. In
 #                           go-release.yml, publish alone sets its own, contents: write and
-#                           nothing more: the one write of the shared workflows.
+#                           nothing more: the one write of the shared workflows; and it alone
+#                           declares secrets, modules-app-id and modules-app-key, which job modules
+#                           alone reads, as it alone reads an app token.
 #   its own commit          each job's first step refuses a commit it cannot name (the refusal's if:
 #                           line and exit 1) and prints "birdtable/ci at", and each checkout of
 #                           go-lib is at job.workflow_sha.
@@ -32,9 +34,9 @@
 #   the release proof       go-release-proof.yml runs no test.sh; its proof job runs validate-sha
 #                           before tree-proof, and no job checks out the caller but through
 #                           validate-sha. go-release.yml likewise, with verdict as that job.
-#   the release             go-release.yml's needs are verdict: guard; engine: guard, verdict;
-#                           build and rebuild: guard, verdict, engine; install: guard, build; os:
-#                           guard, verdict; check: guard, build, rebuild, install, os; publish:
+#   the release             go-release.yml's needs are verdict: guard; modules: guard, verdict;
+#                           engine: guard, verdict, modules; build and rebuild: guard, verdict,
+#                           engine, modules; install: guard, build; os: guard, verdict, modules; check: guard, build, rebuild, install, os; publish:
 #                           guard, verdict, check. A run: script reads no ${{ }}: each input and
 #                           each *-command reaches it through env:. Each job that runs
 #                           build-command sets GORELEASER_CURRENT_TAG to inputs.tag. publish runs
@@ -80,14 +82,15 @@ BEGIN {
   rel = profile == "go-release-proof" || profile == "go-release"
   planner = profile == "go-release-proof" ? "proof" : "changes"
   proofjob = profile == "go-release" ? "verdict" : "proof"
-  split("guard|verdict|engine|build|rebuild|install|os|check|publish", relorder, "|")
+  split("guard|verdict|modules|engine|build|rebuild|install|os|check|publish", relorder, "|")
   relneeds["guard"] = ""
   relneeds["verdict"] = "guard"
-  relneeds["engine"] = "[guard, verdict]"
-  relneeds["build"] = "[guard, verdict, engine]"
-  relneeds["rebuild"] = "[guard, verdict, engine]"
+  relneeds["modules"] = "[guard, verdict]"
+  relneeds["engine"] = "[guard, verdict, modules]"
+  relneeds["build"] = "[guard, verdict, engine, modules]"
+  relneeds["rebuild"] = "[guard, verdict, engine, modules]"
   relneeds["install"] = "[guard, build]"
-  relneeds["os"] = "[guard, verdict]"
+  relneeds["os"] = "[guard, verdict, modules]"
   relneeds["check"] = "[guard, build, rebuild, install, os]"
   relneeds["publish"] = "[guard, verdict, check]"
   pubif = "needs.guard.outputs.publish == \047true\047 && needs.guard.result == \047success\047 && needs.verdict.result == \047success\047 && needs.check.result == \047success\047"
@@ -97,7 +100,19 @@ BEGIN {
 line ~ /^[ \t]*#/ { if (NR <= 5 && index(line, "docs/" profile ".md")) header = 1; next }
 { code = strip(line) }
 code ~ /(^|[ \t])concurrency:/ { bad(NR, "concurrency: is set; a called workflow sets none") }
-code ~ /secrets\./ || code ~ /^[ \t]+secrets:/ { bad(NR, "a secret is read; go-lib asks for none") }
+# go-release.yml alone declares secrets, two by name for the app of private-modules, and job modules
+# alone reads them, as it alone reads the token they mint.
+secblock && code !~ /^[ \t]*$/ && code !~ /^      / { secblock = 0 }
+secblock && code ~ /^      [a-z-]+:/ {
+  if (code !~ /^      modules-app-(id|key):[ \t]*$/) bad(NR, "a secret declared besides modules-app-id and modules-app-key")
+}
+profile == "go-release" && !injobs && code ~ /^    secrets:[ \t]*$/ { secblock = 1; next }
+code ~ /secrets\./ || code ~ /^[ \t]+secrets:/ {
+  if (profile != "go-release") bad(NR, "a secret is read; go-lib asks for none")
+  else if (job != "modules" || code ~ /secrets\.[a-z-]+/ && code !~ /secrets\.modules-app-(id|key)([^a-z-]|$)/ || code ~ /^[ \t]+secrets:/)
+    bad(NR, "a secret is read outside job modules, or one besides modules-app-id and modules-app-key")
+}
+code ~ /steps\.[A-Za-z0-9_-]+\.outputs\.token/ && !(profile == "go-release" && job == "modules") { bad(NR, "an app token is read outside job modules") }
 injobperms && code !~ /^[ \t]*$/ && code !~ /^      / { injobperms = 0 }
 { pubgrant = profile == "go-release" && job == "publish" && injobperms && code ~ /^      contents:[ \t]*write[ \t]*$/ }
 code ~ /:[ \t]*write(-all)?[ \t]*$/ && !pubgrant {
@@ -197,7 +212,7 @@ END {
     if (!treeproof) bad(jobline[proofjob] + 0, "job " proofjob " does not run tree-proof")
     if (validate && treeproof && validate > treeproof) bad(treeproof, "job " proofjob " runs tree-proof before validate-sha")
   }
-  if (profile == "go-release") for (i = 1; i in relorder; i++) if (!(relorder[i] in jobline)) bad(1, "no job " relorder[i] "; the release has nine jobs")
+  if (profile == "go-release") for (i = 1; i in relorder; i++) if (!(relorder[i] in jobline)) bad(1, "no job " relorder[i] "; the release has ten jobs")
   if (profile == "go-release" && ("publish" in jobline)) {
     if (!pubwrite) bad(jobline["publish"], "job publish: permissions is not contents: write")
     if (ifs["publish"] != pubif) bad(ifline["publish"] ? ifline["publish"] : jobline["publish"], "job publish: if: is not " pubif)
