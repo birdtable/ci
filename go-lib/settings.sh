@@ -4,7 +4,7 @@
 # messages". The selection settings are the changes action's to check.
 #
 # In (environment): SELF_REPOSITORY (github.repository), TARGET_REPOSITORY, TARGET_REF, MODULES,
-# LINT_MODULES, LINT_NEW_FROM_REV, LINT_GOOS, LINT_TASK, NO_TEST_PACKAGES, PACKAGE_LINE, OS_PR, OS_LABEL,
+# LINT_MODULES, LINT_NEW_FROM_REV, LINT_GOOS, LINT_TASK, VULN_GOOS, NO_TEST_PACKAGES, PACKAGE_LINE, OS_PR, OS_LABEL,
 # MACOS (these two read for leg-script's runners), OS_EXTRA, UNIT, FUZZTIME,
 # ONLY_IF_MOVED (these three go-nightly.yml's), CHECKS_OS, RACE, LINT_SCOPE, GRAGAS, CACHE, DRAFT, API,
 # PROOF_FROM_LABEL, TEST_TIMEOUT, DEADLINE_SCALE, LIVE_TAGS, PREPARE, CLEANUP, LEG_SCRIPT, RUN, COUNT, HUNT_OS, UNTIL, TODAY (YYYY-MM-DD, the run's date).
@@ -54,19 +54,22 @@ if [ -n "${LINT_MODULES:-}" ]; then
     grep -qxF -- "$m" < <(json_lines "${MODULES:-[\".\"]}") || refuse "lint-modules names $m, which modules does not list"
   done < <(json_lines "$LINT_MODULES")
 fi
-# lint-goos: a GOOS go knows, each once. The list is go tool dist list's systems at Go 1.27.
-if [ -n "${LINT_GOOS:-}" ]; then
-  goos=$(json_lines "$LINT_GOOS") || refuse "lint-goos is not a JSON list of strings"
-  [ -n "$goos" ] || refuse "lint-goos is empty: leave it unset to lint the runner's own system"
-  known=" aix android darwin dragonfly freebsd illumos ios js linux netbsd openbsd plan9 solaris wasip1 windows "
+# lint-goos and vuln-goos: each a GOOS go knows, each once. The list is go tool dist list's systems at
+# Go 1.27. $1 the setting's name, $2 its value, $3 what an unset value reads.
+goos_setting() {
+  local goos g known=" aix android darwin dragonfly freebsd illumos ios js linux netbsd openbsd plan9 solaris wasip1 windows "
+  goos=$(json_lines "$2") || refuse "$1 is not a JSON list of strings"
+  [ -n "$goos" ] || refuse "$1 is empty: leave it unset to $3"
   while IFS= read -r g; do
     case $known in
     *" $g "*) ;;
-    *) refuse "lint-goos names '$g', which is not a GOOS go knows" ;;
+    *) refuse "$1 names '$g', which is not a GOOS go knows" ;;
     esac
   done <<<"$goos"
-  [ "$(sort <<<"$goos" | uniq -d)" = "" ] || refuse "lint-goos names a GOOS twice"
-fi
+  [ "$(sort <<<"$goos" | uniq -d)" = "" ] || refuse "$1 names a GOOS twice"
+}
+[ -z "${LINT_GOOS:-}" ] || goos_setting lint-goos "$LINT_GOOS" "lint the runner's own system"
+[ -z "${VULN_GOOS:-}" ] || goos_setting vuln-goos "$VULN_GOOS" "scan the runner's own system"
 
 # lint-task is one task's name, never a flag or a variable of the task runner, and replaces the
 # golangci-lint step, so that step's own settings do not go with it.

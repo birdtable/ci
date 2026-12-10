@@ -147,6 +147,9 @@ jobs:
       lint-modules: '["."]'
       # go-run builds for three systems, so its Linux static job lints each, as a library's would.
       lint-goos: '["linux", "darwin", "windows"]'
+      # Its deps job runs govulncheck for each of the three, since govulncheck reads only the files
+      # the GOOS selects.
+      vuln-goos: '["linux", "darwin", "windows"]'
       # The whole history in every job: each job that sets it up refuses a shallow checkout.
       fetch-depth: 0
 
@@ -190,6 +193,8 @@ jobs:
       target-ref: main
       modules: '[".", "tools/gate"]'
       os-extra: '["ubuntu-24.04-arm"]'
+      # The nightly's deps job scans each of go-run's three systems, as the go-lib call above does.
+      vuln-goos: '["linux", "darwin", "windows"]'
       fuzztime: 10s
 
   # This head's go-release-proof.yml, as a library's release.yml calls it, on two of this
