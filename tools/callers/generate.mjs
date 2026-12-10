@@ -241,6 +241,8 @@ function taskOf(file, name, job, wfEnv, wfDefaults) {
     let run = String(st.run);
     if (run.includes('${{')) flags.push(`${label} holds a GitHub expression`);
     if (/GITHUB_(OUTPUT|ENV|PATH|STEP_SUMMARY)/.test(run)) flags.push(`${label} writes a GitHub file ($GITHUB_OUTPUT, $GITHUB_ENV, $GITHUB_PATH or $GITHUB_STEP_SUMMARY)`);
+    // GitHub runs an explicit `shell: bash` as `bash -eo pipefail {0}`; Task sets errexit, not pipefail.
+    if (String(shell ?? '').trim() === 'bash') run = `set -o pipefail\n${run}`;
     const dir = st['working-directory'] ?? baseDir;
     if (dir) run = `cd ${dir}\n${run}`;
     cmds.push(run.endsWith('\n') ? run : `${run}\n`);
@@ -249,7 +251,11 @@ function taskOf(file, name, job, wfEnv, wfDefaults) {
   // A job that runs on past a red step keeps doing so: one command, each step in it as GitHub ran it.
   if (steps.some((st) => st.coe || st.when !== 'success')) cmds.splice(0, cmds.length, runAll(steps));
   if (!cmds.length) flags.push('no `run:` step: nothing for the task to run');
-  return { env, cmds, flags, desc: `${file}'s ${name} job, as birdtable/ci tools/callers moved it` };
+  // Task renders a cmd or env value holding `{{` as a Go template, and a missing key as "": `go list -f
+  // '{{.Dir}}'` would list nothing. Each `{{` is written as the template that prints it.
+  const literal = (s) => s.replaceAll('{{', '{{"{{"}}');
+  for (const k of Object.keys(env)) env[k] = literal(env[k]);
+  return { env, cmds: cmds.map(literal), flags, desc: `${file}'s ${name} job, as birdtable/ci tools/callers moved it` };
 }
 
 // ---- reading one repository -------------------------------------------------------------------------
