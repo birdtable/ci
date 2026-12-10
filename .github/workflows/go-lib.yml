@@ -902,6 +902,7 @@ jobs:
         continue-on-error: ${{ inputs.gragas == 'advisory' }}
         env:
           GRAGAS: ${{ inputs.gragas }}
+          BASE_BRANCH: ${{ github.event.repository.default_branch }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/gragas.sh"
       - name: budget
         if: always()
