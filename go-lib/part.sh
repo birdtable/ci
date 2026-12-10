@@ -81,7 +81,7 @@ run_parts() {
     [ -n "$pkgs" ] || continue
     k=$((k + 1))
     printf '%s\n' "$m" >"$work/$k.module"
-    [ -z "${TASK:-}" ] || (cd "$m" && go list -m) >"$work/$k.path"
+    [ -z "${TASK:-}" ] || (cd "$m" && GOWORK=off go list -m) >"$work/$k.path"
     echo "go-lib: $JOB: module $m: go ${list_args[*]} $pkgs"
     # shellcheck disable=SC2086 # pkgs is a list of ./paths, none with a space
     if ! (cd "$m" && go "${list_args[@]}" $pkgs) >"$work/$k.list"; then
