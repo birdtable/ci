@@ -14,10 +14,10 @@ first, before any caller picks it up at `@main`.
                        │                          the whole tree, both modules
                        ├─► go-lib-lint-task       the same, with lint-task: lint and extra-checks
                        ├─► go-nightly             head's go-nightly.yml called on go-run's main
+                       ├─► go-flake-hunt          head's go-flake-hunt.yml called on go-run's main,
+                       │                          two tests, 2 shards × 2 systems
                        ├─► release-proof          head's go-release-proof.yml on main's commit
                        │                          and on this head, each red for its reason
-                       ├─► release                head's go-release.yml on a tag that does
-                       │                          not exist, red at guard
                        └─► content-workflow       head's content.yml on this pull request,
                                                   with gragas as its validate
                                        │
@@ -26,7 +26,7 @@ first, before any caller picks it up at `@main`.
 ```
 
 The shared units callers use are public-text, setup-go-lib, `go-lib.yml`, `go-nightly.yml`,
-`go-release-proof.yml`, `go-release.yml` and content.yml. The callers are go-run, and this
+`go-flake-hunt.yml`, `go-release-proof.yml`, `go-release.yml` and content.yml. The callers are go-run, and this
 repository itself: content.yml checks it as a content repository's pull request is checked, and the
 release proof and the release run on its commits. Each new caller or shared workflow becomes a
 job here, and a need of the `canary` job.
@@ -44,6 +44,7 @@ All on `pull_request`, every pull request, and again when a draft is marked read
 | `go-lib-lint-task` | as go-lib.yml places each job | the same `go-lib.yml` on go-run's main with `lint-task: lint`: each static job runs go-run's own `lint` task, with the task runner and the linter pinned in `tools/`, in place of its `golangci-lint` step, and `extra-checks` runs the same task as one `extra-check` job. One `os-pr` runner and no race. |
 | `content-workflow` | `ubuntu-latest` | this head's `content.yml` runs on a pull request as a content repository calls it: `tests/content/prepare.sh` installs gragas v0.1.0, checked against its sha256, as a caller's prepare script installs its checker; `gragas version` is the validate command; `links` checks every tracked Markdown file here. `secrets-range` is off: hatch refuses a range that touches public-text's `gitleaks*.toml` files, and `standard-test`'s `content` job runs the scan, red and green, with the real tools. On a pull request that changes only non-code files it runs `changes` and `gate` alone. On a draft its `gate` is red until the pull request is marked ready. |
 | `go-nightly` | as go-nightly.yml places each job | this head's `go-nightly.yml`, called with `target-repository: birdtable/go-run`, `target-ref: main`, both modules, `os-extra: ["ubuntu-24.04-arm"]` and `fuzztime: 10s`, is green on go-run's main. `target-repository` makes it a dispatch, so `moved` is true and every job runs. Its `cache-write` runs setup-go-lib/save, whose gate refuses a pull request, so nothing is written. The job grants `actions: read` for the moved lookup. |
+| `go-flake-hunt` | as go-flake-hunt.yml places each job | this head's `go-flake-hunt.yml`, called with `target-repository: birdtable/go-run`, `target-ref: main`, a `test` pattern naming two of the `exit` package's tests, `packages: ./exit`, `count: 3`, `shards: 2`, `systems: ["ubuntu-latest", "windows-11-arm"]`, `race: true` and `minutes: 5`, is green on go-run's main: the plan names four hunt jobs, race on Linux and off on `windows-11-arm`, each runs the two tests 3 times, and the gate joins them. The empty plan, of no job, is the `find` case of `tests/flake-hunt`. The token reads contents alone. |
 | `release-proof` | `ubuntu-latest` | this head's `go-release-proof.yml` is called twice on this repository, as `release-proof-on-main` and `release-proof-off-main`, and each must be red for its own reason. At the pull request's base, on main, validate-sha passes and tree-proof finds no proof, since nothing here uploads one: `proved=false` with the tree named. At the pull request's head, validate-sha refuses it: `proved=false` with no tree. The two calls are not needs of `canary`; this job is. |
 | `canary` | `ubuntu-latest` | `actions/verdict` over every job above but the two release-proof calls: the one check a ruleset requires, by this name. |
 

@@ -388,10 +388,12 @@ Every message starts with the job's name, so a search of the log finds it.
 
 `go-lib/rules.sh` reads a workflow's text and is red when it breaks one of these, so a change to the
 workflow that breaks one is red in this repository before any caller runs it. It reads `go-lib.yml`
-by the rules below, and `go-nightly.yml`, `go-release-proof.yml` and `go-release.yml` by the same
-rules with the differences their pages list ([go-nightly.md](go-nightly.md#the-workflows-own-rules),
+by the rules below, and `go-nightly.yml`, `go-release-proof.yml`, `go-release.yml` and
+`go-flake-hunt.yml` by the same rules with the differences their pages list
+([go-nightly.md](go-nightly.md#the-workflows-own-rules),
 [go-release-proof.md](go-release-proof.md#the-workflows-own-rules),
-[go-release.md](go-release.md#the-workflows-own-rules)); the profile is the file's name.
+[go-release.md](go-release.md#the-workflows-own-rules),
+[go-flake-hunt.md](go-flake-hunt.md#the-workflows-own-rules)); the profile is the file's name.
 For `go-lib.yml`:
 
 - no `concurrency:` (a group set in a called workflow can cancel its caller);

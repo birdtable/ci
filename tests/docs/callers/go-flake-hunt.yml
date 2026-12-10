@@ -1,0 +1,16 @@
+# .github/workflows/flake-hunt.yml: the go-lib preset's flake hunt.
+# What each job does and every setting: birdtable/ci docs/go-flake-hunt.md
+name: flake-hunt
+on:
+  schedule:
+    - cron: '41 4 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  hunt:
+    uses: birdtable/ci/.github/workflows/go-flake-hunt.yml@main
+    with:
+      find-task: flaky
+      count: '200'
+      systems: '["ubuntu-latest", "windows-latest", "macos-latest"]'

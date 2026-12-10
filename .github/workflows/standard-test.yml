@@ -486,9 +486,10 @@ jobs:
 
   # go-lib's scripts (go-lib/), each suite's cases green and each case's planted break red:
   # tests/go-lib (counts, settings, plan, gate, the cache, the budget and the workflow's own rules),
-  # tests/deadline, tests/proof, tests/os, tests/nightly (go-nightly.yml's scripts and rules) and
-  # tests/release-proof (go-release-proof.yml's) and tests/release (go-release.yml's scripts and
-  # rules). A case that runs go test runs a stub of go, so no Go is fetched here.
+  # tests/deadline, tests/proof, tests/os, tests/nightly (go-nightly.yml's scripts and rules),
+  # tests/release-proof (go-release-proof.yml's), tests/release (go-release.yml's scripts and rules)
+  # and tests/flake-hunt (go-flake-hunt.yml's plan, gate and rules). A case that runs go test runs a
+  # stub of go, so no Go is fetched here.
   go-lib-scripts:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -496,10 +497,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: tests/run.sh go-lib, deadline, proof, os, nightly, release-proof and release
+      - name: tests/run.sh go-lib, deadline, proof, os, nightly, release-proof, release and flake-hunt
         shell: bash
         run: |
-          for suite in go-lib deadline proof os nightly release-proof release; do
+          for suite in go-lib deadline proof os nightly release-proof release flake-hunt; do
             bash tests/run.sh "$suite"
           done
 
