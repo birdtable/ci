@@ -19,10 +19,10 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 tr -d '\r' <"$LOCK" | awk '$1 == "task"' >"$work/tools.lock"
 [ -s "$work/tools.lock" ] || red "$LOCK has no task line: extra-checks needs 'task linux amd64 <sha256> <url>' there"
-if awk '$2 == "build"' "$work/tools.lock" | grep -q .; then
+if awk '$2 == "build" { found = 1 } END { exit !found }' "$work/tools.lock"; then
   red "$LOCK builds task from source, which needs Go: pin a release binary, 'task linux amd64 <sha256> <url>'"
 fi
-awk '$2 == "linux" && $3 == "amd64"' "$work/tools.lock" | grep -q . ||
+awk '$2 == "linux" && $3 == "amd64" { found = 1 } END { exit !found }' "$work/tools.lock" ||
   red "$LOCK has no task line for linux amd64, the system content runs on"
 
 : "${GITHUB_PATH:=/dev/null}" "${GITHUB_ENV:=/dev/null}"

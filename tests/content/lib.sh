@@ -258,11 +258,11 @@ sum=$(if command -v sha256sum >/dev/null; then sha256sum "$scratch/task.tar.gz";
 wrongsum=${sum/#?/$([ "${sum:0:1}" = 0 ] && echo 1 || echo 0)}
 new_repo
 printf 'task linux amd64 %s https://example.invalid/task.tar.gz\n' "$sum" >"$r/tools.lock"
-rm -rf "$scratch/bin"
+rm -rf "${scratch:?}/bin"
 expect task-pinned 0 "task for linux/amd64: sha256 $sum" -- env PATH="$scratch/stub:$PATH" LOCK=tools.lock BIN="$scratch/bin" bash "$task"
 [ -x "$scratch/bin/task" ] || fail content/task-pinned "no task binary in the bin folder"
 printf 'task linux amd64 %s https://example.invalid/task.tar.gz\n' "$wrongsum" >"$r/tools.lock"
-rm -rf "$scratch/bin"
+rm -rf "${scratch:?}/bin"
 expect task-wrong-sha256 red "is sha256 $sum, and the lock says $wrongsum" -- env PATH="$scratch/stub:$PATH" LOCK=tools.lock BIN="$scratch/bin" bash "$task"
 [ ! -e "$scratch/bin/task" ] || fail content/task-wrong-sha256 "the archive was unpacked after its sha256 was refused"
 printf 'golangci-lint linux amd64 %s https://example.invalid/x.tar.gz\n' "$sum" >"$r/tools.lock"
