@@ -259,6 +259,7 @@ jobs:
       reason: ${{ steps.changes.outputs.reason }}
       ci-sha: ${{ steps.commit.outputs.sha }}
       run: ${{ steps.plan.outputs.run }}
+      vuln-only: ${{ steps.plan.outputs.vuln-only }}
       unit: ${{ steps.plan.outputs.unit }}
       legs: ${{ steps.plan.outputs.legs }}
       report: ${{ steps.plan.outputs.report }}
@@ -1168,6 +1169,7 @@ jobs:
         env:
           MODULES: ${{ inputs.modules }}
           VULN_GOOS: ${{ inputs.vuln-goos }}
+          VULN_ONLY: ${{ needs.changes.outputs.vuln-only }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/deps.sh"
       - name: budget
         if: always()
