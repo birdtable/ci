@@ -40,6 +40,8 @@ Written by birdtable/ci `tools/callers/generate.mjs` from the workflows on main.
 
 - `flake-hunt.yml`: no preset fits it (a dispatch tool or a reusable workflow of the repository's own)
 
+### Notes
+
 - go-nightly.yml has no extra-checks input yet: `nightly-stress` waits in the Taskfile, run by nothing until it has.
 - build-targets: 5 GOOS/GOARCH pairs, read from the vet and build loops of Taskfile.yml's vet, now go-lib's build-matrix; once this lands, those loops may go.
 

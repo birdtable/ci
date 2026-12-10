@@ -377,9 +377,27 @@ export function generate(dir, { leave = [] } = {}) {
   const wfs = Object.fromEntries(files.map((f) => [f, yamlToJSON(join(wfDir, f))]));
   const goMod = existsSync(join(dir, 'go.mod'));
 
-  const prFile = files.find((f) => !leave.includes(f) && kindOf(f, wfs[f]) === 'go-lib') ?? files.find((f) => kindOf(f, wfs[f]) === 'content');
+  // One file per role. The pull-request role goes to test.yml, then ci.yml, then the first such file,
+  // a file left by --leave included: that file keeps the role, and no other becomes a second go-lib
+  // call. Another pull-request file with a schedule is a nightly; one without is left. The nightly
+  // role goes to nightly.yml, then daily.yml, then the first scheduled file; a hunt is no nightly.
+  const kinds = Object.fromEntries(files.map((f) => [f, kindOf(f, wfs[f])]));
+  const why = {};
+  const pick = (list, names) => names.map((n) => list.find((f) => f === n)).find(Boolean) ?? list[0];
+  const prRole = pick(files.filter((f) => ['go-lib', 'content'].includes(kinds[f])), ['test.yml', 'ci.yml']);
+  for (const f of files) {
+    if (leave.includes(f)) { kinds[f] = null; why[f] = 'left by --leave'; continue; }
+    if (/hunt|flake/.test(f) && kinds[f] === 'go-nightly') { kinds[f] = null; why[f] = 'a flake hunt on a schedule: owed go-flake-hunt'; notes.owed.add('go-flake-hunt'); continue; }
+    if (['go-lib', 'content'].includes(kinds[f]) && f !== prRole) {
+      if (triggersOf(wfs[f]).schedule) { kinds[f] = 'go-nightly'; notes.lines.push(`${f} ran on pull requests and a schedule; ${prRole} is the pull-request caller, so ${f} is a go-nightly call, on its schedule alone.`); }
+      else { kinds[f] = null; why[f] = `a second pull_request file; ${prRole} is the pull-request caller`; }
+    }
+  }
+  const nightlyRole = pick(files.filter((f) => kinds[f] === 'go-nightly'), ['nightly.yml', 'daily.yml']);
+  for (const f of files) if (kinds[f] === 'go-nightly' && f !== nightlyRole) { kinds[f] = null; why[f] = `a second scheduled file; ${nightlyRole} is the go-nightly caller`; }
+  const prFile = prRole && kinds[prRole] ? prRole : null;
   const prCall = prFile ? Object.values(wfs[prFile].jobs ?? {}).map(presetCall).find((c) => c && ['go-lib', 'content'].includes(c.preset)) : null;
-  const nightlyFiles = files.filter((f) => !leave.includes(f) && kindOf(f, wfs[f]) === 'go-nightly');
+  const nightlyFiles = nightlyRole ? [nightlyRole] : [];
   const taskNames = new Set();
   const nameTask = (base) => { let n = base; for (let i = 2; taskNames.has(n); i++) n = `${base}-${i}`; taskNames.add(n); return n; };
 
@@ -415,9 +433,9 @@ export function generate(dir, { leave = [] } = {}) {
 
   for (const file of files) {
     const wf = wfs[file];
-    const kind = leave.includes(file) ? null : kindOf(file, wf);
+    const kind = kinds[file];
     if (!kind) {
-      notes.left.push({ file, why: leave.includes(file) ? 'left by --leave' : 'no preset fits it (a dispatch tool or a reusable workflow of the repository\'s own)' });
+      notes.left.push({ file, why: why[file] ?? 'no preset fits it (a dispatch tool or a reusable workflow of the repository\'s own)' });
       continue;
     }
     if (kind === 'public-text') {
@@ -548,7 +566,7 @@ export function render({ notes, taskfile }) {
   if (notes.dropped.length) md += '### Dropped\n\n| Job | Why |\n|---|---|\n' + notes.dropped.map((d) => `| \`${d.file}\` ${d.job} | ${cell(d.why)} |`).join('\n') + '\n\n';
   if (notes.hand.length) md += '### To port by hand\n\n' + notes.hand.map((h) => `- \`${h.file}\` ${h.job}${h.task ? ` (task \`${h.task}\`)` : ''}: ${h.flags.map(cell).join('; ')}`).join('\n') + '\n\n';
   if (notes.left.length) md += '### Left as they are\n\n' + notes.left.map((l) => `- \`${l.file}\`: ${cell(l.why)}`).join('\n') + '\n\n';
-  if (notes.lines.length) md += notes.lines.map((l) => `- ${l}`).join('\n') + '\n\n';
+  if (notes.lines.length) md += '### Notes\n\n' + notes.lines.map((l) => `- ${l}`).join('\n') + '\n\n';
   if (notes.owed.size) md += '### Owed inputs\n\n' + [...notes.owed].map((o) => `- ${o}`).join('\n') + '\n';
   return md;
 }
