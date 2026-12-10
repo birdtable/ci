@@ -480,11 +480,36 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The one live read: the runner's yq and gh on this repository's own workflows, which hold run:
+      # steps, so it is red on this job by name.
+      - name: own-ci reads this repository from GitHub
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          status=0
+          out=$(bash actions/verdict/own-ci.sh) || status=$?
+          printf '%s\n' "$out" | sed 's/^::error title=own-ci::/red: /'
+          [ "$status" = 1 ]
+          grep -qF 'standard-test.yml: script-tests: has steps of its own' <<<"$out"
+      - name: fetch yq
+        shell: bash
+        env:
+          YQ_VERSION: 4.54.3
+          YQ_SHA256: 129534601871538efe0ba4c5e62a34fb1d5f469bcb975c4fddeb467d82974973
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          cd "$RUNNER_TEMP/bin"
+          curl -fsSL --retry 3 -o yq \
+            "https://github.com/mikefarah/yq/releases/download/v${YQ_VERSION}/yq_linux_amd64"
+          echo "${YQ_SHA256}  yq" | sha256sum -c -
+          chmod +x yq
+          echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
       - name: tests/run.sh, each suite
         shell: bash
         run: |
           red=0
-          for suite in verdict test-counts validate-sha tree-proof actions; do
+          for suite in verdict test-counts validate-sha tree-proof actions own-ci; do
             bash tests/run.sh "$suite" || red=1
           done
           [ "$red" = 0 ]
@@ -691,7 +716,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fixture: [all-green, build-failure, chosen-tests, command-in-output, empty, exit-status, failure, forged-name, goroutine-panic, no-passing-test, no-test-files, not-a-stream, os-exit, over-line, over-line-default, over-line-runner,refused-every-package, refused-exit-status, refused-no-test-packages, refused-package-line, skip, subtest-skip, testmain-exit, truncated, under-line, under-line-runner, zero-passes]
+        fixture: [all-green, allowed-skip, allowed-skip-other-system, allowed-skip-unlisted, listed-skip-gone, refused-allowed-skips, build-failure, chosen-tests,command-in-output, empty, exit-status, failure, forged-name, goroutine-panic, no-passing-test, no-test-files, not-a-stream, os-exit, over-line, over-line-default, over-line-runner,refused-every-package, refused-exit-status, refused-no-test-packages, refused-package-line, skip, subtest-skip, testmain-exit, truncated, under-line, under-line-runner, zero-passes]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -708,6 +733,7 @@ jobs:
             echo "no-test-packages=$(jq -r '."no-test-packages" // "" | if type == "string" then . else tojson end' "$WANT")"
             echo "package-line=$(jq -r '."package-line" // "" | if type == "string" then . else tojson end' "$WANT")"
             echo "runner=$(jq -r '.runner // ""' "$WANT")"
+            echo "allowed-skips=$(jq -r '."allowed-skips" // "" | if type == "string" then . else tojson end' "$WANT")"
           } >> "$GITHUB_OUTPUT"
       - name: test-counts on the fixture
         id: c
@@ -720,6 +746,7 @@ jobs:
           no-test-packages: ${{ steps.in.outputs.no-test-packages }}
           package-line: ${{ steps.in.outputs.package-line }}
           runner: ${{ steps.in.outputs.runner }}
+          allowed-skips: ${{ steps.in.outputs.allowed-skips }}
       - name: the result and counts are the fixture's
         shell: bash
         env:

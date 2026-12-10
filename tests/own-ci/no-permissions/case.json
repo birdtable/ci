@@ -1,0 +1,2 @@
+{"exit": 1, "says": "test.yml: has no top-level permissions:",
+ "break": {"from": "select(.permissions == null)", "to": "select(false)"}}

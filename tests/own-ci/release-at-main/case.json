@@ -1,0 +1,2 @@
+{"exit": 1, "says": "test.yml: release: asks to write: contents",
+ "break": {"from": "go-release\\\\.yml@[0-9a-f]{40}\\\\z", "to": "go-release\\\\.yml@"}}
