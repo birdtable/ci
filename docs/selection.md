@@ -81,6 +81,7 @@ systems](#which-systems-the-os-output).
 | `e2e-paths` | list of globs or domain names | empty: off | A repository with browser or journey tests. | `e2e-paths: \| web/**` |
 | `os-pr` | JSON list of runners | `["ubuntu-latest", "windows-latest"]` | A repository that adds runners (an arm64 runner, say), or one with no system-specific code that narrows the list. A default, not a floor: nothing refuses a shorter list. | `os-pr: '["ubuntu-latest", "windows-latest", "ubuntu-24.04-arm"]'` |
 | `os-label` | JSON list of runners | `["macos-latest", "windows-latest"]` | A repository whose `ci:os` should add fewer systems (macOS alone, say) or others. The label only widens: a runner already in `os` stays. | `os-label: '["macos-latest"]'` |
+| `label-implies` | JSON object: a `ci:` label to the list of `ci:` labels it also gives | `{}`: none | A repository whose `ci:full` proof should also run macOS and race on every domain. Read once, from the pull request's own labels: a label a mapping gives maps nothing further. A key or a value that is not a `ci:` label, or a shape that is not an object of lists, is refused. | `label-implies: '{"ci:full": ["ci:os", "ci:race-all"]}'` |
 | `macos` | `always` · `auto` · `label` · `never` | `always` | Set by the preset: libraries `always`, tools `label`. A caller may set any value; nothing refuses it. | `macos: label` |
 | `build-targets` | JSON list of `GOOS/GOARCH` | `[]`: no build matrix | A repository that ships for several systems and wants each built when OS code is reached. | `build-targets: '["linux/amd64", "darwin/arm64", "windows/amd64"]'` |
 | `batch-branch` | glob of branch names | empty: no branch is a batch | A repository that lands several pull requests together through a batch branch. | `batch-branch: drain-*` |
@@ -316,7 +317,7 @@ Labels only widen a run. No label, title or commit message narrows one.
 
 | Label | Effect |
 |---|---|
-| `ci:full` | `full=true`: the whole tree, on the systems the preset already runs. It adds no system. |
+| `ci:full` | `full=true`: the whole tree, on the systems the preset already runs. It adds no system, unless the caller's `label-implies` maps it to `ci:os` or `ci:race-all`. |
 | `ci:os` | Adds each `os-label` runner missing from `os` (by default macOS and Windows), over the same packages. |
 | `ci:race-all` | `race-parts` is every domain with a reached package, whatever the race file says. |
 

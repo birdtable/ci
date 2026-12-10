@@ -163,6 +163,24 @@ export GRAPH_SYSTEMS
 # Each list ends in a newline, as has() reads it: $(...) drops the last one.
 labels="$(json_list labels "${INPUT_LABELS:-[]}")$nl"
 
+# label-implies: a label that adds others, read once from the pull request's own labels, so a chain is
+# not followed. Only ci: signal labels, as a key and as a value: a caller cannot make a label of its
+# own, or any other, stand for one. {} (the default) adds none.
+label_implies_json=${INPUT_LABEL_IMPLIES:-}
+[ -n "$label_implies_json" ] || label_implies_json='{}'
+label_implies=$(jq -r '
+	def signal: type == "string" and test("^ci:[A-Za-z0-9._:-]+$");
+	if type == "object" and all(to_entries[]; (.key | signal) and (.value | type == "array" and all(.[]; signal)))
+	then to_entries[] | .key as $k | .value[] | "\($k) \(.)"
+	else error("shape") end' <<<"$label_implies_json" 2>/dev/null) ||
+	refuse "label-implies is not a JSON object from a ci: label to a list of ci: labels"
+label_added=''
+for pair in $label_implies; do
+	if has "$labels" "${pair% *}" && ! has "$labels$label_added" "${pair#* }"; then label_added="$label_added${pair#* }$nl"; fi
+done
+labels_given=$labels
+labels="$labels$label_added"
+
 default_tree_wide="go.mod${nl}go.sum$nl**/go.mod$nl**/go.sum${nl}tools/**${nl}Taskfile.yml${nl}Makefile$nl.github/**"
 default_deps="go.mod${nl}go.sum$nl**/go.mod$nl**/go.sum${nl}tools/**"
 default_docs="docs/**$nl**/*.md"
@@ -946,6 +964,9 @@ else
 	[ "$changed_count" -gt 50 ] && shown="$shown … and $((changed_count - 50)) more"
 	say "changed: $shown"
 fi
+for pair in $label_implies; do
+	has "$labels_given" "${pair% *}" && has "$label_added" "${pair#* }" && say "label ${pair% *}: also gives ${pair#* }"
+done
 has "$labels" ci:full && say "label ci:full: everything runs"
 if has "$labels" ci:os; then
 	os_label_shown=""
