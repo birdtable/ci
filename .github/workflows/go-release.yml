@@ -1,0 +1,659 @@
+# go-release: the release build of a Go program, called by its own release.yml with the tag to
+# release. Its page: docs/go-release.md, with every input, output, job and failure message, and the
+# caller's file with its publish job.
+#
+# A tag is built on proof, not on a new test run of the whole tree. guard refuses a tag that is not a
+# release (vX.Y.Z or vX.Y.Z-rc.N, annotated, on main, with its change notes, the latest); verdict
+# asks tree-proof for the green whole-tree run of the tag's tree among the caller's runs; engine
+# builds what the caller names on each system's own runner, twice; build and rebuild each build the
+# release on a runner of their own, and build checks what it made; install runs what build made on
+# each runner named; os runs the caller's test command on each runner named; and check holds the two
+# builds to the same bytes and stages the assets and the notes as one artifact.
+#
+# Nothing here writes: no cache, no release, no tag, no secret. The token reads contents, and the
+# caller's runs for tree-proof. The caller's own publish job, the one job with contents: write, needs
+# this call, takes the artifact and publishes it.
+#
+# As in go-release-proof.yml: each job checks this repository out at job.workflow_sha into
+# .birdtable-ci, prints that commit first, moves it under $RUNNER_TEMP, and checks the caller's code
+# out only through validate-sha, at the tag's commit, on main. Every *-command input reaches its
+# run: through env:.
+name: go-release
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+      # tree-proof's: docs/tree-proof.md, "Inputs".
+      workflow-paths:
+        type: string
+        required: true
+      proof-sources:
+        type: string
+        default: batch,push,nightly,merge_group
+      batch-branch:
+        type: string
+        default: ''
+      pages:
+        type: string
+        default: '10'
+      # The release's own: docs/go-release.md, "Inputs".
+      notes-dir:
+        type: string
+        default: .changes
+      guard-command:
+        type: string
+        default: ''
+      go-version-file:
+        type: string
+        default: go.mod
+      node-version:
+        type: string
+        default: ''
+      engine-targets:
+        type: string
+        default: '[]'
+      engine-command:
+        type: string
+        default: ''
+      engine-path:
+        type: string
+        default: .tools/engine
+      prebuild-command:
+        type: string
+        default: ''
+      build-command:
+        type: string
+        required: true
+      check-command:
+        type: string
+        default: ''
+      dist:
+        type: string
+        default: dist
+      assets:
+        type: string
+        default: |
+          *.tar.gz
+          *.zip
+          *.deb
+          *.rpm
+      checksums:
+        type: string
+        default: checksums.txt
+      install:
+        type: string
+        default: '[]'
+      install-command:
+        type: string
+        default: ''
+      os:
+        type: string
+        default: '[]'
+      os-command:
+        type: string
+        default: go test -count=1 -timeout 45m ./...
+      os-timeout-minutes:
+        type: number
+        default: 60
+    outputs:
+      sha:
+        description: The tag's 40-hex commit, checked on main and proved.
+        value: ${{ jobs.guard.outputs.sha }}
+      version:
+        description: The version, vX.Y.Z or vX.Y.Z-rc.N (a test tag's without -ci-test).
+        value: ${{ jobs.guard.outputs.version }}
+      mode:
+        description: release, or test for a -ci-test tag, which the caller publishes as a draft.
+        value: ${{ jobs.guard.outputs.mode }}
+      prerelease:
+        description: true for vX.Y.Z-rc.N, else false.
+        value: ${{ jobs.guard.outputs.prerelease }}
+      proved-tree:
+        description: The tag's tree, which a green whole-tree run proved.
+        value: ${{ jobs.verdict.outputs.proved-tree }}
+      proof-run:
+        description: The proving run's page.
+        value: ${{ jobs.verdict.outputs.proof-run }}
+      artifact:
+        description: The artifact check uploaded, holding assets/ and notes.md.
+        value: ${{ jobs.check.outputs.artifact }}
+      asset-count:
+        description: The number of files under the artifact's assets/, the checksums file with them.
+        value: ${{ jobs.check.outputs.asset-count }}
+      assets:
+        description: A JSON list of the files under the artifact's assets/.
+        value: ${{ jobs.check.outputs.assets }}
+      ci-sha:
+        description: The commit of birdtable/ci the run used.
+        value: ${{ jobs.guard.outputs.ci-sha }}
+
+permissions:
+  contents: read
+  actions: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  TAG: ${{ inputs.tag }}
+
+jobs:
+  # The settings and the plan, then the tag (from GitHub: a release tag, annotated, and its commit),
+  # then validate-sha at that commit (on main), then the notes and the caller's guard-command there.
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      ci-sha: ${{ steps.commit.outputs.sha }}
+      run: ${{ steps.plan.outputs.run }}
+      engine: ${{ steps.plan.outputs.engine }}
+      install: ${{ steps.plan.outputs.install }}
+      os: ${{ steps.plan.outputs.os }}
+      upload: ${{ steps.plan.outputs.upload }}
+      sha: ${{ steps.tag.outputs.sha }}
+      version: ${{ steps.tag.outputs.version }}
+      mode: ${{ steps.tag.outputs.mode }}
+      prerelease: ${{ steps.tag.outputs.prerelease }}
+    steps:
+      - name: name go-lib's own commit
+        id: commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+          echo "sha=$WORKFLOW_SHA" >> "$GITHUB_OUTPUT"
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: move go-lib out of the caller's tree
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: the settings and the plan
+        id: plan
+        env:
+          NOTES_DIR: ${{ inputs.notes-dir }}
+          GO_VERSION_FILE: ${{ inputs.go-version-file }}
+          NODE_VERSION: ${{ inputs.node-version }}
+          ENGINE_TARGETS: ${{ inputs.engine-targets }}
+          ENGINE_COMMAND: ${{ inputs.engine-command }}
+          ENGINE_PATH: ${{ inputs.engine-path }}
+          BUILD_COMMAND: ${{ inputs.build-command }}
+          DIST: ${{ inputs.dist }}
+          ASSETS: ${{ inputs.assets }}
+          CHECKSUMS: ${{ inputs.checksums }}
+          INSTALL: ${{ inputs.install }}
+          INSTALL_COMMAND: ${{ inputs.install-command }}
+          OS: ${{ inputs.os }}
+          OS_COMMAND: ${{ inputs.os-command }}
+          OS_TIMEOUT_MINUTES: ${{ inputs.os-timeout-minutes }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-settings.sh"
+      - name: the tag is a release, annotated
+        id: tag
+        env:
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-guard.sh" tag
+      # validate-sha's checkout replaces the workspace; go-lib is out of it by now.
+      - name: check out the tag's commit, on main
+        uses: ./../../_temp/birdtable-ci/actions/validate-sha # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          sha: ${{ steps.tag.outputs.sha }}
+          on-main: 'true'
+          fetch-depth: '0'
+      - name: name the tag's commit
+        run: |
+          echo "go-release: $TAG at $(git rev-parse HEAD), tree $(git rev-parse 'HEAD^{tree}')"
+      - name: the version's notes, the latest
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+          NOTES_DIR: ${{ inputs.notes-dir }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-guard.sh" notes
+      - name: the caller's guard-command
+        if: inputs.guard-command != ''
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+          MODE: ${{ steps.tag.outputs.mode }}
+          GUARD_COMMAND: ${{ inputs.guard-command }}
+        run: bash -euo pipefail -c "$GUARD_COMMAND"
+
+  # validate-sha at the tag's commit (on main), then tree-proof for its tree among the caller's runs.
+  # No test runs: the tree was proved once, by the whole-tree run tree-proof finds.
+  verdict:
+    needs: guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      proved-tree: ${{ steps.tree.outputs.proved-tree }}
+      proof-run: ${{ steps.tree.outputs.proof-run }}
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: move go-lib out of the caller's tree
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: check out the tag's commit, on main
+        uses: ./../../_temp/birdtable-ci/actions/validate-sha # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          sha: ${{ needs.guard.outputs.sha }}
+          on-main: 'true'
+          fetch-depth: '1'
+      - name: a green whole-tree run proves the tag's tree
+        id: tree
+        uses: ./../../_temp/birdtable-ci/actions/tree-proof # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          sha: ${{ needs.guard.outputs.sha }}
+          tag-sha: ${{ needs.guard.outputs.sha }}
+          workflow-paths: ${{ inputs.workflow-paths }}
+          proof-sources: ${{ inputs.proof-sources }}
+          batch-branch: ${{ inputs.batch-branch }}
+          pages: ${{ inputs.pages }}
+
+  # engine-command for each target of engine-targets, on its own runner, once for build and once for
+  # rebuild, each on a runner of its own, so check's comparison of the two builds holds it too.
+  engine:
+    name: engine ${{ matrix.pass }} ${{ matrix.target }}
+    needs: [guard, verdict]
+    if: fromJSON(needs.guard.outputs.run).engine
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.guard.outputs.engine) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: move go-lib out of the caller's tree
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: check out the tag's commit, on main
+        uses: ./../../_temp/birdtable-ci/actions/validate-sha # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          sha: ${{ needs.guard.outputs.sha }}
+          on-main: 'true'
+          fetch-depth: '1'
+      - name: set up Go, with no cache
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: ${{ inputs.go-version-file }}
+          cache: false
+      - name: the caller's engine-command
+        env:
+          TARGET: ${{ matrix.target }}
+          VERSION: ${{ needs.guard.outputs.version }}
+          ENGINE_COMMAND: ${{ inputs.engine-command }}
+        run: bash -euo pipefail -c "$ENGINE_COMMAND"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: engine-${{ matrix.pass }}-${{ matrix.target }}
+          path: ${{ inputs.engine-path }}
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  # The build whose files check stages: prebuild-command, then build-command, then check-command on
+  # what it made, at the tag's commit with every commit and tag, with no cache. It uploads the assets
+  # and the checksums file.
+  build:
+    needs: [guard, verdict, engine]
+    if: >-
+      !cancelled() && needs.guard.result == 'success' && needs.verdict.result == 'success'
+      && (needs.engine.result == 'success' || (needs.engine.result == 'skipped' && !fromJSON(needs.guard.outputs.run).engine))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: move go-lib out of the caller's tree
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: check out the tag's commit, on main, with every commit and tag
+        uses: ./../../_temp/birdtable-ci/actions/validate-sha # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          sha: ${{ needs.guard.outputs.sha }}
+          on-main: 'true'
+          fetch-depth: '0'
+      - name: set up Go, with no cache
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: ${{ inputs.go-version-file }}
+          cache: false
+      - name: set up Node, with no cache
+        if: inputs.node-version != ''
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ inputs.node-version }}
+          package-manager-cache: false
+      - name: this pass's engines
+        if: fromJSON(needs.guard.outputs.run).engine
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: engine-build-*
+          path: ${{ inputs.engine-path }}
+          merge-multiple: true
+      - name: the caller's prebuild-command
+        if: inputs.prebuild-command != ''
+        env:
+          VERSION: ${{ needs.guard.outputs.version }}
+          PREBUILD_COMMAND: ${{ inputs.prebuild-command }}
+        run: bash -euo pipefail -c "$PREBUILD_COMMAND"
+      # GORELEASER_CURRENT_TAG names the tag this run builds: without it GoReleaser asks git which
+      # tag is on the commit, and a test tag and its release on one commit take each other's name.
+      - name: the caller's build-command
+        env:
+          VERSION: ${{ needs.guard.outputs.version }}
+          GORELEASER_CURRENT_TAG: ${{ inputs.tag }}
+          BUILD_COMMAND: ${{ inputs.build-command }}
+        run: bash -euo pipefail -c "$BUILD_COMMAND"
+      - name: the caller's check-command
+        if: inputs.check-command != ''
+        env:
+          VERSION: ${{ needs.guard.outputs.version }}
+          DIST: ${{ inputs.dist }}
+          CHECK_COMMAND: ${{ inputs.check-command }}
+        run: bash -euo pipefail -c "$CHECK_COMMAND"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-build
+          path: ${{ needs.guard.outputs.upload }}
+          if-no-files-found: error
+          retention-days: 7
+
+  # A second build of the same tag, on a runner of its own, from rebuild's own engines. It uploads
+  # its checksums file alone, which check compares with build's.
+  rebuild:
+    needs: [guard, verdict, engine]
+    if: >-
+      !cancelled() && needs.guard.result == 'success' && needs.verdict.result == 'success'
+      && (needs.engine.result == 'success' || (needs.engine.result == 'skipped' && !fromJSON(needs.guard.outputs.run).engine))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: move go-lib out of the caller's tree
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: check out the tag's commit, on main, with every commit and tag
+        uses: ./../../_temp/birdtable-ci/actions/validate-sha # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          sha: ${{ needs.guard.outputs.sha }}
+          on-main: 'true'
+          fetch-depth: '0'
+      - name: set up Go, with no cache
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: ${{ inputs.go-version-file }}
+          cache: false
+      - name: set up Node, with no cache
+        if: inputs.node-version != ''
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ inputs.node-version }}
+          package-manager-cache: false
+      - name: this pass's engines
+        if: fromJSON(needs.guard.outputs.run).engine
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: engine-rebuild-*
+          path: ${{ inputs.engine-path }}
+          merge-multiple: true
+      - name: the caller's prebuild-command
+        if: inputs.prebuild-command != ''
+        env:
+          VERSION: ${{ needs.guard.outputs.version }}
+          PREBUILD_COMMAND: ${{ inputs.prebuild-command }}
+        run: bash -euo pipefail -c "$PREBUILD_COMMAND"
+      - name: the caller's build-command
+        env:
+          VERSION: ${{ needs.guard.outputs.version }}
+          GORELEASER_CURRENT_TAG: ${{ inputs.tag }}
+          BUILD_COMMAND: ${{ inputs.build-command }}
+        run: bash -euo pipefail -c "$BUILD_COMMAND"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-rebuild
+          path: ${{ inputs.dist }}/${{ inputs.checksums }}
+          if-no-files-found: error
+          retention-days: 7
+
+  # install-command on each runner of install, with build's files in DIST and the matrix's archive
+  # in ARCHIVE, at the tag's commit.
+  install:
+    name: install ${{ matrix.os }}
+    needs: [guard, build]
+    if: fromJSON(needs.guard.outputs.run).install
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.guard.outputs.install) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: move go-lib out of the caller's tree
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: check out the tag's commit, on main
+        uses: ./../../_temp/birdtable-ci/actions/validate-sha # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          sha: ${{ needs.guard.outputs.sha }}
+          on-main: 'true'
+          fetch-depth: '1'
+      - name: set up Go, with no cache
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: ${{ inputs.go-version-file }}
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-build
+          path: ${{ inputs.dist }}
+      - name: the caller's install-command
+        env:
+          VERSION: ${{ needs.guard.outputs.version }}
+          DIST: ${{ inputs.dist }}
+          ARCHIVE: ${{ matrix.archive }}
+          INSTALL_COMMAND: ${{ inputs.install-command }}
+        run: bash -euo pipefail -c "$INSTALL_COMMAND"
+
+  # os-command on each runner of os, at the tag's commit, with no cache: the systems the whole-tree
+  # proof left out.
+  os:
+    name: os ${{ matrix.os }}
+    needs: [guard, verdict]
+    if: fromJSON(needs.guard.outputs.run).os
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.guard.outputs.os) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ inputs.os-timeout-minutes }}
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: move go-lib out of the caller's tree
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: check out the tag's commit, on main
+        uses: ./../../_temp/birdtable-ci/actions/validate-sha # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          sha: ${{ needs.guard.outputs.sha }}
+          on-main: 'true'
+          fetch-depth: '1'
+      - name: set up Go, with no cache
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: ${{ inputs.go-version-file }}
+          cache: false
+      - name: the caller's os-command
+        env:
+          VERSION: ${{ needs.guard.outputs.version }}
+          OS_COMMAND: ${{ inputs.os-command }}
+        run: bash -euo pipefail -c "$OS_COMMAND"
+
+  # The two builds the same byte for byte, build's files held to its checksums file, each asset
+  # named in it; then the assets and the notes staged and uploaded as one artifact, which the
+  # caller's publish job takes. It runs only when build, rebuild, install and os each passed, or
+  # install and os were not asked for.
+  check:
+    needs: [guard, build, rebuild, install, os]
+    if: >-
+      !cancelled() && needs.build.result == 'success' && needs.rebuild.result == 'success'
+      && (needs.install.result == 'success' || (needs.install.result == 'skipped' && !fromJSON(needs.guard.outputs.run).install))
+      && (needs.os.result == 'success' || (needs.os.result == 'skipped' && !fromJSON(needs.guard.outputs.run).os))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      artifact: ${{ steps.upload.outcome == 'success' && format('release-{0}', inputs.tag) || '' }}
+      asset-count: ${{ steps.check.outputs.asset-count }}
+      assets: ${{ steps.check.outputs.assets }}
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: move go-lib out of the caller's tree
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: check out the tag's commit, on main
+        uses: ./../../_temp/birdtable-ci/actions/validate-sha # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          sha: ${{ needs.guard.outputs.sha }}
+          on-main: 'true'
+          fetch-depth: '1'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-build
+          path: ${{ runner.temp }}/built
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-rebuild
+          path: ${{ runner.temp }}/rebuilt
+      - name: the two builds are the same, and the release staged
+        id: check
+        env:
+          BUILT: ${{ runner.temp }}/built
+          REBUILT: ${{ runner.temp }}/rebuilt
+          CHECKSUMS: ${{ inputs.checksums }}
+          ASSETS: ${{ inputs.assets }}
+          NOTES_DIR: ${{ inputs.notes-dir }}
+          VERSION: ${{ needs.guard.outputs.version }}
+          STAGE: ${{ runner.temp }}/release
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-check.sh"
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ inputs.tag }}
+          path: ${{ runner.temp }}/release
+          if-no-files-found: error
+          retention-days: 7

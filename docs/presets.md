@@ -28,7 +28,7 @@ preset by the workflow it calls, and writes down only what differs.
 | `test-timeout` | `10m` | `10m` | local | not used | not used | not used |
 | `deadline-scale` | `1` | `1` | not used | not used | not used | not used |
 | Nightly | `go-nightly.yml` | `go-nightly.yml` | dispatch only | none | none | weekly canary |
-| Tag | release proof | release proof, then the repository's own release build | dispatch-only release | package and verify | none | none: callers use main |
+| Tag | release proof | `go-release.yml`, then the repository's own `publish` job | dispatch-only release | package and verify | none | none: callers use main |
 | `os-proof` (at the tag) | `report` | `report` | not used | not used | not used | not used |
 | Required checks | `verdict`, `public-text / public-text` | `verdict`, `public-text / public-text` | none on GitHub | `verdict`, `public-text / public-text` | `verdict`, `public-text / public-text` | `verdict`, `public-text / public-text` |
 
@@ -103,7 +103,13 @@ setting with a default that keeps behaviour.
 
 ### A caller pinned by commit
 
-`@main` is the default. A repository may instead pin every call by commit for good, and move the pin in its
+`@main` is the default for the reusable workflows. An action is never called at a branch: a caller
+pins each `birdtable/ci/actions/<name>` at a full commit of main with the comment `# main`, as every
+example caller on these pages does, and the repository's Dependabot (`github-actions`) moves the commit
+on. A repository that requires full-sha actions refuses an action at `@main`, so the one form works in
+every repository. The docs check holds every page to it (`tests/docs/examples.sh`).
+
+A repository may instead pin every workflow call by commit for good, and move the pin in its
 own pull requests; a repository whose workflow linter asks for pinned `uses:` lines does so as a matter of
 course. The same caller as above, pinned:
 

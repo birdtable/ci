@@ -56,7 +56,7 @@ jobs:
     needs: nightly
     runs-on: ubuntu-latest
     steps:
-      - uses: birdtable/ci/actions/verdict@main
+      - uses: birdtable/ci/actions/verdict@077c7642edae75468549a600da9e600842b5730e # main
         with:
           needs: ${{ toJSON(needs) }}
           proof: true
@@ -69,9 +69,9 @@ jobs:
       actions: write
     steps:
       # The report writes, so it runs at a full commit, passed again as ref.
-      - uses: birdtable/ci/actions/nightly-report@<40-hex commit>
+      - uses: birdtable/ci/actions/nightly-report@263a346b2a84742756b03e2d749325d4c9e834b2 # main
         with:
-          ref: <the same 40-hex commit>
+          ref: 263a346b2a84742756b03e2d749325d4c9e834b2
           result: ${{ needs.nightly.result }}
           moved: ${{ needs.nightly.outputs.moved }}
           vuln: ${{ needs.nightly.outputs.vuln }}
@@ -125,8 +125,10 @@ differ or are the nightly's own:
 | `race-file`, `live-paths` | path, JSON list | empty | As go-lib.yml's. |
 | `modules` | JSON list | `["."]` | Module folders, as in go-lib.yml. |
 | `no-test-packages` | JSON list | empty | As go-lib.yml's. |
+| `allowed-skips` | JSON list | empty: every skip is red | As go-lib.yml's. |
 | `task` | string | empty | As go-lib.yml's: a Taskfile target, or each job runs `go test -json` itself. |
 | `prepare`, `cleanup` | path | empty | As go-lib.yml's. |
+| `fetch-depth` | number of commits, `0` for all | `1` | As go-lib.yml's: a library whose tests read history or tags sets `0`, for each checkout of the caller. |
 | `deadline-scale` | number | `1` | As go-lib.yml's. |
 | `live-tags` | comma-separated tags | `live` | As go-lib.yml's. |
 

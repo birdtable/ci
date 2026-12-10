@@ -10,8 +10,8 @@
 # validate-sha again: go vet and go build for every target, and apidiff against the tag before it.
 # No job runs a test, and none writes: no cache, no release, no tag; the caller's own job publishes.
 #
-# As in go-lib.yml: each job checks this repository out at job.workflow_sha into .birdtable-ci and
-# prints that commit first; no concurrency of its own; the token reads contents and actions (the
+# As in go-lib.yml: each job checks this repository out at job.workflow_sha, moves it at once out of
+# the caller's tree to $RUNNER_TEMP/birdtable-ci and prints that commit first; no concurrency of its own; the token reads contents and actions (the
 # proof reads the caller's runs and artifacts) and nothing else, and no secret is asked for.
 name: go-release-proof
 
@@ -121,6 +121,8 @@ jobs:
           ref: ${{ job.workflow_sha }}
           path: .birdtable-ci
           persist-credentials: false
+      - name: move go-lib out of the caller's tree
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
       - name: the settings and the plan
         id: plan
         env:
@@ -130,29 +132,20 @@ jobs:
           BUILD_TARGETS: ${{ inputs.build-targets }}
           API: ${{ inputs.api }}
           MODULES: ${{ inputs.modules }}
-        run: bash .birdtable-ci/go-lib/release-plan.sh
-      # validate-sha's checkout replaces the workspace, go-lib's checkout with it: go-lib is checked
-      # out again after it.
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-plan.sh"
+      # validate-sha's checkout replaces the workspace; go-lib is out of it by now.
       - name: check out the tag's commit, on main
-        uses: ./.birdtable-ci/actions/validate-sha # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        uses: ./../../_temp/birdtable-ci/actions/validate-sha # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           sha: ${{ inputs.tag-sha || github.sha }}
           on-main: 'true'
           fetch-depth: '1'
-      - name: check out go-lib at its own commit again
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ job.workflow_repository }}
-          ref: ${{ job.workflow_sha }}
-          path: .birdtable-ci
-          persist-credentials: false
       - name: name the tag's commit
         run: |
-          echo /.birdtable-ci/ >> .git/info/exclude
           echo "go-release-proof: $(git rev-parse HEAD), tree $(git rev-parse 'HEAD^{tree}')"
       - name: a green whole-tree run proves the tag's tree
         id: tree
-        uses: ./.birdtable-ci/actions/tree-proof # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        uses: ./../../_temp/birdtable-ci/actions/tree-proof # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           sha: ${{ inputs.tag-sha || github.sha }}
           tag-sha: ${{ inputs.tag-sha || github.sha }}
@@ -169,7 +162,7 @@ jobs:
           TREE: ${{ steps.tree.outputs.proved-tree }}
           REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
-        run: bash .birdtable-ci/go-lib/os-proof.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/os-proof.sh"
 
   # go vet and go build of every package of each module for each GOOS/GOARCH of build-targets,
   # cross-compiled with cgo off, at the tag's commit.
@@ -201,27 +194,20 @@ jobs:
           ref: ${{ job.workflow_sha }}
           path: .birdtable-ci
           persist-credentials: false
-      # validate-sha's checkout replaces the workspace, go-lib's checkout with it: go-lib is checked
-      # out again after it.
+      - name: move go-lib out of the caller's tree
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      # validate-sha's checkout replaces the workspace; go-lib is out of it by now.
       - name: check out the tag's commit, on main
-        uses: ./.birdtable-ci/actions/validate-sha # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        uses: ./../../_temp/birdtable-ci/actions/validate-sha # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           sha: ${{ inputs.tag-sha || github.sha }}
           on-main: 'true'
           fetch-depth: '1'
-      - name: check out go-lib at its own commit again
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ job.workflow_repository }}
-          ref: ${{ job.workflow_sha }}
-          path: .birdtable-ci
-          persist-credentials: false
       - name: name the tag's commit
         run: |
-          echo /.birdtable-ci/ >> .git/info/exclude
           echo "go-release-proof: $(git rev-parse HEAD), tree $(git rev-parse 'HEAD^{tree}')"
       - name: set up Go and the tools, with no cache
-        uses: ./.birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: off
       - name: go vet and go build
@@ -229,7 +215,7 @@ jobs:
           TARGET: ${{ matrix.target }}
           CI_PKGS: ''
           MODULES: ${{ inputs.modules }}
-        run: bash .birdtable-ci/go-lib/build.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/build.sh"
 
   # apidiff of each module against its tag before this one: red on an incompatible change, unless
   # the tag being released is a new major version.
@@ -256,31 +242,24 @@ jobs:
           ref: ${{ job.workflow_sha }}
           path: .birdtable-ci
           persist-credentials: false
-      # validate-sha's checkout replaces the workspace, go-lib's checkout with it: go-lib is checked
-      # out again after it.
+      - name: move go-lib out of the caller's tree
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      # validate-sha's checkout replaces the workspace; go-lib is out of it by now.
       - name: check out the tag's commit, on main
-        uses: ./.birdtable-ci/actions/validate-sha # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        uses: ./../../_temp/birdtable-ci/actions/validate-sha # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           sha: ${{ inputs.tag-sha || github.sha }}
           on-main: 'true'
           fetch-depth: '0'
-      - name: check out go-lib at its own commit again
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ job.workflow_repository }}
-          ref: ${{ job.workflow_sha }}
-          path: .birdtable-ci
-          persist-credentials: false
       - name: name the tag's commit
         run: |
-          echo /.birdtable-ci/ >> .git/info/exclude
           echo "go-release-proof: $(git rev-parse HEAD), tree $(git rev-parse 'HEAD^{tree}')"
       - name: set up Go and the tools, with no cache
-        uses: ./.birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: off
       - name: apidiff against the tag before
         env:
           MODULES: ${{ inputs.modules }}
           RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
-        run: bash .birdtable-ci/go-lib/api.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/api.sh"

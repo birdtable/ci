@@ -15,14 +15,14 @@ check() {
   want_exit 0
 
   # The first fuzz step after the fuzz run is the upload; a save put there is outside cache-write.
-  mutate '      - name: the failing inputs' '      - uses: ./.birdtable-ci/actions/setup-go-lib/save
+  mutate '      - name: the failing inputs' '      - uses: ./../../_temp/birdtable-ci/actions/setup-go-lib/save
       - name: the failing inputs' save.yml
   rules save.yml
   want_exit 1
   want_says 'a cache save outside cache-write, the one job that writes the cache'
 
   mutate '      - name: write the cache
-        uses: ./.birdtable-ci/actions/setup-go-lib/save' '      - name: write the cache
+        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib/save' '      - name: write the cache
         run: "true"' nosave.yml
   rules nosave.yml
   want_exit 1

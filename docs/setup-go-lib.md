@@ -29,12 +29,13 @@ jobs:
   test:
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@<sha> # pinned
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: birdtable/ci/actions/setup-go-lib@<sha>
+      # A commit of birdtable/ci's main, which Dependabot moves on.
+      - uses: birdtable/ci/actions/setup-go-lib@077c7642edae75468549a600da9e600842b5730e # main
       - run: go test ./...
-      - uses: birdtable/ci/actions/setup-go-lib/save@<sha>
+      - uses: birdtable/ci/actions/setup-go-lib/save@077c7642edae75468549a600da9e600842b5730e # main
 ```
 
 `tools.lock`, in the library's folder:
@@ -54,7 +55,7 @@ release lines needs one for every system and architecture it runs on.
 | Input | Type | Default | Allowed values | Who changes it | Example |
 |---|---|---|---|---|---|
 | `working-directory` | path | `.` | the folder that holds the library's `go.mod` | the caller, when the library is not at the workspace's root | `go-run` |
-| `go-version-file` | path | `go.mod` | a file actions/setup-go reads, in `working-directory` | the caller, rarely | `go.mod` |
+| `go-version-file` | path | `go.mod` | a file actions/setup-go reads, in `working-directory`; with the default and no `go.mod` there, `go.work` is read | the caller, rarely | `go.mod` |
 | `tools-lock` | path | `tools.lock` | a lock file in `working-directory`; a missing file is no tools | the caller, when its lock has another name | `tools.lock` |
 | `scope` | string | empty (the job's id) | letters, digits, dot, dash, underscore | the caller, when two jobs should share an entry | `test` |
 | `cache` | string | `read` | `read` (restore the cache), `off` (restore nothing: a cold build). Neither writes; only `setup-go-lib/save` does | the caller; go-lib.yml passes its own `cache` input | `off` |

@@ -1,7 +1,8 @@
 {
   "why": "a skip the caller does not name",
-  "allowed-skips": [{"package": "example.invalid/tc/skip", "test": "TestSomethingElse", "system": "linux"}],
+  "allowed-skips": [{"package": "example.invalid/tc/skip", "test": "TestSomethingElse", "system": "linux", "why": "another test"}],
   "exit": 1,
   "says": "skipped (1), and a skip proves nothing on this runner: example.invalid/tc/skip TestNeedsCgroup",
+  "warns": "listed skip did not happen on linux: example.invalid/tc/skip TestSomethingElse",
   "counts": "tests: 5 passed, 0 failed, 1 skipped, 0 unfinished"
 }

@@ -1,6 +1,6 @@
 {
   "why": "a skip the caller names for another system",
-  "allowed-skips": [{"package": "example.invalid/tc/skip", "test": "TestNeedsCgroup", "system": "windows"}],
+  "allowed-skips": [{"package": "example.invalid/tc/skip", "test": "TestNeedsCgroup", "system": "windows", "why": "no cgroup there"}],
   "exit": 1,
   "says": "skipped (1), and a skip proves nothing on this runner: example.invalid/tc/skip TestNeedsCgroup",
   "counts": "tests: 5 passed, 0 failed, 1 skipped, 0 unfinished"

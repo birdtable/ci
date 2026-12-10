@@ -43,8 +43,9 @@ inputs:
 
   allowed-skips:
     description: >-
-      A JSON list of {"package", "test", "system"} objects: a skip of that test of that package on
-      that system (linux, darwin or windows) is not red. Empty: every skip is red.
+      A JSON list of {"package", "test", "system", "why"} objects: a skip of that test of that package on
+      that system (linux, darwin or windows) is not red; a listed test that ran without skipping is
+      reported. Empty: every skip is red.
     required: false
     default: ''
 

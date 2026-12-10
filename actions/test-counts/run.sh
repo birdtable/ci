@@ -6,7 +6,7 @@
 # NO_TEST_PACKAGES, a JSON list of import paths that EVERY_PACKAGE does not count, or empty;
 # PACKAGE_LINE, the most seconds a package may take (a number, or {"<runner>": s, "default": s}),
 # or empty; RUNNER_LABEL, the runner label that picks the object's entry; ALLOWED_SKIPS, a JSON list of
-# {"package", "test", "system"}, the skips that are not red on that system, or empty; RUNNER_OS, the
+# {"package", "test", "system", "why"}, the skips that are not red on that system, or empty; RUNNER_OS, the
 # runner's system, as GitHub sets it.
 # Out: passed, failed, skipped and unfinished counts to $GITHUB_OUTPUT; the counts and a table of
 # every test or package that made it red to $GITHUB_STEP_SUMMARY (each is stdout when unset); the
@@ -49,9 +49,9 @@ if ! jq -e 'type == "array" and all(.[]; type == "string")' >/dev/null 2>&1 <<<"
 fi
 
 allowed=${ALLOWED_SKIPS:-[]}
-if ! jq -e 'type == "array" and all(.[]; type == "object" and keys == ["package", "system", "test"]
+if ! jq -e 'type == "array" and all(.[]; type == "object" and keys == ["package", "system", "test", "why"]
     and all(.[]; type == "string" and . != "") and (.system | IN("linux", "darwin", "windows")))' >/dev/null 2>&1 <<<"$allowed"; then
-  say 'allowed-skips is not a JSON list of {package, test, system} objects, system one of linux, darwin or windows'
+  say 'allowed-skips is not a JSON list of {package, test, system, why} objects, system one of linux, darwin or windows'
   exit 1
 fi
 # The system as go names it; any other value allows nothing.
@@ -105,7 +105,15 @@ report=$(jq -s -c --argjson exempt "$exempt" --argjson limit "$limit" --argjson 
       failed: [$t[] | select(.Action == "fail") | key] | unique,
       skipped: [$t[] | select(.Action == "skip") | key] | unique,
       unlisted: [$t[] | select(.Action == "skip" and (named | not)) | key] | unique,
-      allowed: [$t[] | select(.Action == "skip" and named) | key] | unique,
+      allowed: [$t[] | select(.Action == "skip" and named) | . as $e
+        | key + [first($allowed[] | select(.system == $system and .package == $e.Package and .test == $e.Test) | .why | shown)]] | unique,
+      # A listed skip of this system that did not happen: its package passed here and no event skipped
+      # the test. A run of chosen tests (every-package false) says so only of a test it ran.
+      stale: [$allowed[] | . as $a | select(.system == $system)
+        | select(any($p[]; .Action == "pass" and .Package == $a.package))
+        | select(any($t[]; .Package == $a.package and .Test == $a.test and .Action == "skip") | not)
+        | select(env.EVERY_PACKAGE != "false" or any($t[]; .Package == $a.package and .Test == $a.test))
+        | [($a.package | shown), ($a.test | shown)]] | unique,
       unfinished: ($started - $done),
       build: ([.[] | select(.Action == "build-fail") | (.ImportPath // .Package // "") | shown]
               + [$p[] | select(.Action == "fail" and (.FailedBuild // "") != "") | .FailedBuild | shown]
@@ -171,7 +179,9 @@ if [ "$red" = 0 ] && [ -n "${EXIT_STATUS:-}" ] && [ "$EXIT_STATUS" != 0 ]; then
   red=1
 fi
 
-jq -r --arg system "$system" '.allowed[] | "allowed skip: \(.[0]) \(.[1]) on \($system)"' <<<"$report"
+jq -r --arg system "$system" '.allowed[] | "allowed skip: \(.[0]) \(.[1]) on \($system) (\(.[2]))"' <<<"$report"
+jq -r --arg system "$system" '.stale[]
+  | "::warning title=test-counts::listed skip did not happen on \($system): \(.[0]) \(.[1])"' <<<"$report"
 
 # The summary: the counts, the allowed skips, then one row per test or package that made the run red.
 # Pipes and backticks in a name are replaced, so a name cannot break the table.
@@ -179,7 +189,8 @@ jq -r --arg system "$system" '.allowed[] | "allowed skip: \(.[0]) \(.[1]) on \($
   echo "$line"
   jq -r 'def cell: gsub("[|`]"; "?");
     if (.allowed | length) == 0 then empty
-    else "", "| Allowed skip in | Test |", "|---|---|", (.allowed[] | "| `\(.[0] | cell)` | `\(.[1] | cell)` |") end' <<<"$report"
+    else "", "| Allowed skip in | Test | Why |", "|---|---|---|", (.allowed[] | "| `\(.[0] | cell)` | `\(.[1] | cell)` | \(.[2] | cell) |") end,
+    (.stale[] | "", "Listed skip that did not happen: `\(.[0] | cell)` `\(.[1] | cell)`. Take it out of allowed-skips.")' <<<"$report"
   if [ "$red" = 1 ]; then
     echo
     echo "| What | Package | Test |"

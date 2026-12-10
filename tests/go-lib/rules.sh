@@ -35,13 +35,13 @@ check() {
         with:
           repository: ${{ inputs.target-repository || github.repository }}
           ref: ${{ inputs.target-ref || github.event.pull_request.head.sha || github.sha }}
-          persist-credentials: false' '          echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+          fetch-depth: ${{ inputs.fetch-depth }}' '          echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
       - name: check out the caller
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ inputs.target-repository || github.repository }}
           ref: ${{ inputs.target-ref || github.event.pull_request.head.sha || github.sha }}
-          persist-credentials: false' print.yml
+          fetch-depth: ${{ inputs.fetch-depth }}' print.yml
   run go-lib/rules.sh WORKFLOW=print.yml
   want_exit 1
   want_says 'job unit: its first step does not print birdtable/ci at its commit'
@@ -68,7 +68,7 @@ concurrency:
   want_says 'job race: if: is not'
 
   # The first test-counts step is unit's.
-  mutate 'uses: ./.birdtable-ci/actions/test-counts #' 'uses: ./.birdtable-ci/actions/test-countz #' counts.yml
+  mutate 'uses: ./../../_temp/birdtable-ci/actions/test-counts #' 'uses: ./../../_temp/birdtable-ci/actions/test-countz #' counts.yml
   run go-lib/rules.sh WORKFLOW=counts.yml
   want_exit 1
   want_says 'job unit: runs test.sh, and not actions/test-counts'

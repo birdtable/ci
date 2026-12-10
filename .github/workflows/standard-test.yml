@@ -27,8 +27,8 @@
 #                     recorded answers, the proving run on page 3 among them), and that each
 #                     fixture matrix and verdict's needs name everything they should; actions'
 #                     over nightly-report's loaded-ref check and report (tests/actions).
-#   go-lib-scripts    go-lib's scripts (tests/run.sh go-lib, deadline, proof, os, nightly and
-#                     release-proof): every case green, and each case's planted break red.
+#   go-lib-scripts    go-lib's scripts (tests/run.sh go-lib, deadline, proof, os, nightly,
+#                     release-proof and release): every case green, and each case's planted break red.
 #   content           content.yml's scripts (tests/run.sh content), green and red, with lychee,
 #                     gitleaks and hatch fetched at their pins by content/tools.sh. The page:
 #                     docs/content.md.
@@ -460,8 +460,8 @@ jobs:
   # go-lib's scripts (go-lib/), each suite's cases green and each case's planted break red:
   # tests/go-lib (counts, settings, plan, gate, the cache, the budget and the workflow's own rules),
   # tests/deadline, tests/proof, tests/os, tests/nightly (go-nightly.yml's scripts and rules) and
-  # tests/release-proof (go-release-proof.yml's). A case that runs go test runs a stub of go, so no Go
-  # is fetched here.
+  # tests/release-proof (go-release-proof.yml's) and tests/release (go-release.yml's scripts and
+  # rules). A case that runs go test runs a stub of go, so no Go is fetched here.
   go-lib-scripts:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -469,10 +469,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: tests/run.sh go-lib, deadline, proof, os, nightly and release-proof
+      - name: tests/run.sh go-lib, deadline, proof, os, nightly, release-proof and release
         shell: bash
         run: |
-          for suite in go-lib deadline proof os nightly release-proof; do
+          for suite in go-lib deadline proof os nightly release-proof release; do
             bash tests/run.sh "$suite"
           done
 
@@ -659,7 +659,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fixture: [all-green, allowed-skip, allowed-skip-other-system, allowed-skip-unlisted, refused-allowed-skips, build-failure, chosen-tests,command-in-output, empty, exit-status, failure, forged-name, goroutine-panic, no-passing-test, no-test-files, not-a-stream, os-exit, over-line, over-line-default, over-line-runner,refused-every-package, refused-exit-status, refused-no-test-packages, refused-package-line, skip, subtest-skip, testmain-exit, truncated, under-line, under-line-runner, zero-passes]
+        fixture: [all-green, allowed-skip, allowed-skip-other-system, allowed-skip-unlisted, listed-skip-gone, refused-allowed-skips, build-failure, chosen-tests,command-in-output, empty, exit-status, failure, forged-name, goroutine-panic, no-passing-test, no-test-files, not-a-stream, os-exit, over-line, over-line-default, over-line-runner,refused-every-package, refused-exit-status, refused-no-test-packages, refused-package-line, skip, subtest-skip, testmain-exit, truncated, under-line, under-line-runner, zero-passes]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
