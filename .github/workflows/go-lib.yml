@@ -265,6 +265,7 @@ jobs:
       hunt: ${{ steps.plan.outputs.hunt }}
       live-job: ${{ steps.plan.outputs.live }}
       extra-job: ${{ steps.plan.outputs.extra }}
+      gragas-job: ${{ steps.plan.outputs.gragas }}
     steps:
       - name: name go-lib's own commit
         id: commit
@@ -396,6 +397,7 @@ jobs:
           HUNT_OS: ${{ inputs.hunt-os }}
           LEG_SCRIPT: ${{ inputs.leg-script }}
           EXTRA_CHECKS: ${{ inputs.extra-checks }}
+          GRAGAS: ${{ inputs.gragas }}
           CHECKS: ${{ steps.changes.outputs.checks }}
           LEAKS: ${{ inputs.secrets-range }}
           TARGET_REPOSITORY: ${{ inputs.target-repository }}
@@ -840,7 +842,7 @@ jobs:
           JOB: race ${{ matrix.runner }} ${{ matrix.domain }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/budget.sh"
 
-  # gofmt, go vet and golangci-lint per domain and checks-os runner; gragas once, in the first.
+  # gofmt, go vet and golangci-lint per domain and checks-os runner.
   static:
     name: static ${{ matrix.runner }} ${{ matrix.domain }}
     needs: changes
@@ -907,9 +909,60 @@ jobs:
           LINT_GOOS: ${{ inputs.lint-goos }}
           LINT_TASK: ${{ inputs.lint-task }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/static.sh"
+      - name: budget
+        if: always()
+        env:
+          JOB: static ${{ matrix.runner }} ${{ matrix.domain }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/budget.sh"
+
+  # The repository's rule checks, gragas, once, on the first system of checks-os. They run on every change
+  # but a changelog, .changes or an image: a rulebook reads documents too, so documents alone run them.
+  gragas:
+    name: gragas ${{ matrix.runner }}
+    needs: changes
+    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).gragas
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.gragas-job) }}
+    runs-on: ${{ matrix.runner }}
+    continue-on-error: ${{ inputs.gragas == 'advisory' }}
+    timeout-minutes: 20
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+          echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+      - name: check out the caller
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.target-repository || github.repository }}
+          ref: ${{ inputs.target-ref || github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: name the caller's commit
+        run: |
+          mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+          echo "go-lib: testing $(git rev-parse HEAD)"
+      - name: set up Go, the cache (read) and the tools
+        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          cache: ${{ inputs.cache }}
       - name: gragas
-        if: inputs.gragas != 'off' && strategy.job-index == 0
-        continue-on-error: ${{ inputs.gragas == 'advisory' }}
         env:
           GRAGAS: ${{ inputs.gragas }}
           BASE_BRANCH: ${{ github.event.repository.default_branch }}
@@ -917,7 +970,7 @@ jobs:
       - name: budget
         if: always()
         env:
-          JOB: static ${{ matrix.runner }} ${{ matrix.domain }}
+          JOB: gragas ${{ matrix.runner }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/budget.sh"
 
   # actionlint and zizmor over the caller's workflow files, when changes answered everything (a file
@@ -1541,7 +1594,7 @@ jobs:
   # it should run. os-report is not among its needs: an Intel macOS leg is report-only.
   gate:
     if: always()
-    needs: [changes, unit, os-leg, race, static, workflow-lint, leaks, deps, docs, api, build-matrix, live, extra-check, hunt]
+    needs: [changes, unit, os-leg, race, static, gragas, workflow-lint, leaks, deps, docs, api, build-matrix, live, extra-check, hunt]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
