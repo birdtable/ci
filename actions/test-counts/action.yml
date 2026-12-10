@@ -49,6 +49,13 @@ inputs:
     required: false
     default: ''
 
+  skips-record:
+    description: >-
+      A file to write this run's record of allowed-skips to: the entries of this system whose package
+      passed, and those that skipped. Empty: none written.
+    required: false
+    default: ''
+
 outputs:
   passed:
     description: The number of tests and subtests that passed.
@@ -77,4 +84,5 @@ runs:
         PACKAGE_LINE: ${{ inputs.package-line }}
         RUNNER_LABEL: ${{ inputs.runner }}
         ALLOWED_SKIPS: ${{ inputs.allowed-skips }}
+        SKIPS_RECORD: ${{ inputs.skips-record }}
       run: bash "$GITHUB_ACTION_PATH/run.sh"

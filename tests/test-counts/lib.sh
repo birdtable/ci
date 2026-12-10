@@ -20,13 +20,14 @@ for f in tests/test-counts/*.jsonl; do
   want=tests/test-counts/$name.want
   [ -f "$want" ] || { fail "test-counts/$name" "no $want"; continue; }
   out=$(mktemp) gho=$(mktemp) ghs=$(mktemp)
+  rec=$(mktemp)
   set +e
   JSON=$f EXIT_STATUS=$(jq -r '."exit-status" // ""' "$want") EVERY_PACKAGE=$(jq -r '."every-package" // "true"' "$want") \
     NO_TEST_PACKAGES=$(jq -r '."no-test-packages" // "" | if type == "string" then . else tojson end' "$want") \
     PACKAGE_LINE=$(jq -r '."package-line" // "" | if type == "string" then . else tojson end' "$want") \
     RUNNER_LABEL=$(jq -r '.runner // ""' "$want") RUNNER_OS=Linux \
     ALLOWED_SKIPS=$(jq -r '."allowed-skips" // "" | if type == "string" then . else tojson end' "$want") \
-    GITHUB_OUTPUT=$gho GITHUB_STEP_SUMMARY=$ghs bash actions/test-counts/run.sh >"$out" 2>&1
+    SKIPS_RECORD=$rec GITHUB_OUTPUT=$gho GITHUB_STEP_SUMMARY=$ghs bash actions/test-counts/run.sh >"$out" 2>&1
   status=$?
   set -e
   want_exit=$(jq -r '.exit' "$want")
@@ -35,12 +36,15 @@ for f in tests/test-counts/*.jsonl; do
   prints=$(jq -r '.prints // ""' "$want")
   warns=$(jq -r '.warns // ""' "$want")
   warned=$(sed -n 's/^::warning title=test-counts:://p' "$out")
+  record=$(jq -c '.record // empty' "$want")
   first=$(grep -n -m1 '^::stop-commands::' "$out" | cut -d: -f1 || true)
   token=$(grep -m1 '^::stop-commands::' "$out" | sed 's/^::stop-commands:://' || true)
   if [ "$status" != "$want_exit" ]; then
     fail "test-counts/$name" "run.sh exit $status, want $want_exit: $(tr '\n' ' ' <"$out")"
   elif [ -n "$says" ] && ! grep -qxF -- "::error title=test-counts::$says" "$out"; then
     fail "test-counts/$name" "no line '::error title=test-counts::$says' in: $(grep '^::error' "$out" | tr '\n' ' ')"
+  elif [ -n "$record" ] && [ "$(jq -c . "$rec")" != "$record" ]; then
+    fail "test-counts/$name" "record '$(cat "$rec")', want '$record'"
   elif [ "$warned" != "$warns" ]; then
     fail "test-counts/$name" "warnings '$warned', want '$warns'"
   elif [ -n "$prints" ] && { ! grep -qxF -- "$prints" "$out"; }; then
@@ -61,7 +65,7 @@ for f in tests/test-counts/*.jsonl; do
   else
     pass "test-counts/$name"
   fi
-  rm -f "$out" "$gho" "$ghs"
+  rm -f "$out" "$gho" "$ghs" "$rec"
 done
 
 # The line's planted break: with the comparison gone, over-line's stream goes green.

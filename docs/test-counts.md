@@ -74,6 +74,7 @@ test and prints its output in one place. go-lib.yml's test jobs run it this way
 | `no-test-packages` | JSON list of import paths, or empty | empty: none | packages with no tests, which `every-package` does not count; a setting a person reads, never a silent pass | the repository, for a package such as a `main` with no test of its own | `'["example.com/lib/cmd/probe"]'` |
 | `package-line` | seconds, or a JSON object of runner label to seconds with an optional `default`, or empty | empty: no line | numbers above 0 | the repository, to hold each package's time | `'{"default": 45, "macos-latest": 15}'` |
 | `allowed-skips` | JSON list of `{"package", "test", "system", "why"}`, or empty | empty: every skip is red | `system` one of `linux`, `darwin`, `windows`; the names exactly as `go test -json` writes them | the repository, for a test that has nothing to run on one system | `'[{"package": "example.com/lib/x", "test": "TestUnixSocket", "system": "windows", "why": "unix sockets only"}]'` |
+| `skips-record` | a path, or empty | empty: none written | a file to write `{"ran", "skipped"}` to: this system's listed entries whose package passed, and those that skipped | go-nightly.yml, which joins them over its legs | `${{ runner.temp }}/go-lib-skips.json` |
 | `runner` | runner label, or empty | empty | the label of the runner the tests ran on, which picks `package-line`'s entry | the job that calls the action | `${{ matrix.runner }}` |
 
 A package's time is the `Elapsed` of its own `pass` or `fail` event. At the line is green; over it is

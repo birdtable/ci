@@ -9,5 +9,6 @@
   "exit": 0,
   "says": "",
   "warns": "listed skip did not happen on linux: example.invalid/tc/skip TestRuns",
-  "counts": "tests: 5 passed, 0 failed, 1 skipped, 0 unfinished"
+  "counts": "tests: 5 passed, 0 failed, 1 skipped, 0 unfinished",
+  "record": {"ran":[{"package":"example.invalid/tc/skip","test":"TestNeedsCgroup","system":"linux"},{"package":"example.invalid/tc/skip","test":"TestRuns","system":"linux"}],"skipped":[{"package":"example.invalid/tc/skip","test":"TestNeedsCgroup","system":"linux"}]}
 }

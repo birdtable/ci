@@ -38,6 +38,7 @@ own `report` job, with the caller's token, and never inside a shared workflow. I
           ref: 263a346b2a84742756b03e2d749325d4c9e834b2
           result: ${{ needs.nightly.result }}
           moved: ${{ needs.nightly.outputs.moved }}
+          unused-skips: ${{ needs.nightly.outputs.unused-skips }}
           vuln: ${{ needs.nightly.outputs.vuln }}
 ```
 
@@ -66,6 +67,7 @@ So the action never runs at a moving `main`.
 | `result` | required | The nightly call's result: `success` (green), `failure` or `cancelled` (red), `skipped` (nothing). |
 | `moved` | empty | The nightly's `moved` output. `false` with `success` writes nothing on the issue. Needed when `result` is `success`; empty is allowed on a red or skipped night, when the call stopped before it. |
 | `vuln` | empty | The nightly's `vuln` output; `failure` is named in the comment. |
+| `unused-skips` | empty | The nightly's `unused-skips` output. Each entry is a warning, a line of the job summary and a line of the comment, when one is written; none opens the issue. |
 | `sha` | `github.sha` | The commit the night tested. |
 | `mode` | `issue` | `issue` comments on the standing issue; `summary` writes the job summary alone; `off` neither. |
 | `keeper` | `true` | `false` turns the keeper off. |

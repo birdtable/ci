@@ -7,7 +7,8 @@
 # PACKAGE_LINE, the most seconds a package may take (a number, or {"<runner>": s, "default": s}),
 # or empty; RUNNER_LABEL, the runner label that picks the object's entry; ALLOWED_SKIPS, a JSON list of
 # {"package", "test", "system", "why"}, the skips that are not red on that system, or empty; RUNNER_OS, the
-# runner's system, as GitHub sets it.
+# runner's system, as GitHub sets it; SKIPS_RECORD, a path to write {"ran", "skipped"} to: this system's
+# listed entries whose package passed, and those that skipped. Empty, or no listed skips: nothing.
 # Out: passed, failed, skipped and unfinished counts to $GITHUB_OUTPUT; the counts and a table of
 # every test or package that made it red to $GITHUB_STEP_SUMMARY (each is stdout when unset); the
 # output of each such test, and of a package that failed with no failed test, to the log, read as
@@ -132,6 +133,14 @@ report=$(jq -s -c --argjson exempt "$exempt" --argjson limit "$limit" --argjson 
   # A package that failed with no failed, unfinished or unbuilt test of its own is named alone.
   | .plone = (.pfailed - ([.failed[], .unfinished[]] | map(.[0])) - .build)
   | del(.pfailed)' "$events")
+
+if [ -n "${SKIPS_RECORD:-}" ] && [ "$allowed" != '[]' ]; then
+  jq -s -c --argjson allowed "$allowed" --arg system "$system" '. as $events | [$allowed[] | select(.system == $system)
+    | {package, test, system}] as $mine
+    | {ran: [$mine[] | . as $a | select(any($events[]; .Test == null and .Action == "pass" and .Package == $a.package))],
+       skipped: [$mine[] | . as $a | select(any($events[]; .Action == "skip" and .Package == $a.package and .Test == $a.test))]}' \
+    "$events" >"$SKIPS_RECORD"
+fi
 
 field() { jq -r --arg f "$1" '.[$f]' <<<"$report"; }
 count() { jq -r --arg f "$1" '.[$f] | length' <<<"$report"; }

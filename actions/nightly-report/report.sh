@@ -9,6 +9,7 @@
 # In (environment): MODE (issue, summary or off), RESULT (success, failure, cancelled or skipped:
 # the nightly call's result), MOVED (the nightly's moved output: true, false, or empty when the call
 # did not get that far; needed when RESULT is success), VULN (the nightly's vuln output, or empty),
+# UNUSED_SKIPS (the nightly's unused-skips output, a JSON list of {package, test, system}, or empty),
 # RUN_URL, SHA, REPO, KEEPER (true or false), WORKFLOW (the nightly's file name; from WORKFLOW_REF,
 # github.workflow_ref, when empty), KEEP_DAYS (45), GH_TOKEN, and NOW (epoch seconds, for the
 # fixtures; the clock when unset). Out: issue=<number or empty> to $GITHUB_OUTPUT, one summary line,
@@ -46,6 +47,18 @@ note="the night of $SHA is $night"
 [ "$night" != unmoved ] || note="main has not moved from $SHA; the vulnerability scan alone ran, green"
 [ "${VULN:-}" != failure ] || note="$note; the vulnerability scan is red"
 echo "nightly-report: $note: ${RUN_URL:-}"
+# Each listed skip the full night never saw, by name. A name is printed in code marks and printable
+# ASCII alone, so a test's name cannot mention anyone or write a command.
+unused=$(jq -r 'def shown: gsub("[^ -~]|`"; "?");
+  .[] | "listed skip did not happen: `\(.package | shown) \(.test | shown)` on \(.system | shown); take it out of allowed-skips"' \
+  <<<"${UNUSED_SKIPS:-[]}" 2>/dev/null) || stop "refused: unused-skips is not the nightly's unused-skips output"
+if [ -n "$unused" ]; then
+  while IFS= read -r l; do
+    echo "::warning title=nightly-report::$l"
+    summary "nightly-report: $l"
+  done <<<"$unused"
+fi
+more=$'\n\n'$unused
 issue=
 if [ "$mode" = issue ] && { [ "$night" = red ] || [ "$night" = green ]; }; then
   found=$(gh api --paginate "repos/$REPO/issues?state=all&creator=github-actions%5Bbot%5D&per_page=100" \
@@ -65,10 +78,10 @@ closes this issue, and the next red night opens it again."
         stop "GitHub did not reopen issue #$issue: $err"
       echo "nightly-report: reopened the standing issue #$issue"
     fi
-    err=$(gh api -X POST "repos/$REPO/issues/$issue/comments" -f body="Red: $note. ${RUN_URL:-}" 2>&1 >/dev/null) ||
+    err=$(gh api -X POST "repos/$REPO/issues/$issue/comments" -f body="Red: $note. ${RUN_URL:-}${unused:+$more}" 2>&1 >/dev/null) ||
       stop "GitHub did not comment on issue #$issue: $err"
   elif [ -n "$issue" ] && [ "$state" = open ]; then
-    err=$(gh api -X POST "repos/$REPO/issues/$issue/comments" -f body="Green: $note. ${RUN_URL:-}" 2>&1 >/dev/null) ||
+    err=$(gh api -X POST "repos/$REPO/issues/$issue/comments" -f body="Green: $note. ${RUN_URL:-}${unused:+$more}" 2>&1 >/dev/null) ||
       stop "GitHub did not comment on issue #$issue: $err"
     err=$(gh api -X PATCH "repos/$REPO/issues/$issue" -f state=closed -f state_reason=completed 2>&1 >/dev/null) ||
       stop "GitHub did not close issue #$issue: $err"
