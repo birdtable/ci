@@ -37,7 +37,7 @@
 // and jobs are read from the .github/workflows of the birdtable/ci checkout this file is in.
 //
 // YAML is read through yq (mikefarah, v4): $YQ, or yq on PATH.
-import { readFileSync, writeFileSync, readdirSync, existsSync, realpathSync } from 'node:fs';
+import { readFileSync, writeFileSync, readdirSync, existsSync, realpathSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -180,6 +180,28 @@ function vulnDirsOf(job) {
   return [...new Set([...runs.matchAll(/\s-C\s+['"]?([^\s'"]+)/g)].map((x) => x[1].replace(/^\.\//, '')))];
 }
 
+// A step that runs after an earlier step failed: GitHub's always(), !cancelled(), failure(), or
+// success() || failure(). A job with such a step, or a continue-on-error one, runs on past a red step
+// and is red at the end, so its task does the same and never stops at the first failure.
+const AFTER_RED = /^\s*(?:\$\{\{\s*)?(always\(\)|!\s*cancelled\(\)|failure\(\)|success\(\)\s*\|\|\s*failure\(\)|failure\(\)\s*\|\|\s*success\(\))\s*(?:\}\})?\s*$/;
+
+// The steps of a job that runs on past a red step, as one command: each step in a subshell of its own
+// under set -e (as GitHub's bash -e runs a step), a red step marks the task red and the steps after it
+// run as GitHub would run them, and the task's status is red at the end when any step was.
+function runAll(steps) {
+  let s = 'set +e\nfailed=0\n';
+  for (const st of steps) {
+    const label = st.label.replace(/[^\w .,:\/'-]/g, '_');
+    const guard = st.when === 'always' ? '' : st.when === 'failure' ? 'if [ "$failed" = 1 ]; then\n' : 'if [ "$failed" = 0 ]; then\n';
+    s += `# ${label}\n${guard}(\n  set -e\n${st.run.replace(/\n$/, '').split('\n').map((l) => (l ? `  ${l}` : '')).join('\n')}\n)\n`;
+    s += st.coe
+      ? `[ $? -eq 0 ] || echo "${label} failed, and may (continue-on-error)" >&2\n`
+      : `[ $? -eq 0 ] || { echo "${label} failed: the steps after it run, and the task is red at the end" >&2; failed=1; }\n`;
+    if (guard) s += 'fi\n';
+  }
+  return `${s}exit "$failed"\n`;
+}
+
 // A job's run steps as one task; what a task cannot hold goes to flags.
 function taskOf(file, name, job, wfEnv, wfDefaults) {
   const flags = [];
@@ -197,6 +219,7 @@ function taskOf(file, name, job, wfEnv, wfDefaults) {
   const dims = Object.keys(job.strategy?.matrix ?? {}).filter((k) => !['os', 'include', 'exclude'].includes(k));
   if (dims.length) flags.push(`a matrix over ${dims.map((d) => `\`${d}\``).join(', ')}, which the task runs once: loop over it in the task, or split it`);
   const cmds = [];
+  const steps = [];
   const baseDir = job.defaults?.run?.['working-directory'] ?? wfDefaults?.run?.['working-directory'];
   const baseShell = job.defaults?.run?.shell ?? wfDefaults?.run?.shell;
   for (const [i, st] of (job.steps ?? []).entries()) {
@@ -206,8 +229,11 @@ function taskOf(file, name, job, wfEnv, wfDefaults) {
       continue;
     }
     if (st.run === undefined) continue;
-    if (st.if) flags.push(`${label} runs only \`if: ${st.if}\``);
-    if (st['continue-on-error']) flags.push(`${label} has \`continue-on-error\``);
+    const after = st.if === undefined ? null : String(st.if).match(AFTER_RED)?.[1];
+    if (st.if !== undefined && !after) flags.push(`${label} runs only \`if: ${st.if}\``);
+    const coe = st['continue-on-error'];
+    if (st['timeout-minutes'] !== undefined) flags.push(`${label} has timeout-minutes ${st['timeout-minutes']}, which the task does not keep: only the job's own does`);
+    if (coe !== undefined && coe !== true && coe !== false) flags.push(`${label} has \`continue-on-error: ${coe}\``);
     const shell = st.shell ?? baseShell;
     if (shell && !/^(bash|sh)\b/.test(shell)) flags.push(`${label} runs in \`${shell}\``);
     addEnv(st.env, label);
@@ -217,7 +243,10 @@ function taskOf(file, name, job, wfEnv, wfDefaults) {
     const dir = st['working-directory'] ?? baseDir;
     if (dir) run = `cd ${dir}\n${run}`;
     cmds.push(run.endsWith('\n') ? run : `${run}\n`);
+    steps.push({ label, run, coe: coe === true, when: !after ? 'success' : /^failure\(\)$/.test(after) ? 'failure' : 'always' });
   }
+  // A job that runs on past a red step keeps doing so: one command, each step in it as GitHub ran it.
+  if (steps.some((st) => st.coe || st.when !== 'success')) cmds.splice(0, cmds.length, runAll(steps));
   if (!cmds.length) flags.push('no `run:` step: nothing for the task to run');
   return { env, cmds, flags, desc: `${file}'s ${name} job, as birdtable/ci tools/callers moved it` };
 }
@@ -737,10 +766,36 @@ export function generate(dir, { leave = [], pending = [], private: priv = false,
     }
   }
 
+  // Code that reads a workflow this rewrites, a test of the old layout most often, is a hand port.
+  for (const r of layoutReaders(dir, Object.keys(written))) {
+    notes.hand.push({ file: r.file, job: 'reads the workflows', flags: [`it names ${r.names.map((n) => '`' + n + '`').join(', ')}, which this rewrites: check what it asserts against the new file`] });
+  }
   const plan = planTasks(dir, tasks);
   for (const [file, text] of Object.entries(written)) writeFileSync(join(wfDir, file), text);
   if (plan) writeFileSync(plan.path, plan.text);
   return { notes, taskfile: plan?.label ?? null, written: Object.keys(written) };
+}
+
+// The code files of a checkout that name a rewritten workflow: a test or a gate that reads the old
+// layout. Code alone (.go, .sh, .mjs, .js, .ts, .py), never .github/, a vendor tree or testdata.
+const CODE = /\.(go|sh|bash|mjs|cjs|js|ts|py)$/;
+const SKIP = new Set(['.git', '.github', 'node_modules', 'vendor', 'testdata']);
+function layoutReaders(dir, rewritten) {
+  if (!rewritten.length) return [];
+  const found = [];
+  const walk = (rel) => {
+    for (const e of readdirSync(join(dir, rel), { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      const p = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) { if (!SKIP.has(e.name)) walk(p); continue; }
+      if (!e.isFile() || !CODE.test(e.name) || statSync(join(dir, p)).size > 1 << 20) continue;
+      const text = readFileSync(join(dir, p), 'utf8');
+      if (!text.includes('workflows')) continue;
+      const names = rewritten.filter((f) => new RegExp(`(^|[^\\w.-])${f.replace(/\./g, '\\.')}($|[^\\w.-])`, 'm').test(text));
+      if (names.length) found.push({ file: p, names });
+    }
+  };
+  walk('');
+  return found;
 }
 
 function describe(wf) {
