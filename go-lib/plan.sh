@@ -195,6 +195,15 @@ if [ -n "${RUN:-}" ]; then
   unit='' legs='' report='' race='' static='' tgt='' live='' extra=''
 fi
 
+# A pull request that tests code is scanned for known vulnerabilities whether or not it touched
+# a dependency: a vulnerability in code the library already has is reached by the next code change.
+# deps then runs its scan alone (vuln-only); a change to the dependencies runs all of deps.
+vuln_only=false
+if [ "${NIGHTLY:-false}" != true ] && [ -z "${RUN:-}" ] && [ "$test_said" = true ] && [ "${DEPS:-false}" != true ]; then
+  run=$(jq -c '.deps = true' <<<"$run")
+  vuln_only=true
+fi
+out vuln-only "$vuln_only"
 out run "$run"
 out unit "$(list "$unit")"
 out legs "$(list "$legs")"

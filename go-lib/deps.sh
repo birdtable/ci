@@ -42,8 +42,10 @@ fi
 scan=success
 while IFS= read -r m; do
   echo "deps: module $m"
-  (cd "$m" && go mod verify) || bad "deps: go mod verify: module $m: a module's files differ from its checksum"
-  (cd "$m" && go mod tidy -diff) || bad "deps: go mod tidy: module $m: tidy would change go.mod or go.sum, as above"
+  if [ "${VULN_ONLY:-false}" != true ]; then
+    (cd "$m" && go mod verify) || bad "deps: go mod verify: module $m: a module's files differ from its checksum"
+    (cd "$m" && go mod tidy -diff) || bad "deps: go mod tidy: module $m: tidy would change go.mod or go.sum, as above"
+  fi
   for g in "${goos_list[@]}"; do
     env=()
     on=
