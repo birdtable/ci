@@ -7,7 +7,7 @@
 # RACE_PARTS, OS, TARGETS, LIVE; the settings UNIT, RACE, API (the setting), CHECKS_OS, TEST_TIMEOUT,
 # DEADLINE_SCALE, RUN, HUNT_OS, LEAKS (the setting secrets-range), TARGET_REPOSITORY, LEG_SCRIPT (settings.sh
 # checked it: an object of runner -> script); TASK (the setting task); PARTS (the changes output domain-parts:
-# an object of domain -> its number of parts, which go-nightly.yml does not pass); EVENT (github.event_name);
+# an object of domain -> its number of parts); COUNT (go-nightly's count: 1 to 3); EVENT (github.event_name);
 # and go-nightly.yml's NIGHTLY
 # (true in its plan alone), MOVED (moved.sh's answer) and FUZZTIME (a Go duration, or off); and
 # CHECKS, the changes output checks, read for the extra-checks entries that name paths; and GRAGAS (the
@@ -54,6 +54,13 @@ entry() {
 
 parts=${PARTS:-}
 [ -n "$parts" ] || parts='{}'
+
+# go-nightly's count: each test runs that many times, shuffled, so 1, 2 or 3.
+if [ "${NIGHTLY:-false}" = true ]; then
+  [[ ${COUNT:-1} =~ ^[1-3]$ ]] || red "go-nightly: count is '${COUNT:-}', which is not 1, 2 or 3"
+  [ -z "${TASK:-}" ] || [ "${COUNT:-1}" = 1 ] ||
+    red "go-nightly: count is $COUNT and task is set: count needs go-lib's own go test, and a task runs its own"
+fi
 
 # split prints a test job's entry (the arguments are entry's), once for each part of its domain.
 split() {
@@ -203,7 +210,7 @@ if [ "${NIGHTLY:-false}" = true ]; then
   fi
   run=$(jq -c --argjson fuzz "$(nonempty "$fuzz")" --argjson cache "$(nonempty "$cache")" \
     '.deps = true | .fuzz = $fuzz | .["cache-write"] = $cache
-      | with_entries(select(.key | IN("unit", "os-leg", "race", "live", "extra-check", "fuzz", "deps", "cache-write")))' <<<"$run")
+      | with_entries(select(.key | IN("unit", "os-leg", "race", "parts", "live", "extra-check", "fuzz", "deps", "cache-write")))' <<<"$run")
   if [ "${MOVED:-true}" != true ]; then
     run=$(jq -c 'map_values(false) | .deps = true' <<<"$run")
     unit='' legs='' report='' race='' static='' tgt='' live='' extra='' fuzz='' cache=''

@@ -167,7 +167,7 @@ part_record() {
     def ended($a): map(select(.Action == $a) | [.Package, .Test]) | unique | length;
     [inputs | fromjson? | select(type == "object" and .Test != null)] as $t
     | {kind: $kind, runner: $runner, domain: $domain, part: $part, parts: $parts, listed: $plan[0].listed,
-       ran: [$t[] | select(.Action == "run" and (.Test | contains("/") | not)) | [.Package, .Test]],
+       ran: ([$t[] | select(.Action == "run" and (.Test | contains("/") | not)) | [.Package, .Test]] | unique),
        passed: ([$t[] | select(.Action == "pass")] | length), failed: ($t | ended("fail")),
        skipped: ($t | ended("skip"))}' "$CI_TEST_JSON" >"$CI_PARTS_JSON"
 }

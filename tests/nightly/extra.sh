@@ -21,5 +21,5 @@ check() {
   want_says 'go-lib: refused: extra-checks names a system that os-pr and os-extra does not list'
 }
 break_file=go-lib/plan.sh
-break_from='IN("unit", "os-leg", "race", "live", "extra-check", "fuzz"'
-break_to='IN("unit", "os-leg", "race", "live", "fuzz"'
+break_from='IN("unit", "os-leg", "race", "parts", "live", "extra-check", "fuzz"'
+break_to='IN("unit", "os-leg", "race", "parts", "live", "fuzz"'
