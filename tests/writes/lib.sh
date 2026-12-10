@@ -57,8 +57,20 @@ red() {
 
 jobs=(jobs: '  a:' '    runs-on: ubuntu-latest' '    steps:' '      - run: "true"')
 
-# This repository as it is: every workflow is read, and none a pull request starts writes.
-green tree "$here"
+# This repository as it is: every workflow is read, and none a pull request starts writes. canary.yml,
+# public-text-pr.yml and standard-test.yml are started by a pull request, so the rule must count at
+# least 3: a matcher that finds no trigger reads nothing and would pass anything.
+floor=3
+status=0
+out=$(bash "$check" "$here" 2>&1) || status=$?
+started=$(sed -n 's/^writes: [0-9]* workflows read, \([0-9]*\) started by a pull request, none grants a write$/\1/p' <<<"$out")
+if [ "$status" -ne 0 ]; then
+  fail tree "exit $status, want 0: $out"
+elif [ -z "$started" ] || [ "$started" -lt "$floor" ]; then
+  fail tree "${started:-no} workflows started by a pull request, want at least $floor: $out"
+else
+  pass tree
+fi
 
 # canary-release.yml, the one workflow here that grants a write, with a pull_request trigger added: red.
 n=$((n + 1))
@@ -83,6 +95,22 @@ red pull-request-target-write-all "$r" 'grants write-all'
 
 repo 'on:' '  pull_request:' '    branches: [main]' 'permissions:' '  contents: read' '  id-token: write' "${jobs[@]}"
 red on-map-one-scope-of-two "$r" 'grants id-token: write'
+
+# Each other trigger that runs the pull request's own copy of the file.
+for t in pull_request_review pull_request_review_comment merge_group; do
+  repo "on: [$t]" 'permissions:' '  contents: write' "${jobs[@]}"
+  red "on-$t" "$r" 'w.yml: a pull request starts it, and it grants contents: write'
+done
+
+# An anchor and an alias hide neither a trigger nor a grant: each file is read exploded.
+repo 'name: &t pull_request' 'on: *t' 'permissions:' '  contents: write' "${jobs[@]}"
+red trigger-behind-alias "$r" 'w.yml: a pull request starts it, and it grants contents: write'
+
+repo 'on: pull_request' "${jobs[@]}" '    env: &w' '      contents: write' '    permissions: *w'
+red grant-behind-alias "$r" 'grants contents: write'
+
+repo 'on: pull_request' "${jobs[@]}" '    env: &w' '      contents: read' '    permissions: *w'
+green read-behind-alias "$r"
 
 repo 'on: pull_request' 'jobs:' '  call:' '    uses: ./.github/workflows/other.yml' '    permissions:' '      contents: write'
 red calling-job-grants "$r" 'grants contents: write'

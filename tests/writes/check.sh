@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # The pull_request write rule: no workflow under <root>/.github/workflows that a pull request starts
-# (pull_request or pull_request_target, in any form of on:) grants a write anywhere in it: in the top
-# level's permissions or a job's, as write-all or as any scope set to write. A pull request that edits a
-# workflow runs its own edit, so a write in such a file is a write in the hands of the pull request's
-# head. A file a pull request does not start (push, a dispatch, workflow_call) may grant one; a
+# grants a write anywhere in it: in the top level's permissions or a job's, as write-all or as any scope
+# set to write. A pull request starts the file on each trigger that runs the pull request's own copy of
+# it: pull_request, pull_request_target, pull_request_review, pull_request_review_comment and
+# merge_group, in any form of on:. A pull request that edits a workflow runs its own edit, so a write in
+# such a file is a write in the hands of the pull request's head. Each file is read with its anchors and
+# aliases expanded first (explode), so an alias can hide neither a trigger nor a grant. A file a pull request does not start (push, a dispatch, workflow_call) may grant one; a
 # workflow_call file's writes are the caller's grant, which this rule reads in the caller.
 #
 # Usage: check.sh <repository root>. Needs yq (mikefarah, v4): YQ, or yq on PATH.
@@ -20,10 +22,10 @@ for f in "$root"/.github/workflows/*.yml "$root"/.github/workflows/*.yaml; do
   [ -e "$f" ] || continue
   read_files=$((read_files + 1))
   rel=${f#"$root"/}
-  triggers=$("$yq" '.on | ((select(tag == "!!str")), (select(tag == "!!seq") | .[]), (select(tag == "!!map") | keys | .[]))' "$f")
-  grep -qxE 'pull_request|pull_request_target' <<<"$triggers" || continue
+  triggers=$("$yq" 'explode(.) | .on | ((select(tag == "!!str")), (select(tag == "!!seq") | .[]), (select(tag == "!!map") | keys | .[]))' "$f")
+  grep -qxE 'pull_request|pull_request_target|pull_request_review|pull_request_review_comment|merge_group' <<<"$triggers" || continue
   started=$((started + 1))
-  grants=$("$yq" '.. | select(tag == "!!map" and has("permissions")) | .permissions | (
+  grants=$("$yq" 'explode(.) | .. | select(tag == "!!map" and has("permissions")) | .permissions | (
     (select(tag == "!!str") | select(. == "write-all")),
     (select(tag == "!!map") | to_entries | .[] | select(.value == "write") | .key + ": write"))' "$f")
   while IFS= read -r g; do

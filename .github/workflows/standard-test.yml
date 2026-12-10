@@ -19,7 +19,9 @@
 #   shellcheck        every *.sh file, and each run: block of every composite action.
 #   zizmor            every workflow, action and the dependabot file, its online audits included.
 #   writes            the pull_request write rule (tests/run.sh writes): no workflow here that a pull
-#                     request starts grants a write, in any form; green on this tree, red on the
+#                     request starts (pull_request, pull_request_target, pull_request_review,
+#                     pull_request_review_comment, merge_group; aliases expanded) grants a write, in
+#                     any form; green on this tree, with at least 3 such workflows counted, red on the
 #                     repositories the suite builds, canary-release.yml with a pull_request trigger
 #                     among them.
 #   changes           the changes action's fixtures (tests/run.sh changes): every case green, and
