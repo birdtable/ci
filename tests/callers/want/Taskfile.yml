@@ -12,12 +12,6 @@ tasks:
       - cmd: GOOS=linux GOARCH=386 go vet ./...
 
   # The jobs birdtable/ci tools/callers moved out of the workflows, each run by go-lib's extra-checks.
-  nightly-stress:
-    desc: 'daily.yml''s stress job, as birdtable/ci tools/callers moved it'
-    cmds:
-      - |
-        go test -count=20 -run Stress ./...
-
   ci-checks:
     desc: 'test.yml''s checks job, as birdtable/ci tools/callers moved it'
     env:

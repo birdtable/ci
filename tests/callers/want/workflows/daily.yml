@@ -1,40 +1,41 @@
-# .github/workflows/daily.yml: the go-nightly preset, written by birdtable/ci tools/callers from this file's
-# earlier jobs. What each job does and every setting: birdtable/ci docs/go-nightly.md
 name: daily
 on:
   schedule:
     - cron: '17 9 * * *'
   workflow_dispatch:
+    inputs:
+      os:
+        type: string
 permissions:
   contents: read
-  actions: read
+defaults:
+  run:
+    shell: bash
 jobs:
-  nightly:
-    uses: birdtable/ci/.github/workflows/go-nightly.yml@main
-    with:
-      modules: '[".", "tools/gate"]'
-      os-extra: '["macos-latest", "macos-26-intel"]'
-  verdict:
-    if: always()
-    needs: nightly
+  moved:
     runs-on: ubuntu-latest
     steps:
-      - uses: birdtable/ci/actions/verdict@077c7642edae75468549a600da9e600842b5730e # main
-        with:
-          needs: ${{ toJSON(needs) }}
-          proof: true
-  report:
-    if: always()
-    needs: nightly
-    runs-on: ubuntu-latest
-    permissions:
-      issues: write
-      actions: write
+      - run: echo "run=true" >> "$GITHUB_OUTPUT"
+  test:
+    needs: moved
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest, macos-26-intel]
+    runs-on: ${{ matrix.os }}
     steps:
-      # The report writes, so it runs at a full commit, passed again as ref.
-      - uses: birdtable/ci/actions/nightly-report@263a346b2a84742756b03e2d749325d4c9e834b2 # main
-        with:
-          ref: 263a346b2a84742756b03e2d749325d4c9e834b2
-          result: ${{ needs.nightly.result }}
-          moved: ${{ needs.nightly.outputs.moved }}
-          vuln: ${{ needs.nightly.outputs.vuln }}
+      - run: go test -shuffle=on ./...
+  stress:
+    needs: moved
+    runs-on: windows-latest
+    timeout-minutes: 240
+    steps:
+      - name: stress
+        run: go test -count=20 -run Stress ./...
+  hunt:
+    runs-on: ${{ inputs.os }}
+    steps:
+      - run: go test -count=100 ./...
+  govulncheck:
+    runs-on: ubuntu-latest
+    steps:
+      - run: go tool govulncheck ./...

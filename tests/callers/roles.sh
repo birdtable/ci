@@ -1,7 +1,7 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2154
-# One file per role. test.yml left by --leave keeps the pull-request role, so another pull-request file
-# with a schedule becomes the go-nightly call and no file becomes a second go-lib call; a scheduled
-# hunt is no nightly and is left as it was.
+# One file per role. test.yml left by --leave keeps the pull-request role, so another pull-request file,
+# with a schedule or not, is left as it was and no file becomes a second go-lib call: as a nightly it
+# would lose its pull_request trigger. A scheduled hunt is no nightly and is left as it was.
 check() {
   put repo/go.mod 'module example.com/roles'
   put repo/.github/workflows/test.yml 'name: test' 'on:' '  pull_request:' 'jobs:' '  unit:' \
@@ -15,15 +15,14 @@ check() {
   cp -R "$work/repo" "$work/before"
   status=0
   (cd "$work" && env -i PATH="$PATH" HOME="${HOME:-/tmp}" ${YQ:+YQ="$YQ"} \
-    node "$CI/tools/callers/generate.mjs" repo --leave test.yml --notes notes.md) >"$work/log" 2>&1 || status=$?
+    node "$CI/tools/callers/generate.mjs" repo --pending go-lib:extra-checks --leave test.yml --notes notes.md) >"$work/log" 2>&1 || status=$?
   [ "$status" = 0 ] || { fail "exit status: want 0, got $status: $(tr '\n' '|' <"$work/log")"; return; }
   local w=$work/repo/.github/workflows f
-  for f in test.yml weekly-hunt.yml; do
+  for f in test.yml long-runs.yml weekly-hunt.yml; do
     cmp -s "$work/before/.github/workflows/$f" "$w/$f" || fail "$f: want it as it was, got it rewritten"
   done
-  grep -q 'uses: birdtable/ci/.github/workflows/go-nightly.yml@' "$w/long-runs.yml" ||
-    fail "long-runs.yml: want a go-nightly call, got $(grep 'uses:' "$w/long-runs.yml" | tr '\n' '|')"
-  ! grep -q 'pull_request' "$w/long-runs.yml" || fail "long-runs.yml: want its schedule alone, got a pull_request trigger"
+  grep -qF -- '- `long-runs.yml`: a second pull_request file; test.yml is the pull-request caller' "$work/notes.md" ||
+    fail "the notes do not say long-runs.yml was left as a second pull-request file"
   ! grep -l 'go-lib.yml@' "$w"/*.yml >/dev/null 2>&1 || fail "want no go-lib call, got one in $(grep -l 'go-lib.yml@' "$w"/*.yml | tr '\n' ' ')"
   grep -qF -- '- `weekly-hunt.yml`: a flake hunt on a schedule: owed go-flake-hunt' "$work/notes.md" ||
     fail "the notes do not say weekly-hunt.yml was left as a hunt"

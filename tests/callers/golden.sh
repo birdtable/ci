@@ -1,8 +1,8 @@
 # shellcheck shell=bash disable=SC2034,SC2154
 # The generator over repo/ writes want/ exactly: the go-lib caller with its build-targets, checks-os and
-# extra-checks; the go-nightly caller with no extra-checks, which go-nightly has no input for; the
-# release-proof and public-text callers; the moved tasks at the Taskfile's end; flake-hunt.yml left as
-# it was; and the notes, every job dropped, moved or listed for a hand port.
+# extra-checks; the public-text caller; the moved tasks at the Taskfile's end; and the notes, every job
+# dropped, moved or listed for a hand port. daily.yml (a hunt, and a job go-nightly has no input to run),
+# release-tier.yml (steps go-release-proof has no input for) and flake-hunt.yml are left as they were.
 check() {
   local fixture=$root/tests/callers/repo want=$root/tests/callers/want f
   mkdir -p "$work/repo/.github"
@@ -10,7 +10,7 @@ check() {
   cp "$fixture/Taskfile.yml" "$fixture/go.mod" "$work/repo/"
   status=0
   (cd "$work" && env -i PATH="$PATH" HOME="${HOME:-/tmp}" ${YQ:+YQ="$YQ"} \
-    node "$CI/tools/callers/generate.mjs" repo --notes notes.md) >"$work/log" 2>&1 || status=$?
+    node "$CI/tools/callers/generate.mjs" repo --pending go-lib:extra-checks --notes notes.md) >"$work/log" 2>&1 || status=$?
   [ "$status" = 0 ] || { fail "exit status: want 0, got $status: $(tr '\n' '|' <"$work/log")"; return; }
   for f in "$want"/workflows/*.yml; do
     diff -u "$f" "$work/repo/.github/workflows/$(basename "$f")" >"$work/diff" ||

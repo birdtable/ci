@@ -2,11 +2,23 @@
 // tools/callers/generate.mjs: rewrites a repository's workflows as thin callers of birdtable/ci's presets.
 //
 //   node tools/callers/generate.mjs <checkout> [--leave <file>,...] [--notes <file>]
+//        [--pending <preset>:<input>,...] [--private --pin <40-hex commit of main>]
 //
 // It reads every file in <checkout>/.github/workflows, writes each one again in place as a caller of the
 // preset its triggers name, and prints what it did as markdown for the pull request's body (or writes it
 // to --notes). A caller is `uses:` plus `with:` and nothing else, apart from the verdict and nightly-report
-// actions at a commit, so own-ci reads it as thin:
+// actions at a commit, so own-ci reads it as thin.
+//
+// A move drops nothing. A file is written again only where every job lands somewhere real: a preset's own
+// work, a task that an input on this checkout's main runs, or a hand port. Where the preset or input a
+// file needs is not on main (a task nothing would run, a flake hunt, a release or publish, a trigger the
+// caller cannot carry), the file is left exactly as it is and the notes name what it waits for. Each
+// file keeps its own triggers and its own concurrency block. A pin is never moved: a call at a commit
+// keeps it, and a file written afresh takes the commit the repository's other birdtable/ci calls are
+// pinned at, or main where none is. --pending names an input that lands before the callers do: it counts as
+// present and is listed as owed. --private is for a private repository: its callers run only by
+// workflow_dispatch, with the file's inputs, and call each preset at --pin, never at a branch.
+// The files a caller is written for:
 //
 //   the file that runs on pull_request          go-lib.yml (content.yml where it called content.yml)
 //   a file that runs on a schedule              go-nightly.yml
@@ -21,7 +33,8 @@
 //   - listed for a hand port, where the job holds something a task cannot (an action, a GitHub expression,
 //     a service, a write to GitHub's files), so nothing is lost without a line saying so.
 // A file no preset fits (a dispatch tool, a reusable workflow of the repository's own) is left as it is,
-// and the notes say why. Nothing here reads a secret or writes outside <checkout>.
+// and the notes say why. Nothing here reads a secret or writes outside <checkout>. The presets' inputs
+// and jobs are read from the .github/workflows of the birdtable/ci checkout this file is in.
 //
 // YAML is read through yq (mikefarah, v4): $YQ, or yq on PATH.
 import { readFileSync, writeFileSync, readdirSync, existsSync, realpathSync } from 'node:fs';
@@ -68,6 +81,18 @@ function entry(indent, key, v) {
   return `${pad}${key}: ${scalar(v)}\n`;
 }
 
+// key: value at indent, for what a trigger holds: maps, lists of scalars, lists of maps (schedule).
+function emit(indent, key, v) {
+  const pad = ' '.repeat(indent);
+  if (v === null || v === undefined || (typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length)) return `${pad}${key}:\n`;
+  if (Array.isArray(v)) {
+    if (v.every((x) => x === null || typeof x !== 'object')) return `${pad}${key}: [${v.map(scalar).join(', ')}]\n`;
+    return `${pad}${key}:\n` + v.map((x) => `${pad}  - ${Object.entries(x).map(([k, y]) => emit(indent + 4, k, y)).join('').slice(indent + 4)}`).join('');
+  }
+  if (typeof v === 'object') return `${pad}${key}:\n` + Object.entries(v).map(([k, y]) => emit(indent + 2, k, y)).join('');
+  return entry(indent, key, v);
+}
+
 // ---- what each job becomes --------------------------------------------------------------------------
 
 // Jobs whose work the preset already does, by the name the libraries gave them.
@@ -92,7 +117,6 @@ const SAME = {
     shuffle: "go-nightly's unit legs, which shuffle",
     fuzz: "go-nightly's fuzz, each target for `fuzztime`",
     race: "go-nightly's race (`race`)",
-    'race-macos': "go-nightly's race (`race`)",
     live: "go-nightly's live tests (`live-tags`)",
     licences: "go-nightly's deps",
     report: 'written again: the nightly-report action at a commit',
@@ -100,13 +124,6 @@ const SAME = {
     verdict: 'written again: the verdict action at a commit',
   },
 };
-
-// The input a job waits for, where the standard lacks one; empty for a product check that stays a task.
-function owedFor(kind, job, systems) {
-  if (kind === 'go-nightly') return 'extra-checks on go-nightly';
-  if (kind === 'content') return 'extra-checks on content';
-  return '';
-}
 
 // A Linux-only govulncheck in a nightly is go-nightly's deps; one on more systems waits for vuln-goos.
 function nightlyVulnIsDeps(job, systems) {
@@ -208,8 +225,8 @@ function taskOf(file, name, job, wfEnv, wfDefaults) {
 // ---- reading one repository -------------------------------------------------------------------------
 
 function presetCall(job) {
-  const m = String(job.uses ?? '').match(/^birdtable\/(?:ci|\.github)\/\.github\/workflows\/([\w-]+)\.yml@(\S+)$/);
-  return m ? { preset: m[1], ref: m[2], with: job.with ?? {} } : null;
+  const m = String(job.uses ?? '').match(/^birdtable\/(ci|\.github)\/\.github\/workflows\/([\w-]+)\.yml@(\S+)$/);
+  return m ? { repo: m[1], preset: m[2], ref: m[3], with: job.with ?? {} } : null;
 }
 
 function kindOf(name, wf) {
@@ -228,6 +245,75 @@ function kindOf(name, wf) {
 function triggersOf(wf) {
   const on = wf.on ?? wf.true ?? {};
   return typeof on === 'string' ? { [on]: null } : Array.isArray(on) ? Object.fromEntries(on.map((t) => [t, null])) : on;
+}
+
+// A preset as this checkout's main has it: its inputs and jobs.
+const presetDocs = {};
+function presetDoc(name) {
+  presetDocs[name] ??= yamlToJSON(join(ciRoot, '.github', 'workflows', `${name}.yml`)) ?? {};
+  return presetDocs[name];
+}
+
+// A job that cuts a release or publishes: a release is never dropped, and never moved into a task.
+const PUBLISH_RUN = /\bgoreleaser\b|\bgh\s+release\s+(create|upload|edit)\b|\b(npm|cargo)\s+publish\b|\bdocker\s+push\b/;
+const PUBLISH_ACTION = /^(goreleaser\/goreleaser-action|softprops\/action-gh-release|ncipollo\/release-action)@/;
+function publishes(name, job) {
+  return /^(release|publish)$/.test(name) ||
+    (job.steps ?? []).some((st) => PUBLISH_ACTION.test(st.uses ?? '') || PUBLISH_RUN.test(String(st.run ?? '')));
+}
+
+const list = (xs) => xs.map((x) => `\`${x}\``).join(', ');
+
+// The triggers each kind of caller carries from its file, as they were written.
+const CARRIED = {
+  'go-lib': ['push', 'pull_request', 'merge_group', 'schedule', 'workflow_dispatch'],
+  content: ['push', 'pull_request', 'merge_group', 'schedule', 'workflow_dispatch'],
+  'go-nightly': ['schedule', 'workflow_dispatch'],
+  'go-release-proof': ['push', 'workflow_dispatch'],
+  'go-release': ['push', 'workflow_dispatch'],
+  'public-text': ['push', 'pull_request', 'workflow_dispatch'],
+};
+
+// A caller's on: block, from its file's own triggers: { text, blocks, lines }. A trigger the caller cannot
+// carry is a block, so the file stays as it is. A private repository's caller runs by workflow_dispatch
+// alone, with the file's inputs.
+// The preset's pull_request types, and any other type the file ran on: a caller never drops a trigger.
+function prTypes(t, base) {
+  const own = [t.pull_request?.types ?? []].flat().map(String);
+  return `  pull_request:\n    types: [${[...base, ...own.filter((x) => !base.includes(x))].join(', ')}]\n`;
+}
+
+function triggersFor(file, kind, wf, priv) {
+  const t = triggersOf(wf);
+  const out = { text: 'on:\n', blocks: [], lines: [] };
+  const dispatch = t.workflow_dispatch ?? null;
+  if (priv) {
+    const gone = Object.keys(t).filter((k) => k !== 'workflow_dispatch');
+    out.text += emit(2, 'workflow_dispatch', dispatch);
+    if (gone.length) out.lines.push(`\`${file}\`: a private repository's workflow runs only when a person starts it, so ${list(gone)} ${gone.length === 1 ? 'is' : 'are'} not carried; workflow_dispatch is${dispatch?.inputs ? ', with its inputs' : ''}.`);
+    return out;
+  }
+  const other = Object.keys(t).filter((k) => !CARRIED[kind].includes(k));
+  if (other.length) out.blocks.push(`it also runs on ${list(other)}, which a ${kind} caller does not carry`);
+  if (kind === 'go-lib' || kind === 'content') {
+    if ('push' in t) out.text += emit(2, 'push', t.push);
+    out.text += prTypes(t, ['opened', 'synchronize', 'reopened', 'ready_for_review', 'labeled']);
+    const filters = Object.keys(t.pull_request ?? {}).filter((k) => k !== 'types');
+    if (filters.length) out.lines.push(`\`${file}\`: pull_request's ${list(filters)} ${filters.length === 1 ? 'filter is' : 'filters are'} not carried: the caller runs on every pull request, and ${kind}'s select picks what a change reaches.`);
+    if ('merge_group' in t) out.text += emit(2, 'merge_group', t.merge_group);
+    if ('schedule' in t) out.text += emit(2, 'schedule', t.schedule);
+  } else if (kind === 'go-nightly') {
+    out.text += emit(2, 'schedule', t.schedule);
+  } else if (kind === 'go-release-proof' || kind === 'go-release') {
+    if (t.push && (t.push.branches || t.push['branches-ignore'])) out.blocks.push(`it also runs on pushes to branches, which a ${kind} caller does not carry`);
+    if ('push' in t) out.text += emit(2, 'push', t.push);
+  } else if (kind === 'public-text') {
+    if ('push' in t) out.text += emit(2, 'push', t.push);
+    out.text += prTypes(t, ['opened', 'edited', 'synchronize', 'reopened']);
+  }
+  // Every caller but release's and public-text's can be started by hand; those two keep what they had.
+  if ('workflow_dispatch' in t || !['go-release', 'public-text'].includes(kind)) out.text += emit(2, 'workflow_dispatch', dispatch);
+  return out;
 }
 
 // ---- writing callers --------------------------------------------------------------------------------
@@ -258,31 +344,30 @@ function verdictJob(pins, needs, proof) {
     (proof ? '          proof: true\n' : '');
 }
 
-function goLibCaller(file, preset, wf, call, settings, pins, proof) {
-  const t = triggersOf(wf);
-  const push = t.push && (t.push?.branches ?? []).includes('main');
-  let on = 'on:\n';
-  if (push) on += '  push:\n    branches: [main]\n';
-  on += '  pull_request:\n    types: [opened, synchronize, reopened, ready_for_review, labeled]\n';
-  if ('merge_group' in t) on += '  merge_group:\n';
-  on += '  workflow_dispatch:\n';
+// A file's own concurrency block, kept as it was: a caller never changes what a run cancels.
+const concurrencyOf = (wf) => (wf?.concurrency === undefined ? '' : emit(0, 'concurrency', wf.concurrency));
+
+// A preset's uses: line, with `# main` where it is pinned at a commit.
+const usesOf = (preset, ref) => `birdtable/ci/.github/workflows/${preset}.yml@${ref}${/^[0-9a-f]{40}$/.test(ref) ? ' # main' : ''}`;
+
+function goLibCaller(file, preset, wf, call, settings, pins, proof, on) {
   const name = wf.name ?? file.replace(/\.ya?ml$/, '');
-  const cancel = push || 'merge_group' in t ? "${{ github.event_name == 'pull_request' }}" : 'true';
-  // A run on main or the merge queue keeps a group of its own: a pending one is never cancelled by the next.
+  const queued = on.includes('\n  push:') || on.includes('\n  merge_group:') || on.includes('\n  schedule:');
+  const cancel = queued ? "${{ github.event_name == 'pull_request' }}" : 'true';
+  // A run on main, the merge queue or a schedule keeps a group of its own: a pending one is never cancelled.
   const group = cancel === 'true' ? '${{ github.ref }}' : "${{ github.event_name == 'pull_request' && github.ref || github.run_id }}";
   return HEAD(file, preset) + `name: ${scalar(name)}\n` + on +
-    `concurrency:\n  group: ${name}-${group}\n  cancel-in-progress: ${cancel}\n` +
+    (concurrencyOf(wf) || `concurrency:\n  group: ${name}-${group}\n  cancel-in-progress: ${cancel}\n`) +
     'permissions:\n  contents: read\n' + (wf.permissions?.actions === 'read' ? '  actions: read\n' : '') +
-    `jobs:\n  ci:\n    uses: birdtable/ci/.github/workflows/${preset}.yml@${call.ref}${/^[0-9a-f]{40}$/.test(call.ref) ? ' # main' : ''}\n` + withBlock(settings) +
+    `jobs:\n  ci:\n    uses: ${usesOf(preset, call.ref)}\n` + withBlock(settings) +
     verdictJob(pins, ['ci'], proof);
 }
 
-function nightlyCaller(file, wf, cron, call, settings, pins) {
+function nightlyCaller(file, wf, on, call, settings, pins) {
   const name = wf?.name ?? file.replace(/\.ya?ml$/, '');
-  return HEAD(file, 'go-nightly') + `name: ${scalar(name)}\n` +
-    `on:\n  schedule:\n    - cron: ${scalar(cron)}\n  workflow_dispatch:\n` +
+  return HEAD(file, 'go-nightly') + `name: ${scalar(name)}\n` + on + concurrencyOf(wf) +
     'permissions:\n  contents: read\n  actions: read\n' +
-    `jobs:\n  nightly:\n    uses: birdtable/ci/.github/workflows/go-nightly.yml@${call.ref}\n` + withBlock(settings) +
+    `jobs:\n  nightly:\n    uses: ${usesOf('go-nightly', call.ref)}\n` + withBlock(settings) +
     `  verdict:\n    if: always()\n    needs: nightly\n    runs-on: ubuntu-latest\n    steps:\n` +
     `      - uses: birdtable/ci/actions/verdict@${pins.verdict} # main\n        with:\n          needs: \${{ toJSON(needs) }}\n          proof: true\n` +
     `  report:\n    if: always()\n    needs: nightly\n    runs-on: ubuntu-latest\n    permissions:\n      issues: write\n      actions: write\n    steps:\n` +
@@ -291,27 +376,25 @@ function nightlyCaller(file, wf, cron, call, settings, pins) {
     '          result: ${{ needs.nightly.result }}\n          moved: ${{ needs.nightly.outputs.moved }}\n          vuln: ${{ needs.nightly.outputs.vuln }}\n';
 }
 
-function proofCaller(file, wf, call, settings) {
+function proofCaller(file, wf, on, call, settings) {
   const name = wf.name ?? file.replace(/\.ya?ml$/, '');
-  return HEAD(file, 'go-release-proof') + `name: ${scalar(name)}\n` +
-    "on:\n  push:\n    tags: ['v*']\n  workflow_dispatch:\n" +
+  return HEAD(file, 'go-release-proof') + `name: ${scalar(name)}\n` + on + concurrencyOf(wf) +
     'permissions:\n  contents: read\n  actions: read\n' +
-    `jobs:\n  proof:\n    uses: birdtable/ci/.github/workflows/go-release-proof.yml@${call.ref}\n` + withBlock(settings);
+    `jobs:\n  proof:\n    uses: ${usesOf('go-release-proof', call.ref)}\n` + withBlock(settings);
 }
 
-function releaseCaller(file, wf, call, settings) {
+function releaseCaller(file, wf, on, call, settings) {
   const name = wf.name ?? file.replace(/\.ya?ml$/, '');
-  return HEAD(file, 'go-release') + `name: ${scalar(name)}\n` +
-    "on:\n  push:\n    tags: ['v*']\n" +
+  return HEAD(file, 'go-release') + `name: ${scalar(name)}\n` + on + concurrencyOf(wf) +
     'permissions:\n  contents: read\n  actions: read\n' +
-    `jobs:\n  release:\n    uses: birdtable/ci/.github/workflows/go-release.yml@${call.ref}\n` + withBlock(settings);
+    `jobs:\n  release:\n    uses: ${usesOf('go-release', call.ref)}\n` + withBlock(settings);
 }
 
-const PUBLIC_TEXT =
+const publicTextCaller = (on, concurrency, ref, settings) =>
   '# .github/workflows/public-text.yml: birdtable/ci\'s public-text check, on every edit of the pull request.\n' +
   '# What it reads and why: birdtable/ci docs/public-text.md\n' +
-  'name: public-text\non:\n  pull_request:\n    types: [opened, edited, synchronize, reopened]\n' +
-  'permissions:\n  contents: read\njobs:\n  public-text:\n    uses: birdtable/ci/.github/workflows/public-text.yml@main\n';
+  `name: public-text\n${on}${concurrency}` +
+  `permissions:\n  contents: read\njobs:\n  public-text:\n    uses: ${usesOf('public-text', ref)}\n` + withBlock(settings);
 
 // ---- the Taskfile -----------------------------------------------------------------------------------
 
@@ -394,7 +477,10 @@ function buildTargetsOf(taskfile, prWf) {
   return found;
 }
 
-export function generate(dir, { leave = [] } = {}) {
+export function generate(dir, { leave = [], pending = [], private: priv = false, pin: presetPin = '' } = {}) {
+  if (priv && !/^[0-9a-f]{40}$/.test(presetPin)) throw new Error('generate: --private needs --pin <a 40-hex commit of birdtable/ci main>: a private repository never calls a preset at a branch');
+  for (const p of pending) if (!/^[\w-]+:[\w-]+$/.test(p)) throw new Error(`generate: --pending ${p}: want <preset>:<input>`);
+  const hasInput = (preset, input) => pending.includes(`${preset}:${input}`) || input in (presetDoc(preset).on?.workflow_call?.inputs ?? {});
   const wfDir = join(dir, '.github', 'workflows');
   const files = readdirSync(wfDir).filter((f) => /\.ya?ml$/.test(f)).sort();
   const pins = { verdict: pin('go-lib.md', 'verdict'), report: pin('go-nightly.md', 'nightly-report') };
@@ -405,89 +491,131 @@ export function generate(dir, { leave = [] } = {}) {
   const goMod = existsSync(join(dir, 'go.mod'));
 
   // One file per role. The pull-request role goes to test.yml, then ci.yml, then the first such file,
-  // a file left by --leave included: that file keeps the role, and no other becomes a second go-lib
-  // call. Another pull-request file with a schedule is a nightly; one without is left. The nightly
-  // role goes to nightly.yml, then daily.yml, then the first scheduled file; a hunt is no nightly.
+  // a file left by --leave included: that file keeps the role, and any other pull-request file is left.
+  // The nightly role goes to nightly.yml, then daily.yml, then the first scheduled file; a hunt is no
+  // nightly.
   const kinds = Object.fromEntries(files.map((f) => [f, kindOf(f, wfs[f])]));
   const why = {};
-  const pick = (list, names) => names.map((n) => list.find((f) => f === n)).find(Boolean) ?? list[0];
-  const prRole = pick(files.filter((f) => ['go-lib', 'content'].includes(kinds[f])), ['test.yml', 'ci.yml']);
+  const pick = (names, all) => names.map((n) => all.find((f) => f === n)).find(Boolean) ?? all[0];
+  const prRole = pick(['test.yml', 'ci.yml'], files.filter((f) => ['go-lib', 'content'].includes(kinds[f])));
   for (const f of files) {
     if (leave.includes(f)) { kinds[f] = null; why[f] = 'left by --leave'; continue; }
     if (/hunt|flake/.test(f) && kinds[f] === 'go-nightly') { kinds[f] = null; why[f] = 'a flake hunt on a schedule: owed go-flake-hunt'; notes.owed.add('go-flake-hunt'); continue; }
-    if (['go-lib', 'content'].includes(kinds[f]) && f !== prRole) {
-      if (triggersOf(wfs[f]).schedule) { kinds[f] = 'go-nightly'; notes.lines.push(`${f} ran on pull requests and a schedule; ${prRole} is the pull-request caller, so ${f} is a go-nightly call, on its schedule alone.`); }
-      else { kinds[f] = null; why[f] = `a second pull_request file; ${prRole} is the pull-request caller`; }
-    }
+    if (['go-lib', 'content'].includes(kinds[f]) && f !== prRole) { kinds[f] = null; why[f] = `a second pull_request file; ${prRole} is the pull-request caller`; }
   }
-  const nightlyRole = pick(files.filter((f) => kinds[f] === 'go-nightly'), ['nightly.yml', 'daily.yml']);
+  const nightlyRole = pick(['nightly.yml', 'daily.yml'], files.filter((f) => kinds[f] === 'go-nightly'));
   for (const f of files) if (kinds[f] === 'go-nightly' && f !== nightlyRole) { kinds[f] = null; why[f] = `a second scheduled file; ${nightlyRole} is the go-nightly caller`; }
   const prFile = prRole && kinds[prRole] ? prRole : null;
   const prCall = prFile ? Object.values(wfs[prFile].jobs ?? {}).map(presetCall).find((c) => c && ['go-lib', 'content'].includes(c.preset)) : null;
   const nightlyFiles = nightlyRole ? [nightlyRole] : [];
+  const publicText = files.some((f) => kinds[f] === 'public-text');
+  // A pin is never moved: a file's own call keeps its ref; a file with none takes the commit the repository's
+  // other calls are pinned at, or main. A private repository's call at a branch moves to --pin, as a drop.
+  const HEX = /^[0-9a-f]{40}$/;
+  const repoPin = files.flatMap((f) => Object.values(wfs[f].jobs ?? {}).map(presetCall)).find((c) => c?.repo === 'ci' && HEX.test(c.ref))?.ref;
+  const ownCall = (file, preset) => Object.values(wfs[file].jobs ?? {}).map(presetCall).find((c) => c?.repo === 'ci' && c.preset === preset);
+  const refFor = (file, own, acc) => {
+    let ref = own ?? repoPin ?? 'main';
+    if (priv && !HEX.test(ref)) ref = presetPin;
+    if (own && own !== ref) acc.dropped.push({ file, job: 'uses', why: `its pin @${own} moves to @${ref.slice(0, 8)}: a private repository calls a preset at a commit, never at a branch` });
+    return ref;
+  };
   const taskNames = new Set();
-  const nameTask = (base) => { let n = base; for (let i = 2; taskNames.has(n); i++) n = `${base}-${i}`; taskNames.add(n); return n; };
 
-  // Jobs with steps, in a file of the given kind: each dropped, moved to a task, or listed.
-  const vuln = {};
+  // What one file comes to, kept apart until the file is known to drop nothing. A block is a reason the
+  // file stays as it is; leftOwed is the input it waits for.
+  const fresh = () => ({ dropped: [], hand: [], extra: [], tasks: [], lines: [], owed: new Set(), blocks: [], leftOwed: new Set(), unrun: [], vuln: null });
+  const block = (acc, reason, owed) => { acc.blocks.push(reason); if (owed) acc.leftOwed.add(owed); };
+  const finish = (file, acc, text, row) => {
+    if (acc.blocks.length) {
+      notes.left.push({ file, why: `kept as it is, since a caller would drop work: ${acc.blocks.join('; ')}` });
+      acc.leftOwed.forEach((o) => notes.owed.add(o));
+      return;
+    }
+    acc.tasks.forEach((t) => taskNames.add(t.task));
+    tasks.push(...acc.tasks);
+    notes.dropped.push(...acc.dropped);
+    notes.hand.push(...acc.hand);
+    notes.extra.push(...acc.extra);
+    notes.lines.push(...acc.lines);
+    acc.owed.forEach((o) => notes.owed.add(o));
+    written[file] = text;
+    notes.files.push(row);
+  };
+  const nameTask = (acc, base) => {
+    const taken = (n) => taskNames.has(n) || acc.tasks.some((t) => t.task === n);
+    let n = base;
+    for (let i = 2; taken(n); i++) n = `${base}-${i}`;
+    return n;
+  };
+
   // vuln-goos from the govulncheck jobs sortJobs dropped; a module they scanned that modules leaves out
   // is a hand port, since the preset scans only modules.
-  const applyVuln = (file, settings) => {
-    const v = vuln[file];
+  const applyVuln = (file, settings, acc) => {
+    const v = acc.vuln;
     if (!v) return;
     const goos = [...v.goos].sort();
     if (goos.length > 1 && !('vuln-goos' in settings)) settings['vuln-goos'] = JSON.stringify(goos).replace(/","/g, '", "');
     const mods = JSON.parse(settings.modules ?? '["."]').map((d) => String(d).replace(/^\.\//, ''));
     const missing = [...v.dirs].filter((d) => !mods.includes(d));
-    if (missing.length) notes.hand.push({ file, job: v.jobs.join(', '), flags: [`govulncheck also ran in ${missing.map((d) => `\`${d}\``).join(', ')}, which \`modules\` does not list: add each to \`modules\`, or say why not`] });
+    if (missing.length) acc.hand.push({ file, job: v.jobs.join(', '), flags: [`govulncheck also ran in ${list(missing)}, which \`modules\` does not list: add each to \`modules\`, or say why not`] });
   };
-  const sortJobs = (file, kind, prefix) => {
+
+  // Jobs with steps, in a file of the given kind: each dropped as the preset's own work, moved to a task
+  // an extra-checks input runs, or a block that keeps the file as it is.
+  const sortJobs = (file, kind, prefix, acc) => {
     const wf = wfs[file];
     const entries = [];
     for (const [name, job] of Object.entries(wf.jobs ?? {})) {
       const call = presetCall(job);
       if (call) {
-        if (call.preset !== kind) notes.dropped.push({ file, job: name, why: `called ${call.preset}.yml, which ${kind === 'go-lib' ? 'this caller does not' : 'stays its own caller'}` });
+        if (call.preset === kind) continue;
+        if (call.preset === 'public-text' && publicText) acc.dropped.push({ file, job: name, why: 'public-text.yml is a caller of its own' });
+        else block(acc, `job \`${name}\` calls ${call.preset}.yml, which a ${kind} caller does not`);
         continue;
       }
-      if (job.uses) { notes.hand.push({ file, job: name, flags: [`called \`${job.uses}\`, a workflow of this repository's own`] }); continue; }
-      if (isHunt(name, job)) { notes.dropped.push({ file, job: name, why: 'a flake hunt by dispatch: owed go-flake-hunt' }); notes.owed.add('go-flake-hunt'); continue; }
+      if (job.uses) { block(acc, `job \`${name}\` calls \`${job.uses}\`, a workflow of this repository's own`); continue; }
+      if (isHunt(name, job)) { block(acc, `job \`${name}\` is a flake hunt`, 'go-flake-hunt'); continue; }
+      if (publishes(name, job)) { block(acc, `job \`${name}\` cuts a release or publishes`, "go-release's publish"); continue; }
       // A job of birdtable/ci's verdict or nightly-report action, whatever its name, is the caller's own.
       const action = (job.steps ?? []).map((st) => /^birdtable\/ci\/actions\/(verdict|nightly-report)@/.exec(st.uses ?? '')).find(Boolean);
-      if (action) { notes.dropped.push({ file, job: name, why: `written again: the ${action[1]} action at a commit` }); continue; }
+      if (action) { acc.dropped.push({ file, job: name, why: `written again: the ${action[1]} action at a commit` }); continue; }
       // A join reads other jobs' results in its steps; the verdict joins them, and a task would read nothing.
       if ((job.steps ?? []).some((st) => /\bneeds\.[\w-]+\.result\b/.test(JSON.stringify([st.env ?? {}, st.run ?? ''])))) {
-        notes.dropped.push({ file, job: name, why: "a join of other jobs' results: the verdict joins the preset's jobs" }); continue;
+        acc.dropped.push({ file, job: name, why: "a join of other jobs' results: the verdict joins the preset's jobs" }); continue;
       }
       const same = SAME[kind]?.[name];
-      if (same) { notes.dropped.push({ file, job: name, why: same }); continue; }
+      if (same) { acc.dropped.push({ file, job: name, why: same }); continue; }
       const flags = [];
       const systems = systemsOf(job, flags);
       if (/govulncheck|^vuln$/.test(name) && ['go-lib', 'go-nightly'].includes(kind)) {
         const goos = vulnGoosOf(job);
+        if (goos && goos.length > 1 && !hasInput(kind, 'vuln-goos')) { block(acc, `job \`${name}\` scans ${list(goos)}`, `vuln-goos on ${kind}`); continue; }
         if (goos) {
-          const v = (vuln[file] ??= { goos: new Set(), dirs: new Set(), jobs: [] });
+          const v = (acc.vuln ??= { goos: new Set(), dirs: new Set(), jobs: [] });
           goos.forEach((g) => v.goos.add(g));
           vulnDirsOf(job).forEach((d) => v.dirs.add(d));
           v.jobs.push(name);
-          notes.dropped.push({ file, job: name, why: goos.length > 1 ? `${kind}'s deps, once for each system of \`vuln-goos\` (${goos.join(', ')})` : `${kind}'s deps` });
+          acc.dropped.push({ file, job: name, why: goos.length > 1 ? `${kind}'s deps, once for each system of \`vuln-goos\` (${goos.join(', ')})` : `${kind}'s deps` });
           continue;
         }
       }
+      if (kind === 'go-nightly' && nightlyVulnIsDeps(name, systems)) { acc.dropped.push({ file, job: name, why: "go-nightly's deps" }); continue; }
+      if (!hasInput(kind, 'extra-checks')) { acc.unrun.push(name); continue; }
       if (/gragas/.test(name) && kind === 'go-lib') {
-        notes.hand.push({ file, job: name, flags: ["go-lib's gragas step now adds the plugins named in `.gragas/plugins`, and `lint-goos` lints each system: set `gragas` and `lint-goos` from this job, then drop its task"] });
+        acc.hand.push({ file, job: name, flags: ["go-lib's gragas step now adds the plugins named in `.gragas/plugins`, and `lint-goos` lints each system: set `gragas` and `lint-goos` from this job, then drop its task"] });
       }
-      if (kind === 'go-nightly' && nightlyVulnIsDeps(name, systems)) { notes.dropped.push({ file, job: name, why: "go-nightly's deps" }); continue; }
       const t = taskOf(file, name, job, wf.env, wf.defaults);
-      const task = nameTask(`${prefix}-${name}`.replace(/[^a-z0-9-]/gi, '-').toLowerCase());
+      const task = nameTask(acc, `${prefix}-${name}`.replace(/[^a-z0-9-]/gi, '-').toLowerCase());
       const timeout = Number(job['timeout-minutes']) || 0;
-      const owed = owedFor(kind, name, systems);
-      if (owed) notes.owed.add(owed);
-      tasks.push({ task, ...t });
+      const owed = pending.includes(`${kind}:extra-checks`) ? `extra-checks on ${kind}` : '';
+      if (owed) acc.owed.add(owed);
+      acc.tasks.push({ task, ...t });
       entries.push({ task, systems, timeout: timeout && timeout <= 120 ? timeout : 0 });
-      notes.extra.push({ task, file, job: name, systems, owed });
-      if (flags.length || t.flags.length) notes.hand.push({ file, job: name, task, flags: [...flags, ...t.flags] });
+      acc.extra.push({ task, file, job: name, systems, owed });
+      if (flags.length || t.flags.length) acc.hand.push({ file, job: name, task, flags: [...flags, ...t.flags] });
     }
+    if (acc.unrun.length) block(acc, `${acc.unrun.length === 1 ? 'job' : 'jobs'} ${list(acc.unrun)} would move to tasks that nothing runs, as ${kind} has no extra-checks input yet`, `extra-checks on ${kind}`);
     return entries;
   };
 
@@ -498,9 +626,19 @@ export function generate(dir, { leave = [] } = {}) {
       notes.left.push({ file, why: why[file] ?? 'no preset fits it (a dispatch tool or a reusable workflow of the repository\'s own)' });
       continue;
     }
+    const acc = fresh();
+    const on = triggersFor(file, kind, wf, priv);
+    on.blocks.forEach((b) => block(acc, b));
+    acc.lines.push(...on.lines);
     if (kind === 'public-text') {
-      written[file] = PUBLIC_TEXT;
-      notes.files.push({ file, was: describe(wf), now: 'public-text.yml@main' });
+      const own = ownCall(file, 'public-text');
+      const ptRef = refFor(file, own?.ref, acc);
+      for (const [name, job] of Object.entries(wf.jobs ?? {})) {
+        if (presetCall(job)?.preset === 'public-text') continue;
+        if (name === 'public-text') acc.dropped.push({ file, job: name, why: "birdtable/ci's public-text check, which this caller runs" });
+        else block(acc, `job \`${name}\` is not the public-text check`);
+      }
+      finish(file, acc, publicTextCaller(on.text, concurrencyOf(wf), ptRef, { ...own?.with }), { file, was: describe(wf), now: `public-text.yml@${ptRef.length === 40 ? ptRef.slice(0, 8) : ptRef}` });
       continue;
     }
     if ((kind === 'go-lib' && !goMod && !prCall)) {
@@ -509,7 +647,6 @@ export function generate(dir, { leave = [] } = {}) {
       continue;
     }
     if (kind === 'go-lib' || kind === 'content') {
-      if (file !== prFile) { notes.left.push({ file, why: `a second pull_request file; ${prFile} is the go-lib caller` }); continue; }
       const call = prCall ?? { preset: kind, ref: 'main', with: {} };
       const settings = { ...call.with };
       if (call.preset === 'go-lib' && !('build-targets' in settings)) {
@@ -518,36 +655,25 @@ export function generate(dir, { leave = [] } = {}) {
         if (found.size) {
           settings['build-targets'] = JSON.stringify([...found.keys()].sort()).replace(/","/g, '", "');
           const where = [...new Set(found.values())].join(' and ');
-          notes.lines.push(`build-targets: ${found.size} GOOS/GOARCH ${found.size === 1 ? 'pair' : 'pairs'}, read from the vet and build loops of ${where}, now go-lib's build-matrix; once this lands, those loops may go.`);
-        } else notes.lines.push('build-targets: no GOOS/GOARCH list found in the Taskfile or the pull-request jobs, so go-lib builds for no other system: name one if the code has per-system files.');
+          acc.lines.push(`build-targets: ${found.size} GOOS/GOARCH ${found.size === 1 ? 'pair' : 'pairs'}, read from the vet and build loops of ${where}, now go-lib's build-matrix; once this lands, those loops may go.`);
+        } else acc.lines.push('build-targets: no GOOS/GOARCH list found in the Taskfile or the pull-request jobs, so go-lib builds for no other system: name one if the code has per-system files.');
       }
-      const entries = sortJobs(file, call.preset, 'ci');
-      applyVuln(file, settings);
-      if (entries.length && call.preset !== 'go-lib') {
-        notes.lines.push(`${call.preset}.yml has no extra-checks input yet: the ${entries.length} moved ${entries.length === 1 ? 'task waits' : 'tasks wait'} in the Taskfile, run by nothing until it has.`);
-      } else if (entries.length) {
+      const entries = sortJobs(file, call.preset, 'ci', acc);
+      applyVuln(file, settings, acc);
+      if (entries.length) {
         const os = new Set(JSON.parse(settings['checks-os'] ?? '["ubuntu-latest"]'));
         for (const e of entries) e.systems.forEach((s) => os.add(s));
         if (os.size > 1 || !os.has('ubuntu-latest')) settings['checks-os'] = JSON.stringify([...os]).replace(/","/g, '", "');
         settings['extra-checks'] = extraChecksValue(entries);
       }
       const proof = Object.values(wf.jobs ?? {}).some((j) => (j.steps ?? []).some((s) => /actions\/verdict@/.test(s.uses ?? '') && String(s.with?.proof) === 'true'));
-      written[file] = goLibCaller(file, call.preset, wf, call, settings, pins, proof);
-      if (/^[0-9a-f]{40}$/.test(call.ref) && entries.length) notes.lines.push(`${file} keeps its pin at \`${call.ref.slice(0, 8)}\`, which predates extra-checks: pin it at the commit extra-checks lands at.`);
-      notes.files.push({ file, was: describe(wf), now: `${call.preset}.yml@${call.ref.length === 40 ? call.ref.slice(0, 8) : call.ref}` });
-      const t = triggersOf(wf);
-      if (t.schedule && !nightlyFiles.length) {
-        const cron = t.schedule[0]?.cron;
-        const nf = files.includes('nightly.yml') ? 'nightly-generated.yml' : 'nightly.yml';
-        const ns = Object.fromEntries(NIGHTLY_FROM_PR.filter((k) => k in call.with).map((k) => [k, call.with[k]]));
-        written[nf] = nightlyCaller(nf, { name: 'nightly' }, cron, { ref: call.ref }, ns, pins);
-        notes.files.push({ file: nf, was: `the schedule of ${file}`, now: 'go-nightly.yml' });
-        notes.lines.push(`${file}'s schedule (\`${cron}\`) moved to ${nf}, a go-nightly call; ${file} runs on pull requests alone.`);
-      }
+      const ref = refFor(file, prCall?.repo === 'ci' ? prCall.ref : undefined, acc);
+      if (/^[0-9a-f]{40}$/.test(call.ref) && !priv && entries.length) acc.lines.push(`${file} keeps its pin at \`${call.ref.slice(0, 8)}\`, which predates extra-checks: pin it at the commit extra-checks lands at.`);
+      finish(file, acc, goLibCaller(file, call.preset, wf, { ref }, settings, pins, proof, on.text),
+        { file, was: describe(wf), now: `${call.preset}.yml@${ref.length === 40 ? ref.slice(0, 8) : ref}` });
       continue;
     }
     if (kind === 'go-nightly') {
-      const cron = triggersOf(wf).schedule?.[0]?.cron ?? '17 3 * * *';
       const own = Object.values(wf.jobs ?? {}).map(presetCall).find((c) => c?.preset === 'go-nightly');
       const settings = own ? { ...own.with } : Object.fromEntries(NIGHTLY_FROM_PR.filter((k) => prCall && k in prCall.with).map((k) => [k, prCall.with[k]]));
       if (!own) {
@@ -557,12 +683,11 @@ export function generate(dir, { leave = [] } = {}) {
         const extra = [...legs].filter((s) => !pr.has(s));
         if (extra.length && [...extra].sort().join() !== [...OS_EXTRA_DEFAULT].sort().join()) settings['os-extra'] = JSON.stringify(extra).replace(/","/g, '", "');
       }
-      const entries = sortJobs(file, 'go-nightly', 'nightly');
-      applyVuln(file, settings);
-      // go-nightly has no extra-checks input: the moved tasks wait in the Taskfile, owed (owedFor).
-      if (entries.length) notes.lines.push(`go-nightly.yml has no extra-checks input yet: ${entries.map((e) => `\`${e.task}\``).join(', ')} ${entries.length === 1 ? 'waits' : 'wait'} in the Taskfile, run by nothing until it has.`);
-      written[file] = nightlyCaller(file, wf, cron, own ?? { ref: prCall?.ref ?? 'main' }, settings, pins);
-      notes.files.push({ file, was: describe(wf), now: 'go-nightly.yml' });
+      const entries = sortJobs(file, 'go-nightly', 'nightly', acc);
+      applyVuln(file, settings, acc);
+      if (entries.length) settings['extra-checks'] = extraChecksValue(entries);
+      finish(file, acc, nightlyCaller(file, wf, on.text, { ref: refFor(file, own?.repo === 'ci' ? own.ref : undefined, acc) }, settings, pins),
+        { file, was: describe(wf), now: 'go-nightly.yml' });
       continue;
     }
     if (kind === 'go-release-proof') {
@@ -579,26 +704,29 @@ export function generate(dir, { leave = [] } = {}) {
       for (const [name, job] of Object.entries(wf.jobs ?? {})) {
         if (presetCall(job)) continue;
         const runs = (job.steps ?? []).filter((s) => s.run !== undefined).map((s) => `'${s.name ?? s.run.split('\n')[0]}'`);
-        if (/^(tier|release|release-tier|tag-checks)$/.test(name)) {
-          notes.dropped.push({ file, job: name, why: "go-release-proof: the tag's proof from its pull request, nightly and os legs" });
-          if (runs.length) notes.hand.push({ file, job: name, flags: [`its own steps beyond the proof (${runs.join(', ')}) have no go-release-proof input: port them, or drop each by name`] });
-        } else notes.hand.push({ file, job: name, flags: [`go-release-proof has no input for it (${runs.join(', ') || 'no run step'})`] });
-        notes.owed.add('extra-checks on go-release-proof');
+        if (publishes(name, job) && !/^(release|release-tier)$/.test(name)) block(acc, `job \`${name}\` cuts a release or publishes`, "go-release's publish");
+        else if (!/^(tier|release|release-tier|tag-checks)$/.test(name)) block(acc, `job \`${name}\` has no go-release-proof input (${runs.join(', ') || 'no run step'})`, 'extra-checks on go-release-proof');
+        else if (runs.length) block(acc, `job \`${name}\` runs steps beyond the proof (${runs.join(', ')}), which go-release-proof has no input for`, 'extra-checks on go-release-proof');
+        else acc.dropped.push({ file, job: name, why: "go-release-proof: the tag's proof from its pull request, nightly and os legs" });
       }
-      written[file] = proofCaller(file, wf, own ?? { ref: 'main' }, settings);
-      notes.files.push({ file, was: describe(wf), now: 'go-release-proof.yml' });
+      finish(file, acc, proofCaller(file, wf, on.text, { ref: refFor(file, own?.repo === 'ci' ? own.ref : undefined, acc) }, settings),
+        { file, was: describe(wf), now: 'go-release-proof.yml' });
       continue;
     }
     if (kind === 'go-release') {
       const settings = { tag: '${{ github.ref_name }}' };
       const paths = [prFile, ...nightlyFiles].filter(Boolean).map((f) => `.github/workflows/${f}`);
       if (paths.length) settings['workflow-paths'] = JSON.stringify(paths).replace(/","/g, '", "');
-      for (const [name, job] of Object.entries(wf.jobs ?? {})) {
-        if (name === 'publish') { notes.dropped.push({ file, job: name, why: "owed: go-release's publish job (no tag is cut through this caller until it lands)" }); notes.owed.add("go-release's publish"); continue; }
-        notes.hand.push({ file, job: name, flags: ['fill the matching go-release input (build-command, check-command, install, os) from it'] });
+      const presetJobs = presetDoc('go-release').jobs ?? {};
+      if (!('publish' in presetJobs)) block(acc, 'go-release has no publish job yet, so no tag would be cut through this caller', "go-release's publish");
+      for (const [name] of Object.entries(wf.jobs ?? {})) {
+        if (!(name in presetJobs)) { block(acc, `job \`${name}\` matches no go-release job`); continue; }
+        acc.dropped.push({ file, job: name, why: `go-release's ${name} job` });
+        acc.hand.push({ file, job: name, flags: [`fill go-release's inputs for its ${name} job (build-command, check-command, install, os) from this job`] });
       }
-      written[file] = releaseCaller(file, wf, { ref: 'main' }, settings);
-      notes.files.push({ file, was: describe(wf), now: 'go-release.yml' });
+      const ref = refFor(file, ownCall(file, 'go-release')?.ref, acc);
+      finish(file, acc, releaseCaller(file, wf, on.text, { ref }, settings),
+        { file, was: describe(wf), now: `go-release.yml@${ref.length === 40 ? ref.slice(0, 8) : ref}` });
     }
   }
 
@@ -638,12 +766,13 @@ export function render({ notes, taskfile }) {
 // Run as a command, the path compared through its links (a temporary folder on macOS is one).
 if (process.argv[1] && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1])) {
   const args = process.argv.slice(2);
-  const dir = args.find((a, i) => !a.startsWith('--') && !['--leave', '--notes'].includes(args[i - 1]));
-  if (!dir) { console.error('usage: generate.mjs <checkout> [--leave <file>,...] [--notes <file>]'); process.exit(2); }
+  const dir = args.find((a, i) => !a.startsWith('--') && !['--leave', '--notes', '--pending', '--pin'].includes(args[i - 1]));
+  if (!dir) { console.error('usage: generate.mjs <checkout> [--leave <file>,...] [--notes <file>] [--pending <preset>:<input>,...] [--private --pin <commit>]'); process.exit(2); }
   const opt = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : undefined; };
   let result;
   try {
-    result = generate(dir, { leave: (opt('--leave') ?? '').split(',').filter(Boolean) });
+    const csv = (k) => (opt(k) ?? '').split(',').filter(Boolean);
+    result = generate(dir, { leave: csv('--leave'), pending: csv('--pending'), private: args.includes('--private'), pin: opt('--pin') ?? '' });
   } catch (e) {
     console.error(e.message);
     process.exit(1);

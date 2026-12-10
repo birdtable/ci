@@ -1,18 +1,18 @@
-# .github/workflows/release-tier.yml: the go-release-proof preset, written by birdtable/ci tools/callers from this file's
-# earlier jobs. What each job does and every setting: birdtable/ci docs/go-release-proof.md
 name: release-tier
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
+    inputs:
+      sha:
+        type: string
 permissions:
   contents: read
-  actions: read
 jobs:
-  proof:
-    uses: birdtable/ci/.github/workflows/go-release-proof.yml@main
-    with:
-      modules: '[".", "tools/gate"]'
-      os: '["ubuntu-latest", "macos-latest"]'
-      workflow-paths: '[".github/workflows/test.yml", ".github/workflows/daily.yml"]'
-      os-proof-paths: '[".github/workflows/daily.yml"]'
+  tier:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: task release
+        run: go tool task release
