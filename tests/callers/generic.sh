@@ -1,8 +1,9 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2154
-# A repository owns no CI. A generic job is never moved to a task: golangci-lint for each GOOS, a lint
-# findings summary, a tool warm-up, and a job that runs a .github/ci script each wait for the go-lib input
-# owed for it, and the file stays as it is. With those inputs --pending, they are dropped and listed as
-# owed, and only the product check becomes a task. Nothing is written under .github/ci.
+# A repository owns no CI. A generic job is never moved to a task. golangci-lint for each GOOS is go-lib's
+# lint-goos, an input on main, and is dropped as that; a tool warm-up is dropped, as no input caches
+# tools; a lint findings summary waits for lint-summary, owed until --pending names it; a job that runs a
+# .github/ci script waits for a go-lib input named for it. While one waits, the file stays as it is.
+# Only the product check becomes a task, and nothing is written under .github/ci.
 gen() { # gen <dir> [args...]: the generator over $work/<dir>, its notes to $work/<dir>.md
   local d=$1
   shift
@@ -32,29 +33,34 @@ check() {
     fail "left: test.yml: want it as it was, got $(grep -c '' "$work/left/.github/workflows/test.yml") lines: $(grep 'extra-checks' "$work/left/.github/workflows/test.yml")"
   [ ! -e "$work/left/Taskfile.yml" ] || fail "left: want no Taskfile written, got $(grep -E '^  [a-z]' "$work/left/Taskfile.yml" | tr '\n' ' ')"
   local j
-  for j in 'lint-windows` is golangci-lint for each GOOS' 'lint-summary` is a lint findings summary' \
-    'warm` is a tool warm-up' 'scripts` is `.github/ci/checks.sh`, CI of the repository'; do
+  for j in 'lint-summary` is a lint findings summary' 'scripts` is `.github/ci/checks.sh`, CI of the repository'; do
     grep -qF -- "$j" "$work/left.md" || fail "left: the notes do not say job \`$j"
   done
-  for j in 'lint-goos on go-lib' 'lint-summary on go-lib' 'tool-cache on go-lib'; do
+  ! grep -qE -- '(lint-windows|warm)` is' "$work/left.md" ||
+    fail "left: want lint-windows and warm keeping the file as it is for nothing, got $(grep -E '(lint-windows|warm)` is' "$work/left.md" | tr '\n' '|')"
+  for j in 'lint-summary on go-lib' 'a go-lib input for job `scripts`'; do
     grep -qxF -- "- $j" "$work/left.md" || fail "left: Owed inputs: want $j, got $(sed -n '/^### Owed inputs/,$p' "$work/left.md" | tr '\n' '|')"
   done
+  ! grep -qE -- '^- (lint-goos|cross-build|tool-cache) on go-lib$' "$work/left.md" ||
+    fail "left: Owed inputs: want no input main has, nor tool-cache, got $(grep -E '^- (lint-goos|cross-build|tool-cache)' "$work/left.md" | tr '\n' '|')"
 
   put owed/go.mod 'module example.com/owed'
   put owed/.github/workflows/test.yml "${wf[@]}"
-  gen owed --pending go-lib:lint-goos,go-lib:lint-summary,go-lib:tool-cache || return
+  gen owed --pending go-lib:lint-summary || return
   local tasks
   tasks=$("${YQ:-yq}" '.tasks | keys | .[]' "$work/owed/Taskfile.yml" 2>/dev/null | tr '\n' ' ')
   [ "$tasks" = 'check-contract ' ] || fail "owed: Taskfile.yml: want the product check alone, check-contract, got '$tasks'"
   grep -qF -- '"task":"check-contract"' "$work/owed/.github/workflows/test.yml" ||
     fail "owed: test.yml: want extra-checks naming check-contract, got $(grep 'extra-checks' "$work/owed/.github/workflows/test.yml")"
-  for j in 'lint-goos on go-lib' 'lint-summary on go-lib' 'tool-cache on go-lib'; do
-    grep -qxF -- "- $j" "$work/owed.md" || fail "owed: Owed inputs: want $j"
+  grep -qxF -- "      lint-goos: '[\"linux\", \"windows\"]'" "$work/owed/.github/workflows/test.yml" ||
+    fail "owed: test.yml: want lint-goos linux and windows, got $(grep 'lint-goos' "$work/owed/.github/workflows/test.yml")"
+  grep -qxF -- '- lint-summary on go-lib' "$work/owed.md" || fail 'owed: Owed inputs: want lint-summary on go-lib'
+  for j in "| \`test.yml\` lint-windows | go-lib's static job" '| `test.yml` warm | a tool warm-up'; do
+    grep -qF -- "$j" "$work/owed.md" || fail "owed: the notes do not drop $j"
   done
   for j in owed left; do
     [ ! -e "$work/$j/.github/ci" ] || fail "$j: want nothing written under .github/ci, got $(find "$work/$j/.github/ci" -type f | tr '\n' ' ')"
   done
-  grep -qxF -- '- a go-lib input for job `scripts`' "$work/left.md" || fail 'left: Owed inputs: want a go-lib input for job `scripts`'
 }
 # No job is generic, so each is moved to a task and run as an extra check.
 break_file=tools/callers/generate.mjs

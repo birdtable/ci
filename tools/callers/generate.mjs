@@ -36,9 +36,12 @@
 // A repository owns no CI: only a product check (a gate test, a contract, an explorer, a journey) becomes
 // a task, named check-<job>, never ci-<anything>. A generic job (golangci-lint for each GOOS, a lint
 // findings summary, a cross-build, a tool warm-up, or one that runs a .github/ci script or a ci-* task)
-// is never moved: it waits for the go-lib input owed for it, and its file stays as it is until then. A
-// cross-build go-lib's build-matrix already covers, from the build-targets read from it, is dropped. No
-// file is ever written under .github/ci.
+// is never moved. Where go-lib's input on main covers it, it is dropped and the input set from it:
+// `lint-goos` from the systems it linted (linux kept), `build-targets` from the GOOS/GOARCH pairs it
+// built, and any other line it ran named for a hand port. A tool warm-up is dropped, as tools are cached
+// by the tools.lock route. Otherwise (a lint summary until lint-summary lands, a gap an input does not
+// cover, a .github/ci script) it waits for what is owed for it, named, and its file stays as it is until
+// then. No file is ever written under .github/ci.
 // A file no preset fits (a dispatch tool, a reusable workflow of the repository's own) is left as it is,
 // and the notes say why. Nothing here reads a secret or writes outside <checkout>. The presets' inputs
 // and jobs are read from the .github/workflows of the birdtable/ci checkout this file is in.
@@ -192,9 +195,10 @@ function isHunt(name, job) {
   return /(^|-)(hunt|flake|repeat)$/.test(name) || /inputs\.os/.test(String(job['runs-on'] ?? ''));
 }
 
-// A generic CI job, which a repository does not own, as { input, what }: the go-lib input owed for it
-// (null where none is named yet) and what the job is. Null for a product check. The four inputs are
-// owed, an input of the same name on main included, until --pending names one.
+// A generic CI job, which a repository does not own, as { input, what }: the go-lib input that takes it
+// (null where none is named yet) and what the job is. Null for a product check. lint-goos and
+// cross-build (go-lib's build-targets) are inputs on main; lint-summary is owed until --pending names
+// it; a tool warm-up is no input's, as tools are cached by the tools.lock route.
 function genericOf(name, job) {
   const steps = job.steps ?? [];
   const run = steps.map((s) => String(s.run ?? '')).join('\n');
@@ -216,6 +220,29 @@ function pairsOfJob(job) {
   const pairs = [...run.matchAll(/\bfor\s+\w+\s+in\s+([^;\n]+)/g)].flatMap((m) => m[1].trim().split(/\s+/).filter((w) => PAIR.test(w)));
   for (const m of run.matchAll(/GOOS=([a-z0-9]+)\s+GOARCH=([a-z0-9]+)/g)) pairs.push(`${m[1]}/${m[2]}`);
   return pairs;
+}
+
+// The GOOS values one job lints or builds for: its matrix's goos, GOOS=<literal> in its runs or env, and
+// the words of a loop whose variable GOOS is set from. Only values go knows.
+const GOOS = new Set(['aix', 'android', 'darwin', 'dragonfly', 'freebsd', 'illumos', 'ios', 'js', 'linux', 'netbsd', 'openbsd', 'plan9', 'solaris', 'wasip1', 'windows']);
+function goosOfJob(job) {
+  const run = (job.steps ?? []).map((s) => String(s.run ?? '')).join('\n');
+  const out = new Set();
+  const m = job.strategy?.matrix ?? {};
+  for (const [k, v] of Object.entries(m)) if (/^goos$/i.test(k) && Array.isArray(v)) v.forEach((g) => out.add(String(g)));
+  for (const inc of Array.isArray(m.include) ? m.include : []) for (const [k, v] of Object.entries(inc ?? {})) if (/^goos$/i.test(k)) out.add(String(v));
+  for (const x of run.matchAll(/\bGOOS=["']?([a-z0-9]+)\b/g)) out.add(x[1]);
+  if (/\bGOOS=["']?\$/.test(run)) for (const f of run.matchAll(/\bfor\s+\w+\s+in\s+([^;\n]+)/g)) f[1].trim().split(/\s+/).forEach((w) => out.add(w.split('/')[0]));
+  for (const env of [job.env ?? {}, ...(job.steps ?? []).map((s) => s.env ?? {})]) if (typeof env.GOOS === 'string') out.add(env.GOOS);
+  return [...out].filter((g) => GOOS.has(g)).sort();
+}
+
+// The lines of a job's runs that are not its generic work (as `work` matches) nor shell around it: what
+// a drop as an input would lose, for the notes to name.
+function otherLines(job, work) {
+  const shell = /^(#.*|for\s.*|do|done|fi|then|else|set\s.*|export\s.*|echo\s.*|cd\s.*|\}|[\w-]+\(\)\s*\{)?$/;
+  return (job.steps ?? []).flatMap((s) => String(s.run ?? '').split('\n')).map((l) => l.trim().replace(/;\s*(do|done|then|fi)$/, ''))
+    .filter((l) => !shell.test(l) && !work.test(l));
 }
 
 function systemsOf(job, flags) {
@@ -744,10 +771,46 @@ export function generate(dir, { leave = [], pending = [], private: priv = false,
       // A repository owns no CI: a generic job waits for the input owed for it, and is never a task.
       const generic = genericOf(name, job);
       if (generic) {
-        const pairs = generic.input === 'cross-build' ? pairsOfJob(job) : [];
-        const targets = JSON.parse(settings['build-targets'] ?? '[]');
-        if (kind === 'go-lib' && pairs.length && pairs.every((p) => targets.includes(p))) {
-          acc.dropped.push({ file, job: name, why: "go-lib's build-matrix, over the build-targets read from it" });
+        const json = (a) => JSON.stringify(a).replace(/","/g, '", "');
+        const handOther = (work) => {
+          const other = otherLines(job, work);
+          if (other.length) acc.hand.push({ file, job: name, flags: [`it also ran ${list(other)}, which the input does not: port each, or say why it goes`] });
+        };
+        if (generic.input === 'tool-cache') {
+          acc.dropped.push({ file, job: name, why: 'a tool warm-up, which checks nothing: tools are cached by the tools.lock route, not by an input of the caller' });
+          continue;
+        }
+        if (generic.input === 'cross-build' && kind === 'go-lib' && hasInput(kind, 'build-targets')) {
+          const pairs = pairsOfJob(job);
+          if (pairs.length) {
+            const targets = JSON.parse(settings['build-targets'] ?? '[]');
+            const added = [...new Set(pairs)].filter((p) => !targets.includes(p));
+            if (added.length) {
+              settings['build-targets'] = json([...targets, ...added].sort());
+              const none = acc.lines.findIndex((l) => l.startsWith('build-targets: no GOOS/GOARCH list found'));
+              if (none >= 0) acc.lines.splice(none, 1);
+              acc.lines.push(`build-targets: ${list(added)} added, from job \`${name}\` in ${file}.`);
+            }
+            acc.dropped.push({ file, job: name, why: "go-lib's build-matrix, over the build-targets read from it" });
+            handOther(VET_BUILD);
+            continue;
+          }
+          block(acc, `job \`${name}\` is a cross-build that names no GOARCH, and build-targets takes GOOS/GOARCH pairs`, `cross-build on ${kind}: job \`${name}\` names no GOARCH`);
+          continue;
+        }
+        if (generic.input === 'lint-goos' && kind === 'go-lib' && hasInput(kind, 'lint-goos')) {
+          const goos = goosOfJob(job);
+          if ('lint-task' in settings) { block(acc, `job \`${name}\` is golangci-lint for each GOOS, and \`lint-task\` replaces the step lint-goos sets`, `lint-goos on ${kind} with lint-task: job \`${name}\``); continue; }
+          if (!goos.length) { block(acc, `job \`${name}\` is golangci-lint for each GOOS, and no GOOS go knows is read from it`, `lint-goos on ${kind}: job \`${name}\`'s GOOS not read`); continue; }
+          // The runner's own system is linted with lint-goos empty, so it stays in the list.
+          const was = settings['lint-goos'] ? JSON.parse(settings['lint-goos']) : [];
+          const all = [...new Set(['linux', ...was, ...goos])].sort();
+          if (all.length !== was.length) {
+            settings['lint-goos'] = json(all);
+            acc.lines.push(`lint-goos: ${list(goos)}, from job \`${name}\` in ${file}; linux stays, as the runner's own system.`);
+          }
+          acc.dropped.push({ file, job: name, why: "go-lib's static job, golangci-lint once for each system of `lint-goos`" });
+          handOther(/golangci-lint|\bgo\s+(vet|mod\s+download)\b|\bgofmt\b/);
           continue;
         }
         const input = generic.input ? `${generic.input} on ${kind}` : `a ${kind} input for job \`${name}\``;
