@@ -8,7 +8,8 @@
 # DEADLINE_SCALE, RUN, HUNT_OS, LEAKS (the setting secrets-range), TARGET_REPOSITORY, LEG_SCRIPT (settings.sh
 # checked it: an object of runner -> script); EVENT (github.event_name); and go-nightly.yml's NIGHTLY
 # (true in its plan alone), MOVED (moved.sh's answer) and FUZZTIME (a Go duration, or off); and
-# CHECKS, the changes output checks, read for the extra-checks entries that name paths.
+# CHECKS, the changes output checks, read for the extra-checks entries that name paths; and GRAGAS (the
+# setting: off, advisory or blocking).
 # Out ($GITHUB_OUTPUT): run (JSON object of job -> true/false, the jobs gate reads), and the matrices
 # unit, legs, report (Intel macOS legs, report-only), race, static, targets, hunt and live (JSON lists of
 # objects); with NIGHTLY, also fuzz and cache (cache-write's entries: runner, scope, the reader job
@@ -104,6 +105,13 @@ if [ "${STATIC:-false}" = true ]; then
     for d in $domains; do static="$static$(jq -n -c --arg runner "$r" --arg domain "$d" '{runner: $runner, domain: $domain}')$nl"; done
   done
 fi
+# gragas: the repository's rule checks run once, on the first system of checks-os, whenever changes
+# found a file beyond the changelog, .changes and images (skip is false): a rulebook reads documents
+# too, so a pull request of documents alone runs it. gragas: off runs none.
+gragas=''
+if [ "${GRAGAS:-advisory}" != off ] && [ "${SKIP:-false}" != true ]; then
+  gragas=$(jq -n -c --arg runner "$(head -n 1 <<<"$checks_os")" '{runner: $runner}')$nl
+fi
 # live runs on Linux over the whole of each module, with the live build tags, after prepare.
 [ "${LIVE:-false}" = true ] && live=$(entry "$linux" live)$nl
 for t in $targets; do tgt="$tgt$(jq -n -c --arg target "$t" '{target: $target}')$nl"; done
@@ -149,9 +157,10 @@ run=$(jq -n -c \
   --argjson live "$(nonempty "$live")" \
   --argjson leaks "$leaks" \
   --argjson extra "$(nonempty "$extra")" \
+  --argjson gragas "$(nonempty "$gragas")" \
   '{unit: $unit, "os-leg": $legs, race: $race, static: $static, "build-matrix": $targets,
     "workflow-lint": $full, deps: $deps, docs: $docs, api: $api, live: $live, leaks: $leaks, "extra-check": $extra,
-    hunt: false}')
+    gragas: $gragas, hunt: false}')
 
 # go-nightly.yml: the vulnerability scan runs every night; fuzz runs on Linux beside the tests; and
 # cache-write warms and writes the cache entry of each test job a pull request runs (unit on Linux, an
@@ -192,7 +201,7 @@ fi
 if [ -n "${RUN:-}" ]; then
   hunt=$(entry "${HUNT_OS:-$linux}" hunt)$nl
   run=$(jq -c 'map_values(false) | .hunt = true' <<<"$run")
-  unit='' legs='' report='' race='' static='' tgt='' live='' extra=''
+  unit='' legs='' report='' race='' static='' tgt='' live='' extra='' gragas=''
 fi
 
 out run "$run"
@@ -205,6 +214,7 @@ out targets "$(list "$tgt")"
 out hunt "$(list "$hunt")"
 out live "$(list "$live")"
 out extra "$(list "$extra")"
+out gragas "$(list "$gragas")"
 if [ "${NIGHTLY:-false}" = true ]; then
   out fuzz "$(list "$fuzz")"
   out cache "$(list "$cache")"
