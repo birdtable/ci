@@ -162,14 +162,17 @@ while IFS= read -r r; do
       done
       [ -n "$in_run" ] || continue
       # shellcheck disable=SC2086 # in_run is a list of domain names
+      # shellcheck disable=SC2030 # reached reads domains, set for this run alone
       pkgs=$(domains=$(printf '%s\n' $in_run) && reached "$goos" | tr '\n' ' ')
       pkgs=${pkgs% }
       [ -n "$pkgs" ] || continue
+      # shellcheck disable=SC2086 # the domains, one a word
       n=$(jq -n -r --argjson p "$parts" '[$ARGS.positional[] | $p[.] // 1] | max' --args $in_run | tr -d '\r')
       jobs="$jobs$(jq -n -c --arg job "$job" --arg pkgs "$pkgs" --argjson n "$n" \
         '{domain: $job, pkgs: $pkgs} + (if $n > 1 then {part: 1, parts: $n} else {} end)')$nl"
       echo "go-lib: split: $r: job $job:$in_run, $(wc -w <<<"$pkgs" | tr -d ' ') packages$([ "$n" -gt 1 ] && echo ", parts $n")"
     done < <(jq -r '.jobs | to_entries[] | "\(.key)\t\(.value | join(" "))"' <<<"$spec" | tr -d '\r')
+    # shellcheck disable=SC2031 # the run's own domains, not the subshell's
     for d in $domains; do
       grep -qxF -- "$d" <<<"$grouped" || jobs="$jobs$(jq -n -c --arg d "$d" '{domain: $d}')$nl"
     done
@@ -179,11 +182,13 @@ while IFS= read -r r; do
     all=$(reached "$goos")
     [ -n "$all" ] || continue
     jq -r '.groups | to_entries[] | .key as $g | .value[] | "\($g) \(.)"' <<<"$spec" | tr -d '\r' >"$work/groups"
+    # shellcheck disable=SC2001 # a leading ./ on each line
     jobs=$(sed 's#^\./##' <<<"$all" | longest_match "$work/groups" |
       jq -R -s -c 'split("\n") | map(select(length > 0) | split("\t") | {job: (if .[0] == "" then "rest" else .[0] end),
           pkg: (if .[1] == "." then "." else "./" + .[1] end)})
         | group_by(.job) | map({domain: .[0].job, part: 1, parts: 1, pkgs: (map(.pkg) | join(" ")), shares: [], packed: true})')
     plan=$(jq -c --arg r "$r" --argjson jobs "$jobs" '.[$r] = {by: "folders", jobs: $jobs}' <<<"$plan")
+    # shellcheck disable=SC2086 # the packages, one a word
     reach=$(jq -c --arg r "$r" '.[$r] = ($ARGS.positional)' --args $all <<<"$reach")
     ;;
   time | size | packages)
@@ -208,6 +213,7 @@ while IFS= read -r r; do
     fi
     jobs=$(jq -n -c --argjson items "$items" --argjson n "$n" --argjson share "$share" --arg by "$by" "$pack")
     plan=$(jq -c --arg r "$r" --arg by "$by" --argjson jobs "$jobs" '.[$r] = {by: $by, jobs: $jobs}' <<<"$plan")
+    # shellcheck disable=SC2086 # the packages, one a word
     reach=$(jq -c --arg r "$r" '.[$r] = ($ARGS.positional)' --args $all <<<"$reach")
     ;;
   esac
