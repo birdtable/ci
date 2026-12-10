@@ -272,6 +272,7 @@ jobs:
           DEADLINE_SCALE: ${{ inputs.deadline-scale }}
           PARTS: ${{ steps.changes.outputs.domain-parts }}
           COUNT: ${{ inputs.count }}
+          TASK: ${{ inputs.task }}
           EXTRA_CHECKS: ${{ inputs.extra-checks }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/plan.sh"
 

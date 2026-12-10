@@ -58,6 +58,8 @@ parts=${PARTS:-}
 # go-nightly's count: each test runs that many times, shuffled, so 1, 2 or 3.
 if [ "${NIGHTLY:-false}" = true ]; then
   [[ ${COUNT:-1} =~ ^[1-3]$ ]] || red "go-nightly: count is '${COUNT:-}', which is not 1, 2 or 3"
+  [ -z "${TASK:-}" ] || [ "${COUNT:-1}" = 1 ] ||
+    red "go-nightly: count is $COUNT and task is set: count needs go-lib's own go test, and a task runs its own"
 fi
 
 # split prints a test job's entry (the arguments are entry's), once for each part of its domain.

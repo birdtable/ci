@@ -133,7 +133,7 @@ differ or are the nightly's own:
 | `prepare`, `cleanup` | path | empty | As go-lib.yml's. |
 | `fetch-depth` | number of commits, `0` for all | `1` | As go-lib.yml's: a library whose tests read history or tags sets `0`, for each checkout of the caller. |
 | `deadline-scale` | number | `1` | As go-lib.yml's. |
-| `count` | `1`, `2` or `3` | `1` | Each test runs this many times in a shuffled order (`go test -shuffle=on -count=N`). `test-timeout` covers all N runs of a package, so raise it with `count`. |
+| `count` | `1`, `2` or `3` | `1` | Each test runs this many times in a shuffled order (`go test -shuffle=on -count=N`). `test-timeout` covers all N runs of a package, so raise it with `count`. Not with `task`: a task runs its own tests, so `count` above 1 with a `task` is refused. |
 | `live-tags` | comma-separated tags | `live` | As go-lib.yml's. |
 
 There is no time budget: a night has 60 minutes.
@@ -185,6 +185,7 @@ nightly adds:
 | `go-lib: refused: only-if-moved is not true or false` | the setting | Pass `true` or `false`. |
 | `go-lib: refused: fuzztime is not off or a Go duration of h, m and s, such as 1m` | the setting | Pass `off` or a duration. |
 | `go-nightly: count is '<n>', which is not 1, 2 or 3` | the setting | Pass `1`, `2` or `3`. |
+| `go-nightly: count is <n> and task is set: count needs go-lib's own go test, …` | `count` above 1 with a `task`, which runs its own tests | Leave `count` at 1, or drop `task`. |
 | `fuzz: <pkg> <Name> failed: the input is above, and go test wrote it to <pkg>'s testdata/fuzz/<Name>` | a fuzz target failed | Download `fuzz-inputs`, add the input to the package's `testdata/fuzz`, fix the code. |
 | `fuzz: module <m>: go list failed, as above` | the module does not list | Read the log above. |
 | `deps: govulncheck: module <m>: the findings are above` · `… GOOS=<goos>: the findings are above` | a known vulnerability is reachable | Update the dependency, or the Go version. |
