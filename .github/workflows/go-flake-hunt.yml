@@ -34,8 +34,8 @@ on:
         type: string
         default: '["ubuntu-latest"]'
       race:
-        type: string
-        default: 'false'
+        type: boolean
+        default: false
       minutes:
         type: string
         default: '10'

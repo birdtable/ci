@@ -79,7 +79,7 @@ At most one of the two may be set. With neither, no job runs.
 | `count` | whole number, 1 to 1000 | `100` | `go test -count` in each job. |
 | `shards` | whole number, 1 to 10 | `1` | Jobs per runner, each running the tests `count` times. Runners × shards is 20 at most. |
 | `systems` | JSON list | `["ubuntu-latest"]` | Runners the standard uses: `ubuntu-latest`, `windows-latest`, `macos-latest`, `macos-15-intel`, `ubuntu-24.04-arm` and `windows-11-arm`. Any other runner is refused. |
-| `race` | `true` or `false` | `false` | `-race`, except on `windows-11-arm`, which has no race detector. |
+| `race` | boolean | `false` | `-race`, except on `windows-11-arm`, which has no race detector. |
 | `minutes` | whole number, 4 to 10 | `10` | Each hunt job's `timeout-minutes`. `go test -timeout` is 3 minutes less. |
 | `packages` | space-separated `./` paths | empty: every package | The packages to run the tests in, as go-lib.yml's `CI_PKGS`. |
 | `tags` | comma-separated tags | empty | `go test -tags`. |
@@ -136,5 +136,6 @@ with these differences:
 
 - **plan:** the jobs, race off on `windows-11-arm`, and each refused setting;
 - **find:** `find-task`, including empty output as a green plan of no job;
+- **many:** `find-task`'s cap: 100 names is one plan, a name printed twice counts once, and 101 is refused;
 - **gate:** the gate's result for each plan and hunt result;
 - **rules:** the workflow's rules.

@@ -211,7 +211,7 @@ jobs:
       count: '3'
       shards: '2'
       systems: '["ubuntu-latest", "windows-11-arm"]'
-      race: 'true'
+      race: true
       minutes: '5'
 
   # This head's go-release-proof.yml, as a library's release.yml calls it, on two of this
