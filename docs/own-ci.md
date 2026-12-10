@@ -84,6 +84,8 @@ REPO=<owner>/<name> REF= bash actions/verdict/own-ci.sh
 | `<file>: <job>: passes secrets:, and only go-release.yml takes them: modules-app-id and modules-app-key` | `secrets: inherit`, another name, or secrets on another call | Take it out, or name only those two on the `go-release.yml` call. |
 | `<file>: <job>: sets <keys>, which … does not take` · `<file>: sets <keys> at the top, which a caller does not take` | a key outside the lists above | Take it out. |
 | `<file>: <job>: runs on something other than ubuntu-latest` · `has a step with no with:` | the standard's job is changed | Copy it from the page of the workflow it follows. |
+| `<file>: runs on pull_request_target or workflow_run, …` | the file would run a fork's change with the repository's token | Run on `pull_request`. |
+| `birdtable/ci@<sha> is not a commit of birdtable/ci's main (compare says …)` | a pin of a commit that exists only in a fork, or that main does not hold | Pin a commit of main. The check asks GitHub to compare it with main, so the verdict job needs `contents: read`. |
 | `<file>: has no top-level permissions:, …` | the token would have the repository's default | State them, `contents: read` first. |
 | `<file>: <job>: asks to write: <scopes>` · `<file>: the top-level permissions ask to write: <scopes>` | a permission beyond the two above | Take it out; for a release, call `go-release.yml` at a commit. |
 | `cannot read the workflows of <repository>: the job needs contents: read` | the token cannot read the files | Give the verdict job `contents: read`. |

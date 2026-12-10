@@ -64,11 +64,15 @@ for f in "${files[@]}"; do
     >/dev/null 2>&1 <<<"$doc" || red "$name: not one workflow with jobs"
   jq -e '.jobs | keys | all(.[]; test("^[A-Za-z_][A-Za-z0-9_-]*\\z"))' >/dev/null <<<"$doc" ||
     red "$name: a job id is not [A-Za-z_][A-Za-z0-9_-]*"
-  jq -c --arg file "$name" '{file: $file, keys: keys, permissions: .permissions, jobs: .jobs}' <<<"$doc" >>"$tmp/all"
+  jq -c --arg file "$name" '{file: $file, keys: keys, on: .on, permissions: .permissions, jobs: .jobs}' <<<"$doc" >>"$tmp/all"
 done
 
 report=$(jq -r '
-  def uses: (.uses // "") | tostring | ascii_downcase;
+  # The path is read in lower case, the ref as written: GitHub'\''s refs are case-sensitive.
+  def uses: (.uses // "") | tostring | (index("@")) as $i
+    | if $i == null then ascii_downcase else (.[:$i] | ascii_downcase) + .[$i:] end;
+  # The events a workflow runs on, whether `on:` is a name, a list or a map.
+  def events: (.on // empty) | if type == "string" then [.] elif type == "array" then . elif type == "object" then keys else [] end;
   # A key or scope is printed only when it is a name GitHub could give.
   def named: if test("^[a-z-]+\\z") then . else "?" end;
   # The scopes a permissions: asks to write, [] when none.
@@ -125,9 +129,24 @@ report=$(jq -r '
   | (.keys - ["concurrency", "jobs", "name", "on", "permissions", "run-name"] | map(named) | select(. != [])
       | "\($file): sets \(join(", ")) at the top, which a caller does not take"),
     (select(.permissions == null) | "\($file): has no top-level permissions:, so its token has the repository'\''s default"),
+    (select(events | any(. == "pull_request_target" or . == "workflow_run")) |
+      "\($file): runs on pull_request_target or workflow_run, which would run a fork'\''s change with the repository'\''s token"),
     (select(writes != []) | "\($file): the top-level permissions ask to write: \(writes | join(", "))"),
     (.jobs | to_entries[] | .key as $id | .value | (why, write_why) | "\($file): \($id): \(.)")' "$tmp/all") ||
   red "a workflow could not be judged"
+
+# A pin of birdtable/ci is a commit of its main. GitHub resolves a sha that exists only in a fork of the
+# repository as if it were the repository's own, so each one is compared with main: behind or identical.
+pins=$(jq -r '.jobs[] | (.uses?, (.steps[]?.uses?)) | strings | select(test("^birdtable/ci/.+@[0-9a-f]{40}\\z"; "i"))
+    | split("@")[1] | ascii_downcase' "$tmp/all" | sort -u)
+while IFS= read -r sha; do
+  [ -n "$sha" ] || continue
+  status=$(gh api "repos/birdtable/ci/compare/$sha...main" --jq .status 2>/dev/null) || status=unreadable
+  case $status in
+  behind | identical) ;;
+  *) report+="${report:+$'\n'}birdtable/ci@$sha is not a commit of birdtable/ci's main (compare says $(printf %s "$status" | tr -c 'a-z' '?' | cut -c1-12)): a pin names a commit of main" ;;
+  esac
+done <<<"$pins"
 
 if [ -n "$report" ]; then
   while IFS= read -r line; do
