@@ -68,6 +68,14 @@ esac
 
 awk -v f="$f" -v profile="$profile" '
 function bad(n, msg) { printf "rules: %s:%d: %s\n", f, n, msg; broken = 1 }
+# A line that reads a secret besides modules-app-id and modules-app-key.
+function nonapp(s) {
+  while (match(s, /secrets\.[A-Za-z0-9_-]+/)) {
+    if (substr(s, RSTART + 8, RLENGTH - 8) !~ /^modules-app-(id|key)$/) return 1
+    s = substr(s, RSTART + RLENGTH)
+  }
+  return 0
+}
 function strip(s) { sub(/[ \t]+#.*$/, "", s); return s }
 # A step ends: in the release proof and the release, an actions/checkout step must have been of
 # go-lib (.birdtable-ci); in the release, setup-go and setup-node must have been given no cache.
@@ -109,10 +117,18 @@ secblock && code ~ /^      [a-z-]+:/ {
 profile == "go-release" && !injobs && code ~ /^    secrets:[ \t]*$/ { secblock = 1; next }
 code ~ /secrets\./ || code ~ /^[ \t]+secrets:/ {
   if (profile != "go-release") bad(NR, "a secret is read; go-lib asks for none")
-  else if (job != "modules" || code ~ /secrets\.[a-z-]+/ && code !~ /secrets\.modules-app-(id|key)([^a-z-]|$)/ || code ~ /^[ \t]+secrets:/)
+  else if (job != "modules" || code ~ /^[ \t]+secrets:/ || nonapp(code))
     bad(NR, "a secret is read outside job modules, or one besides modules-app-id and modules-app-key")
 }
 code ~ /steps\.[A-Za-z0-9_-]+\.outputs\.token/ && !(profile == "go-release" && job == "modules") { bad(NR, "an app token is read outside job modules") }
+# The app token: minted in job modules alone, contents: read on the repositories of private-modules.
+code ~ /create-github-app-token@/ { if (profile != "go-release" || job != "modules") bad(NR, "an app token is minted outside job modules"); else mints++ }
+profile == "go-release" && job == "modules" && code ~ /^[ \t]+permission-[a-z-]+:/ {
+  if (code ~ /^[ \t]+permission-contents:[ \t]*read[ \t]*$/) scoperead = 1
+  else bad(NR, "the app token asks for more than contents: read")
+}
+profile == "go-release" && job == "modules" && code ~ /^[ \t]+repositories:/ && index(code, "${{ join(fromJSON(inputs.private-modules), \047,\047) }}") { scoperepos = 1 }
+profile == "go-release" && job == "modules" && code ~ /^[ \t]+owner:[ \t]*\$\{\{ github\.repository_owner \}\}[ \t]*$/ { scopeowner = 1 }
 injobperms && code !~ /^[ \t]*$/ && code !~ /^      / { injobperms = 0 }
 { pubgrant = profile == "go-release" && job == "publish" && injobperms && code ~ /^      contents:[ \t]*write[ \t]*$/ }
 code ~ /:[ \t]*write(-all)?[ \t]*$/ && !pubgrant {
@@ -213,6 +229,8 @@ END {
     if (validate && treeproof && validate > treeproof) bad(treeproof, "job " proofjob " runs tree-proof before validate-sha")
   }
   if (profile == "go-release") for (i = 1; i in relorder; i++) if (!(relorder[i] in jobline)) bad(1, "no job " relorder[i] "; the release has ten jobs")
+  if (profile == "go-release" && mints != 1) bad(jobline["modules"] + 0, "job modules does not mint the app token once")
+  if (profile == "go-release" && mints == 1 && !(scoperead && scoperepos && scopeowner)) bad(jobline["modules"], "job modules: the app token is not contents: read on the repositories of private-modules, of the caller organization")
   if (profile == "go-release" && ("publish" in jobline)) {
     if (!pubwrite) bad(jobline["publish"], "job publish: permissions is not contents: write")
     if (ifs["publish"] != pubif) bad(ifline["publish"] ? ifline["publish"] : jobline["publish"], "job publish: if: is not " pubif)

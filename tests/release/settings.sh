@@ -13,24 +13,35 @@ settings() { # $@ NAME=value over skein's settings
   *.rpm  " CHECKSUMS=checksums.txt \
     'INSTALL=[{"os":"ubuntu-latest","archive":"skein_linux_amd64.tar.gz"},{"os":"macos-latest","archive":"skein_darwin_arm64.tar.gz"}]' \
     'INSTALL_COMMAND=go test -run TestTheReleaseArchiveRunsInAFreshHome ./internal/smoke' \
-    'OS=["macos-latest"]' 'OS_COMMAND=go test -count=1 ./...' OS_TIMEOUT_MINUTES=60 "$@"
+    'OS=["macos-latest"]' 'OS_COMMAND=go test -count=1 ./...' OS_TIMEOUT_MINUTES=60 'PRIVATE_MODULES=[]' "$@"
 }
 check() {
   settings
   want_exit 0
-  want_out run '{"engine":true,"install":true,"os":true}'
+  want_out run '{"modules":false,"engine":true,"install":true,"os":true}'
   want_out engine '[{"pass":"build","target":"linux_amd64","os":"ubuntu-latest"},{"pass":"rebuild","target":"linux_amd64","os":"ubuntu-latest"},{"pass":"build","target":"darwin_arm64","os":"macos-15"},{"pass":"rebuild","target":"darwin_arm64","os":"macos-15"}]'
   want_out install '[{"os":"ubuntu-latest","archive":"skein_linux_amd64.tar.gz"},{"os":"macos-latest","archive":"skein_darwin_arm64.tar.gz"}]'
   want_out os '[{"os":"macos-latest"}]'
-  want_says 'release-settings: v1.4.0; engine linux_amd64 darwin_arm64; install ubuntu-latest macos-latest; os macos-latest; assets *.tar.gz *.deb *.rpm and checksums.txt in dist'
+  want_says 'release-settings: v1.4.0; private modules none; engine linux_amd64 darwin_arm64; install ubuntu-latest macos-latest; os macos-latest; assets *.tar.gz *.deb *.rpm and checksums.txt in dist'
   [ "$(sed -n '/^upload<</,/^RELEASE_UPLOAD_EOF$/p' "$out_dir/output" | tr '\n' '|')" = 'upload<<RELEASE_UPLOAD_EOF|dist/*.tar.gz|dist/*.deb|dist/*.rpm|dist/checksums.txt|RELEASE_UPLOAD_EOF|' ] ||
     fail "upload: got '$(tr '\n' '|' <"$out_dir/output")'"
 
   settings ENGINE_TARGETS='[]' INSTALL='[]' OS='[]' ENGINE_COMMAND= INSTALL_COMMAND= OS_COMMAND= NODE_VERSION=
   want_exit 0
-  want_out run '{"engine":false,"install":false,"os":false}'
+  want_out run '{"modules":false,"engine":false,"install":false,"os":false}'
   want_out engine '[]'
-  want_says 'release-settings: v1.4.0; engine off; install off; os off;'
+  want_says 'release-settings: v1.4.0; private modules none; engine off; install off; os off;'
+
+  # The private modules: a list of repository names, each once, turns on job modules.
+  settings 'PRIVATE_MODULES=["corelib", "Nest.ui_2"]'
+  want_exit 0
+  want_jq run '.modules == true' 'modules: true'
+  want_says 'private modules corelib Nest.ui_2;'
+  for bad in '[".."]' '["corelib", "corelib"]' '["birdtable/corelib"]' '["../x"]' '"corelib"' '[""]' ''; do
+    settings "PRIVATE_MODULES=$bad"
+    want_exit 1
+    want_says "private-modules is not a JSON list of repository names, each once"
+  done
 
   settings TAG=v1.4.0-rc.2-ci-test.3
   want_exit 0

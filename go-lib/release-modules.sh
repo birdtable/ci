@@ -21,7 +21,7 @@ set -uo pipefail
 refuse() { red "modules: $*"; }
 
 [[ ${OWNER:-} =~ ^[A-Za-z0-9-]+$ ]] || refuse "the organization '${OWNER:-}' is not a GitHub owner name"
-jq -e 'type == "array" and length > 0 and all(.[]; type == "string" and test("^[A-Za-z0-9_.-]+$"))
+jq -e 'type == "array" and length > 0 and all(.[]; type == "string" and test("^[A-Za-z0-9_.-]+$") and (test("^\\.+$") | not))
   and (length == (unique | length))' >/dev/null 2>&1 <<<"${PRIVATE_MODULES:-}" ||
   refuse "private-modules is not a JSON list of repository names, each once"
 repos=()

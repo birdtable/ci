@@ -10,6 +10,8 @@ release. The tag is released on proof, not on a new test run of the whole tree:
    `<notes-dir>/<version>.md`, or not the latest version there.
 2. `verdict` asks [tree-proof](tree-proof.md) for the green whole-tree run of the tag's tree among
    the caller's own runs. No test runs here.
+   `modules`, when `private-modules` names any, fetches the private modules with an app token
+   that reads those repositories alone, revokes it, and hands the modules on without it.
 3. `engine` builds what the caller names on each system's own runner, once for each build.
 4. `build` and `rebuild` each build the release on a runner of their own; `build` checks what it
    made.
@@ -23,7 +25,8 @@ release. The tag is released on proof, not on a new test run of the whole tree:
 
 `publish` is the one job here that writes, and the only one in the shared workflows: it sets
 `contents: write` and nothing else, its token is GITHUB_TOKEN, and it reads no other secret. No
-job writes a cache or a tag. A job may not ask for more than its caller grants, so the caller
+job writes a cache or a tag. The one secret a caller passes is the app of `private-modules`, which `modules` alone
+reads ([private modules](#private-modules)). A job may not ask for more than its caller grants, so the caller
 grants `contents: write` (and `actions: read`) on its one calling job, and pins the call by full
 commit, never `@main`.
 
@@ -33,6 +36,9 @@ commit, never `@main`.
      verdict: validate-sha ─► tree-proof (the tag's tree)
                 │ red: a refused setting or tag, a commit not on main, no notes, no proof
                 ▼ green
+     modules (private-modules set): app token, contents: read on those repositories
+                ─► go mod download ─► token revoked ─► artifact release-modules
+                ▼ green, or skipped
      engine <pass> <target>   (each target twice: build, rebuild)
                 ▼
      build ─► install <os>          rebuild          os <os>
@@ -49,6 +55,7 @@ commit, never `@main`.
 
 - [A caller](#a-caller)
 - [Inputs](#inputs)
+- [Private modules](#private-modules)
 - [The commands](#the-commands)
 - [Outputs](#outputs)
 - [Jobs](#jobs)
@@ -135,6 +142,46 @@ from a branch builds, checks and proves the release, and `publish` is skipped. A
 | `os` | JSON list | `[]` | Runners `os-command` runs on; `[]` runs no `os`. |
 | `os-command` | command | `go test -count=1 -timeout 45m ./...` | The tests for each runner of `os`. |
 | `os-timeout-minutes` | number | `60` | The `os` job's timeout. |
+| `private-modules` | JSON list | `[]` | The repositories of the caller's organization whose private modules `go.mod` requires, by name (`["corelib"]`): [private modules](#private-modules). `[]` runs no `modules`, and no job reads a secret. |
+
+## Private modules
+
+A program whose `go.mod` requires a module of a private repository of its own organization names
+those repositories in `private-modules` and passes a GitHub App's id and key by name:
+
+```yaml
+    with:
+      private-modules: '["corelib"]'
+    secrets:
+      modules-app-id: ${{ secrets.BIRDTABLE_APP_ID }}
+      modules-app-key: ${{ secrets.BIRDTABLE_APP_KEY }}
+```
+
+| Secret | Required | Notes |
+|---|---|---|
+| `modules-app-id` | when `private-modules` is set | The id of a GitHub App installed on those repositories with `contents: read`. Passed by name, never `secrets: inherit`. |
+| `modules-app-key` | when `private-modules` is set | That app's private key. |
+
+The `modules` job alone reads them, after `verdict` is green and before anything is built:
+
+1. `actions/create-github-app-token` mints a token for the caller's organization with
+   `contents: read` on the repositories of `private-modules` alone.
+2. `go-lib/release-modules.sh fetch` runs `go mod download` at the tag's commit with `GOPRIVATE`
+   set to those repositories and the token in a git url rewrite in that one command's
+   environment, never in git config, `GITHUB_ENV` or an output. Then it revokes the token
+   (`DELETE /installation/token`), red unless GitHub answers 204, whether the download passed or not.
+3. It copies each listed repository's folder of the module cache's `cache/download` (zips,
+   `go.mod` files, version lists: no git remote, and never `cache/vcs`) and uploads it as
+   `release-modules`, red if the copy holds the token or if a listed repository is one `go.mod`
+   does not require.
+
+`engine`, `build`, `rebuild`, `install` and `os` then download `release-modules`, and
+`go-lib/release-modules.sh use` puts it first in `GOPROXY` (`file://` the copy, then
+`https://proxy.golang.org,direct`) and the listed repositories in `GONOSUMDB`, so `go` reads the
+private modules from the copy, held to `go.sum`, and every other module as before. No job after
+`modules` holds a token that reads the private repositories, and no caller command runs where one
+exists. With `private-modules` empty, `modules` is skipped, no job reads a secret, and nothing else
+changes.
 
 ## The commands
 
@@ -181,6 +228,7 @@ caller's code only through validate-sha at the tag's commit, with `on-main: true
 |---|---|---|
 | `guard` | always | `go-lib/release-settings.sh` (the settings, and the plan), `go-lib/release-guard.sh tag` (from GitHub, so a private repository needs no credential in git), validate-sha with every commit and tag, `go-lib/release-guard.sh notes`, then `guard-command`. |
 | `verdict` | `guard` is green | validate-sha, then tree-proof with `sha` and `tag-sha` the tag's commit. |
+| `modules` | `verdict` is green and `private-modules` is not empty | validate-sha, setup-go with no cache, the two secrets checked passed, the app token minted (`contents: read` on `private-modules`), then `go-lib/release-modules.sh fetch`; uploads `release-modules`. |
 | `engine <pass> <target>` | `verdict` is green and `engine-targets` is not empty | setup-go with no cache, `engine-command`, and uploads `engine-path` as `engine-<pass>-<target>`. |
 | `build` | `verdict` and every `engine` are green | validate-sha with every commit and tag, setup-go (and setup-node) with no cache, the `engine-build-*` artifacts into `engine-path`, `prebuild-command`, `build-command`, `check-command`; uploads the assets and the checksums file as `release-build`. |
 | `rebuild` | as `build` | the same on a runner of its own, with the `engine-rebuild-*` artifacts and no `check-command`; uploads the checksums file as `release-rebuild`. |
@@ -188,6 +236,10 @@ caller's code only through validate-sha at the tag's commit, with `on-main: true
 | `os <os>` | `verdict` is green and `os` is not empty | setup-go with no cache, then `os-command`, within `os-timeout-minutes`. |
 | `check` | `build` and `rebuild` are green, and `install` and `os` are green or not asked for | `go-lib/release-check.sh`: the two checksums files the same, build's files held to it, each asset named in it; then `assets/` and `notes.md` (the notes without their heading) uploaded as `release-<tag>`. |
 | `publish` | the run is on the tag itself, and `guard`, `verdict` and `check` are green | with `contents: write` alone: `release-<tag>` downloaded, then `go-lib/release-publish.sh hold` (the proved commit on main, by validate-sha's check run again, and `<notes-dir>/<version>.md` a file at it; the tag still at that commit; no release of it yet, the files `check` staged, each held to the checksums file), `create` (`gh release create --verify-tag --draft`, a pre-release for a candidate), `read` (GitHub's draft read back) and `public` (a release tag's draft read back again and the tag checked, made public by its id, and read back not a draft; a test tag's stays a draft). |
+
+`engine`, `build`, `rebuild`, `install` and `os` each need `modules` green, or skipped with
+`private-modules` empty, and after setup-go take `release-modules` through
+`go-lib/release-modules.sh use`.
 
 There is no gate: a red job is red on its own, and `publish` needs `guard`, `verdict` and `check`.
 
@@ -205,6 +257,12 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 | `go-release: guard: refused: no change notes for <version>` | no `<notes-dir>/<version>.md` at the tag's commit | Land the notes, then tag the commit that has them. |
 | `go-release: guard: refused: <file> holds no notes under its heading` | the notes file is a heading alone | As above. |
 | `go-release: guard: refused: <v> is later than <version> in <notes-dir>` | a later version's notes are already at the commit | Release the latest version, or tag an earlier commit. |
+| `go-lib: modules: private-modules is set but the secret modules-app-id is not passed` · `modules-app-key` | the caller sets `private-modules` and does not pass the secret | Pass both secrets by name in the call's `secrets:`. |
+| `go-lib: modules: go mod download failed, so the modules could not be fetched ...` | the app is not installed on a listed repository, lacks `contents: read`, or `go.mod` names a module that is not there | Install the app on each repository of `private-modules` with `contents: read`; read `go`'s error, with the token masked. |
+| `go-lib: modules: the app token was not revoked: GitHub answered <code> and not 204` | GitHub refused the revocation | Run again; report it if it repeats. The token expires within the hour. |
+| `go-lib: modules: private-modules names <repo>, but go.mod requires no module of <path>` | a repository listed that the build does not need | Take it out of `private-modules`: the token reads no more than the build needs. |
+| `go-lib: modules: the copy of the modules holds the app token: nothing is uploaded` | a downloaded file holds the token | Report it; nothing was uploaded. |
+| `go-lib: modules: the copy of the modules lacks <repo>` | `release-modules` is not what `modules` uploaded | Run again; report it if it repeats. |
 | `go-release: check: the two builds of <tag> differ` | the release does not build to the same bytes; the diff of the two checksums files is printed | Find what differs (a time, a path, an order) and make the build reproducible. |
 | `go-release: check: build made no <checksums>` · `rebuild made no <checksums>` | `build-command` wrote no checksums file | Set `checksums`, or have the build write one. |
 | `go-release: check: <file> does not hold to <checksums>` | a file changed after its sum was taken | Take the sums last. |
@@ -226,8 +284,10 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 ([go-lib.md](go-lib.md#the-workflows-own-rules)), with these differences:
 
 - `permissions` holds `contents: read` and `actions: read`, once, at the top, and only `publish`
-  sets its own: `contents: write`, and nothing else. A write anywhere else is red, and no secret is
-  read;
+  sets its own: `contents: write`, and nothing else. A write anywhere else is red;
+- only `modules-app-id` and `modules-app-key` are declared as secrets, and only `modules` reads them
+  or a minted token; it mints one token, once, with `permission-contents: read` alone, for
+  `github.repository_owner` and the repositories of `private-modules`;
 - `publish` needs `[guard, verdict, check]`, and its `if:` is exactly
   `needs.guard.outputs.publish == 'true' && needs.guard.result == 'success' && needs.verdict.result == 'success' && needs.check.result == 'success'`:
   off the tag it is skipped, and after a red `verdict` it is skipped;
@@ -238,9 +298,10 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 - each setup-go is given `cache: false` and each setup-node `package-manager-cache: false`;
 - a `run:` script reads no `${{ }}`: every input, and every `*-command`, reaches it through `env:`;
 - each job that runs `build-command` sets `GORELEASER_CURRENT_TAG` to `inputs.tag`;
-- the nine jobs are `guard`, `verdict`, `engine`, `build`, `rebuild`, `install`, `os`, `check` and
-  `publish`, and their needs are: `verdict` needs `guard`; `engine` `[guard, verdict]`; `build` and
-  `rebuild` `[guard, verdict, engine]`; `install` `[guard, build]`; `os` `[guard, verdict]`; `check`
+- the ten jobs are `guard`, `verdict`, `modules`, `engine`, `build`, `rebuild`, `install`, `os`,
+  `check` and `publish`, and their needs are: `verdict` needs `guard`; `modules` `[guard, verdict]`;
+  `engine` `[guard, verdict, modules]`; `build` and `rebuild` `[guard, verdict, engine, modules]`;
+  `install` `[guard, build]`; `os` `[guard, verdict, modules]`; `check`
   `[guard, build, rebuild, install, os]`; `publish` `[guard, verdict, check]`;
 - there is no `gate`;
 - the file's first lines point to this page.
@@ -248,7 +309,11 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 ## Tests
 
 `tests/release` holds `settings` (skein's settings give each engine target twice and the install
-and os matrices; each bad setting is refused), `guard` (GitHub's answers recorded: an annotated
+and os matrices; each bad setting is refused), `modules` (with `go` and `curl` stubbed: `fetch` gives `go mod download`
+the token in its url rewrite alone and `GOPRIVATE` the listed repositories alone, revokes the token
+whether the download passed or not, copies only the listed repositories and never `cache/vcs`, writes
+no output, and is red on an unrevoked token, a failed download, a copy holding the token, a listed
+repository not required and an empty token; `use` puts the copy first in `GOPROXY`), `guard` (GitHub's answers recorded: an annotated
 tag, a test tag and a candidate pass; a lightweight tag, a missing tag and a bad name are refused;
 the latest notes pass, by version order; a run on the tag says `publish` runs, a run on a branch,
 another tag or no ref says it is skipped), `check` (two same builds stage their assets and notes;
@@ -263,7 +328,9 @@ public by its id and reads it back, leaves a test tag's a draft, and is red on a
 with nothing made public, on GitHub refusing, and on a release still a draft after) and `rules` (the file keeps its rules, and each broken copy is
 red, naming the rule: among them a `publish` off the tag, one past a red `guard` (a tag off main,
 or with no notes) or a red `verdict`, one with more
-than `contents: write` or none, and a write or `release-publish.sh` in another job), each green on the repository and red under
+than `contents: write` or none, and a write or `release-publish.sh` in another job, a secret declared besides the two, a secret or the token
+read outside `modules`, a token asking more than `contents: read` or not scoped to `private-modules`,
+and a building job that does not need `modules`), each green on the repository and red under
 its planted break: `bash tests/run.sh release`. The canary calls the workflow on a tag this
 repository never has, so GitHub reads the whole file and guard refuses the tag; `publish` never
 runs there ([canary.md](canary.md)).

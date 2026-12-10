@@ -64,7 +64,8 @@ The reference pages: [selection.md](docs/selection.md) (the `changes` action), [
 - **Callers use `main` by default.** A change merged here reaches every caller on its next run. So main is
   protected, a change that would break callers ships behind a setting, and rollback is a revert. A caller
   may pin by commit instead, and every feature works the same pinned.
-- **No secret and no write token in a shared workflow, at any ref.**
+- **No secret and no write token in a shared workflow, at any ref,** but the two exceptions of section 9:
+  go-release.yml's `publish` job, and its `modules` job.
 - **Every setting is in a file a pull request can review.** No organisation or repository variable is read.
 
 ## 2. Stages
@@ -277,6 +278,14 @@ These are rules, and each shared workflow's tests hold them:
   and pins go-release.yml by full commit, never `@main`. The go-release rules (`go-lib/rules.sh`) are red
   on a write anywhere else, on more than `contents: write` in `publish`, and on a `publish` that runs off
   the tag or past a red `verdict`.
+- **The one secret is go-release.yml's private modules app.** A caller whose `go.mod` requires a private
+  repository of its organization sets `private-modules` and passes `modules-app-id` and `modules-app-key`
+  by name, never `secrets: inherit`. The `modules` job alone reads them: it mints one token with
+  `contents: read` on those repositories alone, runs `go mod download` with it, revokes it (red unless
+  GitHub answers 204), and uploads the modules' download folder, never a git remote; the jobs that build
+  read that copy through `GOPROXY` and hold no token. No caller command runs in `modules`. With
+  `private-modules` empty no job reads a secret. The go-release rules are red on another secret, on a
+  secret or token read outside `modules`, and on a token wider than `contents: read` on `private-modules`.
 - **Anything else that writes stays in the caller.** That covers creating a tag. A shared action that writes runs as a step of the caller's own job, with the
   caller's token, and is called at a full 40-hex commit, with that commit also passed as its `ref` input;
   its first step checks the commit it was loaded from against `ref` and stops when they differ, so it never

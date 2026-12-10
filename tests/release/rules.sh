@@ -5,7 +5,10 @@
 # to write anywhere but publish's contents: write, drops a need of check, checks the caller out but
 # through validate-sha, or runs no tree-proof in verdict is red, naming the rule. So is a publish
 # that runs off the tag (no tag: skipped) or past a red verdict (red verdict: skipped), asks for more
-# than contents: write or for none, or a job besides publish that sets permissions or publishes.
+# than contents: write or for none, or a job besides publish that sets permissions or publishes. So is
+# a secret declared besides modules-app-id and modules-app-key, a secret or the app token read outside
+# job modules, a token asking more than contents: read or not scoped to private-modules, and a
+# building job that does not need modules.
 wf=.github/workflows/go-release.yml
 mutate() { # $1 text of the file (its first place), $2 what it becomes, $3 the copy's name in work
   mkdir -p "$work"
@@ -31,7 +34,7 @@ check() {
   mutate '          cache: false' '          cache: true' go-cache.yml
   rules go-cache.yml
   want_exit 1
-  want_says 'job engine: setup-go is not given cache: false'
+  want_says 'job modules: setup-go is not given cache: false'
 
   mutate '          package-manager-cache: false' '          package-manager-cache: true' node-cache.yml
   rules node-cache.yml
@@ -144,6 +147,48 @@ check() {
   rules proof.yml
   want_exit 1
   want_says 'job verdict does not run tree-proof'
+
+  # The private modules: two secrets by name, read in job modules alone, and its token too.
+  mutate '      modules-app-key:
+        required: false' '      modules-app-key:
+        required: false
+      deploy-key:
+        required: false' secret-more.yml
+  rules secret-more.yml
+  want_exit 1
+  want_says 'a secret declared besides modules-app-id and modules-app-key'
+
+  mutate '          OS_COMMAND: ${{ inputs.os-command }}' '          OS_COMMAND: ${{ secrets.modules-app-key }}' secret-guard.yml
+  rules secret-guard.yml
+  want_exit 1
+  want_says 'a secret is read outside job modules'
+
+  mutate '          app-id: ${{ secrets.modules-app-id }}' '          app-id: ${{ secrets.GITHUB_TOKEN }}' secret-other.yml
+  rules secret-other.yml
+  want_exit 1
+  want_says 'one besides modules-app-id and modules-app-key'
+
+  mutate '          MODULES: ${{ runner.temp }}/private-modules' '          MODULES: ${{ steps.app.outputs.token }}' token-engine.yml
+  rules token-engine.yml
+  want_exit 1
+  want_says 'an app token is read outside job modules'
+
+  mutate '          permission-contents: read' '          permission-contents: read
+          permission-actions: read' token-more.yml
+  rules token-more.yml
+  want_exit 1
+  want_says 'the app token asks for more than contents: read'
+
+  mutate "          repositories: \${{ join(fromJSON(inputs.private-modules), ',') }}
+" '' token-all.yml
+  rules token-all.yml
+  want_exit 1
+  want_says 'job modules: the app token is not contents: read on the repositories of private-modules'
+
+  mutate '    needs: [guard, verdict, engine, modules]' '    needs: [guard, verdict, engine]' needs-modules.yml
+  rules needs-modules.yml
+  want_exit 1
+  want_says 'job build: needs is not [guard, verdict, engine, modules]'
 }
 break_file=go-lib/rules.sh
 break_from='if (builds[j] && !tagged[j])'
