@@ -1,0 +1,2 @@
+{"repo": "birdtable/go-run", "exit": 1, "says": "golden-update.yml: update: has steps of its own (1 run:)",
+ "break": {"from": "tolower($1) == r", "to": "1"}}

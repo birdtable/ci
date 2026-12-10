@@ -1,0 +1,8 @@
+# The workflows own-ci does not read as callers: deferred, and untouched until they move. One a
+# line, "<owner>/<repository> <file> <sha256 of the file's bytes>". A deferred file that differs from its
+# pin is judged as a caller, so a change to one comes through a change here. Each entry leaves this list
+# when its workflow becomes a call of birdtable/ci. A caller has no input to add to it.
+birdtable/gragas golden-update.yml 85d003f7166978c61030cbe1fa9710cfab2544792f54def071f24e28e95d7e94
+birdtable/gragas-plugins golden-update.yml 9cd59e1c3cf6e25afa60e0c4583820de610dc511bcfa21b8372c13642151eb67
+birdtable/gragas install-run.yml 60a78042f1e7afcb2665495c06070bfba2a0ba239324077eb4f69f334f17419f
+birdtable/gragas-plugins red-bundle.yml 21c8180dd2418e54b4fb43b7faa2eedce7ef72e8a3ccc77f85256d1360268fc6

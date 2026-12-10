@@ -226,7 +226,6 @@ fi
 
 # A domain in parts: the parts job checks that between them the parts ran every test once.
 if [ -n "$(jq -r 'select(.parts) | .domain' <<<"$unit$legs$race")" ]; then
-  [ -z "${TASK:-}" ] || red "go-lib: refused: task runs a domain whole, and the domains file gives parts: $parts"
   run=$(jq -c '.parts = true' <<<"$run")
 fi
 

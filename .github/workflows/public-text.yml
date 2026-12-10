@@ -41,6 +41,16 @@ on:
 permissions:
   contents: read
 
+# One run at a time for each caller's workflow and ref: a later push or edit cancels the run still in
+# progress, so a caller needs no concurrency of its own for this check. In a called workflow the github
+# context is the caller's, so the group is the calling repository, its workflow's name and its ref.
+# The workflow's name keeps two callers in one repository apart (here, the required check and the
+# canary, both on one pull request's ref), and makes the group never a caller's own
+# public-text-<ref>, which would hold a run waiting on itself.
+concurrency:
+  group: public-text-${{ github.repository }}-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   public-text:
     runs-on: ubuntu-latest

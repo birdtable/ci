@@ -332,8 +332,10 @@ What to know before splitting:
 - `go test -list` builds the test binaries and runs `TestMain`, so each part pays for the build, and a
   `TestMain` with slow set-up runs for the list and again for the run.
 - The split is by count of names, not by time, so one slow test is still slow in its part.
-- `task` runs a domain whole: the two together are refused. A flake hunt (`run`) and go-nightly.yml run
-  domains whole.
+- With `task`, a part is a share of the domain's *packages*: the task runs a package whole, so a package is in
+  one part, by a hash of its import path, and the task's `CI_PKGS` is the part's packages. A task that
+  ignores `CI_PKGS` runs every test in every part, and the `parts` job is red for it. A domain of one
+  package cannot be split with a task. A flake hunt (`run`) and go-nightly.yml run domains whole.
 - `static` and the other jobs are not split. `leg-script` runs in part 1.
 - Each part is a job of the run. `tree-proof` reads 100 jobs of a run, so a run with more is no proof.
 - The records are artifacts named `go-lib-parts-…`, kept one day.
@@ -381,7 +383,6 @@ Every message starts with the job's name, so a search of the log finds it.
 | `<job>: jq did not read modules <list> as a list of strings, so no test ran` | The runner's `jq` is missing or failed; its own message is the line above. | Read that line; report it here with the run's link. |
 | `<job>: no module had a package to test (modules <list>, packages <packages>), so no test ran` | The job reached no `go test` call. | Check `modules` and the domain's packages. |
 | `<job>: the test run ended with status <n>, which neither go test nor go-lib answers` | The shell running the tests died; its message is above. | Report it here with the run's link. |
-| `go-lib: refused: task runs a domain whole, and the domains file gives parts: …` | A domain has `parts=N` and the `task` setting is set. | Drop one of the two. |
 | `<job>: module <m>: go test -list failed, so this part ran no test` | A package does not build, or its `TestMain` fails. | Read the output above it. |
 | `parts: <job>: ran in no part` · `ran more than once` · `ran and was not listed` · `its parts listed different tests` | The parts did not run the list exactly once: a test whose name depends on the system or the run, or a fault in go-lib. | Give the test one name; otherwise report it to birdtable/ci. |
 | `parts: <job>: no record of part <i> of <n>` | That part did not reach the end of its tests. | Read that part's job. |

@@ -1,0 +1,2 @@
+{"repo": "birdtable/gragas", "exit": 1, "says": "golden-update.yml: a deferred workflow of birdtable/gragas that is not the file its entry pins",
+ "break": {"from": "if [ \"$have\" = \"$want\" ]; then", "to": "if true; then"}}

@@ -1,0 +1,2 @@
+{"repo": "birdtable/gragas", "says": "own-ci: green",
+ "break": {"from": "if [ \"$have\" = \"$want\" ]; then", "to": "if false; then"}}

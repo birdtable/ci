@@ -1,0 +1,2 @@
+{"repo": "birdtable/gragas", "exit": 1, "says": "golden-update.yml: a deferred workflow runs on pull_request_target",
+ "break": {"from": "any(. == \"workflow_run\" or . == \"pull_request_target\")", "to": "any(false)"}}

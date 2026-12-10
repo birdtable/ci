@@ -50,6 +50,23 @@ def set: map({key: ., value: true}) | from_entries;
 | . + (if $part == $first then [$testless | group_by(.k)[] | {k: .[0].k, pkgs: map(.pkg), run: {}}] else [] end)
 | {listed: [$tests[] | [.pkg, .test]], batches: .}'
 
+# With a task, a part is a share of packages, not of tests: a task runs the packages it is handed whole,
+# so a test of a package in two parts would run twice. part_pkgs gives {listed, pkgs}: the packages of this
+# part by a hash of the import path, and the packages with no test in the first part that has one.
+# shellcheck disable=SC2016 # jq's own variables
+part_pkgs='
+def part_of: reduce explode[] as $c (0; (. * 31 + $c) % 1000003) | . % $parts + 1;
+[inputs as $line | (input_filename | split("/") | last | rtrimstr(".list")) as $k | $line | fromjson?
+  | select(type == "object" and .Package != null) | . + {k: $k}] as $events
+| ([$events[] | select(.Action == "output" and .Test == null) | . as $e | .Output // ""
+    | capture("^(?<t>(Test|Example|Fuzz)[\\p{L}\\p{N}_]*)\r?\n$") | {k: $e.k, pkg: $e.Package, test: .t}]
+  | unique) as $tests
+| ([$tests[] | .pkg | part_of] | min // 1) as $first
+| (([$events[] | {k, pkg: .Package}] | unique) - ([$tests[] | {k, pkg}] | unique)) as $testless
+| {listed: [$tests[] | [.pkg, .test]],
+   pkgs: (([$tests[] | select((.pkg | part_of) == $part) | {k, pkg}] | unique)
+     + (if $part == $first then $testless else [] end))}'
+
 # run_parts runs this part. $1 the modules, one a line; $2... go's arguments for the run.
 run_parts() {
   local mods=$1 work=$CI_TEST_JSON.parts m pkgs k=0 re status=0 a
@@ -64,6 +81,7 @@ run_parts() {
     [ -n "$pkgs" ] || continue
     k=$((k + 1))
     printf '%s\n' "$m" >"$work/$k.module"
+    [ -z "${TASK:-}" ] || (cd "$m" && go list -m) >"$work/$k.path"
     echo "go-lib: $JOB: module $m: go ${list_args[*]} $pkgs"
     # shellcheck disable=SC2086 # pkgs is a list of ./paths, none with a space
     if ! (cd "$m" && go "${list_args[@]}" $pkgs) >"$work/$k.list"; then
@@ -80,6 +98,10 @@ run_parts() {
     return 1
   fi
   [ "$status" -eq 0 ] || return 1
+  if [ -n "${TASK:-}" ]; then
+    part_task "$work"
+    return
+  fi
   if ! jq -n -c -R --argjson part "$PART" --argjson parts "$PARTS" --argjson max "${PART_MAX:-20000}" \
     "$part_plan" "$work"/*.list >"$work/plan.json"; then
     echo "::error title=go-lib::$JOB: jq could not split the tests go test -list gave, so no test ran"
@@ -99,6 +121,39 @@ run_parts() {
     # shellcheck disable=SC2086 # pkgs is a list of import paths, none with a space
     (cd "$m" && go "${a[@]}" $pkgs </dev/null) >>"$CI_TEST_JSON" || status=1
   done < <(jq -r '.batches[] | [.k, (.pkgs | join(" ")), (.run | keys_unsorted | join("|"))] | join("\t")' "$work/plan.json" | tr -d '\r')
+  part_record "$work/plan.json" || status=1
+  return "$status"
+}
+
+# part_task runs this part of a task job: the task, with CI_PKGS the packages of this part, as paths from the
+# repository's root. $1 the work folder, holding each module's list, folder and module path.
+part_task() {
+  local work=$1 k pkg m path rel pkgs=''
+  if ! jq -n -c -R --argjson part "$PART" --argjson parts "$PARTS" "$part_pkgs" "$work"/*.list >"$work/plan.json"; then
+    echo "::error title=go-lib::$JOB: jq could not split the packages go test -list gave, so no test ran"
+    return 1
+  fi
+  while IFS=$'\t' read -r k pkg; do
+    [ -n "$k" ] || continue
+    m=$(<"$work/$k.module")
+    path=$(tr -d '\r' <"$work/$k.path")
+    rel=${pkg#"$path"}
+    rel=${rel#/}
+    [ -n "$rel" ] || rel=.
+    if [ "$m" = . ]; then pkgs+="./$rel "; elif [ "$rel" = . ]; then pkgs+="./$m "; else pkgs+="./$m/$rel "; fi
+  done < <(jq -r '.pkgs[] | [.k, .pkg] | @tsv' "$work/plan.json" | tr -d '\r')
+  pkgs=${pkgs% }
+  echo "go-lib: $JOB: part $PART of $PARTS: task $TASK over ${pkgs:-no package}"
+  if [ -z "$pkgs" ]; then
+    echo "go-lib: $JOB: no package of this part's is among the reached packages, so nothing runs here"
+    out empty true
+    part_record "$work/plan.json"
+    return
+  fi
+  CI_PKGS=$pkgs
+  export CI_PKGS
+  local status=0
+  task_cmd || status=1
   part_record "$work/plan.json" || status=1
   return "$status"
 }

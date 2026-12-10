@@ -655,9 +655,14 @@ test("run: the real gitleaks finds a secret that the pull request tries to hide 
     t.diagnostic("GITLEAKS is not set, so the real gitleaks was not run");
     return;
   }
-  const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-  let key = "";
-  for (let i = 0; i < 40; i++) key += chars[Math.floor(Math.random() * chars.length)];
+  // A fixed key, derived so it is never a literal here. A random one was missed now and then:
+  // generic-api-key passes over a value holding one of its stopwords ("spec", "hook", "team"…),
+  // and about one random key in eighty holds one. This one holds none, so the real gitleaks finds it.
+  const key = createHash("sha512")
+    .update("public-text fixture 3")
+    .digest("base64")
+    .replace(/[^A-Za-z0-9]/g, "")
+    .slice(0, 40);
   const line = j("aws_", "secret = ", JSON.stringify(key));
   const first = repo({ "a.txt": `${line}\n` }, "m");
   const found = check(first, {}, ["--gitleaks", bin]);
@@ -969,9 +974,15 @@ test("fetchRevisions reads every page of the body's edits and the title's rename
     [env, answer({ data: { node: null } }), /answered no userContentEdits for the pull request/],
     [env, answerPage({ hasNextPage: true, endCursor: null }, []), /answered a page of userContentEdits with no cursor/],
     [env, answerPage({ hasNextPage: false }, [{ editedAt: "now", deletedAt: null, diff: "x" }]), /the pull request's earlier bodys are not a list of texts and times/],
-    // A revision that is there but could not be read: a body edit not deleted with no diff, a null
-    // node, and a rename with no earlier title, or none of its fields, or no time.
-    [env, answerPage({ hasNextPage: false, endCursor: null }, [{ editedAt: "2026-12-07T08:00:00Z", deletedAt: null, diff: null }]), edit],
+    // A revision that is there but could not be read: a body edit not deleted whose diff is neither
+    // text nor null, or with a null diff and no time, a null node, and a rename with no earlier
+    // title, or none of its fields, or no time.
+    // A null diff with a time is refused, naming the time and the way out; deleted, it is skipped
+    // (the first page's deleted edit above).
+    [env, answerPage({ hasNextPage: false, endCursor: null }, [{ editedAt: "2026-12-07T08:00:30Z", deletedAt: null, diff: null }]), /would not serve the body edit of 2026-12-07T08:00:30Z: delete that revision/],
+    [env, answerPage({ hasNextPage: false, endCursor: null }, [{ deletedAt: null, diff: null }]), edit],
+    [env, answerPage({ hasNextPage: false, endCursor: null }, [{ editedAt: "not a time <script>", deletedAt: null, diff: null }]), edit],
+    [env, answerPage({ hasNextPage: false, endCursor: null }, [{ editedAt: "2026-12-07T08:00:00Z" }]), edit],
     [env, answerPage({ hasNextPage: false, endCursor: null }, [{ editedAt: "2026-12-07T08:00:00Z", diff: 7 }]), edit],
     [env, answerPage({ hasNextPage: false, endCursor: null }, [null]), edit],
     [env, answerTimeline([{ createdAt: "2026-12-07T08:03:00Z", previousTitle: null }]), rename],
