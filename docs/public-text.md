@@ -96,6 +96,11 @@ script and never through env, which the runner prints.
 | `private` | a private tracker's issue or a private repository's url | the same |
 | `secret` | what gitleaks 8.30.1 finds | the gitleaks pin, in `public-text.yml` and standard-test.yml together |
 
+gitleaks reads each file of a diff on its own, so a rule's keyword in one file never arms it on
+another. Before it reads any text, the commit of a pin is masked: the 40 hex digits after the `@` of a
+line that is `uses: owner/repo@<sha>`, with or without a path or a list dash, and nothing else on
+that line. A pin with any other ref, and 40 hex digits anywhere else, are read as they are.
+
 A class has a `pattern`, its `flags`, and an optional `allow` pattern for the matches it lets by.
 It may also have `allowLine`: whole lines, anchored by `^` and `$` and matched with case, on
 which the class finds nothing. Only `email` has one: Dependabot's sign-off trailer, as one whole

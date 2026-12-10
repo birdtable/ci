@@ -57,6 +57,9 @@ on:
       no-test-packages:
         type: string
         default: ''
+      vuln-goos:
+        type: string
+        default: ''
       task:
         type: string
         default: ''
@@ -187,6 +190,7 @@ jobs:
           MODULES: ${{ inputs.modules }}
           NO_TEST_PACKAGES: ${{ inputs.no-test-packages }}
           ALLOWED_SKIPS: ${{ inputs.allowed-skips }}
+          VULN_GOOS: ${{ inputs.vuln-goos }}
           OS_PR: ${{ inputs.os-pr }}
           OS_EXTRA: ${{ inputs.os-extra }}
           RACE: ${{ inputs.race }}
@@ -909,6 +913,7 @@ jobs:
         id: deps
         env:
           MODULES: ${{ inputs.modules }}
+          VULN_GOOS: ${{ inputs.vuln-goos }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/deps.sh"
 
   # The only writer of the cache: for each test job a pull request runs (unit on Linux, an os-leg on

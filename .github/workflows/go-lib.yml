@@ -96,6 +96,12 @@ on:
       lint-task:
         type: string
         default: ''
+      extra-checks:
+        type: string
+        default: '[]'
+      vuln-goos:
+        type: string
+        default: ''
       secrets-range:
         type: boolean
         default: true
@@ -261,6 +267,7 @@ jobs:
       build-targets: ${{ steps.plan.outputs.targets }}
       hunt: ${{ steps.plan.outputs.hunt }}
       live-job: ${{ steps.plan.outputs.live }}
+      extra-job: ${{ steps.plan.outputs.extra }}
     steps:
       - name: name go-lib's own commit
         id: commit
@@ -296,6 +303,7 @@ jobs:
           echo "go-lib: testing $(git rev-parse HEAD)"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: go-lib's settings
+        id: settings
         env:
           SELF_REPOSITORY: ${{ github.repository }}
           TARGET_REPOSITORY: ${{ inputs.target-repository }}
@@ -305,6 +313,8 @@ jobs:
           LINT_NEW_FROM_REV: ${{ inputs.lint-new-from-rev }}
           LINT_GOOS: ${{ inputs.lint-goos }}
           LINT_TASK: ${{ inputs.lint-task }}
+          EXTRA_CHECKS: ${{ inputs.extra-checks }}
+          VULN_GOOS: ${{ inputs.vuln-goos }}
           NO_TEST_PACKAGES: ${{ inputs.no-test-packages }}
           PACKAGE_LINE: ${{ inputs.package-line }}
           ALLOWED_SKIPS: ${{ inputs.allowed-skips }}
@@ -347,7 +357,9 @@ jobs:
           race-file: ${{ inputs.race-file }}
           modules: ${{ inputs.modules }}
           tree-wide: ${{ inputs.tree-wide }}
-          whole-tree-checks: ${{ inputs.whole-tree-checks }}
+          whole-tree-checks: |
+            ${{ inputs.whole-tree-checks }}
+            ${{ steps.settings.outputs.extra-paths }}
           non-code: ${{ inputs.non-code }}
           docs: ${{ inputs.docs }}
           docs-tests: ${{ inputs.docs-tests }}
@@ -387,6 +399,8 @@ jobs:
           RUN: ${{ inputs.run }}
           HUNT_OS: ${{ inputs.hunt-os }}
           LEG_SCRIPT: ${{ inputs.leg-script }}
+          EXTRA_CHECKS: ${{ inputs.extra-checks }}
+          CHECKS: ${{ steps.changes.outputs.checks }}
           LEAKS: ${{ inputs.secrets-range }}
           TARGET_REPOSITORY: ${{ inputs.target-repository }}
           EVENT: ${{ github.event_name }}
@@ -906,6 +920,7 @@ jobs:
         continue-on-error: ${{ inputs.gragas == 'advisory' }}
         env:
           GRAGAS: ${{ inputs.gragas }}
+          BASE_BRANCH: ${{ github.event.repository.default_branch }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/gragas.sh"
       - name: budget
         if: always()
@@ -1097,6 +1112,7 @@ jobs:
       - name: go mod verify, go mod tidy and govulncheck
         env:
           MODULES: ${{ inputs.modules }}
+          VULN_GOOS: ${{ inputs.vuln-goos }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/deps.sh"
       - name: budget
         if: always()
@@ -1358,6 +1374,86 @@ jobs:
           JOB: live
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/budget.sh"
 
+  # The repository's own checks, extra-checks: each task on each of its systems, after prepare.
+  extra-check:
+    name: extra-check ${{ matrix.task }} ${{ matrix.runner }}
+    needs: changes
+    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).extra-check
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.extra-job) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.minutes }}
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+          echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+      - name: check out the caller
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.target-repository || github.repository }}
+          ref: ${{ inputs.target-ref || github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: ${{ inputs.fetch-depth }}
+          persist-credentials: false
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: name the caller's commit
+        env:
+          FETCH_DEPTH: ${{ inputs.fetch-depth }}
+        run: |
+          mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+          echo "go-lib: testing $(git rev-parse HEAD)"
+          if [ "$FETCH_DEPTH" = 0 ] && [ "$(git rev-parse --is-shallow-repository)" != false ]; then
+            echo "::error title=go-lib::fetch-depth is 0 and this checkout is shallow"
+            exit 1
+          fi
+      - name: set up Go, the cache (read) and the tools
+        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          cache: ${{ inputs.cache }}
+          # The entry the nightly's cache-write fills for this system's test jobs.
+          scope: ${{ matrix.runner == 'ubuntu-latest' && 'unit' || 'os-leg' }}
+      - name: the tree holds the caller's files alone
+        if: inputs.target-repository != ''
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/tree.sh"
+      - name: prepare
+        if: inputs.prepare != ''
+        env:
+          PREPARE: ${{ inputs.prepare }}
+        run: bash "$PREPARE"
+      - name: the check
+        env:
+          JOB: extra-check ${{ matrix.task }} ${{ matrix.runner }}
+          TASK: ${{ matrix.task }}
+          MINUTES: ${{ matrix.minutes }}
+          CI_FULL: ${{ needs.changes.outputs.full }}
+          CI_TEST_TIMEOUT: ${{ matrix.timeout }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/extra-check.sh"
+      - name: cleanup
+        if: always() && inputs.cleanup != ''
+        env:
+          CLEANUP: ${{ inputs.cleanup }}
+        run: bash "$CLEANUP"
+      - name: budget
+        if: always()
+        env:
+          JOB: extra-check ${{ matrix.task }} ${{ matrix.runner }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/budget.sh"
+
   # A flake hunt: one test (run), count times, on one system (hunt-os). Its gate is always red.
   hunt:
     name: hunt ${{ matrix.runner }}
@@ -1455,7 +1551,7 @@ jobs:
   # it should run. os-report is not among its needs: an Intel macOS leg is report-only.
   gate:
     if: always()
-    needs: [changes, unit, os-leg, race, static, workflow-lint, leaks, deps, docs, api, build-matrix, live, hunt]
+    needs: [changes, unit, os-leg, race, static, workflow-lint, leaks, deps, docs, api, build-matrix, live, extra-check, hunt]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:

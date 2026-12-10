@@ -1094,3 +1094,42 @@ test("the workflow and its test fetch the same gitleaks", () => {
   assert.equal(used.length, 2);
   assert.deepEqual(pin("standard-test.yml"), used);
 });
+
+test("run: the real gitleaks passes a pinned commit, and nothing beside it, and reads each file on its own", (t) => {
+  const bin = process.env.GITLEAKS;
+  if (!bin) {
+    assert.ok(!process.env.CI, "CI is set and GITLEAKS is not, so this test cannot run");
+    t.diagnostic("GITLEAKS is not set, so the real gitleaks was not run");
+    return;
+  }
+  // 40 hex digits, and a token of the shape sourcegraph-access-token reads, built so this file holds
+  // neither as one string.
+  const hex = (seed) => createHash("sha512").update(seed).digest("hex").slice(0, 40);
+  const sha = hex("public-text pin");
+  const token = j("sg", "p_", hex("public-text token"));
+  const word = "// github.com/sourcegraph/go-diff";
+  const run = (files) => check(repo(files, "m"), {}, ["--gitleaks", bin]);
+  const pins = [
+    word,
+    `uses: o/r@${sha}`,
+    `      - uses: o/r/.github/workflows/w.yml@${sha} # main`,
+    `  uses: o/r/actions/x@${sha}`,
+    "",
+  ].join("\n");
+  const clean = run({ "w.yml": pins });
+  assert.equal(clean.code, 0, clean.out);
+  // The keyword of one file does not arm the rule on another's bare commit.
+  const apart = run({ "go.mod": `${word}\n`, "a_test.go": `x := "${sha}"\n` });
+  assert.equal(apart.code, 0, apart.out);
+  for (const [name, line] of [
+    ["a token beside the pin", `- uses: o/r@${sha} # ${token}`],
+    ["a bare commit", `ref: ${sha}`],
+    ["a ref that is no commit", `uses: o/r@${token}`],
+    ["a commit one digit too long", `uses: o/r@${sha}0 ${sha}`],
+    ["a pin that does not start its line", `x := "uses: o/r@${sha}"`],
+  ]) {
+    const r = run({ "w.yml": `${word}\n${line}\n` });
+    assert.equal(r.code, 1, `${name}: ${r.out}`);
+    assert.match(r.out, /w\.yml, line 2: a secret/, name);
+  }
+});
