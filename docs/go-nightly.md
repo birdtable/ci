@@ -74,6 +74,7 @@ jobs:
           ref: 263a346b2a84742756b03e2d749325d4c9e834b2
           result: ${{ needs.nightly.result }}
           moved: ${{ needs.nightly.outputs.moved }}
+          unused-skips: ${{ needs.nightly.outputs.unused-skips }}
           vuln: ${{ needs.nightly.outputs.vuln }}
 ```
 
@@ -125,6 +126,7 @@ differ or are the nightly's own:
 | `race-file`, `live-paths` | path, JSON list | empty | As go-lib.yml's. |
 | `modules` | JSON list | `["."]` | Module folders, as in go-lib.yml. |
 | `no-test-packages` | JSON list | empty | As go-lib.yml's. |
+| `allowed-skips` | JSON list | empty: every skip is red | As go-lib.yml's. |
 | `vuln-goos` | JSON list | empty | As go-lib.yml's: govulncheck once for each listed system. |
 | `extra-checks` | JSON list | `[]` | As go-lib.yml's ([go-lib.md](go-lib.md#extra-checks)): the repository's own tasks, each its own job on a night that ran. A system an entry names is a runner of `os-pr` or `os-extra`. A night is the whole tree, so an entry's `paths` do not narrow it. Refused otherwise as in go-lib.yml, naming the setting. |
 | `task` | string | empty | As go-lib.yml's: a Taskfile target, or each job runs `go test -json` itself. |
@@ -146,6 +148,7 @@ There is no time budget: a night has 60 minutes.
 | `gate` | `success` or `failure`, the joined result. |
 | `ci-sha` | The commit of birdtable/ci the run used. |
 | `proof-tree` | The tree a green night over a moved main proved, for the verdict action; empty otherwise. |
+| `unused-skips` | The `allowed-skips` entries a green full night saw no leg skip, though their package passed on their system, as a JSON list of `{package, test, system}`. [nightly-report](nightly-report.md) names each, so its owner removes it. Empty when `allowed-skips` is. An `os-report` leg is not counted. |
 
 ## Jobs
 
@@ -159,7 +162,7 @@ There is no time budget: a night has 60 minutes.
 | `fuzz` | moved, and `fuzztime` is not `off` | Each `Fuzz<Name>` target of each module, alone, for `fuzztime`, on Linux. A failing target's inputs are uploaded as `fuzz-inputs`. Targets the job deadline would cut are named in the summary, not red. |
 | `deps` | every night | Checksums, tidiness and govulncheck of each module, once for each system of `vuln-goos`; outputs `vuln` and `vuln-sha`. |
 | `cache-write` | moved | Warms and writes the cache entry each pull request's test job reads ([the cache](#the-cache)). |
-| `gate` | always | `actions/verdict` over every job above (and `extra-check`, which an unmoved night skips). |
+| `gate` | always | `actions/verdict` over every job above (and `extra-check`, which an unmoved night skips); then, when it is green and `allowed-skips` is set, joins the legs' records into `unused-skips`. |
 | `proof` | `gate` is green | Names `proof-tree` when main moved; uploads nothing. |
 
 ## The cache

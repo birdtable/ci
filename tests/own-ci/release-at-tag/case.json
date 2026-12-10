@@ -1,0 +1,2 @@
+{"exit": 1, "says": "test.yml: release: calls go-release.yml at a ref that is not a 40-hex commit",
+ "break": {"from": "(release | not)", "to": "false"}}

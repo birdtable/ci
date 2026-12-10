@@ -4,7 +4,7 @@
 #
 # The two builds are the same byte for byte (build's checksums file and rebuild's are the same), the
 # files build made hold to that checksums file, and each asset is named in it. Then it stages what the
-# caller's publish job takes: <stage>/assets (the assets and the checksums file) and <stage>/notes.md
+# publish job takes: <stage>/assets (the assets and the checksums file) and <stage>/notes.md
 # (the version's change notes without their heading).
 #
 # In (environment): BUILT (build's files), REBUILT (rebuild's checksums file's folder), CHECKSUMS,

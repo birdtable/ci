@@ -2,6 +2,7 @@
 # release-guard.sh, against recorded answers. tag: an annotated release tag names its commit, version
 # and mode; a -ci-test tag is the test of its version; an -rc.N tag is a pre-release; a lightweight
 # tag, a tag GitHub does not have and a name that is not a release are refused, each for its reason.
+# publish is true only on a run on the tag itself: a run on a branch, or on another tag, skips it.
 # notes: the latest version's notes pass, where v1.10.0 is later than v1.9.0 and than v1.10.0-rc.1;
 # an older version, a version with no notes and notes that are only a heading are refused.
 sha=6b3f0e2d9c8a7b6f5e4d3c2b1a09f8e7d6c5b4a3
@@ -16,7 +17,7 @@ case \"\$*\" in
 *) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
 esac"
 }
-tag() { run go-lib/release-guard.sh STEP=tag "TAG=$1" REPO=birdtable/skein GH_TOKEN=t; }
+tag() { run go-lib/release-guard.sh STEP=tag "TAG=$1" REPO=birdtable/skein GH_TOKEN=t REF_TYPE="${2-tag}" REF_NAME="${3-$1}"; }
 notes() { run go-lib/release-guard.sh STEP=notes "VERSION=$1" NOTES_DIR=.changes; }
 check() {
   answers
@@ -27,6 +28,23 @@ check() {
   want_out mode release
   want_out prerelease false
   want_says "guard: v1.4.0 is the release of v1.4.0 at $sha; pre-release false"
+  want_out publish true
+  want_says 'guard: the run is on the tag v1.4.0: publish runs once every job before it is green'
+
+  # No tag: a run on a branch, or on another tag, builds and proves, and publish is skipped.
+  tag v1.4.0 branch main
+  want_exit 0
+  want_out sha $sha
+  want_out publish false
+  want_says 'guard: the run is on branch main, not on the tag v1.4.0: publish is skipped; the run builds and proves'
+  want_summary 'publish is skipped'
+  tag v1.4.0 tag v1.3.0
+  want_exit 0
+  want_out publish false
+  tag v1.4.0 '' ''
+  want_exit 0
+  want_out publish false
+  want_says 'the run is on no ref, not on the tag v1.4.0'
 
   tag v1.4.0-ci-test
   want_exit 0
