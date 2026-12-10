@@ -28,10 +28,10 @@ check() {
   want_exit 1
   want_says 'job cache-write does not write the cache with setup-go-lib/save'
 
-  mutate 'live, fuzz, deps, cache-write, parts]' 'live, deps, cache-write, parts]' needs.yml
+  mutate 'live, extra-check, fuzz, deps, cache-write, parts]' 'live, extra-check, deps, cache-write, parts]' needs.yml
   rules needs.yml
   want_exit 1
-  want_says 'job gate: needs is not [changes, unit, os-leg, race, live, fuzz, deps, cache-write, parts]'
+  want_says 'job gate: needs is not [changes, unit, os-leg, race, live, extra-check, fuzz, deps, cache-write, parts]'
 
   mutate 'docs/go-nightly.md' 'docs/go-lib.md' header.yml
   rules header.yml

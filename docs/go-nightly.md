@@ -128,6 +128,7 @@ differ or are the nightly's own:
 | `no-test-packages` | JSON list | empty | As go-lib.yml's. |
 | `allowed-skips` | JSON list | empty: every skip is red | As go-lib.yml's. |
 | `vuln-goos` | JSON list | empty | As go-lib.yml's: govulncheck once for each listed system. |
+| `extra-checks` | JSON list | `[]` | As go-lib.yml's ([go-lib.md](go-lib.md#extra-checks)): the repository's own tasks, each its own job on a night that ran. A system an entry names is a runner of `os-pr` or `os-extra`. A night is the whole tree, so an entry's `paths` do not narrow it. Refused otherwise as in go-lib.yml, naming the setting. |
 | `task` | string | empty | As go-lib.yml's: a Taskfile target, or each job runs `go test -json` itself. |
 | `prepare`, `cleanup` | path | empty | As go-lib.yml's. |
 | `fetch-depth` | number of commits, `0` for all | `1` | As go-lib.yml's: a library whose tests read history or tags sets `0`, for each checkout of the caller. |
@@ -159,10 +160,11 @@ There is no time budget: a night has 60 minutes.
 | `race` | moved | Race over every package. |
 | `parts` | moved, and a domain has `parts=N` | As go-lib.yml's: a domain a `domains-file` line gives `parts=N` runs in N jobs on each of its unit, os-leg and race jobs, and this job checks that between them they ran every test once ([go-lib.md](go-lib.md#parts-a-domain-in-n-jobs)). With `count`, a test that ran N times in its part counts once. |
 | `live` | moved, and live tests exist | The live tests. |
+| `extra-check <task> <runner>` | moved, and `extra-checks` names a task | Each task of `extra-checks` on each of its systems, as in go-lib.yml (the checkout, Go and tools, the cache read, `prepare`, the task, `cleanup`), under the entry's `timeout`. An unmoved main runs none. |
 | `fuzz` | moved, and `fuzztime` is not `off` | Each `Fuzz<Name>` target of each module, alone, for `fuzztime`, on Linux. A failing target's inputs are uploaded as `fuzz-inputs`. Targets the job deadline would cut are named in the summary, not red. |
 | `deps` | every night | Checksums, tidiness and govulncheck of each module, once for each system of `vuln-goos`; outputs `vuln` and `vuln-sha`. |
 | `cache-write` | moved | Warms and writes the cache entry each pull request's test job reads ([the cache](#the-cache)). |
-| `gate` | always | `actions/verdict` over every job above; then, when it is green and `allowed-skips` is set, joins the legs' records into `unused-skips`. |
+| `gate` | always | `actions/verdict` over every job above (and `extra-check`, which an unmoved night skips); then, when it is green and `allowed-skips` is set, joins the legs' records into `unused-skips`. |
 | `proof` | `gate` is green | Names `proof-tree` when main moved; uploads nothing. |
 
 ## The cache

@@ -63,6 +63,9 @@ on:
       task:
         type: string
         default: ''
+      extra-checks:
+        type: string
+        default: '[]'
       fetch-depth:
         type: number
         default: 1
@@ -153,6 +156,7 @@ jobs:
       live-job: ${{ steps.plan.outputs.live }}
       fuzz: ${{ steps.plan.outputs.fuzz }}
       cache: ${{ steps.plan.outputs.cache }}
+      extra-job: ${{ steps.plan.outputs.extra }}
     steps:
       - name: name go-lib's own commit
         id: commit
@@ -206,6 +210,8 @@ jobs:
           CLEANUP: ${{ inputs.cleanup }}
           FUZZTIME: ${{ inputs.fuzztime }}
           ONLY_IF_MOVED: ${{ inputs.only-if-moved }}
+          NIGHTLY: 'true'
+          EXTRA_CHECKS: ${{ inputs.extra-checks }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/settings.sh"
       - name: has main moved
         id: moved
@@ -266,6 +272,7 @@ jobs:
           DEADLINE_SCALE: ${{ inputs.deadline-scale }}
           PARTS: ${{ steps.changes.outputs.domain-parts }}
           COUNT: ${{ inputs.count }}
+          EXTRA_CHECKS: ${{ inputs.extra-checks }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/plan.sh"
 
   # The reached packages of each domain, on Linux.
@@ -842,6 +849,79 @@ jobs:
           CLEANUP: ${{ inputs.cleanup }}
         run: bash "$CLEANUP"
 
+  # The repository's own checks, extra-checks: each task on each of its systems, on a night that ran
+  # in full. A night is the whole tree, so an entry's paths do not narrow it.
+  extra-check:
+    name: extra-check ${{ matrix.task }} ${{ matrix.runner }}
+    needs: changes
+    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).extra-check
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.extra-job) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.minutes }}
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+          echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+      - name: check out the caller
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.target-repository || github.repository }}
+          ref: ${{ inputs.target-ref || github.sha }}
+          fetch-depth: ${{ inputs.fetch-depth }}
+          persist-credentials: false
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: name the caller's commit
+        env:
+          FETCH_DEPTH: ${{ inputs.fetch-depth }}
+        run: |
+          mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+          echo "go-lib: testing $(git rev-parse HEAD)"
+          if [ "$FETCH_DEPTH" = 0 ] && [ "$(git rev-parse --is-shallow-repository)" != false ]; then
+            echo "::error title=go-lib::fetch-depth is 0 and this checkout is shallow"
+            exit 1
+          fi
+      - name: set up Go, the cache (read) and the tools
+        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          cache: ${{ inputs.cache }}
+          # The entry cache-write fills for this system's test jobs.
+          scope: ${{ matrix.runner == 'ubuntu-latest' && 'unit' || 'os-leg' }}
+      - name: prepare
+        if: inputs.prepare != ''
+        env:
+          PREPARE: ${{ inputs.prepare }}
+        run: bash "$PREPARE"
+      - name: the check
+        env:
+          JOB: extra-check ${{ matrix.task }} ${{ matrix.runner }}
+          TASK: ${{ matrix.task }}
+          MINUTES: ${{ matrix.minutes }}
+          CI_FULL: ${{ needs.changes.outputs.full }}
+          CI_TEST_TIMEOUT: ${{ matrix.timeout }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/extra-check.sh"
+      - name: cleanup
+        if: always() && inputs.cleanup != ''
+        env:
+          CLEANUP: ${{ inputs.cleanup }}
+        run: bash "$CLEANUP"
+
   # Each fuzz target of each module for fuzztime, on Linux. A failing input is uploaded as fuzz-inputs.
   fuzz:
     needs: changes
@@ -1111,7 +1191,7 @@ jobs:
   # it should run. os-report is not among its needs: an Intel macOS leg is report-only.
   gate:
     if: always()
-    needs: [changes, unit, os-leg, race, live, fuzz, deps, cache-write, parts]
+    needs: [changes, unit, os-leg, race, live, extra-check, fuzz, deps, cache-write, parts]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:

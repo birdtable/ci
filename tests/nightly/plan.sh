@@ -9,7 +9,7 @@ check() {
     'OS=["ubuntu-latest","windows-latest","macos-15-intel","ubuntu-24.04-arm"]' FUZZTIME=2m DEPS=false
   want_exit 0
   want_jq run '.deps and .fuzz and .["cache-write"] and .unit and .race' 'deps, fuzz, cache-write, unit and race on'
-  want_jq run 'keys == ["cache-write", "deps", "fuzz", "live", "os-leg", "parts", "race", "unit"]' \
+  want_jq run 'keys == ["cache-write", "deps", "extra-check", "fuzz", "live", "os-leg", "parts", "race", "unit"]' \
     "the nightly's own jobs alone, each among its gate's needs"
   want_jq fuzz '. == [{runner: "ubuntu-latest", domain: "fuzz", minutes: 60, fuzztime: "2m"}]' 'one fuzz job on Linux'
   want_jq cache '[.[] | "\(.runner) \(.scope) \(.race)"] == ["ubuntu-latest unit false", "windows-latest os-leg false", "ubuntu-24.04-arm os-leg false", "ubuntu-latest race true"]' \

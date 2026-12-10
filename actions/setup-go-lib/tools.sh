@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tools.sh puts each tool of the lock file LOCK on PATH, in BIN, for this job's system and
-# architecture (go env GOOS and GOARCH). A lock line is one of:
+# architecture (go env GOOS and GOARCH, or TOOLS_GOOS and TOOLS_GOARCH when set: content.yml has no Go). A lock line is one of:
 #
 #   <tool> <goos> <goarch> <sha256> <https url>   a release binary, or an archive (.tar.gz, .tgz,
 #                                                 .zip) that holds one file named <tool>, checked
@@ -27,8 +27,8 @@ unix() { if command -v cygpath >/dev/null; then cygpath -u "$1"; else printf '%s
 native() { if command -v cygpath >/dev/null; then cygpath -w "$1"; else printf '%s\n' "$1"; fi; }
 sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
 
-goos=$(go env GOOS)
-goarch=$(go env GOARCH)
+goos=${TOOLS_GOOS:-$(go env GOOS)}
+goarch=${TOOLS_GOARCH:-$(go env GOARCH)}
 exe=
 if [ "$goos" = windows ]; then exe=.exe; fi
 bin=$(unix "$BIN")

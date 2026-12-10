@@ -10,13 +10,13 @@ plan() { # $@ NAME=value over the defaults
 check() {
   plan
   want_exit 0
-  want_out run '{"build-matrix":true,"api":true}'
+  want_out run '{"build-matrix":true,"api":true,"extra-check":false}'
   want_out targets '[{"target":"linux/amd64"},{"target":"windows/arm64"}]'
-  want_says 'release-plan: os-proof report; build-matrix linux/amd64 windows/arm64; api true'
+  want_says 'release-plan: os-proof report; build-matrix linux/amd64 windows/arm64; api true; extra-check off'
 
   plan 'BUILD_TARGETS=[]' API=false
   want_exit 0
-  want_out run '{"build-matrix":false,"api":false}'
+  want_out run '{"build-matrix":false,"api":false,"extra-check":false}'
   want_says 'build-matrix off; api false'
 
   plan OS_PROOF=always
