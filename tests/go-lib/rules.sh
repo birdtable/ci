@@ -57,7 +57,7 @@ concurrency:
   want_exit 1
   want_says 'concurrency: is set; a called workflow sets none'
 
-  mutate 'build-matrix, live, hunt]' 'build-matrix, hunt]' needs.yml
+  mutate 'live, extra-check, hunt]' 'live, hunt]' needs.yml
   run go-lib/rules.sh WORKFLOW=needs.yml
   want_exit 1
   want_says 'job gate: needs is not [changes, unit,'

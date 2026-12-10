@@ -148,13 +148,14 @@ as the first row says. The rest are go-lib.yml's own:
 | `vuln-goos` | JSON list of GOOS values go knows, each once | empty: the runner's own system | A library with code for more than one system: the `deps` job runs govulncheck in each module once for each listed system, from Linux, with `CGO_ENABLED=0` for all but `linux`, since govulncheck reads only the files the GOOS selects and a standard-library advisory can reach one system alone. A govulncheck run through `go tool` or `go run` is built for the runner first, so the GOOS reaches the scan alone. go-nightly.yml takes it too. | `vuln-goos: '["linux", "darwin", "windows"]'` |
 | `secrets-range` | boolean | `true` | As content.yml's: `false` leaves out [the leak scan](#leaks) for a repository that runs one of its own. Say why in a comment. | `secrets-range: false` |
 | `api` | boolean | `true` | `false` only before a library's first tag. | `api: false` |
+| `extra-checks` | JSON list: a task's name, or `{"task", "timeout"?, "systems"?, "paths"?}` | `[]` | A repository's own checks, which are neither a test job nor a lint: each runs as its own job, [`extra-check`](#extra-checks). A name, or an object with no `systems`, runs on `ubuntu-latest`; each of `systems` must be a runner of `checks-os`. `timeout` is the job's `timeout-minutes`: a whole number from 1 to 10, and 10 when absent. `paths` is a list of [globs](selection.md#inputs): a pull request runs the entry only when it changes a file that matches one. | `extra-checks: '["gate-lists", {"task": "databases", "timeout": 5}]'` |
 | `task` | string: a Taskfile target, or empty | empty | Empty: each test job runs `go test -json` itself. A library whose tests need its own steps names its target; the target tests `CI_PKGS` and appends its `go test -json` events to `CI_TEST_JSON`. | `task: ci` |
 | `checks-os` | JSON list of runners | `["ubuntu-latest"]` | A library whose static checks must also run on Windows. | `checks-os: '["ubuntu-latest", "windows-latest"]'` |
 | `fetch-depth` | number of commits, `0` for all | `1` | A library whose tests read history: tags, a merge base, commits past main. It applies to every checkout of the caller that does not already take the whole history (`changes`, `static`, `docs` and `api` always do). At `0`, a job that checks that checkout refuses a shallow one. | `fetch-depth: 0` |
-| `prepare` | path to a script in the caller's repository | empty | A library whose tests need set-up first: accounts, a sysctl, a mounted volume, a web install. It runs before every job that runs the repository's tests (unit, os-leg, race, live and a hunt), and a caller's `extra-check` runs it too, on each system. | `prepare: .github/ci/prepare.sh` |
+| `prepare` | path to a script in the caller's repository | empty | A library whose tests need set-up first: accounts, a sysctl, a mounted volume, a web install. It runs before every job that runs the repository's tests (unit, os-leg, race, live, a hunt and each `extra-check`). | `prepare: .github/ci/prepare.sh` |
 | `cleanup` | path to a script | empty | Undoes `prepare` where a runner is reused. | `cleanup: .github/ci/cleanup.sh` |
 | `leg-script` | JSON object: runner -> path to a script in the caller's repository | empty | A library with a step of its own on one system, such as memory tests under Rosetta on macOS, that would otherwise be a second caller job on that runner. The script runs in the first of that runner's os legs, after the suite and its counts are green, so once per run on the leg's runner. Only a runner with an os leg that gate reads: not `ubuntu-latest`, nor an Intel macOS runner. It must also be a runner that some run of this call gives an os leg: one in `os-pr` or `os-label`, or `macos-latest` unless `macos` is `never`. Where `os` leaves the runner out, its script does not run either. With `macos: auto` or `label`, a macOS script runs only on the pull requests whose `os` holds macOS. A job moved here that ran on every pull request keeps that coverage only with `macos: always`. | `leg-script: '{"macos-latest": ".github/ci/rosetta.sh"}'` |
-| `gragas` | `off` · `advisory` · `blocking` | `advisory` | Whether the repository's rule checks fail the run (`blocking`) or only report (`advisory`). | `gragas: blocking` |
+| `gragas` | `off` · `advisory` · `blocking` | `advisory` | Whether the repository's rule checks fail the run (`blocking`) or only report (`advisory`). A rulebook whose lint preset needs gragas's lint plugin names it in `.gragas/plugins`, one `golangci-lint@<version> sha256:<digest>` a line: it is added from the gragas module `tools/gragas.mod` pins and approved at that digest before the check, and gragas is given the golangci-lint `tools/golangci-lint.mod` pins. | `gragas: blocking` |
 | `cache` | `read` · `off` | `read` | A pull request reads the module and build caches and never writes them; the merge to main or the nightly is the only writer. `off` builds cold. See [the cache](#the-cache). | `cache: off` |
 | `draft` | `public-text` · `full` | `public-text` | A draft pull request runs nothing but public-text. `full` treats a draft as ready. | |
 | `test-timeout` | Go duration | `10m` | The `go test -timeout` of the unit and os-leg jobs. | `test-timeout: 15m` |
@@ -212,11 +213,37 @@ version, and a result that changed with no change in the library can be traced t
 | `api` | `api`, and the `api` setting is true | Each module's exported API (`apidiff -m -incompatible`) against its newest tag by version that HEAD does not hold: `v*` for the root module, `<folder>/v*` for a module in a folder, so a release run at a tag compares it with the tag before. A module with no such tag says so and passes; at a release (`RELEASE_TAG`, go-release-proof.yml's) of a new major version, the API is new by design and passes. | Linux |
 | `build-matrix <target>` | `targets` is not empty | `go vet` and `go build` of the reached packages for each `GOOS/GOARCH`, cross-compiled with `CGO_ENABLED=0`. A library whose own task vets and builds for each system (`GOOS=… go vet ./...` over a list of targets) passes that list as `build-targets` and drops the loop: this job is that check, over every module `modules` names. | Linux |
 | `live` | `live` | After `prepare`, `go test -tags <live-tags>` over the whole of each module (or the `task` target, with `CI_PKGS` empty). | Linux |
+| `extra-check <task> <runner>` | `test`, one job per task of `extra-checks` and system of it, whatever domains the change reaches; for an entry with `paths`, a changed file matching one | After `prepare`, the repository's task of that name: [extra-checks](#extra-checks). | `ubuntu-latest`, or the entry's `systems` |
 | `hunt <runner>` | a dispatch with `run` set | `run`, `count` times, on `hunt-os`, and nothing else runs. | `hunt-os` |
 | `gate` | always, last | Red when any job failed, was cancelled, or was skipped while `changes` said it should run. | Linux, seconds |
 | `proof` | `gate` is green | Names the `proof-tree` output; uploads nothing. | Linux, seconds |
 
 Each job also prints its time, as [the budget](#the-10-minute-job-budget-and-how-a-caller-meets-it) says.
+
+### extra-checks
+
+A check that is the repository's own (it reads the product's rules, or needs a database or a browser) is a
+task in its Taskfile, named in `extra-checks`. The caller holds no job for it. Each task and system is one
+job, on every run that reaches code (`test` true: a ready pull request, a batch, a tested push), and `gate`
+reads them all, so a red one means no proof. A hunt runs none, and the nightly does not run them.
+
+An entry with `paths` is gated by them instead: a pull request runs it when it changes a file that
+matches one, whether or not it reaches code, and leaves it out of the matrix otherwise. A run that is
+not narrowed (a push to main, a tag, a schedule, a dispatch, `ci:full`, a batch branch) always runs it.
+`changes` answers it as the whole-tree check `extra-check:<task>`, and the match places no file: unlike a
+`whole-tree-checks` line, it takes nothing from, and adds nothing to, the other jobs. Two entries of one
+task name the same `paths`.
+
+Each job takes the checkout (`fetch-depth`), Go and the tools of `tools.lock`, go-lib's cache (the entry
+of the unit job on Linux, of the os leg on another system), then `prepare`, the task, and `cleanup`. The
+task runs with the task runner on PATH, else `tools/task.mod`, and reads the [variables](#variables-each-job-hands-to-the-repositorys-task) `CI_STAGE`, `CI_FULL`, `CI_BASE`,
+`CI_TEST_TIMEOUT` and `CI_JOB_DEADLINE`. Its exit status is the job's. test-counts does not read it: tests
+belong in the `unit`, `race` and `live` jobs.
+
+Each job has at most 10 minutes: its `timeout-minutes` is the entry's `timeout`, else 10, and neither
+`test-timeout` nor `deadline-scale` moves it. A check that does not fit is split into more tasks.
+
+A system other than Linux must be in `checks-os`, which also gives that system a `static` job.
 
 A draft pull request runs `public-text` alone. A pull request whose diff reaches no code runs
 `public-text`, and `changes` to say so, and nothing that builds, lints or tests: with only non-code
@@ -321,6 +348,9 @@ Every message starts with the job's name, so a search of the log finds it.
 | `unit: deadline: <job> ran out of job time (<minutes>m): <packages still running>` | The job reached its own deadline, two minutes short of `timeout-minutes`, while its packages ran in turns. | Split the domain: its packages together take longer than one job. |
 | `os: <runner> is report-only: gate does not read this job` | Not a failure: the line an Intel macOS leg prints first. | Nothing; read its result if it matters to you. |
 | `static: gofmt: <file>` | A file is not formatted. | `gofmt -w <file>`. |
+| `go-lib: refused: extra-checks is not a JSON list of task names and … objects` · `extra-checks holds an entry that is not a task's name` · `extra-checks names a system that checks-os does not list` · `extra-checks names a task twice on one system` · `extra-checks holds a timeout that is not a whole number of minutes from 1 to 10` · `extra-checks holds paths that are not a list of globs without spaces` · `extra-checks names one task with two different paths` | An entry is of the wrong shape, is a flag or holds a space or `=`, names a system outside `checks-os`, repeats a task on a system, has a timeout such as `0`, `11`, `5.5` or `"5m"`, has `paths` that are empty or hold a space, or gives one task two sets of `paths`. | Fix the entry, or list the system in `checks-os`. |
+| `extra-check <task> <runner>: task <task> failed: its output is above` | The task exited non-zero. | Read its output above the line; `task <task>` runs it on any machine. |
+| `extra-check <task> <runner>: no task runner: put task on PATH (tools.lock) or pin it in tools/task.mod` | The repository pins no task runner. | Pin one. |
 | `the caller's tree holds files git does not track: they are listed above` · `gofmt -l . over the caller's tree lists the files above` | On the canary: something wrote into the target's tree before its tests, or a file there is not gofmt's. | Write it under `$RUNNER_TEMP`; if go-run's main is itself unformatted, fix go-run. |
 | `static: lint-task <task>: the findings are above` | The `lint-task` target exited non-zero. | Read its output above the line; `task <target>` runs it on any machine. |
 | `static: lint-task <task>: no task runner: put task on PATH (tools.lock) or pin it in tools/task.mod` | `lint-task` is set and the repository pins no task runner. | Pin one, or leave `lint-task` empty. |
@@ -330,6 +360,7 @@ Every message starts with the job's name, so a search of the log finds it.
 | `static: lint-goos is read by the Linux job of <domain>: this job lints its own system` | A note, not a failure: a static job on a runner of `checks-os` other than Linux. | Nothing. |
 | `leaks: gitleaks and hatch could not be fetched: the error is above` · the messages of `content/secrets.sh` | The leak scan's tools did not check out, or the scan found a secret, or the range could not be read. | The messages, and what to do about each, are on [content.md](content.md): the scan is the same one. |
 | `static: gragas: the findings are above (gragas: <mode>)` · `static: gragas: gragas fetch failed` | The repository's rule checks found something, or could not fetch their rulebook. With `advisory`, the step is red and the job is not. | Fix the findings, or set `gragas: advisory`. |
+| `static: gragas: .gragas/plugins: want 'golangci-lint@<version> sha256:<digest>', got '<line>'` · `.gragas/plugins needs gragas pinned in tools/gragas.mod and golangci-lint in tools/golangci-lint.mod` · `the pinned gragas ships no plugin <plugin>` · `<plugin> could not be added: the error is above` · `<plugin> could not be approved: the error is above` | The repository's plugin list, its pins, or the digest it gives do not fit the pinned gragas. | Fix the line the message names; the digest is the one gragas's `tools.yaml` lists. |
 | `static: gragas: gragas is blocking, and the repository pins no gragas (tools.lock or tools/gragas.mod)` | `gragas: blocking` with nothing to run. | Pin gragas, or set `gragas: advisory` or `off`. |
 | `workflow-lint: actionlint: the findings are above` · `workflow-lint: zizmor: the findings are above` | A workflow file has a finding. | Fix it; a zizmor finding the repository accepts goes in its own `zizmor.yml`. |
 | `deps: go mod verify: module <m>: a module's files differ from its checksum` | The module cache does not match `go.sum`. | Re-run with `cache: off`; if it stays, report it. |

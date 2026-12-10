@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# One extra-check job's run: the repository's task, by its name in extra-checks. Its page:
+# docs/go-lib.md, "extra-checks".
+#
+# In (environment): JOB (the job's name, for the messages), TASK (the task, which settings.sh checked
+# is a name), MINUTES (the job's timeout-minutes), JOB_START (the epoch second the job started),
+# CI_FULL and CI_TEST_TIMEOUT, which the task reads. CI_JOB_DEADLINE is exported for it.
+set -uo pipefail
+# shellcheck source=go-lib/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+: "${JOB:=extra-check}" "${MINUTES:=15}"
+CI_JOB_DEADLINE=$(rfc3339 $((${JOB_START:-$(date +%s)} + MINUTES * 60 - 120)))
+export CI_JOB_DEADLINE
+cmd=$(tool task '') ||
+  red "$JOB: no task runner: put task on PATH (tools.lock) or pin it in tools/task.mod"
+echo "go-lib: $JOB: $cmd $TASK"
+# shellcheck disable=SC2086 # cmd is a command and its arguments
+$cmd "$TASK" || bad "$JOB: task $TASK failed: its output is above"
+exit "$failed"
