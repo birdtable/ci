@@ -62,7 +62,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: birdtable/ci/actions/verdict@main
+      # A commit of birdtable/ci's main, which Dependabot moves on.
+      - uses: birdtable/ci/actions/verdict@077c7642edae75468549a600da9e600842b5730e # main
         with:
           needs: ${{ toJSON(needs) }}
 ```
@@ -89,7 +90,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: birdtable/ci/actions/verdict@main
+      # A commit of birdtable/ci's main, which Dependabot moves on.
+      - uses: birdtable/ci/actions/verdict@077c7642edae75468549a600da9e600842b5730e # main
         with:
           needs: ${{ toJSON(needs) }}
 ```
@@ -207,7 +209,7 @@ version, and a result that changed with no change in the library can be traced t
 | `deps` | `deps` | `go mod verify`, `go mod tidy -diff` and `govulncheck ./...` in each module. Licences are not checked yet. | Linux |
 | `docs` | `docs` | The relative links of the changed Markdown files (every tracked one on a whole-tree run) lead to a file; a link inside a fenced block or a code span is code, and is not read. A file under changie's `changesDir` (from `.changie.yaml`) is copied into its changelog, so its links lead from the changelog's folder. The `docs-tests` packages run in the `unit` job, which `docs-tests` selects. | Linux |
 | `api` | `api`, and the `api` setting is true | Each module's exported API (`apidiff -m -incompatible`) against its newest tag by version that HEAD does not hold: `v*` for the root module, `<folder>/v*` for a module in a folder, so a release run at a tag compares it with the tag before. A module with no such tag says so and passes; at a release (`RELEASE_TAG`, go-release-proof.yml's) of a new major version, the API is new by design and passes. | Linux |
-| `build-matrix <target>` | `targets` is not empty | `go vet` and `go build` of the reached packages for each `GOOS/GOARCH`, cross-compiled with `CGO_ENABLED=0`. | Linux |
+| `build-matrix <target>` | `targets` is not empty | `go vet` and `go build` of the reached packages for each `GOOS/GOARCH`, cross-compiled with `CGO_ENABLED=0`. A library whose own task vets and builds for each system (`GOOS=… go vet ./...` over a list of targets) passes that list as `build-targets` and drops the loop: this job is that check, over every module `modules` names. | Linux |
 | `live` | `live` | After `prepare`, `go test -tags <live-tags>` over the whole of each module (or the `task` target, with `CI_PKGS` empty). | Linux |
 | `hunt <runner>` | a dispatch with `run` set | `run`, `count` times, on `hunt-os`, and nothing else runs. | `hunt-os` |
 | `gate` | always, last | Red when any job failed, was cancelled, or was skipped while `changes` said it should run. | Linux, seconds |
@@ -318,6 +320,7 @@ Every message starts with the job's name, so a search of the log finds it.
 | `unit: deadline: <job> ran out of job time (<minutes>m): <packages still running>` | The job reached its own deadline, two minutes short of `timeout-minutes`, while its packages ran in turns. | Split the domain: its packages together take longer than one job. |
 | `os: <runner> is report-only: gate does not read this job` | Not a failure: the line an Intel macOS leg prints first. | Nothing; read its result if it matters to you. |
 | `static: gofmt: <file>` | A file is not formatted. | `gofmt -w <file>`. |
+| `the caller's tree holds files git does not track: they are listed above` · `gofmt -l . over the caller's tree lists the files above` | On the canary: something wrote into the target's tree before its tests, or a file there is not gofmt's. | Write it under `$RUNNER_TEMP`; if go-run's main is itself unformatted, fix go-run. |
 | `static: lint-task <task>: the findings are above` | The `lint-task` target exited non-zero. | Read its output above the line; `task <target>` runs it on any machine. |
 | `static: lint-task <task>: no task runner: put task on PATH (tools.lock) or pin it in tools/task.mod` | `lint-task` is set and the repository pins no task runner. | Pin one, or leave `lint-task` empty. |
 | `go-lib: refused: lint-task is not a task's name` · `lint-modules and lint-goos are the golangci-lint step's, which lint-task replaces` | The value is a flag or holds a space or `=`, or a setting of the replaced step is set with it. | Name one target, and unset the other two. |
@@ -368,7 +371,15 @@ For `go-lib.yml`:
 - the file's first lines point to this page;
 
 - in every workflow of this repository, not `go-lib.yml` alone, each `actions/checkout` step sets
-  `persist-credentials: false`, so no checkout leaves the token in the clone.
+  `persist-credentials: false`, so no checkout leaves the token in the clone;
+- in every workflow but `public-text.yml`, which checks out no caller's tree, the checkout of birdtable/ci
+  is at `.birdtable-ci`, the next step moves it to `$RUNNER_TEMP/birdtable-ci`, and nothing is read from
+  `.birdtable-ci/`. A file of ci's in the caller's tree is read by a caller's test that walks it.
+
+A local action is then used by its path from the workspace, `./../../_temp/birdtable-ci/actions/<name>`:
+a hosted runner's temp is `_temp` beside the folder that holds the workspace. On the canary,
+`go-lib/tree.sh` also holds, on each system the tests run on, that the tree they start in has no file git
+does not track and that `gofmt -l .` lists none.
 
 ## Tests
 
