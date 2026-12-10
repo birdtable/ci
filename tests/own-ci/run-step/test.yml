@@ -1,7 +1,7 @@
 on: pull_request
 jobs:
-  publish:
+  verdict:
     runs-on: ubuntu-latest
     steps:
-      - uses: birdtable/ci/actions/validate-sha@0123456789012345678901234567890123456789
+      - uses: birdtable/ci/actions/verdict@0123456789012345678901234567890123456789
       - run: make publish

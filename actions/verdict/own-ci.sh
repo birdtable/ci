@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # own-ci: a repository's workflows are thin callers of birdtable/ci. Its page: docs/own-ci.md.
 #
-# Red on a job, in any file of .github/workflows, that is not in the declared caller jobs and is
-# not the standard's: a job-level uses: of birdtable/ci/.github/workflows/, or steps that are each a
-# uses: of birdtable/ci/actions/. So a run: step is red in every job that is not declared. Red too
-# on a declared id that no workflow has, and on anything it cannot read.
+# Every job of every file in .github/workflows is a call (a job-level uses: of
+# birdtable/ci/.github/workflows/) or one of the standard's two jobs, whose steps are each a uses: of
+# birdtable/ci/actions/verdict or actions/nightly-report. Anything with steps of its own is red. So
+# is a permission to write, but for a call of go-release.yml at a commit (contents) and the
+# nightly's report job (issues, actions). Red too on anything it cannot read.
 #
-# In (environment): CALLER_JOBS, a JSON list of job ids; when unset (the sweep), the union of the
-# caller-jobs of the repository's own verdict steps. WORKFLOWS_DIR, a folder of workflow files to
-# read; when unset they are read from the REPO (GITHUB_REPOSITORY) at REF (GITHUB_SHA; empty: its
-# default branch) with gh api, which needs GH_TOKEN with contents: read. Needs yq (mikefarah, v4)
-# and jq. Out: one line per declared job and per broken rule, and exit 1 on any broken rule.
+# In (environment): WORKFLOWS_DIR, a folder of workflow files to read; when unset they are read from
+# the REPO (GITHUB_REPOSITORY) at REF (GITHUB_SHA; empty: its default branch) with gh api, which
+# needs GH_TOKEN with contents: read. NONE_OK=true (the sweep) makes a repository with no workflow
+# folder green. Needs yq (mikefarah, v4) and jq. Out: one line per broken rule, and exit 1 on any.
 set -euo pipefail
 shopt -s nullglob
 
@@ -34,8 +34,8 @@ if [ -z "$dir" ]; then
   mkdir "$dir"
   if ! entries=$(gh api "repos/$repo/contents/.github/workflows$query" --jq '.[] | "\(.type) \(.name)"' 2>"$tmp/err"); then
     # The sweep meets repositories with no workflow at all; a verdict job runs from one.
-    if [ -z "${CALLER_JOBS+x}" ] && grep -q 'HTTP 404' "$tmp/err"; then
-      echo "own-ci: no workflow"
+    if [ "${NONE_OK:-}" = true ] && grep -q 'HTTP 404' "$tmp/err"; then
+      echo "own-ci: green: no workflow"
       exit 0
     fi
     red "cannot read the workflows of $repo: the job needs contents: read"
@@ -63,58 +63,46 @@ for f in "${files[@]}"; do
     >/dev/null 2>&1 <<<"$doc" || red "$name: not one workflow with jobs"
   jq -e '.jobs | keys | all(.[]; test("^[A-Za-z_][A-Za-z0-9_-]*\\z"))' >/dev/null <<<"$doc" ||
     red "$name: a job id is not [A-Za-z_][A-Za-z0-9_-]*"
-  jq -c --arg file "$name" '{file: $file, jobs: .jobs}' <<<"$doc" >>"$tmp/all"
+  jq -c --arg file "$name" '{file: $file, permissions: .permissions, jobs: .jobs}' <<<"$doc" >>"$tmp/all"
 done
 
-id_list='type == "array" and all(.[]; type == "string" and test("^[A-Za-z_][A-Za-z0-9_-]*\\z"))'
-
-if [ -n "${CALLER_JOBS+x}" ]; then
-  jq -e "$id_list" >/dev/null 2>&1 <<<"$CALLER_JOBS" ||
-    red "caller-jobs is not a JSON list of job ids, e.g. '[\"publish\"]'"
-  declared=$(jq -c . <<<"$CALLER_JOBS")
-else
-  declared='[]'
-  while IFS= read -r list; do
-    list=$(jq -r . <<<"$list")
-    jq -e "$id_list" >/dev/null 2>&1 <<<"$list" ||
-      red "a verdict step's caller-jobs is not a JSON list of job ids written in the file"
-    declared=$(jq -c --argjson more "$list" '. + $more | unique' <<<"$declared")
-  done < <(jq -c '.jobs[] | .steps[]? | select((.uses // "" | ascii_downcase) | startswith("birdtable/ci/actions/verdict@"))
-      | .with["caller-jobs"]? // empty | select(. != "")' "$tmp/all")
-fi
-
-report=$(jq -r -s --argjson declared "$declared" '
-  def std_call: (.uses | type == "string") and (.uses | ascii_downcase | startswith("birdtable/ci/.github/workflows/"));
+report=$(jq -r '
+  def uses: (.uses // "") | tostring | ascii_downcase;
+  # The scopes a permissions: asks to write, [] when none; only a name GitHub could give is printed.
+  def writes:
+    .permissions as $p
+    | if $p == null or $p == "read-all" then []
+      elif ($p | type) != "object" then ["all"]
+      else [$p | to_entries[] | select(.value != "read" and .value != "none")
+            | .key | if test("^[a-z-]+\\z") then . else "?" end]
+      end;
+  def steps_all(re): (.steps // []) as $s
+    | (has("uses") | not) and ($s | length) > 0 and all($s[]; (has("run") | not) and (uses | test(re)));
+  def standard: steps_all("^birdtable/ci/actions/(verdict|nightly-report)@");
   def why:
     if has("uses") then
-      if std_call then null else "calls a workflow that is not birdtable/ci'\''s, and is not in caller-jobs" end
-    else (.steps // []) as $s
-      | ($s | map(select(has("run"))) | length) as $runs
-      | if $runs > 0 then "has \($runs) run: step(s) and is not in caller-jobs"
-        elif ($s | length) > 0 and all($s[]; (.uses // "" | ascii_downcase | startswith("birdtable/ci/actions/"))) then null
-        else "has steps of its own and is not in caller-jobs"
-        end
+      if uses | startswith("birdtable/ci/.github/workflows/") then empty
+      else "calls a workflow that is not birdtable/ci'\''s" end
+    elif standard then empty
+    else "has steps of its own (\([.steps[]? | select(has("run"))] | length) run:); a job is a call of birdtable/ci"
     end;
-  ([.[] | .jobs | keys[]] | unique) as $all
-  | (.[] | .file as $file | .jobs | to_entries[] | .key as $id
-      | if ($declared | index($id)) then "declared \($file): \($id)"
-        else (.value | why) as $w | if $w then "red \($file): \($id): \($w)" else empty end
-        end),
-    ($declared - $all | .[] | "red caller-jobs names a job no workflow has: \(.)")' "$tmp/all") ||
+  def write_why:
+    writes as $w
+    | if $w == [] then empty
+      elif (uses | test("^birdtable/ci/\\.github/workflows/go-release\\.yml@[0-9a-f]{40}\\z")) and $w == ["contents"] then empty
+      elif steps_all("^birdtable/ci/actions/nightly-report@") and ($w - ["issues", "actions"]) == [] then empty
+      else "asks to write: \($w | join(", "))"
+      end;
+  .file as $file
+  | (select(writes != []) | "\($file): the top-level permissions ask to write: \(writes | join(", "))"),
+    (.jobs | to_entries[] | .key as $id | .value | (why, write_why) | "\($file): \($id): \(.)")' "$tmp/all") ||
   red "a workflow could not be judged"
 
-broken=0
-while IFS= read -r line; do
-  case $line in
-  "declared "*) echo "own-ci: declared caller job: ${line#declared }" ;;
-  "red "*)
-    echo "::error title=own-ci::${line#red }"
-    broken=1
-    ;;
-  esac
-done <<<"$report"
-if [ "$broken" != 0 ]; then
-  echo "own-ci: red: move the job to a birdtable/ci workflow, or list it in caller-jobs with why (docs/own-ci.md)"
+if [ -n "$report" ]; then
+  while IFS= read -r line; do
+    echo "::error title=own-ci::$line"
+  done <<<"$report"
+  echo "own-ci: red: a workflow is a call of birdtable/ci, with: and nothing of its own (docs/own-ci.md)"
   exit 1
 fi
 echo "own-ci: green"

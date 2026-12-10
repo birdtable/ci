@@ -453,14 +453,13 @@ jobs:
       - name: own-ci reads this repository from GitHub
         shell: bash
         env:
-          CALLER_JOBS: '[]'
           GH_TOKEN: ${{ github.token }}
         run: |
           status=0
           out=$(bash actions/verdict/own-ci.sh) || status=$?
           printf '%s\n' "$out" | sed 's/^::error title=own-ci::/red: /'
           [ "$status" = 1 ]
-          grep -qF 'standard-test.yml: script-tests: has ' <<<"$out"
+          grep -qF 'standard-test.yml: script-tests: has steps of its own' <<<"$out"
       - name: fetch yq
         shell: bash
         env:

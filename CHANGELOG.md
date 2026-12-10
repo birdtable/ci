@@ -4,9 +4,9 @@ Callers use `@main`, so each entry is in effect from the commit that merges it.
 
 ## Unreleased
 
-- New: `actions/verdict`'s `caller-jobs` input (docs/own-ci.md). Set, even to `'[]'`, the verdict is red when any
-  workflow of the repository has a job, or a `run:` step, that is neither birdtable/ci's own nor listed. Left out,
-  nothing changes. `own-ci-sweep.yml` applies the same rules each week to every public repository.
+- New: `actions/verdict`'s `own-ci` input (docs/own-ci.md). With `own-ci: true`, the verdict is red when a job of any
+  workflow of the repository has steps of its own or asks to write. Left out, nothing changes. `own-ci-sweep.yml`
+  applies the same rules each week to every public repository.
 - New: `.github/workflows/go-release.yml`, a Go program's release build, called from its `release.yml` on a `v*` tag. It runs:
   - `guard`: the settings, an annotated tag, validate-sha on main, the version's notes, the latest, then the caller's `guard-command`;
   - `verdict`: tree-proof for the tag's tree;

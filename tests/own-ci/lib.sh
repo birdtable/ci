@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # The own-ci suite: bash tests/run.sh own-ci from the repository's root. Needs bash, jq and yq.
 #
-# Each tests/own-ci/<case>/ is a folder of workflow files and a case.json: "caller-jobs" (left out:
-# the sweep's way, read from the verdict steps), "exit", "says", and "break": {"from", "to"}, a
-# text of own-ci.sh that, replaced once, must turn the case red: the planted break.
+# Each tests/own-ci/<case>/ is a folder of workflow files and a case.json: "exit", "says", and
+# "break": {"from", "to"}, a text of own-ci.sh that, replaced once, must turn the case red: the
+# planted break.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -16,11 +16,7 @@ fail() { echo "FAIL $1: $2"; fails=$((fails + 1)); }
 # judge runs case folder $1 through the script at $2 and prints nothing when its rules hold.
 judge() {
   local d=$1 script=$2 out status=0 want says
-  if jq -e 'has("caller-jobs")' "$d/case.json" >/dev/null; then
-    out=$(CALLER_JOBS=$(jq -c '.["caller-jobs"]' "$d/case.json") WORKFLOWS_DIR=$d bash "$script" 2>&1) || status=$?
-  else
-    out=$(env -u CALLER_JOBS WORKFLOWS_DIR="$d" bash "$script" 2>&1) || status=$?
-  fi
+  out=$(WORKFLOWS_DIR=$d bash "$script" 2>&1) || status=$?
   want=$(jq -r '.exit // 0' "$d/case.json")
   says=$(jq -r '.says' "$d/case.json")
   if [ "$status" != "$want" ]; then
@@ -64,11 +60,11 @@ for d in tests/own-ci/*/; do
 done
 rm -f "$broken"
 
-# The action runs the check when caller-jobs is set, and before the proof is written.
+# The action runs the check when own-ci is true, and before the proof is written.
 at() { awk -v t="$1" 'index($0, t) { print NR; exit }' actions/verdict/action.yml; }
 check=$(at 'GITHUB_ACTION_PATH/own-ci.sh"')
 proof=$(at '- name: write the proof')
-if [ -n "$check" ] && [ -n "$proof" ] && [ "$check" -lt "$proof" ] && [ -n "$(at "if: inputs.caller-jobs != ''")" ]; then
+if [ -n "$check" ] && [ -n "$proof" ] && [ "$check" -lt "$proof" ] && [ -n "$(at "if: inputs.own-ci != 'false'")" ]; then
   pass "the action runs own-ci before the proof"
 else
   fail "the action runs own-ci before the proof" "no own-ci step ahead of 'write the proof' in action.yml"

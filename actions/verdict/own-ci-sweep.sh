@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The weekly sweep of own-ci (docs/own-ci.md): own-ci.sh on the default branch of every public,
-# unarchived repository of ORG, each judged against the caller-jobs its own verdict steps declare.
-# Left out: ci, which is the standard, and .github, whose workflows are the standard's too.
-# A private repository is not read: this repository's token cannot, and it holds no other.
+# unarchived repository of ORG. Left out: ci, which is the standard, and .github, whose workflows are
+# the standard's too. A private repository is not read: this repository's token cannot, and it holds
+# no other.
 #
 # In (environment): ORG, the organisation; GH_TOKEN. Out: one block per repository, the same to
 # $GITHUB_STEP_SUMMARY, and exit 1 when any repository is red or the list cannot be read.
@@ -19,7 +19,7 @@ red=0
 while IFS= read -r name; do
   case $name in ci | .github) continue ;; esac
   status=green
-  out=$(env -u CALLER_JOBS -u WORKFLOWS_DIR REPO="$ORG/$name" REF= bash "$here/own-ci.sh" 2>&1) || {
+  out=$(env -u WORKFLOWS_DIR REPO="$ORG/$name" REF= NONE_OK=true bash "$here/own-ci.sh" 2>&1) || {
     status=red
     red=1
   }

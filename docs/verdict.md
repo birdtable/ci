@@ -60,7 +60,7 @@ required check counts as passed. `needs` names every other job of the workflow.
 | `hunt` | string | empty | empty, or anything non-empty on a hunt dispatch | the repository, if it has a hunt dispatch | `${{ inputs.run }}` |
 | `call-skipped` | `true` · `false` | `false` | the caller's `if:` on its call, negated | the repository, when its call job has an `if:` | `${{ github.event.pull_request.draft == true }}` |
 | `proof` | `true` · `false` | `false` | `true` in a caller whose run can prove a tree | the repository: its test workflow's required job | `true` |
-| `caller-jobs` | JSON list of job ids, or empty | empty: nothing checked | the repository's own jobs, in every workflow file; `[]` when it has none | the repository: its test workflow's required job | `'["publish"]'` |
+| `own-ci` | `true` · `false` | `false` | `true` once every workflow of the repository is a call of birdtable/ci | the repository: its test workflow's required job | `true` |
 
 - `may-skip`: a job listed here may end as skipped. A name not in `needs` is refused, so a renamed
   job cannot leave a stale allowance behind. A job id is `[A-Za-z_][A-Za-z0-9_-]*`.
@@ -80,8 +80,8 @@ required check counts as passed. `needs` names every other job of the workflow.
   a red job of the caller's own beside the call means no proof. A release looks the artifact up by
   that name ([SPEC §8](../SPEC.md#8-batch-landing-and-the-release-proof)).
 
-- `caller-jobs`: when set, the verdict is also red when a workflow of the repository is more than a
-  thin caller of birdtable/ci, but for the jobs listed. Rules and messages: [own-ci.md](own-ci.md).
+- `own-ci`: the verdict is also red when a workflow of the repository has a job with steps of its own,
+  or one that asks to write. Rules and messages: [own-ci.md](own-ci.md).
 
 ## Outputs
 
@@ -101,8 +101,8 @@ in a few seconds.
 
 ## What it needs from the caller
 
-The needs context, and, unless `caller-jobs` is set, nothing else: no secret, no token, no
-permission. It reads no file of the caller's checkout. With `caller-jobs` it reads the repository's
+The needs context, and, unless `own-ci` is set, nothing else: no secret, no token, no
+permission. It reads no file of the caller's checkout. With `own-ci` it reads the repository's
 workflow files from GitHub with the run's token, which needs `contents: read`.
 
 alls-green runs `python -m` in the job's working directory, which Python
