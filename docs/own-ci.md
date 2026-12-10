@@ -33,7 +33,8 @@ tests and runs through the standard.
 
 No permission asks to write, at the top or on a job, with two exceptions:
 
-- a call of `go-release.yml` at a full 40-hex commit may ask for `contents: write`, and nothing more;
+- a call of `go-release.yml` at a full 40-hex commit may ask for `contents: write`, and nothing more
+  (at `@main`, a tag or any other ref the call itself is red, whatever it asks for);
 - the nightly report's job may ask for `issues: write` and `actions: write`.
 
 ## Use
@@ -77,6 +78,7 @@ REPO=<owner>/<name> REF= bash actions/verdict/own-ci.sh
 | `<file>: <job>: names an action of birdtable/ci at a ref that is not a 40-hex commit` | `@main`, a tag or a short sha | Pin the full commit, with `# main` after it. |
 | `<file>: <job>: calls a workflow that is not birdtable/ci's` | a job-level `uses:` of another reusable workflow | Call birdtable/ci's. |
 | `<file>: <job>: calls birdtable/ci at a ref that is neither main nor a 40-hex commit` | a branch or tag, which no review stands behind | Call `@main` or a commit of main. |
+| `<file>: <job>: calls go-release.yml at a ref that is not a 40-hex commit` | `@main`, a tag or a branch, on the one call that may write | Call `go-release.yml` at a full commit of main. |
 | `<file>: <job>: passes secrets:, and a shared workflow takes none` | `secrets: inherit` or a named one | Take it out. |
 | `<file>: <job>: sets <keys>, which … does not take` · `<file>: sets <keys> at the top, which a caller does not take` | a key outside the lists above | Take it out. |
 | `<file>: <job>: runs on something other than ubuntu-latest` · `has a step with no with:` | the standard's job is changed | Copy it from the page of the workflow it follows. |

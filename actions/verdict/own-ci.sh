@@ -88,10 +88,13 @@ report=$(jq -r '
       ([.steps[] | keys[]] | unique - ["id", "if", "name", "uses", "with"])) | map(named);
   # A call holds no more either, and never a secret: a shared workflow runs with GITHUB_TOKEN alone.
   def call_more: (keys - ["concurrency", "if", "name", "needs", "permissions", "secrets", "strategy", "uses", "with"]) | map(named);
+  def release: uses | test("^birdtable/ci/\\.github/workflows/go-release\\.yml@[0-9a-f]{40}\\z");
   def why:
     if has("uses") then
       if uses | startswith("birdtable/ci/.github/workflows/") | not then
         "calls a workflow that is not birdtable/ci'\''s"
+      elif (uses | startswith("birdtable/ci/.github/workflows/go-release.yml@")) and (release | not) then
+        "calls go-release.yml at a ref that is not a 40-hex commit"
       elif uses | test("@(main|[0-9a-f]{40})\\z") | not then
         "calls birdtable/ci at a ref that is neither main nor a 40-hex commit"
       else
@@ -106,7 +109,6 @@ report=$(jq -r '
       "names an action of birdtable/ci at a ref that is not a 40-hex commit"
     else "has steps of its own (\([.steps[]? | select(has("run"))] | length) run:); a job is a call of birdtable/ci"
     end;
-  def release: uses | test("^birdtable/ci/\\.github/workflows/go-release\\.yml@[0-9a-f]{40}\\z");
   def write_why:
     writes as $w
     | if $w == [] then empty
