@@ -103,8 +103,6 @@ const SAME = {
 
 // The input a job waits for, where the standard lacks one; empty for a product check that stays a task.
 function owedFor(kind, job, systems) {
-  if (/govulncheck|^vuln$/.test(job)) return 'vuln-goos (birdtable/ci#39)';
-  if (/gragas/.test(job)) return "go-lib's gragas step reading the repository's plugins";
   if (kind === 'go-nightly') return 'extra-checks on go-nightly';
   if (kind === 'content') return 'extra-checks on content';
   return '';
@@ -136,6 +134,33 @@ function systemsOf(job, flags) {
   }
   flags.push(`runs-on \`${JSON.stringify(ro)}\`: read as ubuntu-latest`);
   return ['ubuntu-latest'];
+}
+
+// The systems a govulncheck job scanned: its matrix's goos values, or its runners' systems, and any
+// GOOS=<literal> in its runs; Linux always, as the preset's deps ran it before vuln-goos. Null where a
+// runner names no system the generator knows.
+const RUNNER_GOOS = { ubuntu: 'linux', windows: 'windows', macos: 'darwin' };
+function vulnGoosOf(job) {
+  const m = job.strategy?.matrix ?? {};
+  const out = new Set(['linux']);
+  const listed = [...(Array.isArray(m.goos) ? m.goos : []), ...(m.include ?? []).map((i) => i.goos).filter(Boolean)];
+  listed.forEach((g) => out.add(String(g)));
+  if (!listed.length) {
+    for (const r of systemsOf(job, [])) {
+      const g = RUNNER_GOOS[r.split('-')[0]];
+      if (!g) return null;
+      out.add(g);
+    }
+  }
+  const runs = (job.steps ?? []).map((st) => st.run ?? '').join('\n');
+  for (const [, g] of runs.matchAll(/\bGOOS=([a-z0-9]+)\b/g)) out.add(g);
+  return [...out].sort();
+}
+
+// The module folders a govulncheck job's runs name with -C.
+function vulnDirsOf(job) {
+  const runs = (job.steps ?? []).map((st) => st.run ?? '').filter((r) => /govulncheck/.test(r)).join('\n');
+  return [...new Set([...runs.matchAll(/\s-C\s+['"]?([^\s'"]+)/g)].map((x) => x[1].replace(/^\.\//, '')))];
 }
 
 // A job's run steps as one task; what a task cannot hold goes to flags.
@@ -404,6 +429,18 @@ export function generate(dir, { leave = [] } = {}) {
   const nameTask = (base) => { let n = base; for (let i = 2; taskNames.has(n); i++) n = `${base}-${i}`; taskNames.add(n); return n; };
 
   // Jobs with steps, in a file of the given kind: each dropped, moved to a task, or listed.
+  const vuln = {};
+  // vuln-goos from the govulncheck jobs sortJobs dropped; a module they scanned that modules leaves out
+  // is a hand port, since the preset scans only modules.
+  const applyVuln = (file, settings) => {
+    const v = vuln[file];
+    if (!v) return;
+    const goos = [...v.goos].sort();
+    if (goos.length > 1 && !('vuln-goos' in settings)) settings['vuln-goos'] = JSON.stringify(goos).replace(/","/g, '", "');
+    const mods = JSON.parse(settings.modules ?? '["."]').map((d) => String(d).replace(/^\.\//, ''));
+    const missing = [...v.dirs].filter((d) => !mods.includes(d));
+    if (missing.length) notes.hand.push({ file, job: v.jobs.join(', '), flags: [`govulncheck also ran in ${missing.map((d) => `\`${d}\``).join(', ')}, which \`modules\` does not list: add each to \`modules\`, or say why not`] });
+  };
   const sortJobs = (file, kind, prefix) => {
     const wf = wfs[file];
     const entries = [];
@@ -426,6 +463,20 @@ export function generate(dir, { leave = [] } = {}) {
       if (same) { notes.dropped.push({ file, job: name, why: same }); continue; }
       const flags = [];
       const systems = systemsOf(job, flags);
+      if (/govulncheck|^vuln$/.test(name) && ['go-lib', 'go-nightly'].includes(kind)) {
+        const goos = vulnGoosOf(job);
+        if (goos) {
+          const v = (vuln[file] ??= { goos: new Set(), dirs: new Set(), jobs: [] });
+          goos.forEach((g) => v.goos.add(g));
+          vulnDirsOf(job).forEach((d) => v.dirs.add(d));
+          v.jobs.push(name);
+          notes.dropped.push({ file, job: name, why: goos.length > 1 ? `${kind}'s deps, once for each system of \`vuln-goos\` (${goos.join(', ')})` : `${kind}'s deps` });
+          continue;
+        }
+      }
+      if (/gragas/.test(name) && kind === 'go-lib') {
+        notes.hand.push({ file, job: name, flags: ["go-lib's gragas step now adds the plugins named in `.gragas/plugins`, and `lint-goos` lints each system: set `gragas` and `lint-goos` from this job, then drop its task"] });
+      }
       if (kind === 'go-nightly' && nightlyVulnIsDeps(name, systems)) { notes.dropped.push({ file, job: name, why: "go-nightly's deps" }); continue; }
       const t = taskOf(file, name, job, wf.env, wf.defaults);
       const task = nameTask(`${prefix}-${name}`.replace(/[^a-z0-9-]/gi, '-').toLowerCase());
@@ -471,6 +522,7 @@ export function generate(dir, { leave = [] } = {}) {
         } else notes.lines.push('build-targets: no GOOS/GOARCH list found in the Taskfile or the pull-request jobs, so go-lib builds for no other system: name one if the code has per-system files.');
       }
       const entries = sortJobs(file, call.preset, 'ci');
+      applyVuln(file, settings);
       if (entries.length && call.preset !== 'go-lib') {
         notes.lines.push(`${call.preset}.yml has no extra-checks input yet: the ${entries.length} moved ${entries.length === 1 ? 'task waits' : 'tasks wait'} in the Taskfile, run by nothing until it has.`);
       } else if (entries.length) {
@@ -506,6 +558,7 @@ export function generate(dir, { leave = [] } = {}) {
         if (extra.length && [...extra].sort().join() !== [...OS_EXTRA_DEFAULT].sort().join()) settings['os-extra'] = JSON.stringify(extra).replace(/","/g, '", "');
       }
       const entries = sortJobs(file, 'go-nightly', 'nightly');
+      applyVuln(file, settings);
       // go-nightly has no extra-checks input: the moved tasks wait in the Taskfile, owed (owedFor).
       if (entries.length) notes.lines.push(`go-nightly.yml has no extra-checks input yet: ${entries.map((e) => `\`${e.task}\``).join(', ')} ${entries.length === 1 ? 'waits' : 'wait'} in the Taskfile, run by nothing until it has.`);
       written[file] = nightlyCaller(file, wf, cron, own ?? { ref: prCall?.ref ?? 'main' }, settings, pins);

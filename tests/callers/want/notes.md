@@ -15,7 +15,6 @@ Written by birdtable/ci `tools/callers/generate.mjs` from the workflows on main.
 |---|---|---|---|
 | `nightly-stress` | `daily.yml` stress | windows-latest | extra-checks on go-nightly |
 | `ci-checks` | `test.yml` checks | ubuntu-latest, windows-latest | none: a product check |
-| `ci-govulncheck` | `test.yml` govulncheck | ubuntu-latest | vuln-goos (birdtable/ci#39) |
 | `ci-databases` | `test.yml` databases | ubuntu-latest | none: a product check |
 
 ### Dropped
@@ -28,12 +27,12 @@ Written by birdtable/ci `tools/callers/generate.mjs` from the workflows on main.
 | `daily.yml` govulncheck | go-nightly's deps |
 | `release-tier.yml` tier | go-release-proof: the tag's proof from its pull request, nightly and os legs |
 | `test.yml` scope | go-lib selects what a change reaches (`select`) |
+| `test.yml` govulncheck | go-lib's deps, once for each system of `vuln-goos` (darwin, linux, windows) |
 | `test.yml` verdict | written again: the verdict action at a commit |
 
 ### To port by hand
 
 - `release-tier.yml` tier: its own steps beyond the proof ('task release') have no go-release-proof input: port them, or drop each by name
-- `test.yml` govulncheck (task `ci-govulncheck`): a matrix over `goos`, which the task runs once: loop over it in the task, or split it; env GOOS (step 'govulncheck') is a GitHub expression: `${{ matrix.goos }}`
 - `test.yml` databases (task `ci-databases`): job `services:`, which a task does not start; step 2: `uses: example/duckdb-action@2222222222222222222222222222222222222222`; step 3 runs only `if: runner.os == 'Linux'`
 
 ### Left as they are
@@ -50,4 +49,3 @@ Written by birdtable/ci `tools/callers/generate.mjs` from the workflows on main.
 - extra-checks on go-nightly
 - go-flake-hunt
 - extra-checks on go-release-proof
-- vuln-goos (birdtable/ci#39)

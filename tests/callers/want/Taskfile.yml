@@ -29,14 +29,6 @@ tasks:
         cd tools/gate
         go tool task ci
 
-  ci-govulncheck:
-    desc: 'test.yml''s govulncheck job, as birdtable/ci tools/callers moved it'
-    env:
-      GOPROXY: 'https://proxy.golang.org'
-    cmds:
-      - |
-        go tool govulncheck ./...
-
   ci-databases:
     desc: 'test.yml''s databases job, as birdtable/ci tools/callers moved it'
     env:
