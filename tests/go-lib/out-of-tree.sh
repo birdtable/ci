@@ -7,7 +7,7 @@ check() {
   want_exit 0
 
   local w
-  for w in go-lib go-nightly go-release-proof content; do
+  for w in go-lib go-nightly go-release-proof go-release content; do
     mkdir -p "$work/$w"
     cp "$CI/.github/workflows/go-lib.yml" "$work/$w/"
     [ "$w" = go-lib ] || cp "$CI/.github/workflows/$w.yml" "$work/$w/"

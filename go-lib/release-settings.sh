@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# release-settings: go-release.yml's settings, refused before anything runs, and its plan: the run
+# object the jobs' if: reads, the matrices of engine, install and os, and the paths build uploads.
+# Its page: docs/go-release.md.
+#
+# In (environment): TAG; NOTES_DIR; GO_VERSION_FILE; NODE_VERSION; ENGINE_TARGETS (JSON list of
+# {target, os}), ENGINE_COMMAND, ENGINE_PATH; BUILD_COMMAND; DIST, ASSETS (one glob a line, inside
+# DIST), CHECKSUMS (a file name inside DIST); INSTALL (JSON list of {os, archive}), INSTALL_COMMAND;
+# OS (JSON list of runner labels), OS_COMMAND, OS_TIMEOUT_MINUTES.
+# Out: run={"engine", "install", "os"}, engine, install and os (each a matrix's include list), and
+# upload (the paths build uploads, one a line) to $GITHUB_OUTPUT; one line saying what runs; exit 1
+# on a setting it refuses.
+set -uo pipefail
+# shellcheck source=go-lib/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+refuse() { red "go-release: refused: $*"; }
+
+# inside says whether $1 is a relative path that stays inside the repository.
+inside() {
+  [ -n "$1" ] && [[ $1 != /* ]] && ! [[ $1 =~ (^|/)\.\.(/|$) ]]
+}
+label='^[A-Za-z0-9_.-]+$'
+
+[[ ${TAG:-} =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?(-ci-test(\.[0-9]+)?)?$ ]] ||
+  refuse "tag '${TAG:-}' is not vX.Y.Z or vX.Y.Z-rc.N, with -ci-test or -ci-test.N for a test tag"
+inside "${NOTES_DIR:-}" || refuse "notes-dir is not a folder inside the repository"
+inside "${GO_VERSION_FILE:-}" || refuse "go-version-file is not a file inside the repository"
+[ -z "${NODE_VERSION:-}" ] || [[ $NODE_VERSION =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] ||
+  refuse "node-version is not empty or a Node version such as 24"
+[ -n "${BUILD_COMMAND//[[:space:]]/}" ] || refuse "build-command is empty: name the command that builds the release into dist"
+
+jq -e --arg l "$label" 'type == "array" and all(.[]; type == "object" and (keys == ["os", "target"])
+  and (.target | type == "string" and test("^[a-z0-9_]+$")) and (.os | type == "string" and test($l)))
+  and ([.[].target] | length == (unique | length))' >/dev/null 2>&1 <<<"${ENGINE_TARGETS:-}" ||
+  refuse "engine-targets is not a JSON list of {\"target\": \"<os>_<arch>\", \"os\": \"<runner>\"}, each target once"
+engines=$(jq length <<<"$ENGINE_TARGETS")
+if [ "$engines" -gt 0 ]; then
+  [ -n "${ENGINE_COMMAND//[[:space:]]/}" ] || refuse "engine-targets names targets but engine-command is empty"
+  inside "${ENGINE_PATH:-}" || refuse "engine-path is not a folder inside the repository"
+fi
+
+inside "${DIST:-}" || refuse "dist is not a folder inside the repository"
+[[ ${CHECKSUMS:-} =~ ^[A-Za-z0-9_.-]+$ ]] || refuse "checksums is not a file name inside dist"
+globs=()
+while IFS= read -r g || [ -n "$g" ]; do
+  g=${g#"${g%%[![:space:]]*}"}
+  g=${g%"${g##*[![:space:]]}"}
+  [ -n "$g" ] || continue
+  [[ $g =~ ^[A-Za-z0-9_.*?-]+$ ]] || refuse "assets: '$g' is not a file name or glob inside dist"
+  globs+=("$g")
+done <<<"${ASSETS:-}"
+[ "${#globs[@]}" -gt 0 ] || refuse "assets names no file: give one glob a line, such as *.tar.gz"
+
+jq -e --arg l "$label" 'type == "array" and all(.[]; type == "object" and (keys == ["archive", "os"])
+  and (.os | type == "string" and test($l)) and (.archive | type == "string" and test("^[A-Za-z0-9_.-]+$")))' \
+  >/dev/null 2>&1 <<<"${INSTALL:-}" ||
+  refuse "install is not a JSON list of {\"os\": \"<runner>\", \"archive\": \"<name>\"}"
+installs=$(jq length <<<"$INSTALL")
+[ "$installs" -eq 0 ] || [ -n "${INSTALL_COMMAND//[[:space:]]/}" ] || refuse "install names runners but install-command is empty"
+
+jq -e --arg l "$label" 'type == "array" and all(.[]; type == "string" and test($l))' >/dev/null 2>&1 <<<"${OS:-}" ||
+  refuse "os is not a JSON list of runner labels"
+oses=$(jq length <<<"$OS")
+[ "$oses" -eq 0 ] || [ -n "${OS_COMMAND//[[:space:]]/}" ] || refuse "os names runners but os-command is empty"
+[[ ${OS_TIMEOUT_MINUTES:-} =~ ^[1-9][0-9]{0,2}$ ]] || refuse "os-timeout-minutes is not a number of minutes from 1 to 999"
+
+engine=$(jq -c '[.[] as $t | ("build", "rebuild") | {pass: ., target: $t.target, os: $t.os}]' <<<"$ENGINE_TARGETS")
+install=$(jq -c '.' <<<"$INSTALL")
+os=$(jq -c '[.[] | {os: .}]' <<<"$OS")
+run=$(jq -n -c --argjson e "$engines" --argjson i "$installs" --argjson o "$oses" \
+  '{engine: ($e > 0), install: ($i > 0), os: ($o > 0)}')
+out run "$run"
+out engine "$engine"
+out install "$install"
+out os "$os"
+# upload: one path a line, as upload-artifact's path reads it
+{
+  echo "upload<<RELEASE_UPLOAD_EOF"
+  for g in "${globs[@]}"; do echo "$DIST/$g"; done
+  echo "$DIST/$CHECKSUMS"
+  echo "RELEASE_UPLOAD_EOF"
+} >>"${GITHUB_OUTPUT:-/dev/stdout}"
+echo "release-settings: $TAG; engine $(jq -r 'if length > 0 then [.[].target] | join(" ") else "off" end' <<<"$ENGINE_TARGETS"); install $(jq -r 'if length > 0 then [.[].os] | join(" ") else "off" end' <<<"$INSTALL"); os $(jq -r 'if length > 0 then join(" ") else "off" end' <<<"$OS"); assets ${globs[*]} and $CHECKSUMS in $DIST"

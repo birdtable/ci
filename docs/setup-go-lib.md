@@ -54,7 +54,7 @@ release lines needs one for every system and architecture it runs on.
 | Input | Type | Default | Allowed values | Who changes it | Example |
 |---|---|---|---|---|---|
 | `working-directory` | path | `.` | the folder that holds the library's `go.mod` | the caller, when the library is not at the workspace's root | `go-run` |
-| `go-version-file` | path | `go.mod` | a file actions/setup-go reads, in `working-directory` | the caller, rarely | `go.mod` |
+| `go-version-file` | path | `go.mod` | a file actions/setup-go reads, in `working-directory`; with the default and no `go.mod` there, `go.work` is read | the caller, rarely | `go.mod` |
 | `tools-lock` | path | `tools.lock` | a lock file in `working-directory`; a missing file is no tools | the caller, when its lock has another name | `tools.lock` |
 | `scope` | string | empty (the job's id) | letters, digits, dot, dash, underscore | the caller, when two jobs should share an entry | `test` |
 | `cache` | string | `read` | `read` (restore the cache), `off` (restore nothing: a cold build). Neither writes; only `setup-go-lib/save` does | the caller; go-lib.yml passes its own `cache` input | `off` |

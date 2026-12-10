@@ -20,6 +20,7 @@ reader who has never seen the repositories that call it.
 - `.github/workflows/go-nightly.yml`: the go-lib preset's nightly. It runs the whole tree on every runner, with race over every package, shuffle, fuzz and the vulnerability scan, and is skipped when main has not moved, except for the scan. Its page: `docs/go-nightly.md`.
 - `actions/nightly-report/`: the nightly's red nights on one standing issue, and the keeper of its schedule. It is called at a commit and checks it was loaded at that commit. Its page: `docs/nightly-report.md`.
 - `.github/workflows/go-release-proof.yml`: the go-lib preset's release proof. It runs validate-sha on main, tree-proof for the tag's tree and `os-proof`, then build and api, with no test run and nothing written. Its page: `docs/go-release-proof.md`.
+- `.github/workflows/go-release.yml`: a Go program's release build from a tag. It runs validate-sha on main and tree-proof for the tag's tree, builds the release twice to the same bytes, runs it on each system named, and hands the assets and the notes back as one artifact, with nothing written: the caller publishes. Its scripts are `go-lib/release-*.sh`. Its page: `docs/go-release.md`.
 - `.github/workflows/standard-test.yml`: this repository's own tests and lint, and its `verdict`.
 - `.github/workflows/canary.yml`: this repository's shared units, as a pull request leaves them, run against the public callers at their main. Its page: `docs/canary.md`.
 
