@@ -335,7 +335,8 @@ What to know before splitting:
 - With `task`, a part is a share of the domain's *packages*: the task runs a package whole, so a package is in
   one part, by a hash of its import path, and the task's `CI_PKGS` is the part's packages. A task that
   ignores `CI_PKGS` runs every test in every part, and the `parts` job is red for it. A domain of one
-  package cannot be split with a task. A flake hunt (`run`) and go-nightly.yml run domains whole.
+  package cannot be split with a task, and a part that draws no package runs nothing, so keep `parts` at or
+  below the domain's number of packages. A flake hunt (`run`) and go-nightly.yml run domains whole.
 - `static` and the other jobs are not split. `leg-script` runs in part 1.
 - Each part is a job of the run. `tree-proof` reads 100 jobs of a run, so a run with more is no proof.
 - The records are artifacts named `go-lib-parts-…`, kept one day.
