@@ -214,9 +214,17 @@ injobs && job != "" {
   if (code ~ /uses:[ \t]*\.\/\.\.\/\.\.\/_temp\/birdtable-ci\/actions\/test-counts[ \t]*$/) counts[job] = 1
   if (index(code, "          package-line: ${{ inputs.package-line }}") == 1) lined[job] = 1
   if (index(code, "          runner: ${{ matrix.runner }}") == 1) labelled[job] = 1
-  if (code ~ /uses:.*\/save([@ ]|$)/ || code ~ /uses:.*cache\/save/) {
+  # The one save past cache-write: the parts job of go-nightly keeps the test times of main, for the time basis of split,
+  # under their own key, which setup-go-lib never reads.
+  if (timessave && (code ~ /^      - / || code ~ /^  [A-Za-z]/)) { bad(timessave, "job parts: a cache save whose key is not go-lib-times-v1-, the test times"); timessave = 0 }
+  if (timessave && code ~ /^          key:/) {
+    if (code !~ /^          key:[ \t]*go-lib-times-v1-/) bad(NR, "job parts: a cache save whose key is not go-lib-times-v1-, the test times")
+    timessave = 0
+  }
+  if (profile == "go-nightly" && job == "parts" && code ~ /uses:[ \t]*actions\/cache\/save@/) timessave = NR
+  else if (code ~ /uses:.*\/save([@ ]|$)/ || code ~ /uses:.*cache\/save/) {
     if (profile == "go-nightly" && job == "cache-write") saves = 1
-    else bad(NR, profile == "go-nightly" ? "a cache save outside cache-write, the one job that writes the cache" : "a cache save; the call reads the cache and never writes it")
+    else bad(NR,profile == "go-nightly" ? "a cache save outside cache-write, the one job that writes the cache" : "a cache save; the call reads the cache and never writes it")
   }
   if (code ~ /uses:[ \t]*actions\/checkout@/) costep = NR
   if (job == "deps" && index(code, "          name: vuln-${{ steps.deps.outputs.vuln-sha }}") == 1) record = 1
