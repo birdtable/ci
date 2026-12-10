@@ -18,7 +18,7 @@ gorun() { # $1 the version app requires; go build in a fresh app with GITHUB_ENV
     "${envs[@]}" go build -o /dev/null .) >"$work/go.log" 2>&1 || status=$?
 }
 check() {
-  command -v go >/dev/null && command -v zip >/dev/null || { fail "go and zip are not on PATH"; return; }
+  if ! command -v go >/dev/null || ! command -v zip >/dev/null; then fail "go and zip are not on PATH"; return; fi
   # The copy: what go mod download leaves in cache/download for corelib v1.2.0.
   local v=$work/copy/github.com/birdtable/corelib/@v src=$work/src/github.com/birdtable/corelib@v1.2.0
   rm -rf "$work/copy" "$work/src" "$work/gomod" && mkdir -p "$v" "$src"
