@@ -68,6 +68,9 @@ run_parts() {
     # shellcheck disable=SC2086 # pkgs is a list of ./paths, none with a space
     if ! (cd "$m" && go "${list_args[@]}" $pkgs) >"$work/$k.list"; then
       cat "$work/$k.list" >>"$CI_TEST_JSON"
+      # go -json gives a build or vet error as events on stdout, so print them: the log says why. The
+      # bar keeps a line of the repository's from reading as a workflow command.
+      jq -R -r 'fromjson? | .Output // empty | rtrimstr("\n") | split("\n|\r"; "")[] | "| " + gsub("##\\["; "## [")' "$work/$k.list" | tr -d '\r'
       echo "::error title=go-lib::$JOB: module $m: go test -list failed, so this part ran no test"
       status=1
     fi

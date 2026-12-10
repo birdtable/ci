@@ -1,4 +1,4 @@
-# shellcheck shell=bash disable=SC2016,SC2034
+# shellcheck shell=bash disable=SC2016,SC2034,SC2154
 # (A case is sourced by tests/changes/lib.sh; its break strings are run.sh text, taken literally.)
 # Two lines of one domain that give different parts are refused.
 prepare() {

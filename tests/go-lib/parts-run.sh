@@ -14,6 +14,10 @@ for a in "$@"; do
 done
 ev() { echo "{\"Action\":\"$1\",\"Package\":\"$2\"${3:+,\"Test\":\"$3\"}}"; }
 if [ "$list" = 1 ]; then
+  if [ -n "${LISTFAIL:-}" ]; then
+    echo "{\"Action\":\"build-output\",\"Output\":\"::error::planted vet line\\n\"}"
+    exit 1
+  fi
   while read -r p t; do
     [ "$t" = - ] && t="?   $p [no test files]"
     echo "{\"Action\":\"output\",\"Package\":\"$p\",\"Output\":\"$t\\n\"}"
@@ -58,6 +62,11 @@ check() {
   three second
   [ "$(grep -v ' TestAdded$' "$work/second" | sort)" = "$(sort "$work/first")" ] ||
     fail 'a test added moved another to another part'
+
+  run go-lib/test.sh PART=1 PARTS=3 POLL=1 LISTFAIL=1 "TESTS=$work/tests" "CALLS=$work/calls"
+  want_exit 0
+  want_out status 1
+  want_says "| ::error::planted vet line"
 
   : >"$work/calls"
   run go-lib/test.sh PART=1 PARTS=1 POLL=1 "TESTS=$work/tests" "CALLS=$work/calls"

@@ -27,7 +27,8 @@ func FuzzA(f *testing.F) {
 	f.Fuzz(func(t *testing.T, n int) {})
 }
 
-func ExampleA() {
+// go test vets an example's name: after the underscore, it names no identifier.
+func Example_print() {
 	fmt.Println("a")
 	// Output: a
 }
