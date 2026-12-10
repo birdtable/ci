@@ -6,7 +6,8 @@
 # In (environment): JOB (the job's name, for the messages), LABEL ("<test-timeout> × <scale> on
 # <runner>"), TIMEOUT (go test -timeout, already scaled), MINUTES (the job's timeout-minutes),
 # JOB_START (the epoch second the job started), CI_PKGS, MODULES (JSON list), RACE (true or false),
-# TAGS, RUN, COUNT, TASK, CI_TEST_JSON (where the events go), POLL (seconds between deadline checks).
+# TAGS, RUN, COUNT, TASK, CI_TEST_JSON (where the events go), POLL (seconds between deadline checks); PART
+# and PARTS, set for a job of a domain split by parts=N, which part.sh runs (its own settings are there).
 # The CI_* variables of the page are exported for the task.
 # Out: the go test -json events in CI_TEST_JSON, status=<exit status> to $GITHUB_OUTPUT, and exit 1
 # when the job ran out of time or go test hit its -timeout. The counts are actions/test-counts'.
@@ -14,6 +15,8 @@ set -uo pipefail
 here=$(dirname "${BASH_SOURCE[0]}")
 # shellcheck source=go-lib/lib.sh
 . "$here/lib.sh"
+# shellcheck source=go-lib/part.sh
+. "$here/part.sh"
 
 : "${JOB:=unit}" "${MINUTES:=15}" "${TIMEOUT:=600s}" "${LABEL:=10m × 1 on ubuntu-latest}"
 : "${CI_TEST_JSON:=${RUNNER_TEMP:-/tmp}/go-lib-test.json}"
@@ -37,6 +40,10 @@ run_go() {
   [ "${RACE:-false}" = true ] && args+=(-race)
   [ -n "${TAGS:-}" ] && args+=(-tags "$TAGS")
   [ -n "${RUN:-}" ] && args+=(-run "$RUN")
+  if [ "${PARTS:-1}" -gt 1 ]; then
+    run_parts "$mods" "${args[@]}"
+    return
+  fi
   while IFS= read -r m; do
     # An empty list reads as one empty line.
     [ -n "$m" ] || continue

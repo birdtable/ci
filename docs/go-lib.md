@@ -28,6 +28,7 @@ workflow is wrong. What is not built yet is listed [at the end](#not-built-yet).
 - [Jobs, and when each runs](#jobs-and-when-each-runs)
 - [The cache](#the-cache)
 - [The 10-minute job budget, and how a caller meets it](#the-10-minute-job-budget-and-how-a-caller-meets-it)
+- [parts: a domain in N jobs](#parts-a-domain-in-n-jobs)
 - [Variables each job hands to the repository's task](#variables-each-job-hands-to-the-repositorys-task)
 - [Failure messages, and what to do about each](#failure-messages-and-what-to-do-about-each)
 - [The workflow's own rules](#the-workflows-own-rules)
@@ -206,6 +207,7 @@ version, and a result that changed with no change in the library can be traced t
 | `os-leg <runner> <domain>` | `test`, for each runner of `os` other than Linux | The unit job on that system, over the same packages (under `-race` with `race: all` or `legs`, a `windows` arm runner apart). The first leg of a runner that `leg-script` names then runs that script. | Windows, macOS, and any runner added to `os-pr` |
 | `os-report <runner> <domain>` | an Intel macOS runner is among `os` | The unit job there, report-only: it prints `os: <runner> is report-only`, never fails the call (`continue-on-error`), and is not among `gate`'s needs. | Intel macOS |
 | `race <runner> <domain>` | `test`, one job per entry of `race-parts`, unless `race: off` or `legs` | The domain's packages under `-race`. The race file chooses which domains race; within a domain, every reached package races. | Linux (every `os` runner with `race: all`) |
+| `parts` | a test job of this run is one of a domain's [parts](#parts-a-domain-in-n-jobs) | Red unless the parts of each job ran every listed test exactly once. | Linux, seconds |
 | `static <runner> <domain>` | `static`, one job per entry of `domains` and runner of `checks-os` | `gofmt` on the changed Go files (every tracked one on a whole-tree run; not on Windows), `go vet` over the domain's reached packages, `golangci-lint` over the modules of `lint-modules` (only findings new since the base with `lint-scope: changed`), on the Linux job once per system of `lint-goos`. Run through `go tool` or `go run`, golangci-lint is built for the runner first and then run with the GOOS set, so only the lint reads it. When `checks.lint` is true (the lint configuration changed), whole files and every package, and by itself no unit job. | `checks-os` |
 | `gragas <runner>` | `gragas`, one job, on the first system of `checks-os` | The repository's rule checks, as its `.gragas/pin.yaml` names them, on every change that is more than the changelog, `.changes` or images: a pull request of documents alone runs it too, since a rulebook reads documents. Not with `gragas: off`. With `advisory` the job's red does not fail the call. | `gragas`, `checks-os` |
 | `workflow-lint` | `full` (a file under `.github/` is tree-wide, so it sets `full`) | `actionlint`, with `shellcheck` over each `run:` block, over the caller's workflows, and `zizmor --offline` over `.github/workflows/`. A caller with no `zizmor.yml` of its own gets go-lib's (`go-lib/zizmor.yml`): birdtable's own workflows and actions may be used by branch, every other action by commit. The pins are standard-test.yml's. | Linux |
@@ -304,6 +306,37 @@ the job-time line. Planted break: the job deadline removed, the step runs on and
   does not split a caller's job for it.
 - `test-timeout` (`10m` by default) is the per-package deadline inside a job, not the job's budget.
 
+## parts: a domain in N jobs
+
+A domain too slow for one job is split by its line in the domains file
+([selection.md](selection.md#the-domains-file)), `parts=N` with N from 2 to 20:
+
+```
+journeys internal/journeys/... parts=3
+```
+
+Each of its unit, os-leg, os-report and race jobs then runs as N jobs, named `... 1/3`, `2/3` and `3/3`.
+Each lists the tests of the domain's reached packages with `go test -list`, and runs with `-run` the
+top-level tests (`Test`, `Fuzz` and `Example`) that a hash of package and test name gives it. A test
+added or removed moves no other test. A package with no test to list runs whole, in one part, so
+`actions/test-counts` still judges it. A part with no test of its own runs nothing and is green.
+`parts=1`, and a line with no `parts`, are one job, as before.
+
+The `parts` job then reads what each part listed and ran, and is red when a test ran in no part or more
+than once, when the parts listed different tests, or when a part left no record. It prints each domain's
+passed, failed and skipped counts summed over its parts. os-report stays report-only and is not checked.
+
+What to know before splitting:
+
+- `go test -list` builds the test binaries and runs `TestMain`, so each part pays for the build, and a
+  `TestMain` with slow set-up runs for the list and again for the run.
+- The split is by count of names, not by time, so one slow test is still slow in its part.
+- `task` runs a domain whole: the two together are refused. A flake hunt (`run`) and go-nightly.yml run
+  domains whole.
+- `static` and the other jobs are not split. `leg-script` runs in part 1.
+- Each part is a job of the run. `tree-proof` reads 100 jobs of a run, so a run with more is no proof.
+- The records are artifacts named `go-lib-parts-…`, kept one day.
+
 ## Variables each job hands to the repository's task
 
 The standard says when and where the task runs, and over which packages. What the task does with them is the
@@ -347,6 +380,10 @@ Every message starts with the job's name, so a search of the log finds it.
 | `<job>: jq did not read modules <list> as a list of strings, so no test ran` | The runner's `jq` is missing or failed; its own message is the line above. | Read that line; report it here with the run's link. |
 | `<job>: no module had a package to test (modules <list>, packages <packages>), so no test ran` | The job reached no `go test` call. | Check `modules` and the domain's packages. |
 | `<job>: the test run ended with status <n>, which neither go test nor go-lib answers` | The shell running the tests died; its message is above. | Report it here with the run's link. |
+| `go-lib: refused: task runs a domain whole, and the domains file gives parts: …` | A domain has `parts=N` and the `task` setting is set. | Drop one of the two. |
+| `<job>: module <m>: go test -list failed, so this part ran no test` | A package does not build, or its `TestMain` fails. | Read the output above it. |
+| `parts: <job>: ran in no part` · `ran more than once` · `ran and was not listed` · `its parts listed different tests` | The parts did not run the list exactly once: a test whose name depends on the system or the run, or a fault in go-lib. | Give the test one name; otherwise report it to birdtable/ci. |
+| `parts: <job>: no record of part <i> of <n>` | That part did not reach the end of its tests. | Read that part's job. |
 | `unit: task <task>: no task runner: put task on PATH (tools.lock) or pin it in tools/task.mod` | `task` is set and the repository pins no task runner. | Pin one, or leave `task` empty. |
 | `unit: deadline: <job> passed <duration> (<test-timeout> × <scale> on <runner>): <packages>` | `go test` hit its timeout. | Find the slow test in the log above. If the system is simply slower, raise `deadline-scale`; otherwise fix the test. |
 | `unit: deadline: <job> ran out of job time (<minutes>m): <packages still running>` | The job reached its own deadline, two minutes short of `timeout-minutes`, while its packages ran in turns. | Split the domain: its packages together take longer than one job. |
@@ -405,7 +442,8 @@ For `go-lib.yml`:
 - a job that runs the tests runs `actions/test-counts` from go-lib's own checkout after them, and,
   but for `hunt`, gives it `package-line: ${{ inputs.package-line }}` and `runner: ${{ matrix.runner }}`;
 - every job but `changes`, `gate`, `proof` and `os-report` runs when, and only when, the plan's run
-  object names it: `if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).<job>`;
+  object names it: `if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).<job>`,
+  with `always() && ` before it on `parts`, which follows test jobs that may be skipped;
 - `gate` has `if: always()` and needs every job but itself, `proof` and `os-report`;
 - the file's first lines point to this page;
 
