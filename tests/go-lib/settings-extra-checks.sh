@@ -29,6 +29,6 @@ check() {
   refused '["a","a"]' 'extra-checks names a task twice on one system'
   refused '["a",{"task":"a","systems":["ubuntu-latest"]}]' 'extra-checks names a task twice on one system'
 }
-break_file=go-lib/settings.sh
+break_file=go-lib/lib.sh
 break_from=" '[.[] | objects | .systems // [] | .[]] - \$os == []'"
 break_to=" 'true'"

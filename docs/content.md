@@ -8,7 +8,8 @@ scans the commits the run brings for secrets.
 ```
   changes ─┬─► validate   the caller's prepare script, then its validate command
            ├─► links      lychee, offline, over every tracked Markdown file
-           └─► secrets    hatch secrets and gitleaks over the run's commits
+           ├─► secrets    hatch secrets and gitleaks over the run's commits
+           └─► extra-check  the repository's own tasks (extra-checks), when it sets any
                     │
                     ▼
   gate ──► actions/verdict: red unless each job is green, or skipped where changes ordered it
@@ -86,6 +87,7 @@ and the caller's `verdict` then needs `[ci, checkers]`, with `may-skip: '["check
 | `prepare` | string | empty | A script in the repository, run with `bash` before `validate`, on the same runner. It must be a regular file git tracks, named from the root with `[A-Za-z0-9._/-]` alone and no `.` or `..` part. Empty runs none. |
 | `links` | boolean | `true` | Check the relative links and anchors of every tracked Markdown file. A repository that tracks none sets `false`. |
 | `secrets-range` | boolean | `true` | Scan the commits the run brings for secrets. |
+| `extra-checks` | JSON list | `[]` | The repository's own tasks, each its own job ([extra-checks](#extra-checks)). |
 | `select` | string | `paths` | How `changes` selects: `paths`, or `off` to run everything always ([selection.md](selection.md#the-grains)). |
 | `domains-file` | string | `.github/ci/domains.txt` | The domains file `changes` reads at the base commit: `<domain> <glob>` lines. Without one, any change to a non-code file runs everything. |
 
@@ -109,7 +111,8 @@ and the caller's `verdict` then needs `[ci, checkers]`, with `may-skip: '["check
 | `validate` | `skip` is false | Checks the repository out at the commit under test, with its whole history; runs `prepare`, then `validate`. `CI_BASE` is the commit the change is read against (a pull request's base, a push's earlier commit, or empty) and `CI_FULL` whether `changes` ran everything. | `ubuntu-latest`, 30 minutes |
 | `links` | `skip` is false and `links` is true | lychee 0.24.2, `--offline --include-fragments`, over every Markdown file git tracks, each given as `./<path>` after `--`. A web link is not followed; a relative link must name a file that exists, and an anchor a heading or id in it. | `ubuntu-latest`, 10 minutes |
 | `secrets` | `secrets-range` is true, on every change, whatever `changes` answered | hatch v0.19.0's `secrets --range` with gitleaks 8.30.1, over a pull request's commits from its base to its head, or a push's from the earlier commit to the pushed one (the pushed commit alone when no earlier one is named). The rules are the `.gitleaks.toml` of the base the pull request goes into, or gitleaks's own when there is none. | `ubuntu-latest`, 15 minutes |
-| `gate` | always | `actions/verdict` over the four: red unless each is green, or skipped where `changes` ordered it. On a draft, red with a message. | `ubuntu-latest`, 5 minutes |
+| `extra-check <task> ubuntu-latest` | `extra-checks` names a task, and `skip` is false (an entry with `paths`: a changed file matches one, `skip` or not) | The repository at the commit under test, the task runner from `tools.lock`, `prepare`, then the task; the job's minutes are the entry's `timeout` (at most 10, default 10). | `ubuntu-latest` |
+| `gate` | always | `actions/verdict` over the five: red unless each is green, or skipped where `changes` ordered it. On a draft, red with a message. | `ubuntu-latest`, 5 minutes |
 
 The tools are fetched by `content/tools.sh` at their pins: lychee and gitleaks as release archives
 checked against their sha256, and hatch built from its Go module, whose sum is checked first, with
@@ -138,12 +141,26 @@ from (`job.workflow_sha`), and is red when that is not a commit of birdtable/ci.
 one of this repository's scripts checks it out at that commit, so the workflow and its scripts are
 one version. Each moves that checkout out of the caller's tree before the caller's script runs.
 
+## extra-checks
+
+The setting is go-lib.yml's ([go-lib.md](go-lib.md#extra-checks)): a JSON list of task names and
+`{"task", "timeout", "paths"}` objects, each task its own job, red unless green, read by `gate`. A content run
+has one system, so an entry names no other than `ubuntu-latest`. The task runner is the `task` line of the
+repository's own `tools.lock`, the file setup-go-lib reads, so there is one pin: a release binary,
+`task linux amd64 <sha256> <https url>`, checked against its sha256 before it is opened. There is no Go here,
+so a line that builds `task` from source is refused. `prepare` runs first, as for `validate`. The task
+reads `CI_FULL`, `CI_JOB_DEADLINE` and the other variables of [go-lib.md](go-lib.md#variables-each-job-hands-to-the-repositorys-task).
+
 ## Failure messages
 
 | Message | Job | What to do |
 |---|---|---|
 | `the workflow cannot name its own commit: job.workflow_repository is '<repo>' and job.workflow_sha is '<sha>'` | any | content.yml was loaded from somewhere other than birdtable/ci, or GitHub gave no commit. Call `birdtable/ci/.github/workflows/content.yml`. |
 | `content.yml runs on pull_request and push, and this run is <event>` | `changes` | Call it from a `pull_request` or `push` workflow. |
+| `content: refused: extra-checks ...` (the messages of go-lib.yml's setting, with `names a system that content.yml (ubuntu-latest alone) does not list`) | `changes` | Fix the setting: read the message. |
+| `task.sh: no tools.lock: ...`, `... has no task line: ...`, `... builds task from source, which needs Go: ...`, `... has no task line for linux amd64 ...` | `extra-check` | Pin `task linux amd64 <sha256> <url>` in `tools.lock`. |
+| `tools.lock:<n>: task for linux/amd64 is sha256 <got>, and the lock says <want>` | `extra-check` | The download is not the pin: take the sha256 from the release's checksums. |
+| `extra-check <task> ubuntu-latest: task <task> failed: its output is above` | `extra-check` | The task failed: read its output. |
 | any `changes` message ([selection.md](selection.md#failure-messages)) | `changes` | A setting or the domains file is wrong: read the message. |
 | `the prepare setting holds a character outside [A-Za-z0-9._/-]: ...`, `... is an absolute path: ...`, `... holds a . or .. part: ...` | `validate` | Name the script from the repository's root, as `.github/ci/prepare.sh`. |
 | `the prepare setting, <path>, is not a file git tracks in the repository` | `validate` | Commit the script, or fix the path. A folder or a link is refused too. |

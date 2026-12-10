@@ -107,6 +107,43 @@ extra_checks() {
           else error("shape") end)' <<<"$1" 2>/dev/null
 }
 
+# extra_checks_refusal checks extra-checks, $1, and prints why not, returning 1, or prints nothing. $2 is
+# the JSON list of runners an entry may name as a system, $3 what that list is called in the message.
+extra_checks_refusal() {
+  local extra
+  extra=$(extra_checks "$1") || {
+    echo 'extra-checks is not a JSON list of task names and {"task": name, "timeout": minutes, "systems": [runner]} objects'
+    return 1
+  }
+  jq -e 'all(.[]; .task | test("\\A[A-Za-z0-9_][A-Za-z0-9_:./-]*\\z"))' <<<"$extra" >/dev/null || {
+    echo "extra-checks holds an entry that is not a task's name"
+    return 1
+  }
+  jq -e --argjson os "$2" '[.[] | objects | .systems // [] | .[]] - $os == []' <<<"$1" >/dev/null || {
+    echo "extra-checks names a system that $3 does not list"
+    return 1
+  }
+  jq -e '(map([.task, .runner]) | unique | length) == length' <<<"$extra" >/dev/null || {
+    echo "extra-checks names a task twice on one system"
+    return 1
+  }
+  jq -e '[.[] | objects | select(has("timeout")) | .timeout
+    | select((type == "number" and . == floor and . >= 1 and . <= 10) | not)] == []' <<<"$1" >/dev/null || {
+    echo "extra-checks holds a timeout that is not a whole number of minutes from 1 to 10"
+    return 1
+  }
+  jq -e '[.[] | objects | select(has("paths")) | .paths
+    | select((type == "array" and length > 0 and all(.[]; type == "string" and test("\\A[^\\s[:cntrl:]]+\\z"))) | not)] == []' \
+    <<<"$1" >/dev/null || {
+    echo "extra-checks holds paths that are not a list of globs without spaces"
+    return 1
+  }
+  jq -e 'group_by(.task) | all(.[]; (map(.paths | sort) | unique | length) == 1)' <<<"$extra" >/dev/null || {
+    echo "extra-checks names one task with two different paths"
+    return 1
+  }
+}
+
 # tool prints the command for a tool the repository pins, else go-lib's own pin as a go run:
 # on PATH (setup-go-lib puts each tools.lock tool there), else tools/<name>.mod at the repository's
 # root, run as go tool. $1 the tool, $2 go-lib's package@version, empty for none.

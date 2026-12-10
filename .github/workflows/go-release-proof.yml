@@ -53,6 +53,9 @@ on:
       api:
         type: string
         default: 'true'
+      extra-checks:
+        type: string
+        default: '[]'
     outputs:
       proved:
         description: true when a green whole-tree run proves the tag's tree, else false.
@@ -95,6 +98,7 @@ jobs:
       ci-sha: ${{ steps.commit.outputs.sha }}
       run: ${{ steps.plan.outputs.run }}
       targets: ${{ steps.plan.outputs.targets }}
+      extra: ${{ steps.plan.outputs.extra }}
       proved: ${{ steps.tree.outputs.proved }}
       proved-tree: ${{ steps.tree.outputs.proved-tree }}
       proof-run: ${{ steps.tree.outputs.proof-run }}
@@ -132,6 +136,7 @@ jobs:
           BUILD_TARGETS: ${{ inputs.build-targets }}
           API: ${{ inputs.api }}
           MODULES: ${{ inputs.modules }}
+          EXTRA_CHECKS: ${{ inputs.extra-checks }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-plan.sh"
       # validate-sha's checkout replaces the workspace; go-lib is out of it by now.
       - name: check out the tag's commit, on main
@@ -263,3 +268,59 @@ jobs:
           MODULES: ${{ inputs.modules }}
           RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/api.sh"
+
+  # The repository's own checks, extra-checks: each task on each of its systems, at the tag's commit.
+  # A tag is the whole tree, so an entry's paths do not narrow it. No secret, and nothing is written.
+  extra-check:
+    name: extra-check ${{ matrix.task }} ${{ matrix.runner }}
+    needs: proof
+    if: needs.proof.result == 'success' && fromJSON(needs.proof.outputs.run).extra-check
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.proof.outputs.extra) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.minutes }}
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+          echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: move go-lib out of the caller's tree
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      # validate-sha's checkout replaces the workspace; go-lib is out of it by now.
+      - name: check out the tag's commit, on main
+        uses: ./../../_temp/birdtable-ci/actions/validate-sha # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          sha: ${{ inputs.tag-sha || github.sha }}
+          on-main: 'true'
+          fetch-depth: '1'
+      - name: name the tag's commit
+        run: |
+          echo "go-release-proof: $(git rev-parse HEAD), tree $(git rev-parse 'HEAD^{tree}')"
+      - name: set up Go and the tools, with no cache
+        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          cache: off
+      - name: the check
+        env:
+          JOB: extra-check ${{ matrix.task }} ${{ matrix.runner }}
+          TASK: ${{ matrix.task }}
+          MINUTES: ${{ matrix.minutes }}
+          CI_FULL: 'true'
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/extra-check.sh"
+

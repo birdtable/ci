@@ -20,6 +20,6 @@ check() {
   want_exit 1
   want_says 'go-lib: refused: extra-checks names one task with two different paths'
 }
-break_file=go-lib/settings.sh
+break_file=go-lib/lib.sh
 break_from='all(.[]; type == "string" and test('
 break_to='all(.[]; true or test('

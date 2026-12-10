@@ -4,8 +4,9 @@
 #
 # In (environment): OS_PROOF (require, report or off), OS (JSON list of runners), OS_PROOF_PATHS (JSON
 # list of workflow files), BUILD_TARGETS (JSON list of GOOS/GOARCH), API (true or false), MODULES
-# (JSON list of module folders).
-# Out: run={"build-matrix": <any target>, "api": <api>} and targets=[{"target": ...}] to
+# (JSON list of module folders), EXTRA_CHECKS (the extra-checks list; a system an entry names is one of OS).
+# Out: run={"build-matrix": <any target>, "api": <api>, "extra-check": <any entry>}, targets=[{"target": ...}]
+# and extra=[{task, runner, minutes}] to
 # $GITHUB_OUTPUT, one line saying what runs, and exit 1 on a setting it refuses.
 set -uo pipefail
 # shellcheck source=go-lib/lib.sh
@@ -24,8 +25,13 @@ jq -e 'type == "array" and all(.[]; type == "string" and test("^[a-z0-9]+/[a-z0-
 jq -e 'type == "array" and length > 0 and all(.[]; type == "string" and length > 0 and (test("(^|/)\\.\\.(/|$)") | not) and (startswith("/") | not))' >/dev/null 2>&1 <<<"${MODULES:-}" ||
   refuse "modules is not a JSON list of folders inside the repository"
 
+why=$(extra_checks_refusal "${EXTRA_CHECKS:-[]}" "$OS" os) || refuse "$why"
+# A tag is the whole tree, so an entry's paths do not narrow it.
+extra=$(extra_checks "${EXTRA_CHECKS:-[]}" | jq -c '[.[] | {task, runner, minutes}]')
+
 targets=$(jq -c '[unique[] | {target: .}]' <<<"$BUILD_TARGETS")
-run=$(jq -n -c --argjson t "$targets" --argjson api "${API:-true}" '{"build-matrix": ($t | length > 0), api: $api}')
+run=$(jq -n -c --argjson t "$targets" --argjson api "${API:-true}" --argjson extra "$extra" '{"build-matrix": ($t | length > 0), api: $api, "extra-check": ($extra | length > 0)}')
 out run "$run"
 out targets "$targets"
-echo "release-plan: os-proof ${OS_PROOF:-report}; build-matrix $(jq -r '[.[].target] | if length > 0 then join(" ") else "off" end' <<<"$targets"); api ${API:-true}"
+out extra "$extra"
+echo "release-plan: os-proof ${OS_PROOF:-report}; build-matrix $(jq -r '[.[].target] | if length > 0 then join(" ") else "off" end' <<<"$targets"); api ${API:-true}; extra-check $(jq -r '[.[] | .task + " on " + .runner] | if length > 0 then join(", ") else "off" end' <<<"$extra")"

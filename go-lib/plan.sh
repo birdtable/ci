@@ -203,10 +203,10 @@ if [ "${NIGHTLY:-false}" = true ]; then
   fi
   run=$(jq -c --argjson fuzz "$(nonempty "$fuzz")" --argjson cache "$(nonempty "$cache")" \
     '.deps = true | .fuzz = $fuzz | .["cache-write"] = $cache
-      | with_entries(select(.key | IN("unit", "os-leg", "race", "live", "fuzz", "deps", "cache-write")))' <<<"$run")
+      | with_entries(select(.key | IN("unit", "os-leg", "race", "live", "extra-check", "fuzz", "deps", "cache-write")))' <<<"$run")
   if [ "${MOVED:-true}" != true ]; then
     run=$(jq -c 'map_values(false) | .deps = true' <<<"$run")
-    unit='' legs='' report='' race='' static='' tgt='' live='' fuzz='' cache=''
+    unit='' legs='' report='' race='' static='' tgt='' live='' extra='' fuzz='' cache=''
     summary "plan: main has not moved since the last night that tested it: the vulnerability scan alone"
     echo "go-lib: plan: main has not moved: deps alone"
   fi
