@@ -11,7 +11,8 @@
 # .github/actionlint.yaml. A block that holds a whole workflow and names no fixture is red, and so
 # is a fixture no page names: a caller never goes unchecked by being left unmarked, and a fixture
 # never outlives its example. Every fence is at the start of its line, so no block is missed for
-# its indent.
+# its indent. In every ```yaml block, an example caller or not, each action is pinned at a full
+# commit sha with a comment, birdtable/ci's own with "# main" (pins, below).
 set -euo pipefail
 
 [ "$#" -eq 2 ] || { echo "::error title=docs::usage: examples.sh <actionlint> <shellcheck>"; exit 1; }
@@ -23,6 +24,27 @@ reds=0
 red() {
 	echo "::error title=docs::$1"
 	reds=$((reds + 1))
+}
+
+# pins reads each uses: line of the block in $work/body, the ```yaml block whose fence is line $2 of
+# page $1. An action is pinned at a full commit sha with a comment naming what the sha is, and an
+# action of birdtable/ci at a commit of main, "# main": some repositories refuse an action at a
+# branch, and Dependabot moves a pinned sha. A reusable workflow (a path under .github/workflows/)
+# and a local action (./) are left alone: a caller takes birdtable/ci's workflows at @main.
+pins() {
+	local md=$1 line=$2 k=0 l ref
+	local sha_re='^[^@[:space:]]+@[0-9a-f]{40} # [^[:space:]]' main_re='@[0-9a-f]{40} # main(,.*)?$'
+	while IFS= read -r l; do
+		k=$((k + 1))
+		[[ $l =~ ^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*(.*)$ ]] || continue
+		ref=${BASH_REMATCH[2]}
+		case $ref in ./* | docker://* | */.github/workflows/*) continue ;; esac
+		if ! [[ $ref =~ $sha_re ]]; then
+			red "$md:$((line + k)): uses: $ref: pin an action at a full commit sha, with a comment naming what it is (# v1.2.3, # main); Dependabot moves it"
+		elif [[ $ref == birdtable/ci/actions/* ]] && ! [[ $ref =~ $main_re ]]; then
+			red "$md:$((line + k)): uses: $ref: an action of birdtable/ci is pinned at a commit of main, with the comment # main"
+		fi
+	done <"$work/body"
 }
 
 work=$(mktemp -d)
@@ -56,6 +78,7 @@ while IFS= read -r -d '' md; do
 			red "$md:$line: the \`\`\`yaml block is never closed"
 			continue
 		fi
+		pins "$md" "$line"
 		caller=
 		case $info in
 		yaml) ;;
