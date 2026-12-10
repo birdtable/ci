@@ -1,0 +1,41 @@
+name: daily
+on:
+  schedule:
+    - cron: '17 9 * * *'
+  workflow_dispatch:
+    inputs:
+      os:
+        type: string
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  moved:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "run=true" >> "$GITHUB_OUTPUT"
+  test:
+    needs: moved
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: go test -shuffle=on ./...
+  stress:
+    needs: moved
+    runs-on: windows-latest
+    timeout-minutes: 240
+    steps:
+      - name: stress
+        run: go test -count=20 -run Stress ./...
+  hunt:
+    runs-on: ${{ inputs.os }}
+    steps:
+      - run: go test -count=100 ./...
+  govulncheck:
+    runs-on: ubuntu-latest
+    steps:
+      - run: go tool govulncheck ./...
