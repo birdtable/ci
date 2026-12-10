@@ -11,8 +11,8 @@ Written by birdtable/ci `tools/callers/generate.mjs` from the workflows on main.
 
 | Task | From | Systems | Owed input |
 |---|---|---|---|
-| `ci-checks` | `test.yml` checks | ubuntu-latest, windows-latest | none: a product check |
-| `ci-databases` | `test.yml` databases | ubuntu-latest | none: a product check |
+| `check-checks` | `test.yml` checks | ubuntu-latest, windows-latest | none: a product check |
+| `check-databases` | `test.yml` databases | ubuntu-latest | none: a product check |
 
 ### Dropped
 
@@ -24,7 +24,7 @@ Written by birdtable/ci `tools/callers/generate.mjs` from the workflows on main.
 
 ### To port by hand
 
-- `test.yml` databases (task `ci-databases`): it set no timeout-minutes, and an extra-checks job has 10; job `services:`, which a task does not start; step 2: `uses: example/duckdb-action@2222222222222222222222222222222222222222`; step 3 runs only `if: runner.os == 'Linux'`
+- `test.yml` databases (task `check-databases`): it set no timeout-minutes, and an extra-checks job has 10; job `services:`, which a task does not start; step 2: `uses: example/duckdb-action@2222222222222222222222222222222222222222`; step 3 runs only `if: runner.os == 'Linux'`
 
 ### Left as they are
 

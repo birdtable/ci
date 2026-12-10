@@ -33,6 +33,12 @@
 //     named in the notes where one is owed;
 //   - listed for a hand port, where the job holds something a task cannot (an action, a GitHub expression,
 //     a service, a write to GitHub's files), so nothing is lost without a line saying so.
+// A repository owns no CI: only a product check (a gate test, a contract, an explorer, a journey) becomes
+// a task, named check-<job>, never ci-<anything>. A generic job (golangci-lint for each GOOS, a lint
+// findings summary, a cross-build, a tool warm-up, or one that runs a .github/ci script or a ci-* task)
+// is never moved: it waits for the go-lib input owed for it, and its file stays as it is until then. A
+// cross-build go-lib's build-matrix already covers, from the build-targets read from it, is dropped. No
+// file is ever written under .github/ci.
 // A file no preset fits (a dispatch tool, a reusable workflow of the repository's own) is left as it is,
 // and the notes say why. Nothing here reads a secret or writes outside <checkout>. The presets' inputs
 // and jobs are read from the .github/workflows of the birdtable/ci checkout this file is in.
@@ -184,6 +190,32 @@ const QUIET_ACTIONS = [
 
 function isHunt(name, job) {
   return /(^|-)(hunt|flake|repeat)$/.test(name) || /inputs\.os/.test(String(job['runs-on'] ?? ''));
+}
+
+// A generic CI job, which a repository does not own, as { input, what }: the go-lib input owed for it
+// (null where none is named yet) and what the job is. Null for a product check. The four inputs are
+// owed, an input of the same name on main included, until --pending names one.
+function genericOf(name, job) {
+  const steps = job.steps ?? [];
+  const run = steps.map((s) => String(s.run ?? '')).join('\n');
+  const envs = JSON.stringify([job.env ?? {}, ...steps.map((s) => s.env ?? {})]);
+  const perGoos = Object.keys(job.strategy?.matrix ?? {}).some((k) => /^goos$/i.test(k)) || /\bGOOS=/.test(run) || /"GOOS":/.test(envs);
+  const lint = /golangci-lint/.test(run);
+  if (/warm/i.test(name) || /\bci-warm\b/.test(run)) return { input: 'tool-cache', what: 'a tool warm-up' };
+  if ((/lint/i.test(name) && /summary/i.test(name)) || (lint && /GITHUB_STEP_SUMMARY/.test(run))) return { input: 'lint-summary', what: 'a lint findings summary' };
+  if (lint && perGoos) return { input: 'lint-goos', what: 'golangci-lint for each GOOS' };
+  if (VET_BUILD.test(run) && perGoos) return { input: 'cross-build', what: 'a cross-build' };
+  const own = run.match(/(?:^|[\s"'/])(\.github\/ci\/[\w./-]+)/m) ?? run.match(/\btask\s+(ci-[\w:-]+)/);
+  if (own) return { input: null, what: `\`${own[1]}\`, CI of the repository's own` };
+  return null;
+}
+
+// The GOOS/GOARCH pairs one job's own loops and literals build or vet.
+function pairsOfJob(job) {
+  const run = (job.steps ?? []).map((s) => String(s.run ?? '')).join('\n');
+  const pairs = [...run.matchAll(/\bfor\s+\w+\s+in\s+([^;\n]+)/g)].flatMap((m) => m[1].trim().split(/\s+/).filter((w) => PAIR.test(w)));
+  for (const m of run.matchAll(/GOOS=([a-z0-9]+)\s+GOARCH=([a-z0-9]+)/g)) pairs.push(`${m[1]}/${m[2]}`);
+  return pairs;
 }
 
 function systemsOf(job, flags) {
@@ -671,7 +703,7 @@ export function generate(dir, { leave = [], pending = [], private: priv = false,
 
   // Jobs with steps, in a file of the given kind: each dropped as the preset's own work, moved to a task
   // an extra-checks input runs, or a block that keeps the file as it is.
-  const sortJobs = (file, kind, prefix, acc) => {
+  const sortJobs = (file, kind, prefix, acc, settings) => {
     const wf = wfs[file];
     const entries = [];
     for (const [name, job] of Object.entries(wf.jobs ?? {})) {
@@ -709,6 +741,25 @@ export function generate(dir, { leave = [], pending = [], private: priv = false,
         }
       }
       if (kind === 'go-nightly' && nightlyVulnIsDeps(name, systems)) { acc.dropped.push({ file, job: name, why: "go-nightly's deps" }); continue; }
+      // A repository owns no CI: a generic job waits for the input owed for it, and is never a task.
+      const generic = genericOf(name, job);
+      if (generic) {
+        const pairs = generic.input === 'cross-build' ? pairsOfJob(job) : [];
+        const targets = JSON.parse(settings['build-targets'] ?? '[]');
+        if (kind === 'go-lib' && pairs.length && pairs.every((p) => targets.includes(p))) {
+          acc.dropped.push({ file, job: name, why: "go-lib's build-matrix, over the build-targets read from it" });
+          continue;
+        }
+        const input = generic.input ? `${generic.input} on ${kind}` : `a ${kind} input for job \`${name}\``;
+        if (generic.input && pending.includes(`${kind}:${generic.input}`)) {
+          acc.dropped.push({ file, job: name, why: `${generic.what}: ${kind}'s ${generic.input}, owed` });
+          acc.hand.push({ file, job: name, flags: [`set \`${generic.input}\` from this job`] });
+          acc.owed.add(input);
+          continue;
+        }
+        block(acc, `job \`${name}\` is ${generic.what}, generic CI a repository does not own: it waits for ${input}`, input);
+        continue;
+      }
       if (!hasInput(kind, 'extra-checks')) { acc.unrun.push(name); continue; }
       // An extra-checks job has at most 10 minutes. A longer cap is not a run time: the job is left whole
       // until its run is measured, then moved at 10 or split by hand, never cut short.
@@ -719,7 +770,7 @@ export function generate(dir, { leave = [], pending = [], private: priv = false,
       }
       const t = taskOf(file, name, job, wf.env, wf.defaults);
       if (noShell) flags.push(`this repository's tests hold Taskfile.yml to no shell (go-testkit's taskfile lint, in \`${noShell}\`), and the task is the job's shell: port it to Go`);
-      const task = nameTask(acc, `${prefix}-${name}`.replace(/[^a-z0-9-]/gi, '-').toLowerCase());
+      const task = nameTask(acc, `${prefix}-${name.replace(/^ci[-_]/i, '')}`.replace(/[^a-z0-9-]/gi, '-').toLowerCase());
       const timeout = Number.isInteger(Number(minutes)) && Number(minutes) >= 1 ? Number(minutes) : 0;
       if (!timeout) flags.push(minutes === undefined ? `it set no timeout-minutes, and an extra-checks job has ${EXTRA_MINUTES}` : `its timeout-minutes ${scalar(minutes)} is no whole number of minutes, and an extra-checks job has ${EXTRA_MINUTES}`);
       const owed = pending.includes(`${kind}:extra-checks`) ? `extra-checks on ${kind}` : '';
@@ -773,7 +824,7 @@ export function generate(dir, { leave = [], pending = [], private: priv = false,
           acc.lines.push(`build-targets: ${found.size} GOOS/GOARCH ${found.size === 1 ? 'pair' : 'pairs'}, read from the vet and build loops of ${where}, now go-lib's build-matrix; once this lands, those loops may go.`);
         } else acc.lines.push('build-targets: no GOOS/GOARCH list found in the Taskfile or the pull-request jobs, so go-lib builds for no other system: name one if the code has per-system files.');
       }
-      const entries = sortJobs(file, call.preset, 'ci', acc);
+      const entries = sortJobs(file, call.preset, 'check', acc, settings);
       applyVuln(file, settings, acc);
       if (entries.length) {
         const os = new Set(JSON.parse(settings['checks-os'] ?? '["ubuntu-latest"]'));
@@ -798,7 +849,7 @@ export function generate(dir, { leave = [], pending = [], private: priv = false,
         const extra = [...legs].filter((s) => !pr.has(s));
         if (extra.length && [...extra].sort().join() !== [...OS_EXTRA_DEFAULT].sort().join()) settings['os-extra'] = JSON.stringify(extra).replace(/","/g, '", "');
       }
-      const entries = sortJobs(file, 'go-nightly', 'nightly', acc);
+      const entries = sortJobs(file, 'go-nightly', 'nightly', acc, settings);
       applyVuln(file, settings, acc);
       if (entries.length) settings['extra-checks'] = extraChecksValue(entries);
       finish(file, acc, nightlyCaller(file, wf, on.text, { ref: refFor(file, own?.repo === 'ci' ? own.ref : undefined, acc) }, settings, pins),

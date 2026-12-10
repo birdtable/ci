@@ -19,7 +19,7 @@ check() {
     '  api-check:' '    runs-on: ubuntu-latest' '    timeout-minutes: 5' '    steps:' '      - run: make api'
   gen narrow || return
   x=$(extra narrow)
-  [ "$(jq -c '[.[] | if type == "object" then {(.task): .paths} else {(.): null} end] | add' <<<"$x")" = '{"ci-unit":["api/**","**.go","go.mod"],"ci-api-check":["api/**","**.go","go.mod"]}' ] ||
+  [ "$(jq -c '[.[] | if type == "object" then {(.task): .paths} else {(.): null} end] | add' <<<"$x")" = '{"check-unit":["api/**","**.go","go.mod"],"check-api-check":["api/**","**.go","go.mod"]}' ] ||
     fail "narrow: want each entry at the file's own paths, got $x"
 
   put every/go.mod 'module example.com/every'
@@ -30,7 +30,7 @@ check() {
     '  gate-lists:' '    runs-on: ubuntu-latest' '    timeout-minutes: 5' '    steps:' '      - run: make gate-lists'
   gen every || return
   x=$(extra every)
-  [ "$(jq -c '[.[] | if type == "object" then {(.task): .paths} else {(.): null} end] | add' <<<"$x")" = '{"ci-unit":["**"],"ci-lint-extra":["**"],"ci-gate-lists":["**"]}' ] ||
+  [ "$(jq -c '[.[] | if type == "object" then {(.task): .paths} else {(.): null} end] | add' <<<"$x")" = '{"check-unit":["**"],"check-lint-extra":["**"],"check-gate-lists":["**"]}' ] ||
     fail "every: want each entry on every file, got $x"
   grep -qF "pull_request's paths-ignore has no form in go-lib's globs" "$work/every.md" ||
     fail "every: the notes do not name the paths-ignore the entries do not keep"

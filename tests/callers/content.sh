@@ -15,7 +15,7 @@ check() {
     node "$CI/tools/callers/generate.mjs" repo --notes notes.md) >"$work/log" 2>&1 || status=$?
   [ "$status" = 0 ] || { fail "exit status: want 0, got $status: $(tr '\n' '|' <"$work/log")"; return; }
   local w=$work/repo/.github/workflows/ci.yml
-  ! grep -q 'ci-gate' "$work/repo/Taskfile.yml" 2>/dev/null || fail "Taskfile.yml: want no task for the gate job, got ci-gate"
+  ! grep -q 'check-gate' "$work/repo/Taskfile.yml" 2>/dev/null || fail "Taskfile.yml: want no task for the gate job, got check-gate"
   grep -qF -- '| `ci.yml` gate | written again: the verdict action at a commit |' "$work/notes.md" ||
     fail "the notes do not say the gate job was written again"
   grep -qF -- "group: ci-\${{ github.event_name == 'pull_request' && github.ref || github.run_id }}" "$w" ||
