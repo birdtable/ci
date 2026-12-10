@@ -1,0 +1,8 @@
+{
+  "why": "a skip the caller names for this system, with its reason",
+  "allowed-skips": [{"package": "example.invalid/tc/skip", "test": "TestNeedsCgroup", "system": "linux", "why": "no cgroup is delegated"}],
+  "exit": 0,
+  "says": "",
+  "prints": "allowed skip: example.invalid/tc/skip TestNeedsCgroup on linux (no cgroup is delegated)",
+  "counts": "tests: 5 passed, 0 failed, 1 skipped, 0 unfinished"
+}

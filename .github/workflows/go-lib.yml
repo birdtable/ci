@@ -111,6 +111,9 @@ on:
       package-line:
         type: string
         default: ''
+      allowed-skips:
+        type: string
+        default: ''
       api:
         type: boolean
         default: true
@@ -315,6 +318,7 @@ jobs:
           VULN_GOOS: ${{ inputs.vuln-goos }}
           NO_TEST_PACKAGES: ${{ inputs.no-test-packages }}
           PACKAGE_LINE: ${{ inputs.package-line }}
+          ALLOWED_SKIPS: ${{ inputs.allowed-skips }}
           OS_PR: ${{ inputs.os-pr }}
           OS_LABEL: ${{ inputs.os-label }}
           MACOS: ${{ inputs.macos }}
@@ -333,6 +337,8 @@ jobs:
           PREPARE: ${{ inputs.prepare }}
           CLEANUP: ${{ inputs.cleanup }}
           LEG_SCRIPT: ${{ inputs.leg-script }}
+          BASE_REF: ${{ github.base_ref }}
+          DOMAINS_FILE: ${{ inputs.domains-file }}
           RUN: ${{ inputs.run }}
           COUNT: ${{ inputs.count }}
           HUNT_OS: ${{ inputs.hunt-os }}
@@ -502,6 +508,7 @@ jobs:
           exit-status: ${{ steps.test.outputs.status }}
           every-package: ${{ inputs.run == '' }}
           no-test-packages: ${{ inputs.no-test-packages }}
+          allowed-skips: ${{ inputs.allowed-skips }}
           package-line: ${{ inputs.package-line }}
           runner: ${{ matrix.runner }}
       - name: cleanup
@@ -609,6 +616,7 @@ jobs:
           exit-status: ${{ steps.test.outputs.status }}
           every-package: ${{ inputs.run == '' }}
           no-test-packages: ${{ inputs.no-test-packages }}
+          allowed-skips: ${{ inputs.allowed-skips }}
           package-line: ${{ inputs.package-line }}
           runner: ${{ matrix.runner }}
       # leg-script's script for this runner, in its first leg only (plan.sh puts it on that entry),
@@ -724,6 +732,7 @@ jobs:
           exit-status: ${{ steps.test.outputs.status }}
           every-package: ${{ inputs.run == '' }}
           no-test-packages: ${{ inputs.no-test-packages }}
+          allowed-skips: ${{ inputs.allowed-skips }}
           package-line: ${{ inputs.package-line }}
           runner: ${{ matrix.runner }}
       - name: cleanup
@@ -828,6 +837,7 @@ jobs:
           exit-status: ${{ steps.test.outputs.status }}
           every-package: ${{ inputs.run == '' }}
           no-test-packages: ${{ inputs.no-test-packages }}
+          allowed-skips: ${{ inputs.allowed-skips }}
           package-line: ${{ inputs.package-line }}
           runner: ${{ matrix.runner }}
       - name: cleanup
@@ -1354,6 +1364,7 @@ jobs:
           exit-status: ${{ steps.test.outputs.status }}
           every-package: ${{ inputs.run == '' }}
           no-test-packages: ${{ inputs.no-test-packages }}
+          allowed-skips: ${{ inputs.allowed-skips }}
           package-line: ${{ inputs.package-line }}
           runner: ${{ matrix.runner }}
       - name: cleanup
@@ -1528,6 +1539,7 @@ jobs:
           exit-status: ${{ steps.test.outputs.status }}
           every-package: ${{ inputs.run == '' }}
           no-test-packages: ${{ inputs.no-test-packages }}
+          allowed-skips: ${{ inputs.allowed-skips }}
       - name: cleanup
         if: always() && inputs.cleanup != ''
         env:

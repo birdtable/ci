@@ -1,0 +1,4 @@
+on: pull_request
+jobs:
+  ci:
+    uses: birdtable/ci/.github/workflows/go-lib.yml@main

@@ -1,0 +1,2 @@
+{"exit": 1, "says": "test.yml: verdict: sets container, which the standard's own job does not take",
+ "break": {"from": "\"runs-on\", \"steps\"", "to": "\"container\", \"runs-on\", \"steps\""}}
