@@ -1,2 +1,2 @@
 {"exit": 1, "says": "birdtable/ci@0123456789012345678901234567890123456789 is not a commit of birdtable/ci's main",
- "break": {"from": "behind | identical) ;;", "to": "behind | identical | diverged) ;;"}}
+ "break": {"from": "ahead | identical) ;;", "to": "ahead | identical | diverged) ;;"}}

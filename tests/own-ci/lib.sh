@@ -26,15 +26,18 @@ judge() {
   fi
 }
 
-# A stand-in for gh: birdtable/ci's compare says behind for each sha, and diverged for a sha the case lists
-# in its forks file, a commit that is in a fork alone.
+# A stand-in for gh: birdtable/ci's compare/<sha>...main says ahead for each sha (main is ahead of a commit
+# it holds), diverged for a sha the case lists in its forks file (a commit in a fork alone), and behind
+# for one in its past file (a commit past main's tip).
 stub=$(mktemp -d)
 cat >"$stub/gh" <<'STUB'
 #!/usr/bin/env bash
 sha=${2#repos/birdtable/ci/compare/}
 sha=${sha%...main}
 if grep -qx "$sha" "$CASE_DIR/fails" 2>/dev/null; then exit 1; fi
-if grep -qx "$sha" "$CASE_DIR/forks" 2>/dev/null; then echo diverged; else echo behind; fi
+if grep -qx "$sha" "$CASE_DIR/forks" 2>/dev/null; then echo diverged; exit 0; fi
+if grep -qx "$sha" "$CASE_DIR/past" 2>/dev/null; then echo behind; exit 0; fi
+echo ahead
 STUB
 chmod +x "$stub/gh"
 export PATH="$stub:$PATH"

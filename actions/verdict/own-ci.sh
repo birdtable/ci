@@ -136,14 +136,14 @@ report=$(jq -r '
   red "a workflow could not be judged"
 
 # A pin of birdtable/ci is a commit of its main. GitHub resolves a sha that exists only in a fork of the
-# repository as if it were the repository's own, so each one is compared with main: behind or identical.
+# repository as if it were the repository's own, so each one is compared with main, as <sha>...main: main is ahead of a commit it holds, or the two are identical.
 pins=$(jq -r '.jobs[] | (.uses?, (.steps[]?.uses?)) | strings | select(test("^birdtable/ci/.+@[0-9a-f]{40}\\z"; "i"))
     | split("@")[1] | ascii_downcase' "$tmp/all" | sort -u)
 while IFS= read -r sha; do
   [ -n "$sha" ] || continue
   status=$(gh api "repos/birdtable/ci/compare/$sha...main" --jq .status 2>/dev/null) || status=unreadable
   case $status in
-  behind | identical) ;;
+  ahead | identical) ;;
   *)
     # What compare said is printed as a-z alone, 12 characters at most, so it cannot carry a command.
     status=${status//[^a-z]/?}
