@@ -25,6 +25,10 @@ inputs:
     description: The nightly's vuln output, named in the comment when it is failure.
     required: false
     default: ''
+  unused-skips:
+    description: The nightly's unused-skips output; each entry is named, to be taken out of allowed-skips.
+    required: false
+    default: ''
   sha:
     description: The commit the night tested.
     required: false
@@ -73,6 +77,7 @@ runs:
         RESULT: ${{ inputs.result }}
         MOVED: ${{ inputs.moved }}
         VULN: ${{ inputs.vuln }}
+        UNUSED_SKIPS: ${{ inputs.unused-skips }}
         SHA: ${{ inputs.sha }}
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         REPO: ${{ github.repository }}
