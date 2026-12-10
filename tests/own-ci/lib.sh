@@ -33,6 +33,7 @@ cat >"$stub/gh" <<'STUB'
 #!/usr/bin/env bash
 sha=${2#repos/birdtable/ci/compare/}
 sha=${sha%...main}
+if grep -qx "$sha" "$CASE_DIR/fails" 2>/dev/null; then exit 1; fi
 if grep -qx "$sha" "$CASE_DIR/forks" 2>/dev/null; then echo diverged; else echo behind; fi
 STUB
 chmod +x "$stub/gh"

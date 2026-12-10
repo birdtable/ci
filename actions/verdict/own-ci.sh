@@ -144,7 +144,11 @@ while IFS= read -r sha; do
   status=$(gh api "repos/birdtable/ci/compare/$sha...main" --jq .status 2>/dev/null) || status=unreadable
   case $status in
   behind | identical) ;;
-  *) report+="${report:+$'\n'}birdtable/ci@$sha is not a commit of birdtable/ci's main (compare says $(printf %s "$status" | tr -c 'a-z' '?' | cut -c1-12)): a pin names a commit of main" ;;
+  *)
+    # What compare said is printed as a-z alone, 12 characters at most, so it cannot carry a command.
+    status=${status//[^a-z]/?}
+    report+="${report:+$'\n'}birdtable/ci@$sha is not a commit of birdtable/ci's main (compare says ${status:0:12}): a pin names a commit of main"
+    ;;
   esac
 done <<<"$pins"
 
