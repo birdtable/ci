@@ -1,0 +1,97 @@
+# own-ci
+
+No repository owns CI: every workflow file of a repository calls birdtable/ci and holds nothing of
+its own. `actions/verdict` checks it with `own-ci: true`, and a weekly sweep checks every public
+repository.
+
+## What a thin caller is
+
+Every job of every `.github/workflows/*.yml` and `*.yaml` is one of:
+
+| The job | Why it is allowed |
+|---|---|
+| `uses: birdtable/ci/.github/workflows/<name>.yml@main`, or `@<40-hex>`, with `with:` | a call of the standard |
+| steps that are each `uses: birdtable/ci/actions/verdict@<40-hex>` or `actions/nightly-report@<40-hex>` with `with:`, on `ubuntu-latest` | the standard's own two jobs, which no called workflow stands for |
+
+A call holds only `name`, `needs`, `if`, `uses`, `with`, `permissions`, `strategy` and `concurrency`.
+The standard's two jobs hold only `name`, `needs`, `if`, `runs-on`, `timeout-minutes`, `permissions`
+and `steps`, and a step only `id`, `name`, `if`, `uses` and `with`. So no `env:`, `defaults:`,
+`shell:`, `container:` or `services:`: the actions run bash, and any of these would run the
+repository's own code inside it. A shared workflow runs with `GITHUB_TOKEN` alone, so a `secrets:`
+key is red, with one exception: a job that calls `go-release.yml` at a 40-hex commit may pass
+`modules-app-id` and `modules-app-key`, by those names, which let it read private modules.
+`secrets: inherit` and any other name are red.
+
+A file holds only `name`, `run-name`, `on`, `permissions`, `concurrency` and `jobs` at the top, and
+states its `permissions:`, so its token never has the repository's default.
+
+Anything else is red: a `run:` step anywhere, a job with another action's step (an
+`actions/checkout` too), and a call of any other reusable workflow, a local `./` one included.
+
+What a repository would keep as a job of its own is one of three things: something the standard
+already does, which it drops; something the standard lacks and more than one repository uses, which
+becomes an input in birdtable/ci; or the product's own test, which belongs in its Taskfile or its
+tests and runs through the standard.
+
+No permission asks to write, at the top or on a job, with two exceptions:
+
+- a call of `go-release.yml` at a full 40-hex commit may ask for `contents: write`, and nothing more
+  (at `@main`, a tag or any other ref the call itself is red, whatever it asks for);
+- the nightly report's job may ask for `issues: write` and `actions: write`.
+
+## Use
+
+On the verdict step of the test workflow, the one a ruleset requires:
+
+```yaml
+      - uses: birdtable/ci/actions/verdict@077c7642edae75468549a600da9e600842b5730e # main
+        with:
+          needs: ${{ toJSON(needs) }}
+          own-ci: true
+```
+
+It judges every workflow file of the repository, not only the one the step is in, so one verdict
+step switches it on. Without the input nothing is checked.
+
+Pin `verdict` at a commit of main that has `own-ci`: an earlier one does not know the input.
+
+The check reads the workflow files of the run's commit from GitHub, not from a checkout, so the job
+needs `contents: read` and no checkout. It needs `yq` v4 and `jq`, which `ubuntu-latest` has.
+
+## The weekly sweep
+
+`.github/workflows/own-ci-sweep.yml` runs each Monday, and by hand. It applies the same rules to the
+default branch of every public, unarchived repository of the organisation but `ci` and `.github`,
+whether or not the repository's verdict passes `own-ci`, and its summary has each repository, green
+or red. A private repository is not read, since the run's token cannot and it holds no other; its
+own verdict step checks it.
+
+By hand, for one repository:
+
+```sh
+REPO=<owner>/<name> REF= bash actions/verdict/own-ci.sh
+```
+
+## Failure messages
+
+| Message | Why | What to do |
+|---|---|---|
+| `<file>: <job>: has steps of its own (<n> run:); a job is a call of birdtable/ci` | the job is not a call, nor the standard's verdict or report | Drop it, make it an input of the standard, or move it to the repository's Taskfile. |
+| `<file>: <job>: names an action of birdtable/ci at a ref that is not a 40-hex commit` | `@main`, a tag or a short sha | Pin the full commit, with `# main` after it. |
+| `<file>: <job>: calls a workflow that is not birdtable/ci's` | a job-level `uses:` of another reusable workflow | Call birdtable/ci's. |
+| `<file>: <job>: calls birdtable/ci at a ref that is neither main nor a 40-hex commit` | a branch or tag, which no review stands behind | Call `@main` or a commit of main. |
+| `<file>: <job>: calls go-release.yml at a ref that is not a 40-hex commit` | `@main`, a tag or a branch, on the one call that may write | Call `go-release.yml` at a full commit of main. |
+| `<file>: <job>: passes secrets:, and only go-release.yml takes them: modules-app-id and modules-app-key` | `secrets: inherit`, another name, or secrets on another call | Take it out, or name only those two on the `go-release.yml` call. |
+| `<file>: <job>: sets <keys>, which … does not take` · `<file>: sets <keys> at the top, which a caller does not take` | a key outside the lists above | Take it out. |
+| `<file>: <job>: runs on something other than ubuntu-latest` · `has a step with no with:` | the standard's job is changed | Copy it from the page of the workflow it follows. |
+| `<file>: has no top-level permissions:, …` | the token would have the repository's default | State them, `contents: read` first. |
+| `<file>: <job>: asks to write: <scopes>` · `<file>: the top-level permissions ask to write: <scopes>` | a permission beyond the two above | Take it out; for a release, call `go-release.yml` at a commit. |
+| `cannot read the workflows of <repository>: the job needs contents: read` | the token cannot read the files | Give the verdict job `contents: read`. |
+| `yq is not on PATH: run the verdict job on ubuntu-latest` | the runner has no `yq` | Run the verdict job on `ubuntu-latest`. |
+| `<file>: not YAML this check can read` · `not one workflow with jobs` · `a job id is not …` · `a workflow's file name holds a character …` · `<file> is not a plain file` | the check cannot judge the file, so it is red | Fix the file. |
+
+## Tests
+
+`tests/own-ci/<case>/` holds one case per rule, each a folder of workflow files, most with a planted
+break of `own-ci.sh`. `bash tests/run.sh own-ci` runs them; it needs `yq`. standard-test.yml's
+`script-tests` job also reads this repository's own workflows from GitHub with it.

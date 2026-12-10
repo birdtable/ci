@@ -1,0 +1,9 @@
+on: push
+permissions: {contents: read}
+jobs:
+  release:
+    uses: birdtable/ci/.github/workflows/go-release.yml@0123456789012345678901234567890123456789
+    permissions: {contents: write}
+    secrets:
+      modules-app-id: ${{ secrets.MODULES_APP_ID }}
+      modules-app-key: ${{ secrets.MODULES_APP_KEY }}

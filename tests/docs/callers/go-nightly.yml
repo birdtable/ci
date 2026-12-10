@@ -34,4 +34,5 @@ jobs:
           ref: 263a346b2a84742756b03e2d749325d4c9e834b2
           result: ${{ needs.nightly.result }}
           moved: ${{ needs.nightly.outputs.moved }}
+          unused-skips: ${{ needs.nightly.outputs.unused-skips }}
           vuln: ${{ needs.nightly.outputs.vuln }}

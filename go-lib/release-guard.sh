@@ -4,8 +4,10 @@
 #
 #   tag    asks GitHub for the tag, so a private repository needs no credential in git: refuses a
 #          tag that is not vX.Y.Z or vX.Y.Z-rc.N (a test tag adds -ci-test or -ci-test.N), or that is
-#          lightweight, and names its commit.
-#          In: TAG, REPO, GH_TOKEN. Out: sha, version, mode (release or test), prerelease.
+#          lightweight, and names its commit. publish is true only when the run is on the tag itself
+#          (REF_TYPE tag, REF_NAME the tag): a run on a branch builds and proves, and publishes nothing.
+#          In: TAG, REPO, GH_TOKEN, REF_TYPE, REF_NAME. Out: sha, version, mode (release or test),
+#          prerelease, publish.
 #   notes  at the tag's commit, which validate-sha checked out on main: refuses a version with no
 #          <notes-dir>/<version>.md, with notes that are only a heading, or that is not the latest
 #          version the notes folder holds.
@@ -51,6 +53,15 @@ tag)
   out mode "$mode"
   out prerelease "$prerelease"
   echo "guard: $TAG is the $mode of $ver at $sha; pre-release $prerelease"
+  if [ "${REF_TYPE:-}" = tag ] && [ "${REF_NAME:-}" = "$TAG" ]; then
+    out publish true
+    echo "guard: the run is on the tag $TAG: publish runs once every job before it is green"
+  else
+    on="${REF_TYPE:+$REF_TYPE }${REF_NAME:-}"
+    out publish false
+    echo "guard: the run is on ${on:-no ref}, not on the tag $TAG: publish is skipped; the run builds and proves"
+    summary "guard: the run is on ${on:-no ref}, not on the tag $TAG: publish is skipped"
+  fi
   ;;
 notes)
   f=$NOTES_DIR/$VERSION.md

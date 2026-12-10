@@ -1,4 +1,4 @@
-# .github/workflows/release.yml: a Go program's release, built by birdtable/ci and published here.
+# .github/workflows/release.yml: a Go program's release, built and published by birdtable/ci.
 # What each job does and every setting: birdtable/ci docs/go-release.md
 name: release
 on:
@@ -8,8 +8,13 @@ permissions:
   contents: read
   actions: read
 jobs:
+  # The one calling job, and the one grant of contents: write: go-release.yml's publish job takes it,
+  # on the tag alone, after a green verdict. Pinned at a full commit, never @main.
   release:
-    uses: birdtable/ci/.github/workflows/go-release.yml@main
+    permissions:
+      contents: write
+      actions: read
+    uses: birdtable/ci/.github/workflows/go-release.yml@fe65c45e2e9ef68517c00b183e32e8c02be56541 # main
     with:
       tag: ${{ github.ref_name }}
       workflow-paths: '[".github/workflows/test.yml"]'
@@ -29,46 +34,3 @@ jobs:
       install-command: SKEIN_SMOKE_ARCHIVE="$DIST/$ARCHIVE" go test -count=1 -run '^TestTheReleaseArchiveRunsInAFreshHome$' ./internal/smoke
       os: '["macos-latest"]'
       os-command: go mod tidy -diff && go test -count=1 -timeout 45m ./...
-
-  # The one job that writes: the call's artifact, at the commit the call proved, published as is.
-  publish:
-    needs: release
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    env:
-      TAG: ${{ github.ref_name }}
-      SHA: ${{ needs.release.outputs.sha }}
-      COUNT: ${{ needs.release.outputs.asset-count }}
-      MODE: ${{ needs.release.outputs.mode }}
-      PRERELEASE: ${{ needs.release.outputs.prerelease }}
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ needs.release.outputs.artifact }}
-          path: release
-      - name: the tag's commit and the assets, as the call proved them
-        run: |
-          set -euo pipefail
-          now=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)
-          [ "$now" = "$SHA" ] || { echo "::error::$TAG is at $now, not $SHA, the commit the call proved"; exit 1; }
-          got=$(find release/assets -type f | wc -l | tr -d ' ')
-          [ "$got" = "$COUNT" ] || { echo "::error::$got assets downloaded, not the $COUNT the call staged"; exit 1; }
-          (cd release/assets && sha256sum --ignore-missing -c checksums.txt)
-      - name: publish
-        run: |
-          set -euo pipefail
-          flags=(--verify-tag --title "$TAG" --notes-file release/notes.md)
-          [ "$MODE" != test ] || flags+=(--draft)
-          [ "$PRERELEASE" != true ] || flags+=(--prerelease)
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" "${flags[@]}" release/assets/*
-      - name: read the release back
-        run: |
-          set -euo pipefail
-          draft=false
-          [ "$MODE" != test ] || draft=true
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,assets |
-            jq -e --argjson d "$draft" --argjson p "$PRERELEASE" --argjson n "$COUNT" \
-              '.isDraft == $d and .isPrerelease == $p and (.assets | length) == $n'
