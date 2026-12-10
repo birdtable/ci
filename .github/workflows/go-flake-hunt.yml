@@ -266,6 +266,7 @@ jobs:
       - name: gate
         id: gate
         env:
+          MODE: gate
           NEEDS: ${{ toJSON(needs) }}
           RUN: ${{ needs.plan.outputs.run }}
-        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/flake-hunt.sh" gate
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/flake-hunt.sh"

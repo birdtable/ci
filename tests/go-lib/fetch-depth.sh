@@ -16,5 +16,5 @@ check() {
   done
 }
 break_file=go-lib/rules.sh
-break_from='if ((profile == "go-lib" || profile == "go-nightly") && costep && cocaller && !codepth) bad'
+break_from='if ((profile == "go-lib" || profile == "go-nightly" || profile == "go-flake-hunt") && costep && cocaller && !codepth) bad'
 break_to='if (0) bad'

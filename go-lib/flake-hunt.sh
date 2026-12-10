@@ -11,7 +11,7 @@
 #   race}), tests (the go test -run pattern, empty when no job runs) to $GITHUB_OUTPUT; exit 1 with
 #   "go-flake-hunt: refused: <why>" when a setting is refused.
 #
-# bash flake-hunt.sh gate: one result for the call. Red when the plan was not green, or when it named
+# MODE=gate bash flake-hunt.sh: one result for the call. Red when the plan was not green, or when it named
 # hunt jobs and they were not all green; green when every planned job was, or none was planned.
 #   In: RUN (the plan's run object), NEEDS (toJSON(needs)). Out: gate=success or failure.
 set -uo pipefail
@@ -20,7 +20,7 @@ set -uo pipefail
 
 refuse() { red "go-flake-hunt: refused: $*"; }
 
-if [ "${1:-}" = gate ]; then
+if [ "${MODE:-plan}" = gate ]; then
   needs=${NEEDS:-} run=${RUN:-}
   [ -n "$needs" ] || needs='{}'
   [ -n "$run" ] || run='{}'
@@ -88,7 +88,8 @@ done
 
 [ -n "${TEST:-}" ] && [ -n "${FIND_TASK:-}" ] && refuse "test and find-task are both set: name the tests one way"
 case ${TEST:-} in *$'\n'* | *$'\r'*) refuse "test is more than one line: it is one go test -run pattern" ;; esac
-[ "${#TEST}" -le 500 ] || refuse "test is over 500 characters"
+test=${TEST:-}
+[ "${#test}" -le 500 ] || refuse "test is over 500 characters"
 
 tests=${TEST:-} from="test"
 if [ -n "${FIND_TASK:-}" ]; then

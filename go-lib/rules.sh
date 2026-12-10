@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# The workflow rules: what go-lib.yml, go-nightly.yml, go-release-proof.yml and go-release.yml must
-# keep, read from their text, so a change that breaks one is red here before any caller runs it. Its
-# page: docs/go-lib.md, "The workflow's own rules"; go-release.yml's are in docs/go-release.md too.
+# The workflow rules: what go-lib.yml, go-nightly.yml, go-release-proof.yml, go-release.yml and
+# go-flake-hunt.yml must keep, read from their text, so a change that breaks one is red here before
+# any caller runs it. Its page: docs/go-lib.md, "The workflow's own rules"; go-release.yml's are in
+# docs/go-release.md too, and go-flake-hunt.yml's in docs/go-flake-hunt.md.
 #
 #   no concurrency          a group set in a called workflow can cancel its caller.
-#   the token               permissions is set once, at the top: contents: read in go-lib.yml, and
+#   the token               permissions is set once, at the top: contents: read in go-lib.yml and
+#                           go-flake-hunt.yml, and
 #                           contents: read with actions: read in the others, which read the
 #                           caller's runs; no job sets its own; no secret; no write.
 #   its own commit          each job's first step refuses a commit it cannot name (the refusal's if:
@@ -15,11 +17,14 @@
 #                           job, which saves and must. go-release-proof.yml passes cache: off.
 #                           go-release.yml gives each setup-go cache: false and each setup-node
 #                           package-manager-cache: false.
-#   the deadline            a job that runs test.sh takes its timeout from matrix.minutes.
+#   the deadline            a job that runs test.sh takes its timeout from matrix.minutes. In
+#                           go-flake-hunt.yml, every job's timeout-minutes is matrix.minutes or 10 at
+#                           most.
 #   the counts              a job that runs test.sh runs go-lib's own actions/test-counts too.
 #   the package line        in go-lib.yml, such a job, but hunt, gives test-counts
 #                           package-line: inputs.package-line and runner: matrix.runner.
-#   the plan                every job but the planner (changes; proof in go-release-proof.yml),
+#   the plan                every job but the planner (changes; proof in go-release-proof.yml; plan
+#                           in go-flake-hunt.yml),
 #                           gate, proof and os-report runs when, and only when, the plan's run
 #                           object names it: if: reads
 #                           fromJSON(needs.<planner>.outputs.run).<the job's own id>.
@@ -38,7 +43,7 @@
 #                           inputs.tag. Nothing runs gh release: publishing is the caller's.
 #   the header              the file's first lines point to its own page, docs/<file>.md.
 #   the scan's record       go-nightly.yml's deps job uploads the artifact vuln-<vuln-sha>.
-#   the history             in go-lib.yml and go-nightly.yml, each checkout of the caller takes fetch-depth: 0 or
+#   the history             in go-lib.yml, go-nightly.yml and go-flake-hunt.yml, each checkout of the caller takes fetch-depth: 0 or
 #                           fetch-depth: inputs.fetch-depth.
 #   the checkouts           in every .yml beside the file, each actions/checkout step sets
 #                           persist-credentials: false.
@@ -47,7 +52,7 @@
 #                           no file of ci's is in the caller's tree when the caller's own steps run.
 #
 # In: $1 or WORKFLOW, the workflow file (.github/workflows/go-lib.yml when neither is given); PROFILE,
-# go-lib, go-nightly, go-release-proof or go-release, the file's rules (its name's, when unset;
+# go-lib, go-nightly, go-release-proof, go-release or go-flake-hunt, the file's rules (its name's, when unset;
 # go-lib's for any other name). Out: one line per broken rule, "rules: <file>:<line>: <what>", and exit 1 when any rule
 # is broken.
 set -uo pipefail
