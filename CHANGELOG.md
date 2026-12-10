@@ -4,6 +4,7 @@ Callers use `@main`, so each entry is in effect from the commit that merges it.
 
 ## Unreleased
 
+- New go-lib setting `extra-checks`: the repository's own tasks, each its own job `extra-check <task> <runner>` after `prepare`, on every run that reaches code, read by `gate`. An entry is a task's name (Linux) or `{"task", "timeout", "systems"}`, each system a runner of `checks-os`. Read-only, no secrets. Callers that do not set it change nothing.
 - New: `.github/workflows/go-release.yml`, a Go program's release build, called from its `release.yml` on a `v*` tag. It runs:
   - `guard`: the settings, an annotated tag, validate-sha on main, the version's notes, the latest, then the caller's `guard-command`;
   - `verdict`: tree-proof for the tag's tree;

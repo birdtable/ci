@@ -92,6 +92,21 @@ json_lines() {
   [ -z "$s" ] || printf '%s\n' "${s//$'\r'/}"
 }
 
+# extra_checks prints extra-checks' jobs as a JSON list of {task, runner, timeout}, timeout empty when
+# the entry names none. An entry is a task's name, or an object with task and, as it likes, timeout and
+# systems. A name, and an object with no systems, runs on ubuntu-latest; else once on each system.
+# Fails on any other shape.
+extra_checks() {
+  jq -c 'def str: type == "string";
+    if type != "array" then error("shape") else . end
+    | map(if str then {task: .} else . end
+        | if type == "object" and (keys - ["systems", "task", "timeout"]) == [] and (.task | str)
+            and (if has("timeout") then (.timeout | str and . != "") else true end)
+            and (if has("systems") then (.systems | type == "array" and length > 0 and all(.[]; str)) else true end)
+          then . as $e | (.systems // ["ubuntu-latest"])[] | {task: $e.task, runner: ., timeout: ($e.timeout // "")}
+          else error("shape") end)' <<<"$1" 2>/dev/null
+}
+
 # tool prints the command for a tool the repository pins, else go-lib's own pin as a go run:
 # on PATH (setup-go-lib puts each tools.lock tool there), else tools/<name>.mod at the repository's
 # root, run as go tool. $1 the tool, $2 go-lib's package@version, empty for none.

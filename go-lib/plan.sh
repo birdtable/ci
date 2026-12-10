@@ -56,7 +56,7 @@ os=$(json_lines "${OS:-[]}")
 checks_os=$(json_lines "${CHECKS_OS:-[\"$linux\"]}")
 targets=$(json_lines "${TARGETS:-[]}")
 
-unit='' legs='' report='' race='' static='' tgt='' hunt='' live=''
+unit='' legs='' report='' race='' static='' tgt='' hunt='' live='' extra=''
 test_on=false
 [ "${TEST:-false}" = true ] && [ -n "$domains" ] && test_on=true
 # race: legs runs the unit job and each leg under -race, in place of the race jobs; all does the legs
@@ -107,6 +107,18 @@ fi
 [ "${LIVE:-false}" = true ] && live=$(entry "$linux" live)$nl
 for t in $targets; do tgt="$tgt$(jq -n -c --arg target "$t" '{target: $target}')$nl"; done
 
+# extra-checks: one job per task and system, on every run that reaches code, whatever domains it
+# reaches: the task is the repository's own, and go-lib does not know what it reads. An entry's timeout
+# takes test-timeout's place for its job.
+if [ "${TEST:-false}" = true ]; then
+  while IFS=$'\t' read -r task r t; do
+    [ -n "$task" ] || continue
+    t=${t:-${TEST_TIMEOUT:-10m}}
+    extra="$extra$(base_secs=$(dur_secs "$t") TEST_TIMEOUT=$t entry "$r" extra-check |
+      jq -c --arg task "$task" '. + {task: $task}')$nl"
+  done < <(extra_checks "${EXTRA_CHECKS:-[]}" | jq -r '.[] | "\(.task)\t\(.runner)\t\(.timeout)"' | tr -d '\r')
+fi
+
 nonempty() { [ -n "$1" ] && echo true || echo false; }
 on() { [ "${1:-false}" = true ] && echo true || echo false; }
 # leaks scans the commits a pull request or a push brings, whatever changes answered: a secret in a
@@ -128,8 +140,10 @@ run=$(jq -n -c \
   --argjson api "$( [ "${API_ON:-false}" = true ] && [ "${API:-true}" = true ] && echo true || echo false)" \
   --argjson live "$(nonempty "$live")" \
   --argjson leaks "$leaks" \
+  --argjson extra "$(nonempty "$extra")" \
   '{unit: $unit, "os-leg": $legs, race: $race, static: $static, "build-matrix": $targets,
-    "workflow-lint": $full, deps: $deps, docs: $docs, api: $api, live: $live, leaks: $leaks, hunt: false}')
+    "workflow-lint": $full, deps: $deps, docs: $docs, api: $api, live: $live, leaks: $leaks, "extra-check": $extra,
+    hunt: false}')
 
 # go-nightly.yml: the vulnerability scan runs every night; fuzz runs on Linux beside the tests; and
 # cache-write warms and writes the cache entry of each test job a pull request runs (unit on Linux, an
@@ -170,7 +184,7 @@ fi
 if [ -n "${RUN:-}" ]; then
   hunt=$(entry "${HUNT_OS:-$linux}" hunt)$nl
   run=$(jq -c 'map_values(false) | .hunt = true' <<<"$run")
-  unit='' legs='' report='' race='' static='' tgt='' live=''
+  unit='' legs='' report='' race='' static='' tgt='' live='' extra=''
 fi
 
 out run "$run"
@@ -182,6 +196,7 @@ out static "$(list "$static")"
 out targets "$(list "$tgt")"
 out hunt "$(list "$hunt")"
 out live "$(list "$live")"
+out extra "$(list "$extra")"
 if [ "${NIGHTLY:-false}" = true ]; then
   out fuzz "$(list "$fuzz")"
   out cache "$(list "$cache")"
