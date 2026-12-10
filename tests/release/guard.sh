@@ -1,0 +1,87 @@
+# shellcheck shell=bash disable=SC2016,SC2034,SC2154
+# release-guard.sh, against recorded answers. tag: an annotated release tag names its commit, version
+# and mode; a -ci-test tag is the test of its version; an -rc.N tag is a pre-release; a lightweight
+# tag, a tag GitHub does not have and a name that is not a release are refused, each for its reason.
+# notes: the latest version's notes pass, where v1.10.0 is later than v1.9.0 and than v1.10.0-rc.1;
+# an older version, a version with no notes and notes that are only a heading are refused.
+sha=6b3f0e2d9c8a7b6f5e4d3c2b1a09f8e7d6c5b4a3
+answers() {
+  stub_cmd gh "printf '%s\n' \"\$*\" >>'$stub/calls'
+case \"\$*\" in
+'api repos/birdtable/skein/git/ref/tags/v1.4.0' | 'api repos/birdtable/skein/git/ref/tags/v1.4.0-ci-test' | 'api repos/birdtable/skein/git/ref/tags/v1.5.0-rc.1')
+  echo '{\"ref\":\"refs/tags/x\",\"object\":{\"type\":\"tag\",\"sha\":\"1111111111111111111111111111111111111111\"}}' ;;
+'api repos/birdtable/skein/git/ref/tags/v1.3.9')
+  echo '{\"ref\":\"refs/tags/v1.3.9\",\"object\":{\"type\":\"commit\",\"sha\":\"$sha\"}}' ;;
+'api repos/birdtable/skein/commits/refs/tags/'*' --jq .sha') echo $sha ;;
+*) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
+esac"
+}
+tag() { run go-lib/release-guard.sh STEP=tag "TAG=$1" REPO=birdtable/skein GH_TOKEN=t; }
+notes() { run go-lib/release-guard.sh STEP=notes "VERSION=$1" NOTES_DIR=.changes; }
+check() {
+  answers
+  tag v1.4.0
+  want_exit 0
+  want_out sha $sha
+  want_out version v1.4.0
+  want_out mode release
+  want_out prerelease false
+  want_says "guard: v1.4.0 is the release of v1.4.0 at $sha; pre-release false"
+
+  tag v1.4.0-ci-test
+  want_exit 0
+  want_out version v1.4.0
+  want_out mode test
+  want_out prerelease false
+
+  tag v1.5.0-rc.1
+  want_exit 0
+  want_out version v1.5.0-rc.1
+  want_out mode release
+  want_out prerelease true
+
+  tag v1.3.9
+  want_exit 1
+  want_says '::error title=go-lib::go-release: guard: refused: v1.3.9 is a lightweight tag: a release is an annotated tag (git tag -a)'
+  want_out sha '<unset>'
+
+  tag v1.6.0
+  want_exit 1
+  want_says 'refused: GitHub has no tag v1.6.0 in birdtable/skein: gh: Not Found (HTTP 404)'
+
+  rm -f "$stub/calls"
+  tag v1.4
+  want_exit 1
+  want_says 'refused: v1.4 is not vX.Y.Z or vX.Y.Z-rc.N'
+  [ ! -s "$stub/calls" ] || fail "a name that is not a release asked GitHub: $(tr '\n' '|' <"$stub/calls")"
+
+  put .changes/v1.9.0.md '## v1.9.0' '' '- a fix'
+  put .changes/v1.10.0-rc.1.md '## v1.10.0-rc.1' '' '- a candidate'
+  put .changes/v1.10.0.md '## v1.10.0 - 2026-12-10' '' '### Added' '- a feature'
+  put .changes/unreleased.md 'not a version'
+  notes v1.10.0
+  want_exit 0
+  want_says 'guard: .changes/v1.10.0.md holds v1.10.0'
+
+  notes v1.9.0
+  want_exit 1
+  want_says 'refused: v1.10.0 is later than v1.9.0 in .changes: release the latest version'
+  notes v1.10.0-rc.1
+  want_exit 1
+  want_says 'refused: v1.10.0 is later than v1.10.0-rc.1'
+  notes v1.11.0
+  want_exit 1
+  want_says 'refused: no change notes for v1.11.0: .changes/v1.11.0.md'
+
+  put .changes/v1.11.0.md '## v1.11.0' '' '  '
+  notes v1.11.0
+  want_exit 1
+  want_says 'refused: .changes/v1.11.0.md holds no notes under its heading'
+
+  run go-lib/release-guard.sh STEP=publish
+  want_exit 1
+  want_says "go-release: guard: no step 'publish'"
+}
+break_file=go-lib/release-guard.sh
+break_from='[ "$type" = tag ]'
+break_to='[ -n "$type" ]'
