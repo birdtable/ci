@@ -10,8 +10,18 @@ Every job of every `.github/workflows/*.yml` and `*.yaml` is one of:
 
 | The job | Why it is allowed |
 |---|---|
-| `uses: birdtable/ci/.github/workflows/<name>.yml@<ref>`, with `with:` | a call of the standard |
-| steps that are each `uses: birdtable/ci/actions/verdict@<40-hex>` or `actions/nightly-report@<40-hex>`, with no `run:` | the standard's own two jobs, which no called workflow stands for |
+| `uses: birdtable/ci/.github/workflows/<name>.yml@main`, or `@<40-hex>`, with `with:` | a call of the standard |
+| steps that are each `uses: birdtable/ci/actions/verdict@<40-hex>` or `actions/nightly-report@<40-hex>` with `with:`, on `ubuntu-latest` | the standard's own two jobs, which no called workflow stands for |
+
+A call holds only `name`, `needs`, `if`, `uses`, `with`, `permissions`, `strategy` and `concurrency`.
+The standard's two jobs hold only `name`, `needs`, `if`, `runs-on`, `timeout-minutes`, `permissions`
+and `steps`, and a step only `id`, `name`, `if`, `uses` and `with`. So no `env:`, `defaults:`,
+`shell:`, `container:` or `services:`: the actions run bash, and any of these would run the
+repository's own code inside it. No caller job passes `secrets:`: a shared workflow runs with
+`GITHUB_TOKEN` alone.
+
+A file holds only `name`, `run-name`, `on`, `permissions`, `concurrency` and `jobs` at the top, and
+states its `permissions:`, so its token never has the repository's default.
 
 Anything else is red: a `run:` step anywhere, a job with another action's step (an
 `actions/checkout` too), and a call of any other reusable workflow, a local `./` one included.
@@ -64,6 +74,11 @@ REPO=<owner>/<name> REF= bash actions/verdict/own-ci.sh
 | `<file>: <job>: has steps of its own (<n> run:); a job is a call of birdtable/ci` | the job is not a call, nor the standard's verdict or report | Drop it, make it an input of the standard, or move it to the repository's Taskfile. |
 | `<file>: <job>: names an action of birdtable/ci at a ref that is not a 40-hex commit` | `@main`, a tag or a short sha | Pin the full commit, with `# main` after it. |
 | `<file>: <job>: calls a workflow that is not birdtable/ci's` | a job-level `uses:` of another reusable workflow | Call birdtable/ci's. |
+| `<file>: <job>: calls birdtable/ci at a ref that is neither main nor a 40-hex commit` | a branch or tag, which no review stands behind | Call `@main` or a commit of main. |
+| `<file>: <job>: passes secrets:, and a shared workflow takes none` | `secrets: inherit` or a named one | Take it out. |
+| `<file>: <job>: sets <keys>, which … does not take` · `<file>: sets <keys> at the top, which a caller does not take` | a key outside the lists above | Take it out. |
+| `<file>: <job>: runs on something other than ubuntu-latest` · `has a step with no with:` | the standard's job is changed | Copy it from the page of the workflow it follows. |
+| `<file>: has no top-level permissions:, …` | the token would have the repository's default | State them, `contents: read` first. |
 | `<file>: <job>: asks to write: <scopes>` · `<file>: the top-level permissions ask to write: <scopes>` | a permission beyond the two above | Take it out; for a release, call `go-release.yml` at a commit. |
 | `cannot read the workflows of <repository>: the job needs contents: read` | the token cannot read the files | Give the verdict job `contents: read`. |
 | `yq is not on PATH: run the verdict job on ubuntu-latest` | the runner has no `yq` | Run the verdict job on `ubuntu-latest`. |

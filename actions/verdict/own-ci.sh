@@ -5,8 +5,9 @@
 # birdtable/ci/.github/workflows/) or one of the standard's two jobs, whose steps are each a uses: of
 # birdtable/ci/actions/verdict or actions/nightly-report. Anything with steps of its own is red. So
 # is a permission to write, but for a call of go-release.yml at a commit (contents) and the
-# nightly's report job (issues, actions). Red too on anything it cannot read.
-#
+# nightly's report job (issues, actions). The two jobs hold no other key (an env: would reach the
+# action's shell), a file has no env: or defaults: and states its permissions. Red too on anything it
+# cannot read.
 # In (environment): WORKFLOWS_DIR, a folder of workflow files to read; when unset they are read from
 # the REPO (GITHUB_REPOSITORY) at REF (GITHUB_SHA; empty: its default branch) with gh api, which
 # needs GH_TOKEN with contents: read. NONE_OK=true (the sweep) makes a repository with no workflow
@@ -63,40 +64,61 @@ for f in "${files[@]}"; do
     >/dev/null 2>&1 <<<"$doc" || red "$name: not one workflow with jobs"
   jq -e '.jobs | keys | all(.[]; test("^[A-Za-z_][A-Za-z0-9_-]*\\z"))' >/dev/null <<<"$doc" ||
     red "$name: a job id is not [A-Za-z_][A-Za-z0-9_-]*"
-  jq -c --arg file "$name" '{file: $file, permissions: .permissions, jobs: .jobs}' <<<"$doc" >>"$tmp/all"
+  jq -c --arg file "$name" '{file: $file, keys: keys, permissions: .permissions, jobs: .jobs}' <<<"$doc" >>"$tmp/all"
 done
 
 report=$(jq -r '
   def uses: (.uses // "") | tostring | ascii_downcase;
-  # The scopes a permissions: asks to write, [] when none; only a name GitHub could give is printed.
+  # A key or scope is printed only when it is a name GitHub could give.
+  def named: if test("^[a-z-]+\\z") then . else "?" end;
+  # The scopes a permissions: asks to write, [] when none.
   def writes:
     .permissions as $p
     | if $p == null or $p == "read-all" then []
       elif ($p | type) != "object" then ["all"]
-      else [$p | to_entries[] | select(.value != "read" and .value != "none")
-            | .key | if test("^[a-z-]+\\z") then . else "?" end]
+      else [$p | to_entries[] | select(.value != "read" and .value != "none") | .key | named]
       end;
   def steps_all(re): (.steps // []) as $s
     | (has("uses") | not) and ($s | length) > 0 and all($s[]; (has("run") | not) and (uses | test(re)));
   def standard: steps_all("^birdtable/ci/actions/(verdict|nightly-report)@[0-9a-f]{40}\\z");
+  # What the standard'\''s own two jobs may hold. An env:, a container: or a shell setting would run the
+  # repository'\''s own code inside the action'\''s bash, so every key not listed here is red.
+  def more:
+    ((keys - ["if", "name", "needs", "permissions", "runs-on", "steps", "timeout-minutes"]) +
+      ([.steps[] | keys[]] | unique - ["id", "if", "name", "uses", "with"])) | map(named);
+  # A call holds no more either, and never a secret: a shared workflow runs with GITHUB_TOKEN alone.
+  def call_more: (keys - ["concurrency", "if", "name", "needs", "permissions", "secrets", "strategy", "uses", "with"]) | map(named);
   def why:
     if has("uses") then
-      if uses | startswith("birdtable/ci/.github/workflows/") then empty
-      else "calls a workflow that is not birdtable/ci'\''s" end
-    elif standard then empty
+      if uses | startswith("birdtable/ci/.github/workflows/") | not then
+        "calls a workflow that is not birdtable/ci'\''s"
+      elif uses | test("@(main|[0-9a-f]{40})\\z") | not then
+        "calls birdtable/ci at a ref that is neither main nor a 40-hex commit"
+      else
+        (select(has("secrets")) | "passes secrets:, and a shared workflow takes none"),
+        (call_more | select(. != []) | "sets \(join(", ")), which a call does not take")
+      end
+    elif standard then
+      (more | select(. != []) | "sets \(join(", ")), which the standard'\''s own job does not take"),
+      (select(.["runs-on"] != "ubuntu-latest") | "runs on something other than ubuntu-latest"),
+      (select(any(.steps[]; has("with") | not)) | "has a step with no with:")
     elif steps_all("^birdtable/ci/actions/(verdict|nightly-report)@") then
       "names an action of birdtable/ci at a ref that is not a 40-hex commit"
     else "has steps of its own (\([.steps[]? | select(has("run"))] | length) run:); a job is a call of birdtable/ci"
     end;
+  def release: uses | test("^birdtable/ci/\\.github/workflows/go-release\\.yml@[0-9a-f]{40}\\z");
   def write_why:
     writes as $w
     | if $w == [] then empty
-      elif (uses | test("^birdtable/ci/\\.github/workflows/go-release\\.yml@[0-9a-f]{40}\\z")) and $w == ["contents"] then empty
+      elif release and $w == ["contents"] then empty
       elif steps_all("^birdtable/ci/actions/nightly-report@[0-9a-f]{40}\\z") and ($w - ["issues", "actions"]) == [] then empty
       else "asks to write: \($w | join(", "))"
       end;
   .file as $file
-  | (select(writes != []) | "\($file): the top-level permissions ask to write: \(writes | join(", "))"),
+  | (.keys - ["concurrency", "jobs", "name", "on", "permissions", "run-name"] | map(named) | select(. != [])
+      | "\($file): sets \(join(", ")) at the top, which a caller does not take"),
+    (select(.permissions == null) | "\($file): has no top-level permissions:, so its token has the repository'\''s default"),
+    (select(writes != []) | "\($file): the top-level permissions ask to write: \(writes | join(", "))"),
     (.jobs | to_entries[] | .key as $id | .value | (why, write_why) | "\($file): \($id): \(.)")' "$tmp/all") ||
   red "a workflow could not be judged"
 

@@ -24,3 +24,5 @@ jobs:
       actions: write
     steps:
       - uses: Birdtable/CI/actions/nightly-report@0123456789012345678901234567890123456789
+        with:
+          result: success
