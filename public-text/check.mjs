@@ -173,6 +173,12 @@ function findings(classes, files, entries, bin) {
   }
   if (!bin) return out;
   // The entries go to gitleaks one to a line, so a finding's line is the index of what it found in.
+  // Each file goes on its own: a rule's keyword in one file never arms it on another's lines.
+  const eachFile = (list) => {
+    const by = new Map();
+    for (const a of list) by.set(a.file, [...(by.get(a.file) ?? []), a]);
+    return [...by.values()];
+  };
   const testdata = (a) => a.line > 0 && testdataPath.test(files[a.file]);
   const gosum = (a) => a.line > 0 && gosumPath.test(files[a.file]);
   const runs = [
@@ -180,8 +186,7 @@ function findings(classes, files, entries, bin) {
     { config: gitleaksTestdataConfig, lines: entries.filter(testdata) },
     { config: gitleaksGosumConfig, lines: entries.filter(gosum) },
   ];
-  for (const { config, lines } of runs) {
-    if (lines.length === 0) continue;
+  for (const { config, lines } of runs.flatMap((r) => eachFile(r.lines).map((lines) => ({ config: r.config, lines })))) {
     // Each line ends in a newline, the last one too. gitleaks gives an allowlist whose regexTarget
     // is line the text from the newline before the match to the newline after it; a last line with
     // no newline after it would be given as the whole input, which no one-line allowance matches.
@@ -306,7 +311,11 @@ const gitleaksGosumConfig = join(dirname(fileURLToPath(import.meta.url)), "gitle
 export const testdataPath = /^plugins\/golangci-lint\/[^/]+\/testdata\/.+\.json$/;
 export const gosumPath = /(?:^|\/)go\.(?:work\.)?sum$|^tools\/[^/]+\.sum$/;
 
-// gitleaks has the gitleaks binary scan input, given on its stdin, and returns the findings of its
+// pinSha is the commit of a line that pins an action or a reusable workflow, and nothing else of the
+// line: a pin is public, and gitleaks's sourcegraph-access-token reads any 40 hex digits as a token.
+const pinSha = /^([ \t]*(?:-[ \t]*)?uses:[ \t]*[\w.-]+\/[\w.-]+(?:\/[\w./-]+)?@)[0-9a-f]{40}\b/gm;
+
+// gitleaks has the gitleaks binary scan input, its pinned commits masked, given on its stdin, and returns the findings of its
 // JSON report. Text is given on stdin, never as a clone to scan, because gitleaks honours a
 // .gitleaksignore inside a clone it scans, which the pull request could add. It runs in an empty
 // folder of its own, with this check's config and with inline gitleaks:allow comments ignored, so
@@ -330,7 +339,7 @@ function gitleaks(bin, input, config = gitleaksConfig) {
       "--report-format", "json",
       "--report-path", report,
     ],
-    { cwd: dir, env: { PATH: process.env.PATH ?? "" }, input: input ?? "", encoding: "utf8", maxBuffer: 1 << 28 },
+    { cwd: dir, env: { PATH: process.env.PATH ?? "" }, input: (input ?? "").replace(pinSha, "$1PIN"), encoding: "utf8", maxBuffer: 1 << 28 },
   );
   if (r.error || r.status !== 0) {
     throw new Error(`gitleaks failed (${r.error ? r.error.code : `exit ${r.status}`}): ${(r.stderr ?? "").trim().split("\n").pop()}`);
