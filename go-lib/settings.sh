@@ -84,22 +84,13 @@ fi
 # paths are the globs of an entry a pull request runs only when it changes one of them: they go to the
 # changes action as the whole-tree check "extra-check:<task>" (the extra-paths output).
 if [ -n "${EXTRA_CHECKS:-}" ]; then
-  extra=$(extra_checks "$EXTRA_CHECKS") ||
-    refuse 'extra-checks is not a JSON list of task names and {"task": name, "timeout": minutes, "systems": [runner]} objects'
-  jq -e 'all(.[]; .task | test("\\A[A-Za-z0-9_][A-Za-z0-9_:./-]*\\z"))' <<<"$extra" >/dev/null ||
-    refuse "extra-checks holds an entry that is not a task's name"
-  jq -e --argjson os "${CHECKS_OS:-[\"ubuntu-latest\"]}" '[.[] | objects | .systems // [] | .[]] - $os == []' \
-    <<<"$EXTRA_CHECKS" >/dev/null || refuse "extra-checks names a system that checks-os does not list"
-  jq -e '(map([.task, .runner]) | unique | length) == length' <<<"$extra" >/dev/null ||
-    refuse "extra-checks names a task twice on one system"
-  jq -e '[.[] | objects | select(has("timeout")) | .timeout
-    | select((type == "number" and . == floor and . >= 1 and . <= 10) | not)] == []' <<<"$EXTRA_CHECKS" >/dev/null ||
-    refuse "extra-checks holds a timeout that is not a whole number of minutes from 1 to 10"
-  jq -e '[.[] | objects | select(has("paths")) | .paths
-    | select((type == "array" and length > 0 and all(.[]; type == "string" and test("\\A[^\\s[:cntrl:]]+\\z"))) | not)] == []' \
-    <<<"$EXTRA_CHECKS" >/dev/null || refuse "extra-checks holds paths that are not a list of globs without spaces"
-  jq -e 'group_by(.task) | all(.[]; (map(.paths | sort) | unique | length) == 1)' <<<"$extra" >/dev/null ||
-    refuse "extra-checks names one task with two different paths"
+  if [ "${NIGHTLY:-false}" = true ]; then
+    allowed=$(jq -n -c --argjson a "${OS_PR:-[]}" --argjson b "${OS_EXTRA:-[]}" '$a + $b') what='os-pr and os-extra'
+  else
+    allowed=${CHECKS_OS:-'["ubuntu-latest"]'} what=checks-os
+  fi
+  why=$(extra_checks_refusal "$EXTRA_CHECKS" "$allowed" "$what") || refuse "$why"
+  extra=$(extra_checks "$EXTRA_CHECKS")
   lines=$(jq -r '[.[] | .task as $t | .paths[] | "extra-check:\($t) \(.)"] | unique | .[]' <<<"$extra" | tr -d '\r')
   [ -z "$lines" ] || printf 'extra-paths<<EXTRA_PATHS\n%s\nEXTRA_PATHS\n' "$lines" >>"${GITHUB_OUTPUT:-/dev/stdout}"
 fi
