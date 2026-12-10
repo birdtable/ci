@@ -6,7 +6,9 @@
 # In (environment): the changes outputs SKIP, FULL, TEST, STATIC, DOCS, DEPS, API_ON, DOMAINS,
 # RACE_PARTS, OS, TARGETS, LIVE; the settings UNIT, RACE, API (the setting), CHECKS_OS, TEST_TIMEOUT,
 # DEADLINE_SCALE, RUN, HUNT_OS, LEAKS (the setting secrets-range), TARGET_REPOSITORY, LEG_SCRIPT (settings.sh
-# checked it: an object of runner -> script); EVENT (github.event_name); and go-nightly.yml's NIGHTLY
+# checked it: an object of runner -> script); TASK (the setting task); PARTS (the changes output domain-parts:
+# an object of domain -> its number of parts, which go-nightly.yml does not pass); EVENT (github.event_name);
+# and go-nightly.yml's NIGHTLY
 # (true in its plan alone), MOVED (moved.sh's answer) and FUZZTIME (a Go duration, or off).
 # Out ($GITHUB_OUTPUT): run (JSON object of job -> true/false, the jobs gate reads), and the matrices
 # unit, legs, report (Intel macOS legs, report-only), race, static, targets, hunt and live (JSON lists of
@@ -14,7 +16,9 @@
 # whose cache entry it writes, and race), and run names fuzz and cache-write. A test job's entry carries runner, domain, minutes (its timeout-minutes), timeout (go
 # test -timeout, scaled on macOS), label ("<test-timeout> × <scale> on <runner>", the deadline
 # line's) and race; an os leg's entry carries script too, the first of its runner's legs only, when
-# leg-script names that runner.
+# leg-script names that runner. A domain PARTS names has that many unit, os-leg, report and race entries
+# in place of one, each with part and parts (part 1 alone keeps script), and run then names parts, the job
+# that checks them; parts-id is this plan's own mark on their records' artifacts.
 set -euo pipefail
 # shellcheck source=go-lib/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -46,6 +50,17 @@ entry() {
      + (if $script == "" then {} else {script: $script} end)'
 }
 
+parts=${PARTS:-}
+[ -n "$parts" ] || parts='{}'
+
+# split prints a test job's entry (the arguments are entry's), once for each part of its domain.
+split() {
+  local e
+  e=$(entry "$@")
+  jq -c --argjson parts "$parts" '($parts[.domain] // 1) as $n
+    | if $n <= 1 then . else range(1; $n + 1) as $i | . + {part: $i, parts: $n} | if $i > 1 then del(.script) else . end end' <<<"$e"
+}
+
 list() { # newline-separated JSON objects -> a JSON list
   jq -s -c '.' <<<"${1:-}"
 }
@@ -69,7 +84,7 @@ esac
 if $test_on; then
   # unit: false drops the unit job alone, for a caller whose own jobs run its tests on Linux.
   if [ "${UNIT:-true}" = true ]; then
-    for d in $domains; do unit="$unit$(entry "$linux" "$d" "$unit_race")$nl"; done
+    for d in $domains; do unit="$unit$(split "$linux" "$d" "$unit_race")$nl"; done
   fi
   # Each runner of os but the Linux one the unit job runs on is a leg, over the same domains. An Intel
   # macOS runner's legs are report-only: the os-report job runs them and prints them, and gate, which
@@ -77,7 +92,7 @@ if $test_on; then
   for r in $os; do
     [ "$r" = "$linux" ] && continue
     if is_intel_macos "$r"; then
-      for d in $domains; do report="$report$(entry "$r" "$d")$nl"; done
+      for d in $domains; do report="$report$(split "$r" "$d")$nl"; done
       summary "os: $r is report-only: its legs run in os-report and are printed, and gate does not read them"
       echo "go-lib: os: $r is report-only"
       continue
@@ -85,7 +100,7 @@ if $test_on; then
     # leg-script's script for this runner goes on its first leg alone, so it runs once per run.
     script=$(jq -r --arg r "$r" '.[$r] // ""' <<<"$leg_scripts")
     for d in $domains; do
-      legs="$legs$(entry "$r" "$d" "$leg_race" "$script")$nl"
+      legs="$legs$(split "$r" "$d" "$leg_race" "$script")$nl"
       script=''
     done
   done
@@ -94,7 +109,7 @@ if $test_on; then
   if [ "${RACE:-linux}" != off ] && [ "${RACE:-linux}" != legs ]; then
     for r in $race_os; do
       raced "$r" || continue
-      for d in $race_parts; do race="$race$(entry "$r" "$d")$nl"; done
+      for d in $race_parts; do race="$race$(split "$r" "$d")$nl"; done
     done
   fi
 fi
@@ -128,7 +143,7 @@ run=$(jq -n -c \
   --argjson api "$( [ "${API_ON:-false}" = true ] && [ "${API:-true}" = true ] && echo true || echo false)" \
   --argjson live "$(nonempty "$live")" \
   --argjson leaks "$leaks" \
-  '{unit: $unit, "os-leg": $legs, race: $race, static: $static, "build-matrix": $targets,
+  '{unit: $unit, "os-leg": $legs, race: $race, parts: false, static: $static,"build-matrix": $targets,
     "workflow-lint": $full, deps: $deps, docs: $docs, api: $api, live: $live, leaks: $leaks, hunt: false}')
 
 # go-nightly.yml: the vulnerability scan runs every night; fuzz runs on Linux beside the tests; and
@@ -173,7 +188,14 @@ if [ -n "${RUN:-}" ]; then
   unit='' legs='' report='' race='' static='' tgt='' live=''
 fi
 
+# A domain in parts: the parts job checks that between them the parts ran every test once.
+if [ -n "$(jq -r 'select(.parts) | .domain' <<<"$unit$legs$race")" ]; then
+  [ -z "${TASK:-}" ] || red "go-lib: refused: task runs a domain whole, and the domains file gives parts: $parts"
+  run=$(jq -c '.parts = true' <<<"$run")
+fi
+
 out run "$run"
+out parts-id "$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"
 out unit "$(list "$unit")"
 out legs "$(list "$legs")"
 out report "$(list "$report")"

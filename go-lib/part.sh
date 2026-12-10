@@ -1,0 +1,115 @@
+# shellcheck shell=bash
+# A domain split by parts=N: each of its N jobs runs its own share of the domain's top-level tests.
+# Sourced by test.sh. Its page: docs/go-lib.md, "parts: a domain in N jobs".
+#
+# run_parts lists the tests of each module's packages with go test -list, gives each (package, test) to
+# one part by a hash of the two, so a test added or removed moves no other, and runs this part's with
+# -run. Packages go together in one go test where its one -run picks each package's own share and no
+# more. A package with no test to list runs whole, in the first part that has a test, so that
+# actions/test-counts still judges it.
+#
+# In (environment): test.sh's, and PART and PARTS; JOB, PART_KIND (unit, os-leg, race or os-report),
+# PART_RUNNER and CI_DOMAIN name the record; CI_PARTS_JSON, where the record goes (none when empty);
+# PART_MAX, the most characters one go test's packages and -run take (20000: Windows takes 32767).
+# Out: the events in CI_TEST_JSON; the record, {kind, runner, domain, part, parts, listed, ran, passed,
+# failed, skipped}, in CI_PARTS_JSON, for the parts job; empty=true to $GITHUB_OUTPUT when no test of
+# this part's is among the domain's reached packages, and nothing ran.
+
+# part_plan reads each module's list, <work>/<k>.list, and gives {listed, batches}.
+# shellcheck disable=SC2016 # jq's own variables
+part_plan='
+def part_of: "\(.pkg) \(.test)" | reduce explode[] as $c (0; (. * 31 + $c) % 1000003) | . % $parts + 1;
+def long: (.run | keys_unsorted) + .pkgs | map(length + 1) | add;
+def chunks: reduce .[] as $t ([[]];
+  if (.[-1] | length) > 0 and ((.[-1] + [$t]) | join("|") | length) > $max then . + [[$t]] else .[-1] += [$t] end);
+def set: map({key: ., value: true}) | from_entries;
+[inputs as $line | (input_filename | split("/") | last | rtrimstr(".list")) as $k | $line | fromjson?
+  | select(type == "object" and .Package != null) | . + {k: $k}] as $events
+| ([$events[] | select(.Action == "output" and .Test == null) | . as $e | .Output // ""
+    | capture("^(?<t>(Test|Example|Fuzz)[\\p{L}\\p{N}_]*)\r?\n$") | {k: $e.k, pkg: $e.Package, test: .t}]
+  | unique) as $tests
+| ([$tests[] | part_of] | min // 1) as $first
+| (([$events[] | {k, pkg: .Package}] | unique) - ([$tests[] | {k, pkg}] | unique)) as $testless
+| reduce ($tests | group_by([.k, .pkg])[]) as $g ([];
+    $g[0].k as $k | $g[0].pkg as $pkg
+    | [$g[] | select(part_of == $part) | .test] as $mine
+    | (($g | map(.test)) - $mine) as $rest
+    | if $mine == [] then .
+      elif ($mine | join("|") | length) + ($pkg | length) > $max then
+        . + [$mine | chunks[] | {k: $k, pkgs: [$pkg], run: set, skip: ($rest | set)}]
+      else
+        . as $batches
+        | ([range(length) | . as $i | $batches[$i] as $b
+            | select($b.k == $k
+                and (any($rest[]; $b.run[.]) | not) and (any($mine[]; $b.skip[.]) | not)
+                and (($b | .pkgs += [$pkg] | .run += ($mine | set) | long) <= $max))
+            | $i] | first) as $i
+        | if $i == null then . + [{k: $k, pkgs: [$pkg], run: ($mine | set), skip: ($rest | set)}]
+          else .[$i] |= (.pkgs += [$pkg] | .run += ($mine | set) | .skip += ($rest | set)) end
+      end)
+| . + (if $part == $first then [$testless | group_by(.k)[] | {k: .[0].k, pkgs: map(.pkg), run: {}}] else [] end)
+| {listed: [$tests[] | [.pkg, .test]], batches: .}'
+
+# run_parts runs this part. $1 the modules, one a line; $2... go's arguments for the run.
+run_parts() {
+  local mods=$1 work=$CI_TEST_JSON.parts m pkgs k=0 re status=0 a
+  shift
+  local list_args=(test -json -list . -timeout "$TIMEOUT")
+  [ "${RACE:-false}" = true ] && list_args+=(-race)
+  [ -n "${TAGS:-}" ] && list_args+=(-tags "$TAGS")
+  mkdir -p "$work"
+  while IFS= read -r m; do
+    [ -n "$m" ] || continue
+    pkgs=$(module_pkgs "$m")
+    [ -n "$pkgs" ] || continue
+    k=$((k + 1))
+    printf '%s\n' "$m" >"$work/$k.module"
+    echo "go-lib: $JOB: module $m: go ${list_args[*]} $pkgs"
+    # shellcheck disable=SC2086 # pkgs is a list of ./paths, none with a space
+    if ! (cd "$m" && go "${list_args[@]}" $pkgs) >"$work/$k.list"; then
+      cat "$work/$k.list" >>"$CI_TEST_JSON"
+      echo "::error title=go-lib::$JOB: module $m: go test -list failed, so this part ran no test"
+      status=1
+    fi
+  done <<<"$mods"
+  if [ "$k" -eq 0 ]; then
+    echo "::error title=go-lib::$JOB: no module had a package to test (modules ${MODULES:-[\".\"]}, packages ${CI_PKGS:-./...}), so no test ran"
+    return 1
+  fi
+  [ "$status" -eq 0 ] || return 1
+  if ! jq -n -c -R --argjson part "$PART" --argjson parts "$PARTS" --argjson max "${PART_MAX:-20000}" \
+    "$part_plan" "$work"/*.list >"$work/plan.json"; then
+    echo "::error title=go-lib::$JOB: jq could not split the tests go test -list gave, so no test ran"
+    return 1
+  fi
+  echo "go-lib: $JOB: part $PART of $PARTS: $(jq -r '"\([.batches[].run | length] | add // 0) of the \(.listed | length) listed tests"' "$work/plan.json")"
+  if [ "$(jq -r '.batches | length' "$work/plan.json" | tr -d '\r')" = 0 ]; then
+    echo "go-lib: $JOB: no test of this part's is among the reached packages, so nothing runs here"
+    out empty true
+  fi
+  while IFS=$'\t' read -r k pkgs re; do
+    [ -n "$k" ] || continue
+    m=$(<"$work/$k.module")
+    a=("$@")
+    [ -n "$re" ] && a+=(-run "^($re)\$")
+    echo "go-lib: $JOB: module $m: go ${a[*]} $pkgs"
+    # shellcheck disable=SC2086 # pkgs is a list of import paths, none with a space
+    (cd "$m" && go "${a[@]}" $pkgs </dev/null) >>"$CI_TEST_JSON" || status=1
+  done < <(jq -r '.batches[] | [.k, (.pkgs | join(" ")), (.run | keys_unsorted | join("|"))] | join("\t")' "$work/plan.json" | tr -d '\r')
+  part_record "$work/plan.json" || status=1
+  return "$status"
+}
+
+# part_record writes this part's record from its plan, $1, and the events.
+part_record() {
+  [ -n "${CI_PARTS_JSON:-}" ] || return 0
+  mkdir -p "$(dirname "$CI_PARTS_JSON")"
+  jq -n -c -R --slurpfile plan "$1" --arg kind "${PART_KIND:-}" --arg runner "${PART_RUNNER:-}" \
+    --arg domain "${CI_DOMAIN:-}" --argjson part "$PART" --argjson parts "$PARTS" '
+    def ended($a): map(select(.Action == $a) | [.Package, .Test]) | unique | length;
+    [inputs | fromjson? | select(type == "object" and .Test != null)] as $t
+    | {kind: $kind, runner: $runner, domain: $domain, part: $part, parts: $parts, listed: $plan[0].listed,
+       ran: [$t[] | select(.Action == "run" and (.Test | contains("/") | not)) | [.Package, .Test]],
+       passed: ([$t[] | select(.Action == "pass")] | length), failed: ($t | ended("fail")),
+       skipped: ($t | ended("skip"))}' "$CI_TEST_JSON" >"$CI_PARTS_JSON"
+}

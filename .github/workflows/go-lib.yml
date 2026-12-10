@@ -250,6 +250,7 @@ jobs:
       reason: ${{ steps.changes.outputs.reason }}
       ci-sha: ${{ steps.commit.outputs.sha }}
       run: ${{ steps.plan.outputs.run }}
+      parts-id: ${{ steps.plan.outputs.parts-id }}
       unit: ${{ steps.plan.outputs.unit }}
       legs: ${{ steps.plan.outputs.legs }}
       report: ${{ steps.plan.outputs.report }}
@@ -386,6 +387,8 @@ jobs:
           LEAKS: ${{ inputs.secrets-range }}
           TARGET_REPOSITORY: ${{ inputs.target-repository }}
           EVENT: ${{ github.event_name }}
+          TASK: ${{ inputs.task }}
+          PARTS: ${{ steps.changes.outputs.domain-parts }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/plan.sh"
       - name: budget
         if: always()
@@ -395,7 +398,7 @@ jobs:
 
   # The reached packages of each domain, on Linux.
   unit:
-    name: unit ${{ matrix.domain }}
+    name: unit ${{ matrix.domain }}${{ matrix.part && format(' {0}/{1}', matrix.part, matrix.parts) || '' }}
     needs: changes
     if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).unit
     strategy:
@@ -467,6 +470,11 @@ jobs:
         env:
           CI_TEST_JSON: ${{ runner.temp }}/go-lib-test.json
           JOB: unit ${{ matrix.domain }}
+          PART: ${{ matrix.part }}
+          PARTS: ${{ matrix.parts }}
+          PART_KIND: unit
+          PART_RUNNER: ${{ matrix.runner }}
+          CI_PARTS_JSON: ${{ runner.temp }}/go-lib-parts/unit-${{ matrix.runner }}-${{ matrix.domain }}-${{ matrix.part }}.json
           LABEL: ${{ matrix.label }}
           TIMEOUT: ${{ matrix.timeout }}
           MINUTES: ${{ matrix.minutes }}
@@ -480,7 +488,7 @@ jobs:
       # passing test (not on a hunt, which runs chosen tests, nor one no-test-packages names), and a
       # non-zero exit with every package green.
       - name: test counts
-        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
+        if: ${{ !cancelled() && steps.test.outcome != 'skipped' && steps.test.outputs.empty != 'true' }}
         uses: ./../../_temp/birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           json: ${{ runner.temp }}/go-lib-test.json
@@ -499,10 +507,20 @@ jobs:
         env:
           JOB: unit ${{ matrix.domain }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/budget.sh"
+      # A part's record of what it listed and ran, for the parts job.
+      - name: keep this part's record
+        if: always() && matrix.parts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-lib-parts-${{ needs.changes.outputs.parts-id }}-unit-${{ matrix.runner }}-${{ matrix.domain }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/go-lib-parts/
+          if-no-files-found: ignore
+          retention-days: 1
+          overwrite: true
 
   # The unit job on each other runner of os, over the same packages.
   os-leg:
-    name: os-leg ${{ matrix.runner }} ${{ matrix.domain }}
+    name: os-leg ${{ matrix.runner }} ${{ matrix.domain }}${{ matrix.part && format(' {0}/{1}', matrix.part, matrix.parts) || '' }}
     needs: changes
     if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).os-leg
     strategy:
@@ -574,6 +592,11 @@ jobs:
         env:
           CI_TEST_JSON: ${{ runner.temp }}/go-lib-test.json
           JOB: os-leg ${{ matrix.runner }} ${{ matrix.domain }}
+          PART: ${{ matrix.part }}
+          PARTS: ${{ matrix.parts }}
+          PART_KIND: os-leg
+          PART_RUNNER: ${{ matrix.runner }}
+          CI_PARTS_JSON: ${{ runner.temp }}/go-lib-parts/os-leg-${{ matrix.runner }}-${{ matrix.domain }}-${{ matrix.part }}.json
           LABEL: ${{ matrix.label }}
           TIMEOUT: ${{ matrix.timeout }}
           MINUTES: ${{ matrix.minutes }}
@@ -587,7 +610,7 @@ jobs:
       # passing test (not on a hunt, which runs chosen tests, nor one no-test-packages names), and a
       # non-zero exit with every package green.
       - name: test counts
-        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
+        if: ${{ !cancelled() && steps.test.outcome != 'skipped' && steps.test.outputs.empty != 'true' }}
         uses: ./../../_temp/birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           json: ${{ runner.temp }}/go-lib-test.json
@@ -613,11 +636,20 @@ jobs:
         env:
           JOB: os-leg ${{ matrix.runner }} ${{ matrix.domain }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/budget.sh"
+      - name: keep this part's record
+        if: always() && matrix.parts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-lib-parts-${{ needs.changes.outputs.parts-id }}-os-leg-${{ matrix.runner }}-${{ matrix.domain }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/go-lib-parts/
+          if-no-files-found: ignore
+          retention-days: 1
+          overwrite: true
 
   # An Intel macOS runner's legs: run and printed, never read by gate, which does not need this job,
   # and never failing the call (continue-on-error).
   os-report:
-    name: os-report ${{ matrix.runner }} ${{ matrix.domain }}
+    name: os-report ${{ matrix.runner }} ${{ matrix.domain }}${{ matrix.part && format(' {0}/{1}', matrix.part, matrix.parts) || '' }}
     needs: changes
     if: needs.changes.result == 'success' && needs.changes.outputs.report != '[]' && needs.changes.outputs.report != ''
     continue-on-error: true
@@ -689,6 +721,8 @@ jobs:
         env:
           CI_TEST_JSON: ${{ runner.temp }}/go-lib-test.json
           JOB: os-report ${{ matrix.runner }} ${{ matrix.domain }}
+          PART: ${{ matrix.part }}
+          PARTS: ${{ matrix.parts }}
           LABEL: ${{ matrix.label }}
           TIMEOUT: ${{ matrix.timeout }}
           MINUTES: ${{ matrix.minutes }}
@@ -702,7 +736,7 @@ jobs:
       # passing test (not on a hunt, which runs chosen tests, nor one no-test-packages names), and a
       # non-zero exit with every package green.
       - name: test counts
-        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
+        if: ${{ !cancelled() && steps.test.outcome != 'skipped' && steps.test.outputs.empty != 'true' }}
         uses: ./../../_temp/birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           json: ${{ runner.temp }}/go-lib-test.json
@@ -724,7 +758,7 @@ jobs:
 
   # The race parts' packages under -race, on Linux, or on every runner of os with race: all.
   race:
-    name: race ${{ matrix.runner }} ${{ matrix.domain }}
+    name: race ${{ matrix.runner }} ${{ matrix.domain }}${{ matrix.part && format(' {0}/{1}', matrix.part, matrix.parts) || '' }}
     needs: changes
     if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).race
     strategy:
@@ -793,6 +827,11 @@ jobs:
         env:
           CI_TEST_JSON: ${{ runner.temp }}/go-lib-test.json
           JOB: race ${{ matrix.runner }} ${{ matrix.domain }}
+          PART: ${{ matrix.part }}
+          PARTS: ${{ matrix.parts }}
+          PART_KIND: race
+          PART_RUNNER: ${{ matrix.runner }}
+          CI_PARTS_JSON: ${{ runner.temp }}/go-lib-parts/race-${{ matrix.runner }}-${{ matrix.domain }}-${{ matrix.part }}.json
           LABEL: ${{ matrix.label }}
           TIMEOUT: ${{ matrix.timeout }}
           MINUTES: ${{ matrix.minutes }}
@@ -806,7 +845,7 @@ jobs:
       # passing test (not on a hunt, which runs chosen tests, nor one no-test-packages names), and a
       # non-zero exit with every package green.
       - name: test counts
-        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
+        if: ${{ !cancelled() && steps.test.outcome != 'skipped' && steps.test.outputs.empty != 'true' }}
         uses: ./../../_temp/birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           json: ${{ runner.temp }}/go-lib-test.json
@@ -824,6 +863,61 @@ jobs:
         if: always()
         env:
           JOB: race ${{ matrix.runner }} ${{ matrix.domain }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/budget.sh"
+      - name: keep this part's record
+        if: always() && matrix.parts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-lib-parts-${{ needs.changes.outputs.parts-id }}-race-${{ matrix.runner }}-${{ matrix.domain }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/go-lib-parts/
+          if-no-files-found: ignore
+          retention-days: 1
+          overwrite: true
+
+  # A domain split by parts=N: between them its parts ran every test once.
+  parts:
+    needs: [changes, unit, os-leg, race]
+    if: always() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).parts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+          echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: move go-lib out of the tree
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: the parts' records
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: go-lib-parts-${{ needs.changes.outputs.parts-id }}-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/go-lib-parts
+      - name: every test ran once
+        env:
+          UNIT_JOBS: ${{ needs.changes.outputs.unit }}
+          LEG_JOBS: ${{ needs.changes.outputs.legs }}
+          RACE_JOBS: ${{ needs.changes.outputs.race }}
+          RECORDS: ${{ runner.temp }}/go-lib-parts
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/parts.sh"
+      - name: budget
+        if: always()
+        env:
+          JOB: parts
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/budget.sh"
 
   # gofmt, go vet and golangci-lint per domain and checks-os runner; gragas once, in the first.
@@ -1329,7 +1423,7 @@ jobs:
       # passing test (not on a hunt, which runs chosen tests, nor one no-test-packages names), and a
       # non-zero exit with every package green.
       - name: test counts
-        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
+        if: ${{ !cancelled() && steps.test.outcome != 'skipped' && steps.test.outputs.empty != 'true' }}
         uses: ./../../_temp/birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           json: ${{ runner.temp }}/go-lib-test.json
@@ -1423,7 +1517,7 @@ jobs:
       # passing test (not on a hunt, which runs chosen tests, nor one no-test-packages names), and a
       # non-zero exit with every package green.
       - name: test counts
-        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
+        if: ${{ !cancelled() && steps.test.outcome != 'skipped' && steps.test.outputs.empty != 'true' }}
         uses: ./../../_temp/birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           json: ${{ runner.temp }}/go-lib-test.json
@@ -1445,7 +1539,7 @@ jobs:
   # it should run. os-report is not among its needs: an Intel macOS leg is report-only.
   gate:
     if: always()
-    needs: [changes, unit, os-leg, race, static, workflow-lint, leaks, deps, docs, api, build-matrix, live, hunt]
+    needs: [changes, unit, os-leg, race, parts, static, workflow-lint, leaks, deps, docs, api, build-matrix, live, hunt]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:

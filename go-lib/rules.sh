@@ -23,6 +23,7 @@
 #                           gate, proof and os-report runs when, and only when, the plan's run
 #                           object names it: if: reads
 #                           fromJSON(needs.<planner>.outputs.run).<the job's own id>.
+#                           parts, which needs the test jobs, has always() && before it.
 #                           go-release.yml has no plan of this form: its needs are below.
 #   gate                    if: always(), and it needs every job but itself, proof and os-report.
 #                           go-release-proof.yml and go-release.yml have none: a red job is red on
@@ -190,6 +191,8 @@ END {
     if (j == planner || j == "gate" || j == "os-report") continue
     if (j == "proof" && profile != "go-release-proof") continue
     want = "needs." planner ".result == '\''success'\'' && fromJSON(needs." planner ".outputs.run)." j
+    # parts follows the test jobs, and any of them may be skipped.
+    if (j == "parts") want = "always() && " want
     if (ifs[j] != want) bad(ifline[j] ? ifline[j] : jobline[j], "job " j ": if: is not " want)
     gatewant = gatewant (gatewant == "" ? "" : ", ") j
   }
