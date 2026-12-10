@@ -475,6 +475,9 @@ jobs:
           for suite in go-lib deadline proof os nightly release-proof release; do
             bash tests/run.sh "$suite"
           done
+      - name: parts=N on the runner's go
+        shell: bash
+        run: bash tests/parts-real.sh
 
   # content.yml's scripts (tests/run.sh content) with the tools content.yml fetches, each by
   # content/tools.sh at its pin: lychee, gitleaks, and hatch built from its module with the pinned
