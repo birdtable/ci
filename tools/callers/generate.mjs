@@ -270,6 +270,12 @@ function taskOf(file, name, job, wfEnv, wfDefaults) {
   for (const [i, st] of (job.steps ?? []).entries()) {
     const label = st.name ? `step '${st.name}'` : `step ${i + 1}`;
     if (st.uses) {
+      // go-lib checks out the caller alone: a checkout of another repository is the job's own.
+      const other = /^actions\/checkout@/.test(st.uses) ? st.with?.repository : undefined;
+      if (other !== undefined && !/^\$\{\{\s*github\.repository\s*\}\}$/.test(String(other))) {
+        flags.push(`${label} checks out \`${other}\`, which go-lib's checkout does not: port it by hand`);
+        continue;
+      }
       if (!QUIET_ACTIONS.some((re) => re.test(st.uses))) flags.push(`${label}: \`uses: ${st.uses}\`${st.with ? ` with ${JSON.stringify(st.with)}` : ''}`);
       continue;
     }
@@ -590,6 +596,7 @@ export function generate(dir, { leave = [], pending = [], private: priv = false,
   const written = {};
   const wfs = Object.fromEntries(files.map((f) => [f, yamlToJSON(join(wfDir, f))]));
   const goMod = existsSync(join(dir, 'go.mod'));
+  const noShell = noShellTaskfile(dir);
 
   // One file per role. The pull-request role goes to test.yml, then ci.yml, then the first such file,
   // a file left by --leave included: that file keeps the role, and any other pull-request file is left.
@@ -703,13 +710,15 @@ export function generate(dir, { leave = [], pending = [], private: priv = false,
       }
       if (kind === 'go-nightly' && nightlyVulnIsDeps(name, systems)) { acc.dropped.push({ file, job: name, why: "go-nightly's deps" }); continue; }
       if (!hasInput(kind, 'extra-checks')) { acc.unrun.push(name); continue; }
-      // An extra-checks job has at most 10 minutes; a longer one is split by hand, not cut short.
+      // An extra-checks job has at most 10 minutes. A longer cap is not a run time: the job is left whole
+      // until its run is measured, then moved at 10 or split by hand, never cut short.
       const minutes = job['timeout-minutes'];
-      if (Number(minutes) > EXTRA_MINUTES) { block(acc, `job \`${name}\` has timeout-minutes ${minutes}, over the ${EXTRA_MINUTES} an extra-checks job has: split it into tasks that fit`); continue; }
+      if (Number(minutes) > EXTRA_MINUTES) { block(acc, `job \`${name}\` has timeout-minutes ${minutes}, over the ${EXTRA_MINUTES} an extra-checks job has, and a cap is not a run time: measure it, then move it at ${EXTRA_MINUTES}, or split it`); continue; }
       if (/gragas/.test(name) && kind === 'go-lib') {
         acc.hand.push({ file, job: name, flags: ["go-lib's gragas step now adds the plugins named in `.gragas/plugins`, and `lint-goos` lints each system: set `gragas` and `lint-goos` from this job, then drop its task"] });
       }
       const t = taskOf(file, name, job, wf.env, wf.defaults);
+      if (noShell) flags.push(`this repository's tests hold Taskfile.yml to no shell (go-testkit's taskfile lint, in \`${noShell}\`), and the task is the job's shell: port it to Go`);
       const task = nameTask(acc, `${prefix}-${name}`.replace(/[^a-z0-9-]/gi, '-').toLowerCase());
       const timeout = Number.isInteger(Number(minutes)) && Number(minutes) >= 1 ? Number(minutes) : 0;
       if (!timeout) flags.push(minutes === undefined ? `it set no timeout-minutes, and an extra-checks job has ${EXTRA_MINUTES}` : `its timeout-minutes ${scalar(minutes)} is no whole number of minutes, and an extra-checks job has ${EXTRA_MINUTES}`);
@@ -862,6 +871,23 @@ function layoutReaders(dir, rewritten) {
       if (!text.includes('workflows')) continue;
       const names = rewritten.filter((f) => new RegExp(`(^|[^\\w.-])${f.replace(/\./g, '\\.')}($|[^\\w.-])`, 'm').test(text));
       if (names.length) found.push({ file: p, names });
+    }
+  };
+  walk('');
+  return found;
+}
+
+// The first Go file of a checkout that imports go-testkit's taskfile lint, which holds Taskfile.yml to
+// no shell utility, pipe, redirection or loop: a moved run: step breaks that test, so it is a hand port.
+function noShellTaskfile(dir) {
+  let found = null;
+  const walk = (rel) => {
+    for (const e of readdirSync(join(dir, rel), { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (found) return;
+      const p = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) { if (!SKIP.has(e.name)) walk(p); continue; }
+      if (!e.isFile() || !e.name.endsWith('.go') || statSync(join(dir, p)).size > 1 << 20) continue;
+      if (/"github\.com\/birdtable\/go-testkit\/taskfile"/.test(readFileSync(join(dir, p), 'utf8'))) found = p;
     }
   };
   walk('');
