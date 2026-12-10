@@ -477,6 +477,9 @@ jobs:
           echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
       - name: tests/run.sh, each suite
         shell: bash
+        # tools/callers reads YAML with the yq its yq.lock pins, never one on PATH: this is that yq.
+        env:
+          YQ: ${{ runner.temp }}/bin/yq
         run: |
           red=0
           for suite in verdict test-counts validate-sha tree-proof actions own-ci callers; do
