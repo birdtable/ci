@@ -41,7 +41,7 @@ No permission asks to write, at the top or on a job, with two exceptions:
 On the verdict step of the test workflow, the one a ruleset requires:
 
 ```yaml
-      - uses: birdtable/ci/actions/verdict@<sha> # main
+      - uses: birdtable/ci/actions/verdict@077c7642edae75468549a600da9e600842b5730e # main
         with:
           needs: ${{ toJSON(needs) }}
           own-ci: true
@@ -49,6 +49,8 @@ On the verdict step of the test workflow, the one a ruleset requires:
 
 It judges every workflow file of the repository, not only the one the step is in, so one verdict
 step switches it on. Without the input nothing is checked.
+
+Pin `verdict` at a commit of main that has `own-ci`: an earlier one does not know the input.
 
 The check reads the workflow files of the run's commit from GitHub, not from a checkout, so the job
 needs `contents: read` and no checkout. It needs `yq` v4 and `jq`, which `ubuntu-latest` has.
