@@ -10,17 +10,26 @@
 # are always one commit, and the log names that commit first.
 #
 # A caller calls it from a workflow file of its own, so that an edit to the title or body runs this
-# check again and nothing else:
+# check again and nothing else. It reads a push only where its tests run on one, and skips any other
+# push at its own job, in a group of its own (docs/public-text.md has the caller):
 #
 #   name: public-text
 #   on:
 #     pull_request:
-#       types: [opened, edited, synchronize, reopened]
+#       types: [opened, edited, synchronize, reopened, ready_for_review]
+#   concurrency:
+#     group: public-text-${{ github.ref }}${{ github.event.action == 'synchronize' && github.event.pull_request.draft && format('-unread-{0}', github.run_id) || '' }}
+#     cancel-in-progress: true
 #   permissions:
 #     contents: read
 #   jobs:
 #     public-text:
+#       if: ${{ github.event.action != 'synchronize' || !github.event.pull_request.draft }}
 #       uses: birdtable/ci/.github/workflows/public-text.yml@main
+#
+# This workflow's own job has no if on the event, and must never have one: a job skipped in here
+# reports the required check, public-text / public-text, as skipped, which a ruleset takes as
+# passed. A caller's job skipped before it calls leaves that check missing, so the merge waits.
 #
 # Never under pull_request_target: the second step refuses any event but pull_request. The workflow
 # holds no secret, its token reads contents alone, and it runs nothing from the pull request: git

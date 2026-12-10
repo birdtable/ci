@@ -1,9 +1,13 @@
 name: public-text
 on:
   pull_request:
-    types: [opened, edited, synchronize, reopened]
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+concurrency:
+  group: public-text-${{ github.ref }}${{ github.event.action == 'synchronize' && github.event.pull_request.draft && format('-unread-{0}', github.run_id) || '' }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
   public-text:
+    if: ${{ github.event.action != 'synchronize' || !github.event.pull_request.draft }}
     uses: birdtable/ci/.github/workflows/public-text.yml@main

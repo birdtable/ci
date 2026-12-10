@@ -1144,3 +1144,16 @@ test("run: the real gitleaks passes a pinned commit, and nothing beside it, and 
     assert.match(r.out, /w\.yml, line 2: a secret/, name);
   }
 });
+
+// A job skipped inside the workflow reports the required check, public-text / public-text, as
+// skipped, which a ruleset takes as passed: a head nothing read could merge. A caller skips a push at
+// its own job instead, which leaves that check missing (docs/public-text.md).
+test("workflow: no job of public-text.yml is skipped by the event", () => {
+  const wf = readFileSync(join(here, "..", ".github", "workflows", "public-text.yml"), "utf8");
+  const jobs = wf.slice(wf.search(/^jobs:$/m));
+  assert.ok(jobs.startsWith("jobs:"), "public-text.yml has no jobs: block");
+  const ifs = jobs.split("\n").filter((l) => /^    if:/.test(l));
+  for (const l of ifs) {
+    assert.doesNotMatch(l, /github\.event|github\.head_ref|labels|draft/, `a job's if reads the event: ${l.trim()}`);
+  }
+});
