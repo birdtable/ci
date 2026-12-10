@@ -11,7 +11,7 @@
     "repos/birdtable/go-proc/git/commits/b2838c84d782d44cc02ecf8721df2f9569518da4": {
       "file": "answers/go-proc-commit-b2838c8.json"
     },
-    "repos/birdtable/go-proc/actions/workflows/nope.yml/runs?status=success&exclude_pull_requests=true&per_page=100&page=1": {
+    "repos/birdtable/go-proc/actions/workflows/nope.yml/runs?head_sha=b2838c84d782d44cc02ecf8721df2f9569518da4&exclude_pull_requests=true&per_page=100": {
       "exit": 1,
       "stdout": "{\"message\":\"Not Found\",\"documentation_url\":\"https://docs.github.com/rest/actions/workflow-runs#list-workflow-runs-for-a-workflow\",\"status\":\"404\"}",
       "stderr": "gh: Not Found (HTTP 404)\n"

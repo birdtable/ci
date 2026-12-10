@@ -149,18 +149,31 @@ read_runs=0
 refused=0
 seen=" "
 for wf in "${workflows[@]}"; do
-  for ((page = 1; page <= PAGES; page++)); do
-    path="repos/$REPO/actions/workflows/${wf##*/}/runs?status=success&exclude_pull_requests=true&per_page=100&page=$page"
+  # Page 0 is sha's own runs, asked by head_sha: GitHub's status-filtered listing can leave a green
+  # run out for good, a push run green and listed by its head_sha alone. The pages after it are the green runs of
+  # every commit, for another commit with the same tree. Every run is judged the same either way.
+  for ((page = 0; page <= PAGES; page++)); do
+    if [ "$page" = 0 ]; then
+      path="repos/$REPO/actions/workflows/${wf##*/}/runs?head_sha=$sha&exclude_pull_requests=true&per_page=100"
+      asking="$sha's runs of $wf"
+    else
+      path="repos/$REPO/actions/workflows/${wf##*/}/runs?status=success&exclude_pull_requests=true&per_page=100&page=$page"
+      asking="page $page of $wf's green runs"
+    fi
     if ! body=$(ask "$path"); then
       if grep -q 'HTTP 404' "$err"; then
         red "$REPO has no workflow file $wf"
       fi
-      red "could not ask GitHub for page $page of $wf's green runs: $(asked)"
+      red "could not ask GitHub for $asking: $(asked)"
     fi
     n=$(jq '.workflow_runs | length' <<<"$body" 2>/dev/null || true)
-    [[ $n =~ ^[0-9]+$ ]] || red "GitHub's answer for page $page of $wf's runs is not a list of runs"
-    [ "$n" -gt 0 ] || break
-    read_runs=$((read_runs + n))
+    [[ $n =~ ^[0-9]+$ ]] || red "GitHub's answer for $asking is not a list of runs"
+    if [ "$page" = 0 ]; then
+      echo "tree-proof: $n run(s) of $wf at $sha by its head_sha"
+    else
+      [ "$n" -gt 0 ] || break
+      read_runs=$((read_runs + n))
+    fi
 
     # Each run of the tree, newest first, judged by everything its listing says. The first line is
     # its id, then "take <source>" or "refuse <why>"; every word from GitHub is shown as printable ASCII.
