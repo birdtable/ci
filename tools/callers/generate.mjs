@@ -29,7 +29,8 @@
 // The settings of an earlier call to the same preset are kept as they were. Every other job is one of:
 //   - dropped, where the preset already does that work (each named, with the preset's job, in the notes);
 //   - an `extra-checks` entry: the job's `run:` steps become a task in Taskfile.yml, on the job's runners,
-//     with the input it waits for named in the notes where one is owed;
+//     with paths that run it on no fewer pull requests than the job ran on, and the input it waits for
+//     named in the notes where one is owed;
 //   - listed for a hand port, where the job holds something a task cannot (an action, a GitHub expression,
 //     a service, a write to GitHub's files), so nothing is lost without a line saying so.
 // A file no preset fits (a dispatch tool, a reusable workflow of the repository's own) is left as it is,
@@ -276,6 +277,23 @@ function triggersOf(wf) {
   return typeof on === 'string' ? { [on]: null } : Array.isArray(on) ? Object.fromEntries(on.map((t) => [t, null])) : on;
 }
 
+// A pull request runs a moved go-lib entry on no fewer changes than it ran the old job: go-lib runs an
+// entry without paths only when a change reaches code, so every entry names paths. They are the file's
+// own pull_request paths where go-lib's globs read them the same (a plain glob: * in a folder, ** across
+// folders), and every file otherwise: go-lib's globs take no exclusion, and a job's if: is no glob.
+const PLAIN_GLOB = /^(?!\/)[\w./*-]+$/;
+function pathsOf(wf, job, flags) {
+  const pr = triggersOf(wf).pull_request;
+  const own = pr && typeof pr === 'object' ? pr : {};
+  const globs = [own.paths ?? []].flat().map(String);
+  const every = 'its entry runs on every pull request (`paths: ["**"]`)';
+  if (job.if !== undefined && !AFTER_RED.test(String(job.if))) flags.push(`the job ran only \`if: ${job.if}\`, and ${every}: narrow \`paths\` only to the same changes, and name it`);
+  if ('paths-ignore' in own) { flags.push(`pull_request's paths-ignore has no form in go-lib's globs, so ${every}`); return ['**']; }
+  if (globs.length && globs.every((g) => PLAIN_GLOB.test(g))) return globs;
+  if (globs.length) flags.push(`pull_request's paths (${globs.map((g) => '`' + g + '`').join(', ')}) hold globs go-lib reads otherwise, so ${every}`);
+  return ['**'];
+}
+
 // A preset as this checkout's main has it: its inputs and jobs.
 const presetDocs = {};
 // go-lib's extra-checks: a job has at most this many minutes (go-lib/settings.sh, docs/go-lib.md).
@@ -361,10 +379,11 @@ function withBlock(settings) {
 }
 
 function extraChecksValue(entries) {
-  const parts = entries.map((e) => JSON.stringify(e.systems.length === 1 && e.systems[0] === 'ubuntu-latest' && !e.timeout ? e.task : {
+  const parts = entries.map((e) => JSON.stringify(e.systems.length === 1 && e.systems[0] === 'ubuntu-latest' && !e.timeout && !e.paths ? e.task : {
     task: e.task,
     ...(e.systems.length === 1 && e.systems[0] === 'ubuntu-latest' ? {} : { systems: e.systems }),
     ...(e.timeout ? { timeout: e.timeout } : {}),
+    ...(e.paths ? { paths: e.paths } : {}),
   }));
   return parts.length ? `[${parts.join(', ')}]` : '';
 }
@@ -647,7 +666,8 @@ export function generate(dir, { leave = [], pending = [], private: priv = false,
       const owed = pending.includes(`${kind}:extra-checks`) ? `extra-checks on ${kind}` : '';
       if (owed) acc.owed.add(owed);
       acc.tasks.push({ task, ...t });
-      entries.push({ task, systems, timeout: timeout < EXTRA_MINUTES ? timeout : 0 });
+      const paths = kind === 'go-lib' ? pathsOf(wf, job, flags) : undefined;
+      entries.push({ task, systems, timeout: timeout < EXTRA_MINUTES ? timeout : 0, paths });
       acc.extra.push({ task, file, job: name, systems, owed });
       if (flags.length || t.flags.length) acc.hand.push({ file, job: name, task, flags: [...flags, ...t.flags] });
     }
