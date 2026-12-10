@@ -1,0 +1,2 @@
+{"exit": 1, "says": "test.yml: verdict: has steps of its own (1 run:)",
+ "break": {"from": "(has(\"run\") | not) and (uses | test(re))", "to": "(has(\"run\") or (uses | test(re)))"}}

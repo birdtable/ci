@@ -1,0 +1,28 @@
+on: pull_request
+permissions:
+  contents: read
+  actions: read
+jobs:
+  ci:
+    uses: birdtable/ci/.github/workflows/go-lib.yml@main
+  release:
+    uses: birdtable/ci/.github/workflows/go-release.yml@0123456789012345678901234567890123456789
+    permissions:
+      contents: write
+      actions: read
+  verdict:
+    needs: [ci]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: birdtable/ci/actions/verdict@0123456789012345678901234567890123456789
+        with:
+          needs: "{}"
+  report:
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      actions: write
+    steps:
+      - uses: Birdtable/CI/actions/nightly-report@0123456789012345678901234567890123456789
+        with:
+          result: success

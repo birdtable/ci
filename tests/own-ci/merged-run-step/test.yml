@@ -1,0 +1,8 @@
+on: pull_request
+x: &steps
+  steps:
+    - run: make
+jobs:
+  built:
+    runs-on: ubuntu-latest
+    <<: *steps

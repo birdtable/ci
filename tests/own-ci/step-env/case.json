@@ -1,0 +1,2 @@
+{"exit": 1, "says": "test.yml: verdict: sets env, which the standard's own job does not take",
+ "break": {"from": "unique - [\"id\"", "to": "unique - [\"env\", \"id\""}}

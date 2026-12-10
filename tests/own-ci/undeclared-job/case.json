@@ -1,0 +1,2 @@
+{"exit": 1, "says": "test.yml: publish: has steps of its own (0 run:)",
+ "break": {"from": "^birdtable/ci/actions/(verdict|nightly-report)@", "to": ".*"}}
