@@ -115,6 +115,9 @@ on:
       fetch-depth:
         type: number
         default: 1
+      docs-skip:
+        type: string
+        default: ''
       prepare:
         type: string
         default: ''
@@ -1128,6 +1131,7 @@ jobs:
         env:
           BASE: ${{ env.CI_BASE }}
           WHOLE: ${{ needs.changes.outputs.full }}
+          DOCS_SKIP: ${{ inputs.docs-skip }}
         run: bash .birdtable-ci/go-lib/docs.sh
       - name: budget
         if: always()

@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # docs: every relative link of the changed Markdown files (every tracked one on a whole-tree run)
-# leads to a file or folder of the tree. A web link, a mail link and an anchor on the same page are
-# passed over, and so is code: a fenced block and a `span`, where `x[T](err)` is Go and no link.
+# leads to a file or folder of the tree. A link with a URI scheme (a web link, a mail link, a data:
+# URL) and an anchor on the same page are passed over, and so is code: a fenced block and a `span`, where `x[T](err)` is Go and no link.
 # A changie source's links lead from its changelog's folder. The docs-tests packages run in the unit job, which changes orders for them; checking
 # generated text against its source is not built yet. Its page: docs/go-lib.md, "Jobs" and "Failure
 # messages".
 #
 # In (environment): BASE (the commit the change was read against; empty on a whole-tree run), WHOLE
-# (true when changes answered everything). Run from the caller's checkout.
+# (true when changes answered everything), DOCS_SKIP (the caller's docs-skip, a tracked Markdown file
+# a line, whose links are not read). Run from the caller's checkout.
 # Out: "docs: <file>: the link <target> leads nowhere" per broken link, and exit 1 on any.
 set -uo pipefail
 # shellcheck source=go-lib/lib.sh
@@ -46,9 +47,23 @@ prose() {
     { gsub(/`[^`]+`/, ""); print }
   ' "$1"
 }
+# docs-skip names files only: a glob or a folder would pass files nobody named.
+skip=$'\n'
+while IFS= read -r s; do
+  s=${s#"${s%%[![:space:]]*}"}
+  s=${s%"${s##*[![:space:]]}"}
+  [ -n "$s" ] || continue
+  if [[ $s != *[*?[]* ]] && [[ $s == *.md ]] && [ -f "$s" ] && [ "$(git ls-files -- ":(literal)$s")" = "$s" ]; then
+    skip+=$s$'\n'
+    echo "docs: not reading the links of $s (docs-skip)"
+  else
+    bad "docs: docs-skip: $s is not a tracked Markdown file: name each file, with no glob and no folder"
+  fi
+done <<<"${DOCS_SKIP:-}"
 n=0
 while IFS= read -r f; do
   [ -n "$f" ] && [ -f "$f" ] || continue
+  [[ $skip != *$'\n'"$f"$'\n'* ]] || continue
   n=$((n + 1))
   dir=$(dirname "$f")
   if [ -n "$changes_dir" ] && [[ $f == "${changes_dir%/}/"* ]]; then dir=$changelog_dir; fi
@@ -58,7 +73,9 @@ while IFS= read -r f; do
     target=${target%% *}
     target=${target#<}
     target=${target%>}
-    case $target in '' | '#'* | *://* | mailto:*) continue ;; esac
+    case $target in '' | '#'*) continue ;; esac
+    # A scheme (RFC 3986, two characters or more) makes it no relative link.
+    [[ $target =~ ^[A-Za-z][A-Za-z0-9+.-]+: ]] && continue
     target=${target%%#*}
     target=${target%%\?*}
     [ -n "$target" ] || continue
