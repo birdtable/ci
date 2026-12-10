@@ -62,6 +62,20 @@ run_go() {
 }
 
 run_task() {
+  local mods
+  if [ "${PARTS:-1}" -gt 1 ]; then
+    mods=$(json_lines "${MODULES:-[\".\"]}") || {
+      echo "::error title=go-lib::$JOB: jq did not read modules ${MODULES:-} as a list of strings, so no test ran"
+      return 1
+    }
+    run_parts "$mods"
+    return
+  fi
+  task_cmd
+}
+
+# task_cmd runs the repository's task with CI_PKGS as it is.
+task_cmd() {
   local cmd
   cmd=$(tool task '') || {
     echo "::error title=go-lib::unit: task $TASK: no task runner: put task on PATH (tools.lock) or pin it in tools/task.mod"
