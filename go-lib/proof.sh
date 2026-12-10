@@ -4,20 +4,59 @@
 # is green (SPEC §8). Its page: docs/go-lib.md, "Outputs".
 #
 # A tree is named only when gate is green, changes answered everything (full), the run is no hunt,
-# and the run is a proof source: a push, the nightly, a dispatch or a merge-queue run, or a pull
+# and the run is a proof source: a push, the nightly, a dispatch or a merge-queue run, a batch (a pull
+# request from the caller's own repository whose branch matches batch-branch, SPEC §8), or a pull
 # request labelled ci:full when proof-from-label is true. Any other pull request run proves nothing,
-# whole tree or not: its head is not a tree main holds unless it merges as it is.
+# whole tree or not: its head is not a tree main holds unless it merges as it is. A fork's branch is
+# never a batch, whatever its name: whoever opens the fork chooses the name.
 #
 # go-nightly.yml's proof also passes MOVED: a night over an unmoved main ran the vulnerability scan
 # alone and tested nothing, so it names no tree, though gate is green and changes answered everything.
 #
 # In (environment): GATE, FULL, HUNT, MOVED (true unless go-nightly.yml says false),
 # TARGET_REPOSITORY, EVENT (github.event_name), LABELS (JSON list of the pull request's label names),
-# PROOF_FROM_LABEL, TREE (git rev-parse HEAD^{tree} of the tested commit).
+# PROOF_FROM_LABEL, BATCH_BRANCH (go-lib's batch-branch), HEAD_REF (the pull request's branch),
+# HEAD_REPOSITORY (the repository its branch is in), REPOSITORY (github.repository),
+# TREE (git rev-parse HEAD^{tree} of the tested commit).
 # Out: proof-tree=<tree> or proof-tree= to $GITHUB_OUTPUT, and one line saying why.
 set -uo pipefail
 # shellcheck source=go-lib/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+# batch_glob_re prints one glob of batch-branch as an anchored regex, read as actions/changes/run.sh's
+# glob_re reads it (* and ? stop at /, ** does not), so a branch proof calls a batch is one that changes
+# ran whole.
+batch_glob_re() {
+  local g=$1 re='' i c
+  for ((i = 0; i < ${#g}; i++)); do
+    c=${g:i:1}
+    case $c in
+    '*')
+      if [ "${g:i+1:1}" = '*' ]; then
+        re="$re.*"
+        i=$((i + 1))
+      else
+        re="${re}[^/]*"
+      fi
+      ;;
+    '?') re="${re}[^/]" ;;
+    [.+\(\)\|^\$\{\}\[\]\\]) re="$re\\$c" ;;
+    *) re="$re$c" ;;
+    esac
+  done
+  printf '^%s$' "$re"
+}
+
+# is_batch: the pull request is from this repository, not a fork, and its branch matches batch-branch.
+is_batch() {
+  local g
+  [ -n "${BATCH_BRANCH:-}" ] && [ -n "${HEAD_REF:-}" ] && [ -n "${REPOSITORY:-}" ] || return 1
+  [ "${HEAD_REPOSITORY:-}" = "$REPOSITORY" ] || return 1
+  for g in $BATCH_BRANCH; do
+    [[ $HEAD_REF =~ $(batch_glob_re "$g") ]] && return 0
+  done
+  return 1
+}
 
 none() {
   out proof-tree ''
@@ -33,6 +72,11 @@ none() {
 [[ ${TREE:-} =~ ^[0-9a-f]{40}$ ]] || none "the tree id '${TREE:-}' is not 40 hex"
 case ${EVENT:-} in
 pull_request | pull_request_target)
+  if is_batch; then
+    out proof-tree "$TREE"
+    echo "proof: tree $TREE, a green whole-tree batch"
+    exit 0
+  fi
   labelled=$(jq -r 'if type == "array" then (index("ci:full") != null) else false end' <<<"${LABELS:-[]}" 2>/dev/null)
   [ "$labelled" = true ] || none "a pull request run proves nothing unless it is labelled ci:full"
   [ "${PROOF_FROM_LABEL:-false}" = true ] || none "a ci:full run proves nothing unless proof-from-label is true"

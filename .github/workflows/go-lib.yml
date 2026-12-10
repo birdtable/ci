@@ -159,6 +159,9 @@ on:
       proof-from-label:
         type: boolean
         default: false
+      batch-branch:
+        type: string
+        default: ''
       run:
         type: string
         default: ''
@@ -379,6 +382,7 @@ jobs:
           os-label: ${{ inputs.os-label }}
           macos: ${{ inputs.macos }}
           build-targets: ${{ inputs.build-targets }}
+          batch-branch: ${{ inputs.batch-branch }}
           event: ${{ inputs.target-repository != '' && 'workflow_dispatch' || github.event_name }}
           labels: ${{ inputs.target-repository != '' && '[]' || toJSON(github.event.pull_request.labels.*.name) }}
           base: ${{ env.CI_BASE }}
@@ -1787,5 +1791,9 @@ jobs:
           EVENT: ${{ github.event_name }}
           LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
           PROOF_FROM_LABEL: ${{ inputs.proof-from-label }}
+          BATCH_BRANCH: ${{ inputs.batch-branch }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+          REPOSITORY: ${{ github.repository }}
         run: |
           TREE=$(git rev-parse 'HEAD^{tree}') bash "$RUNNER_TEMP/birdtable-ci/go-lib/proof.sh"

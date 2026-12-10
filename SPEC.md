@@ -144,7 +144,7 @@ off or wider through its settings.
 | `hunt` | One test many times, to find a flake. | Dispatch | `run`, `count`, `hunt-os`, `until` |
 | `cache-write` | Saves the module and build caches. The only writer. | Merge or nightly | none: switched in this repository, not by a caller (a caller's `cache` setting is the reader's) |
 | `gate` | Inside a shared workflow, joins every job: red on a failure, a cancellation, or a skip `changes` did not order. | Every hosted run | none |
-| `proof` | Names the tree a whole-tree run proved, as the call's `proof-tree` output, only when `changes` answered everything, the run is a proof source (section 8) and every job of the call is green. It uploads nothing: the caller's required job does, once every job it needs is green (section 8). | Batch, Nightly, a tested push to main | `proof-artifact`, `proof-from-label` |
+| `proof` | Names the tree a whole-tree run proved, as the call's `proof-tree` output, only when `changes` answered everything, the run is a proof source (section 8) and every job of the call is green. It uploads nothing: the caller's required job does, once every job it needs is green (section 8). | Batch, Nightly, a tested push to main | `proof-artifact`, `proof-from-label`, `batch-branch` |
 | `release-proof` | Finds the green whole-tree run of the tag's tree, then runs the tag checks. Its answer is named outputs, not job names. It never runs a test. | Tag | `sha`, `proof`, `proof-sources`, `workflow-paths`, `os-proof` |
 
 ## 5. Selection
