@@ -75,5 +75,5 @@ check() {
     fail "PARTS=1: want today's one call, got '$(tr '\n' '|' <"$work/calls")'"
 }
 break_file=go-lib/part.sh
-break_from='select(part_of == $part) | .test] as $mine'
-break_to='select(part_of <= $part) | .test] as $mine'
+break_from='else part_of == $part end) | .test] as $mine'
+break_to='else part_of <= $part end) | .test] as $mine'

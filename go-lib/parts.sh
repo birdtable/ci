@@ -4,7 +4,8 @@
 # docs/go-lib.md, "parts: a domain in N jobs". os-report is report-only, and is not checked.
 #
 # In (environment): UNIT_JOBS, LEG_JOBS and RACE_JOBS, the plan's unit, legs and race matrices; RECORDS,
-# the folder of the parts' records.
+# the folder of the parts' records; REACHED, split's reached packages a runner, for its packed jobs; TIMES_OUT,
+# a file for each runner's test time a package.
 # Out: one line a job in the log and the job summary, with its parts' passed, failed and skipped counts
 # summed; exit 1, with an ::error line each, on a part with no record, parts that listed different
 # tests, or a test run no times or more than once.
@@ -26,7 +27,7 @@ lines=$(records | jq -r -s --argjson unit "${UNIT_JOBS:-[]}" --argjson legs "${L
     + (if length > 10 then ", and \(length - 10) more" else "" end);
   . as $records
   | [($unit[] | . + {kind: "unit"}), ($legs[] | . + {kind: "os-leg"}), ($race[] | . + {kind: "race"})]
-  | map(select(.parts != null)) | group_by([.kind, .runner, .domain])[]
+  | map(select(.parts != null and .packed != true)) | group_by([.kind, .runner, .domain])[]
   | .[0] as $job
   | "\($job.kind) \($job.runner) \($job.domain)" as $name
   | [$records[] | select(.kind == $job.kind and .runner == $job.runner and .domain == $job.domain)] as $r
@@ -46,6 +47,71 @@ lines=$(records | jq -r -s --argjson unit "${UNIT_JOBS:-[]}" --argjson legs "${L
         (if $unlisted != [] then "red\tparts: \($name): ran and was not listed (\($unlisted | length)): \($unlisted | names)" else empty end),
         "ok\tparts: \($name): \($job.parts) parts, \($listed | length) tests listed, \($ran | length) runs: \([$r[].passed] | add) passed, \([$r[].failed] | add) failed, \([$r[].skipped] | add) skipped"
     end' | tr -d '\r')
+
+# A system's packed jobs (split's time, size, packages and folders) are checked as one: every reached
+# package in a job, whole once or in shares that cover it once, each job's record of its own packages, and
+# every test listed ran once.
+# shellcheck disable=SC2016 # jq's own variables
+reached=${REACHED:-}
+[ -n "$reached" ] || reached='{}'
+packed=$(records | jq -r -s --argjson unit "${UNIT_JOBS:-[]}" --argjson legs "${LEG_JOBS:-[]}" \
+  --argjson reached "$reached" '
+  def shown: tostring | gsub("[^ -~]"; "?");
+  def names: (.[:10] | map("\(.[0] | shown) \(.[1] | shown)") | join(", "))
+    + (if length > 10 then ", and \(length - 10) more" else "" end);
+  def dirs: map(shown) | .[:10] | join(", ");
+  def words: if type == "string" then [splits(" +") | select(. != "")] else . // [] end;
+  . as $records
+  | [($unit[] | . + {kind: "unit"}), ($legs[] | . + {kind: "os-leg"})]
+  | map(select(.packed == true)) | group_by([.kind, .runner])[]
+  | .[0] as $job
+  | "\($job.kind) \($job.runner)" as $name
+  | map(. + {pkgs: (.pkgs | words | sort), shares: (.shares // [])}) as $e
+  | [$records[] | select(.kind == $job.kind and .runner == $job.runner and .packed == true)] as $r
+  | [$e[] | . as $x | select(all($r[]; .domain != $x.domain or .part != $x.part)) | "\(.domain) \(.part)/\(.parts)"] as $missing
+  | ($reached[$job.runner] // [] | sort) as $reach
+  | ([$e[].shares[]] | group_by(.pkg) | map({key: .[0].pkg, value: .}) | from_entries) as $shared
+  | [$e[] | . as $x | .pkgs[] | select($shared[.] == null)] as $whole
+  | ([$e[].pkgs[]] | unique) as $planned
+  | [$reach[] | select(. as $d | ($planned | index([$d])) == null)] as $unplanned
+  | ($planned - $reach) as $unreached
+  | [$whole | group_by(.)[] | select(length > 1) | .[0]] as $doubled
+  | [$shared | to_entries[] | select((.value | map(.of) | unique | length) != 1
+      or (.value | map(.k) | sort) != [range(1; .value[0].of + 1)]) | .key] as $badshares
+  | [$e[] | . as $x | select(any($r[]; .domain == $x.domain and .part == $x.part and (.pkgs | sort) != $x.pkgs))
+      | "\(.domain) \(.part)/\(.parts)"] as $otherpkgs
+  | [$r[].listed[]] as $all
+  | [$all | group_by(.[0])[] | .[0][0] as $p
+      | select(([$r[] | [.listed[] | select(.[0] == $p)] | sort | select(. != [])] | unique | length) > 1) | $p] as $differ
+  | ($all | unique) as $listed
+  | ([$r[].ran[]] | sort) as $ran
+  | ($listed - $ran) as $never
+  | [$ran | group_by(.)[] | select(length > 1) | .[0]] as $twice
+  | (($ran | unique) - $listed) as $unlisted
+  | if $missing != [] then
+      "red\tparts: \($name): no record of \($missing | join(", ")): that job did not finish its tests"
+    else
+      (if $unplanned != [] then "red\tparts: \($name): reached and in no job (\($unplanned | length)): \($unplanned | dirs)" else empty end),
+      (if $unreached != [] then "red\tparts: \($name): in a job and not reached (\($unreached | length)): \($unreached | dirs)" else empty end),
+      (if $doubled != [] then "red\tparts: \($name): whole in more than one job (\($doubled | length)): \($doubled | dirs)" else empty end),
+      (if $badshares != [] then "red\tparts: \($name): shares that do not cover their package once (\($badshares | length)): \($badshares | dirs)" else empty end),
+      (if $otherpkgs != [] then "red\tparts: \($name): a job listed packages other than its own: \($otherpkgs | join(", "))" else empty end),
+      (if $differ != [] then "red\tparts: \($name): jobs listed the tests of a package differently (\($differ | length)): \($differ | dirs)" else empty end),
+      (if $never != [] then "red\tparts: \($name): ran in no job (\($never | length)): \($never | names)" else empty end),
+      (if $twice != [] then "red\tparts: \($name): ran more than once (\($twice | length)): \($twice | names)" else empty end),
+      (if $unlisted != [] then "red\tparts: \($name): ran and was not listed (\($unlisted | length)): \($unlisted | names)" else empty end),
+      "ok\tparts: \($name): \($e | length) jobs over \($reach | length) reached packages, \($listed | length) tests listed, \($ran | length) runs: \([$r[].passed] | add) passed, \([$r[].failed] | add) failed, \([$r[].skipped] | add) skipped"
+    end
+  ' | tr -d '\r')
+[ -z "$packed" ] || lines="${lines:+$lines
+}$packed"
+
+# TIMES_OUT: each runner's test time a package, summed over its jobs, for split's time basis on a later run.
+if [ -n "${TIMES_OUT:-}" ]; then
+  records | jq -s -c 'map(select(.kind != "race" and .times != null)) | group_by(.runner)
+    | map({key: .[0].runner, value: ([.[].times | to_entries[]] | group_by(.key)
+      | map({key: .[0].key, value: (map(.value) | add)}) | from_entries)}) | from_entries' >"$TIMES_OUT"
+fi
 
 [ -n "$lines" ] || red "parts: the plan names this job, and no test job of it is in parts"
 while IFS=$'\t' read -r kind line; do

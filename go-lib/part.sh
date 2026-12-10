@@ -54,7 +54,7 @@ def set: map({key: ., value: true}) | from_entries;
 | . + [$testless | map(select(. as $p | $shares[$p.pkg | dir_of($p.k)] as $sh | if $sh then $sh.k == 1 else $part == $first end))
     | group_by(.k)[] | {k: .[0].k, pkgs: map(.pkg), run: {}}]
 | {listed: [$tests[] | [.pkg, .test]], batches: .,
-   dirs: ([$events[] | {key: .Package, value: (.Package | dir_of(.k))}] | from_entries)}'
+   dirs: ([$events[] | . as $e | {key: .Package, value: (.Package | dir_of($e.k))}] | from_entries)}'
 
 # With a task, a part is a share of packages, not of tests: a task runs the packages it is handed whole,
 # so a test of a package in two parts would run twice. part_pkgs gives {listed, pkgs}: the packages of this
@@ -74,14 +74,14 @@ def dir_of($k): $mods[$k] as $mo | ltrimstr($mo.path) | ltrimstr("/") as $rel
 | {listed: [$tests[] | [.pkg, .test]],
    pkgs: (([$tests[] | select((.pkg | part_of) == $part) | {k, pkg}] | unique)
      + (if $part == $first then $testless else [] end)),
-   dirs: ([$events[] | {key: .Package, value: (.Package | dir_of(.k))}] | from_entries)}'
+   dirs: ([$events[] | . as $e | {key: .Package, value: (.Package | dir_of($e.k))}] | from_entries)}'
 
 # part_args sets plan_args, jq's arguments for a plan: the part and parts, the modules by number (their folder
 # and module path, so a package's ./dir can be named) and split's shares. A packed job (PACKED) runs every
 # test of its packages, so it plans as part 1 of 1, but for a package split.sh shared (SHARES, [{pkg, k, of}]):
 # of that one it runs the tests whose hash falls to share k of of. $1 the work folder.
 part_args() {
-  local work=$1 f n mods='{}' shares='{}' part=$PART parts=$PARTS
+  local work=$1 f n mods='{}' shares='{}' part=${PART:?} parts=${PARTS:?}
   for f in "$work"/*.module; do
     n=$(basename "$f" .module)
     mods=$(jq -c --arg n "$n" --arg m "$(<"$f")" --arg p "$(tr -d '\r' <"$work/$n.path")" \
@@ -196,10 +196,17 @@ part_record() {
   [ -n "${CI_PARTS_JSON:-}" ] || return 0
   mkdir -p "$(dirname "$CI_PARTS_JSON")"
   jq -n -c -R --slurpfile plan "$1" --arg kind "${PART_KIND:-}" --arg runner "${PART_RUNNER:-}" \
-    --arg domain "${CI_DOMAIN:-}" --argjson part "$PART" --argjson parts "$PARTS" '
+    --arg domain "${CI_DOMAIN:-}" --argjson part "$PART" --argjson parts "$PARTS" \
+    --argjson packed "$([ "${PACKED:-false}" = true ] && echo true || echo false)" '
     def ended($a): map(select(.Action == $a) | [.Package, .Test]) | unique | length;
-    [inputs | fromjson? | select(type == "object" and .Test != null)] as $t
-    | {kind: $kind, runner: $runner, domain: $domain, part: $part, parts: $parts, listed: $plan[0].listed,
+    [inputs | fromjson? | select(type == "object")] as $all
+    | [$all[] | select(.Test != null)] as $t
+    | ($plan[0].dirs // {}) as $dirs
+    | {kind: $kind, runner: $runner, domain: $domain, part: $part, parts: $parts, packed: $packed,
+       pkgs: ([$dirs[]] | unique),
+       times: ([$all[] | select(.Test == null and (.Action == "pass" or .Action == "fail") and .Elapsed != null)
+         | {key: ($dirs[.Package] // .Package), value: .Elapsed}] | group_by(.key) | map({key: .[0].key, value: (map(.value) | add)}) | from_entries),
+       listed: $plan[0].listed,
        ran: ([$t[] | select(.Action == "run" and (.Test | contains("/") | not)) | [.Package, .Test]] | unique),
        passed: ([$t[] | select(.Action == "pass")] | length), failed: ($t | ended("fail")),
        skipped: ($t | ended("skip"))}' "$CI_TEST_JSON" >"$CI_PARTS_JSON"
