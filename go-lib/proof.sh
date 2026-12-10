@@ -20,6 +20,7 @@
 # TREE (git rev-parse HEAD^{tree} of the tested commit).
 # Out: proof-tree=<tree> or proof-tree= to $GITHUB_OUTPUT, and one line saying why.
 set -uo pipefail
+set -f # no pathname expansion: batch-branch's globs are data, and this runs in the caller's tree
 # shellcheck source=go-lib/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
@@ -72,7 +73,8 @@ none() {
 [[ ${TREE:-} =~ ^[0-9a-f]{40}$ ]] || none "the tree id '${TREE:-}' is not 40 hex"
 case ${EVENT:-} in
 pull_request | pull_request_target)
-  if is_batch; then
+  # tree-proof takes only a pull_request run as a batch, so a pull_request_target run never is one.
+  if [ "$EVENT" = pull_request ] && is_batch; then
     out proof-tree "$TREE"
     echo "proof: tree $TREE, a green whole-tree batch"
     exit 0

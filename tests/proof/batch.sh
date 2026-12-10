@@ -27,5 +27,5 @@ check() {
   want_out proof-tree ''
 }
 break_file=go-lib/proof.sh
-break_from='  if is_batch; then'
+break_from='  if [ "$EVENT" = pull_request ] && is_batch; then'
 break_to='  if false; then'
