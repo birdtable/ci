@@ -482,7 +482,7 @@ function triggersFor(file, kind, wf, priv) {
     if ('push' in t) out.text += emit(2, 'push', t.push);
   } else if (kind === 'public-text') {
     if ('push' in t) out.text += emit(2, 'push', t.push);
-    out.text += prTypes(t, ['opened', 'edited', 'synchronize', 'reopened']);
+    out.text += prTypes(t, ['opened', 'edited', 'synchronize', 'reopened', 'ready_for_review']);
   }
   // Every caller but release's and public-text's can be started by hand; those two keep what they had.
   if ('workflow_dispatch' in t || !['go-release', 'public-text'].includes(kind)) out.text += emit(2, 'workflow_dispatch', dispatch);
@@ -624,11 +624,15 @@ function releaseCaller(file, wf, on, call, settings) {
     `jobs:\n  release:\n    uses: ${usesOf('go-release', call.ref)}\n` + withBlock(settings, writtenWith(wf, 'go-release'));
 }
 
+// A push to a draft, which a go-lib caller's tests skip, is skipped at this job and never in the
+// called workflow: a skip in there would report the required public-text / public-text as skipped,
+// which passes, where a skip here leaves it missing (birdtable/ci docs/public-text.md).
 const publicTextCaller = (on, concurrency, ref, settings, written) =>
-  '# .github/workflows/public-text.yml: birdtable/ci\'s public-text check, on every edit of the pull request.\n' +
+  '# .github/workflows/public-text.yml: birdtable/ci\'s public-text check, when the pull request is opened,\n' +
+  '# edited, reopened or marked ready, and on a push to it unless it is a draft.\n' +
   '# What it reads and why: birdtable/ci docs/public-text.md\n' +
   `name: public-text\n${on}${concurrency}` +
-  `permissions:\n  contents: read\njobs:\n  public-text:\n    uses: ${usesOf('public-text', ref)}\n` + withBlock(settings, written);
+  `permissions:\n  contents: read\njobs:\n  public-text:\n    if: \${{ github.event.action != 'synchronize' || !github.event.pull_request.draft }}\n    uses: ${usesOf('public-text', ref)}\n` + withBlock(settings, written);
 
 // ---- the Taskfile -----------------------------------------------------------------------------------
 

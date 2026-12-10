@@ -1,11 +1,13 @@
-# .github/workflows/public-text.yml: birdtable/ci's public-text check, on every edit of the pull request.
+# .github/workflows/public-text.yml: birdtable/ci's public-text check, when the pull request is opened,
+# edited, reopened or marked ready, and on a push to it unless it is a draft.
 # What it reads and why: birdtable/ci docs/public-text.md
 name: public-text
 on:
   pull_request:
-    types: [opened, edited, synchronize, reopened]
+    types: [opened, edited, synchronize, reopened, ready_for_review]
 permissions:
   contents: read
 jobs:
   public-text:
+    if: ${{ github.event.action != 'synchronize' || !github.event.pull_request.draft }}
     uses: birdtable/ci/.github/workflows/public-text.yml@main
