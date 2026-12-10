@@ -1,0 +1,573 @@
+#!/usr/bin/env node
+// tools/callers/generate.mjs: rewrites a repository's workflows as thin callers of birdtable/ci's presets.
+//
+//   node tools/callers/generate.mjs <checkout> [--leave <file>,...] [--notes <file>]
+//
+// It reads every file in <checkout>/.github/workflows, writes each one again in place as a caller of the
+// preset its triggers name, and prints what it did as markdown for the pull request's body (or writes it
+// to --notes). A caller is `uses:` plus `with:` and nothing else, apart from the verdict and nightly-report
+// actions at a commit, so own-ci reads it as thin:
+//
+//   the file that runs on pull_request          go-lib.yml (content.yml where it called content.yml)
+//   a file that runs on a schedule              go-nightly.yml
+//   a file that calls go-release-proof, or a release-tier file      go-release-proof.yml
+//   release.yml                                 go-release.yml
+//   public-text.yml                             public-text.yml
+//
+// The settings of an earlier call to the same preset are kept as they were. Every other job is one of:
+//   - dropped, where the preset already does that work (each named, with the preset's job, in the notes);
+//   - an `extra-checks` entry: the job's `run:` steps become a task in Taskfile.yml, on the job's runners,
+//     with the input it waits for named in the notes where one is owed;
+//   - listed for a hand port, where the job holds something a task cannot (an action, a GitHub expression,
+//     a service, a write to GitHub's files), so nothing is lost without a line saying so.
+// A file no preset fits (a dispatch tool, a reusable workflow of the repository's own) is left as it is,
+// and the notes say why. Nothing here reads a secret or writes outside <checkout>.
+//
+// YAML is read through yq (mikefarah, v4): $YQ, or yq on PATH.
+import { readFileSync, writeFileSync, readdirSync, existsSync, realpathSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const ciRoot = join(here, '..', '..');
+
+// ---- reading ----------------------------------------------------------------------------------------
+
+function yamlToJSON(file) {
+  const out = execFileSync(process.env.YQ || 'yq', ['-o', 'json', '.', file], { encoding: 'utf8' });
+  return JSON.parse(out || 'null');
+}
+
+// The action pins a caller uses, read from birdtable/ci's own pages, so they move with Dependabot's.
+function pin(doc, action) {
+  const text = readFileSync(join(ciRoot, 'docs', doc), 'utf8');
+  const m = text.match(new RegExp(`birdtable/ci/actions/${action}@([0-9a-f]{40})`));
+  if (!m) throw new Error(`generate: docs/${doc} names no pin of actions/${action}`);
+  return m[1];
+}
+
+// ---- writing YAML -----------------------------------------------------------------------------------
+
+function scalar(v) {
+  if (typeof v === 'boolean' || typeof v === 'number') return String(v);
+  if (v === null || v === undefined) return "''";
+  const s = String(v);
+  if (/^[A-Za-z0-9_./@-]+$/.test(s) && !/^(true|false|null|yes|no|on|off|~|[0-9.]+)$/i.test(s)) return s;
+  return `'${s.replace(/'/g, "''")}'`;
+}
+
+// key: value, at indent; a multi-line string as a block.
+function entry(indent, key, v) {
+  const pad = ' '.repeat(indent);
+  if (typeof v === 'string' && v.includes('\n')) {
+    const body = v.replace(/\n$/, '');
+    const chomp = v.endsWith('\n') ? '|' : '|-';
+    return `${pad}${key}: ${chomp}\n${body.split('\n').map((l) => (l ? `${pad}  ${l}` : '')).join('\n')}\n`;
+  }
+  return `${pad}${key}: ${scalar(v)}\n`;
+}
+
+// ---- what each job becomes --------------------------------------------------------------------------
+
+// Jobs whose work the preset already does, by the name the libraries gave them.
+const SAME = {
+  'go-lib': {
+    scope: 'go-lib selects what a change reaches (`select`)',
+    changes: 'go-lib selects what a change reaches (`select`)',
+    decide: "go-lib's proof and tree-proof",
+    baseline: 'withdrawn: a red main is fixed, not excused',
+    'proof-linked': "go-lib's proof",
+    proved: "go-lib's proof",
+    verdict: 'written again: the verdict action at a commit',
+  },
+  'go-nightly': {
+    moved: "go-nightly's `only-if-moved`",
+    gate: "go-nightly's gate",
+    plan: "go-nightly's run plan",
+    test: "go-nightly's unit and os legs (`os-pr`, `os-extra`)",
+    arch: "go-nightly's os legs (`os-extra`)",
+    systems: "go-nightly's os legs (`os-pr`, `os-extra`)",
+    os: "go-nightly's os legs (`os-pr`, `os-extra`)",
+    shuffle: "go-nightly's unit legs, which shuffle",
+    fuzz: "go-nightly's fuzz, each target for `fuzztime`",
+    race: "go-nightly's race (`race`)",
+    'race-macos': "go-nightly's race (`race`)",
+    live: "go-nightly's live tests (`live-tags`)",
+    licences: "go-nightly's deps",
+    report: 'written again: the nightly-report action at a commit',
+    keeper: 'written again: the nightly-report action at a commit',
+    verdict: 'written again: the verdict action at a commit',
+  },
+};
+
+// The input a job waits for, where the standard lacks one; empty for a product check that stays a task.
+function owedFor(kind, job, systems) {
+  if (/govulncheck|^vuln$/.test(job)) return 'vuln-goos (birdtable/ci#39)';
+  if (/gragas/.test(job)) return "go-lib's gragas step reading the repository's plugins";
+  if (kind === 'go-nightly') return 'extra-checks on go-nightly';
+  if (kind === 'content') return 'extra-checks on content';
+  return '';
+}
+
+// A Linux-only govulncheck in a nightly is go-nightly's deps; one on more systems waits for vuln-goos.
+function nightlyVulnIsDeps(job, systems) {
+  return /govulncheck|^vuln$/.test(job) && systems.every((s) => s.startsWith('ubuntu'));
+}
+
+const QUIET_ACTIONS = [
+  /^actions\/checkout@/,
+  /^actions\/setup-go@/,
+  /^actions\/cache(\/(restore|save))?@/,
+  /^birdtable\/(\.github\/\.github|ci)\/actions\/setup-go-lib(\/save)?@/,
+];
+
+function isHunt(name, job) {
+  return /(^|-)(hunt|flake|repeat)$/.test(name) || /inputs\.os/.test(String(job['runs-on'] ?? ''));
+}
+
+function systemsOf(job, flags) {
+  const ro = job['runs-on'];
+  if (typeof ro === 'string' && !ro.includes('${{')) return [ro];
+  if (typeof ro === 'string' && /\$\{\{\s*matrix\.os\s*\}\}/.test(ro)) {
+    const m = job.strategy?.matrix ?? {};
+    const list = [...(Array.isArray(m.os) ? m.os : []), ...((m.include ?? []).map((i) => i.os).filter(Boolean))];
+    if (list.length) return [...new Set(list)];
+  }
+  flags.push(`runs-on \`${JSON.stringify(ro)}\`: read as ubuntu-latest`);
+  return ['ubuntu-latest'];
+}
+
+// A job's run steps as one task; what a task cannot hold goes to flags.
+function taskOf(file, name, job, wfEnv, wfDefaults) {
+  const flags = [];
+  const env = {};
+  const addEnv = (src, where) => {
+    for (const [k, v] of Object.entries(src ?? {})) {
+      if (String(v).includes('${{')) { flags.push(`env ${k} (${where}) is a GitHub expression: \`${v}\``); continue; }
+      if (k in env && env[k] !== String(v)) flags.push(`env ${k} differs between steps: \`${env[k]}\` kept, \`${v}\` (${where})`);
+      else env[k] = String(v);
+    }
+  };
+  addEnv(wfEnv, 'workflow');
+  addEnv(job.env, 'job');
+  for (const key of ['services', 'container']) if (job[key]) flags.push(`job \`${key}:\`, which a task does not start`);
+  const dims = Object.keys(job.strategy?.matrix ?? {}).filter((k) => !['os', 'include', 'exclude'].includes(k));
+  if (dims.length) flags.push(`a matrix over ${dims.map((d) => `\`${d}\``).join(', ')}, which the task runs once: loop over it in the task, or split it`);
+  const cmds = [];
+  const baseDir = job.defaults?.run?.['working-directory'] ?? wfDefaults?.run?.['working-directory'];
+  const baseShell = job.defaults?.run?.shell ?? wfDefaults?.run?.shell;
+  for (const [i, st] of (job.steps ?? []).entries()) {
+    const label = st.name ? `step '${st.name}'` : `step ${i + 1}`;
+    if (st.uses) {
+      if (!QUIET_ACTIONS.some((re) => re.test(st.uses))) flags.push(`${label}: \`uses: ${st.uses}\`${st.with ? ` with ${JSON.stringify(st.with)}` : ''}`);
+      continue;
+    }
+    if (st.run === undefined) continue;
+    if (st.if) flags.push(`${label} runs only \`if: ${st.if}\``);
+    if (st['continue-on-error']) flags.push(`${label} has \`continue-on-error\``);
+    const shell = st.shell ?? baseShell;
+    if (shell && !/^(bash|sh)\b/.test(shell)) flags.push(`${label} runs in \`${shell}\``);
+    addEnv(st.env, label);
+    let run = String(st.run);
+    if (run.includes('${{')) flags.push(`${label} holds a GitHub expression`);
+    if (/GITHUB_(OUTPUT|ENV|PATH|STEP_SUMMARY)/.test(run)) flags.push(`${label} writes a GitHub file ($GITHUB_OUTPUT, $GITHUB_ENV, $GITHUB_PATH or $GITHUB_STEP_SUMMARY)`);
+    const dir = st['working-directory'] ?? baseDir;
+    if (dir) run = `cd ${dir}\n${run}`;
+    cmds.push(run.endsWith('\n') ? run : `${run}\n`);
+  }
+  if (!cmds.length) flags.push('no `run:` step: nothing for the task to run');
+  return { env, cmds, flags, desc: `${file}'s ${name} job, as birdtable/ci tools/callers moved it` };
+}
+
+// ---- reading one repository -------------------------------------------------------------------------
+
+function presetCall(job) {
+  const m = String(job.uses ?? '').match(/^birdtable\/(?:ci|\.github)\/\.github\/workflows\/([\w-]+)\.yml@(\S+)$/);
+  return m ? { preset: m[1], ref: m[2], with: job.with ?? {} } : null;
+}
+
+function kindOf(name, wf) {
+  const on = wf.on ?? wf.true ?? {};
+  const triggers = typeof on === 'string' ? [on] : Array.isArray(on) ? on : Object.keys(on);
+  const calls = Object.values(wf.jobs ?? {}).map(presetCall).filter(Boolean).map((c) => c.preset);
+  if (calls.includes('public-text') || name === 'public-text.yml') return 'public-text';
+  if (triggers.includes('workflow_call')) return null;
+  if (calls.includes('go-release-proof') || /^release-tier\.ya?ml$/.test(name)) return 'go-release-proof';
+  if (/^release\.ya?ml$/.test(name)) return 'go-release';
+  if (triggers.includes('pull_request')) return calls.includes('content') ? 'content' : 'go-lib';
+  if (triggers.includes('schedule')) return 'go-nightly';
+  return null;
+}
+
+function triggersOf(wf) {
+  const on = wf.on ?? wf.true ?? {};
+  return typeof on === 'string' ? { [on]: null } : Array.isArray(on) ? Object.fromEntries(on.map((t) => [t, null])) : on;
+}
+
+// ---- writing callers --------------------------------------------------------------------------------
+
+const HEAD = (file, preset) =>
+  `# .github/workflows/${file}: the ${preset} preset, written by birdtable/ci tools/callers from this file's\n` +
+  `# earlier jobs. What each job does and every setting: birdtable/ci docs/${preset}.md\n`;
+
+function withBlock(settings) {
+  const keys = Object.keys(settings);
+  if (!keys.length) return '';
+  return '    with:\n' + keys.map((k) => entry(6, k, settings[k])).join('');
+}
+
+function extraChecksValue(entries) {
+  const parts = entries.map((e) => JSON.stringify(e.systems.length === 1 && e.systems[0] === 'ubuntu-latest' && !e.timeout ? e.task : {
+    task: e.task,
+    ...(e.systems.length === 1 && e.systems[0] === 'ubuntu-latest' ? {} : { systems: e.systems }),
+    ...(e.timeout ? { timeout: e.timeout } : {}),
+  }));
+  return parts.length ? `[${parts.join(', ')}]` : '';
+}
+
+function verdictJob(pins, needs, proof) {
+  return `  verdict:\n    if: always()\n    needs: [${needs.join(', ')}]\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n` +
+    `      # A commit of birdtable/ci's main, which Dependabot moves on.\n` +
+    `      - uses: birdtable/ci/actions/verdict@${pins.verdict} # main\n        with:\n          needs: \${{ toJSON(needs) }}\n` +
+    (proof ? '          proof: true\n' : '');
+}
+
+function goLibCaller(file, preset, wf, call, settings, pins, proof) {
+  const t = triggersOf(wf);
+  const push = t.push && (t.push?.branches ?? []).includes('main');
+  let on = 'on:\n';
+  if (push) on += '  push:\n    branches: [main]\n';
+  on += '  pull_request:\n    types: [opened, synchronize, reopened, ready_for_review, labeled]\n';
+  if ('merge_group' in t) on += '  merge_group:\n';
+  on += '  workflow_dispatch:\n';
+  const name = wf.name ?? file.replace(/\.ya?ml$/, '');
+  const cancel = push || 'merge_group' in t ? "${{ github.event_name == 'pull_request' }}" : 'true';
+  return HEAD(file, preset) + `name: ${scalar(name)}\n` + on +
+    `concurrency:\n  group: ${name}-\${{ github.ref }}\n  cancel-in-progress: ${cancel}\n` +
+    'permissions:\n  contents: read\n' + (wf.permissions?.actions === 'read' ? '  actions: read\n' : '') +
+    `jobs:\n  ci:\n    uses: birdtable/ci/.github/workflows/${preset}.yml@${call.ref}\n` + withBlock(settings) +
+    verdictJob(pins, ['ci'], proof);
+}
+
+function nightlyCaller(file, wf, cron, call, settings, pins) {
+  const name = wf?.name ?? file.replace(/\.ya?ml$/, '');
+  return HEAD(file, 'go-nightly') + `name: ${scalar(name)}\n` +
+    `on:\n  schedule:\n    - cron: ${scalar(cron)}\n  workflow_dispatch:\n` +
+    'permissions:\n  contents: read\n  actions: read\n' +
+    `jobs:\n  nightly:\n    uses: birdtable/ci/.github/workflows/go-nightly.yml@${call.ref}\n` + withBlock(settings) +
+    `  verdict:\n    if: always()\n    needs: nightly\n    runs-on: ubuntu-latest\n    steps:\n` +
+    `      - uses: birdtable/ci/actions/verdict@${pins.verdict} # main\n        with:\n          needs: \${{ toJSON(needs) }}\n          proof: true\n` +
+    `  report:\n    if: always()\n    needs: nightly\n    runs-on: ubuntu-latest\n    permissions:\n      issues: write\n      actions: write\n    steps:\n` +
+    `      # The report writes, so it runs at a full commit, passed again as ref.\n` +
+    `      - uses: birdtable/ci/actions/nightly-report@${pins.report} # main\n        with:\n          ref: ${pins.report}\n` +
+    '          result: ${{ needs.nightly.result }}\n          moved: ${{ needs.nightly.outputs.moved }}\n          vuln: ${{ needs.nightly.outputs.vuln }}\n';
+}
+
+function proofCaller(file, wf, call, settings) {
+  const name = wf.name ?? file.replace(/\.ya?ml$/, '');
+  return HEAD(file, 'go-release-proof') + `name: ${scalar(name)}\n` +
+    "on:\n  push:\n    tags: ['v*']\n  workflow_dispatch:\n" +
+    'permissions:\n  contents: read\n  actions: read\n' +
+    `jobs:\n  proof:\n    uses: birdtable/ci/.github/workflows/go-release-proof.yml@${call.ref}\n` + withBlock(settings);
+}
+
+function releaseCaller(file, wf, call, settings) {
+  const name = wf.name ?? file.replace(/\.ya?ml$/, '');
+  return HEAD(file, 'go-release') + `name: ${scalar(name)}\n` +
+    "on:\n  push:\n    tags: ['v*']\n" +
+    'permissions:\n  contents: read\n  actions: read\n' +
+    `jobs:\n  release:\n    uses: birdtable/ci/.github/workflows/go-release.yml@${call.ref}\n` + withBlock(settings);
+}
+
+const PUBLIC_TEXT =
+  '# .github/workflows/public-text.yml: birdtable/ci\'s public-text check, on every edit of the pull request.\n' +
+  '# What it reads and why: birdtable/ci docs/public-text.md\n' +
+  'name: public-text\non:\n  pull_request:\n    types: [opened, edited, synchronize, reopened]\n' +
+  'permissions:\n  contents: read\njobs:\n  public-text:\n    uses: birdtable/ci/.github/workflows/public-text.yml@main\n';
+
+// ---- the Taskfile -----------------------------------------------------------------------------------
+
+function taskYAML(name, t) {
+  let s = `  ${name}:\n` + entry(4, 'desc', t.desc);
+  const envKeys = Object.keys(t.env);
+  if (envKeys.length) s += '    env:\n' + envKeys.map((k) => entry(6, k, t.env[k])).join('');
+  s += '    cmds:\n';
+  for (const c of t.cmds) {
+    const body = c.replace(/\n$/, '');
+    s += `      - |\n${body.split('\n').map((l) => (l ? `        ${l}` : '')).join('\n')}\n`;
+  }
+  return s;
+}
+
+// The Taskfile with the moved tasks at its end, as { path, text, label }, or null with none to move.
+// It refuses, before anything is written, a Taskfile it cannot add to at its end, or a name it holds.
+function planTasks(dir, tasks) {
+  if (!tasks.length) return null;
+  const file = ['Taskfile.yml', 'Taskfile.yaml'].map((f) => join(dir, f)).find(existsSync);
+  const block = tasks.map((t) => taskYAML(t.task, t)).join('\n');
+  const intro = '\n  # The jobs birdtable/ci tools/callers moved out of the workflows, each run by go-lib\'s extra-checks.\n';
+  if (!file) {
+    return { path: join(dir, 'Taskfile.yml'), text: `version: '3'\n\ntasks:${intro}${block}`, label: 'Taskfile.yml (new)' };
+  }
+  const tf = yamlToJSON(file) ?? {};
+  const keys = Object.keys(tf);
+  const text = readFileSync(file, 'utf8');
+  if (keys[keys.length - 1] !== 'tasks') throw new Error(`generate: ${file}: tasks is not its last key, so the moved tasks cannot be added at its end`);
+  const taken = new Set(Object.keys(tf.tasks ?? {}));
+  for (const t of tasks) if (taken.has(t.task)) throw new Error(`generate: ${file} already has a task ${t.task}`);
+  return { path: file, text: `${text.replace(/\n*$/, '\n')}${intro}${block}`, label: file.endsWith('.yaml') ? 'Taskfile.yaml' : 'Taskfile.yml' };
+}
+
+// ---- one repository ---------------------------------------------------------------------------------
+
+const NIGHTLY_FROM_PR = ['domains-file', 'race-file', 'live-paths', 'modules', 'os-pr', 'race', 'no-test-packages', 'task', 'fetch-depth', 'prepare', 'cleanup', 'deadline-scale', 'live-tags'];
+const PROOF_FROM_PR = ['modules'];
+const OS_EXTRA_DEFAULT = ['macos-latest', 'macos-15-intel', 'ubuntu-24.04-arm', 'windows-11-arm'];
+
+// ---- build targets ----------------------------------------------------------------------------------
+
+// The GOOS/GOARCH pairs a repository's own vet and build loops cover, from its Taskfile's tasks and the
+// pull-request file's run steps: go-lib's build-matrix is that check, and builds nothing without the
+// list. A loop over GOOS alone (the host's GOARCH) names no pair and is left to the notes.
+const PAIR = /^[a-z0-9]+\/[a-z0-9]+$/;
+const VET_BUILD = /\bgo(\s+-C\s+\S+)?\s+(vet|build)\b/;
+
+function pairsOfFor(spec, vars) {
+  if (Array.isArray(spec)) return spec.map(String).filter((s) => PAIR.test(s));
+  if (spec?.matrix?.OS && spec?.matrix?.ARCH) return spec.matrix.OS.flatMap((os) => spec.matrix.ARCH.map((a) => `${os}/${a}`));
+  if (spec?.var) {
+    const v = vars[spec.var];
+    const list = Array.isArray(v) ? v.map(String) : typeof v === 'string' ? v.trim().split(/\s+/) : [];
+    return list.filter((s) => PAIR.test(s));
+  }
+  return [];
+}
+
+function buildTargetsOf(taskfile, prWf) {
+  const found = new Map(); // pair -> where it was read
+  const add = (pairs, where) => pairs.forEach((p) => found.has(p) || found.set(p, where));
+  for (const [name, task] of Object.entries(taskfile?.tasks ?? {})) {
+    const vars = { ...(taskfile.vars ?? {}), ...(task?.vars ?? {}) };
+    for (const c of task?.cmds ?? []) {
+      const cmd = typeof c === 'string' ? c : String(c?.cmd ?? '');
+      if (!VET_BUILD.test(cmd) || !/GOOS=/.test(cmd)) continue;
+      if (c?.for) add(pairsOfFor(c.for, vars), `Taskfile.yml's ${name}`);
+      const lit = cmd.match(/GOOS=([a-z0-9]+)\s+GOARCH=([a-z0-9]+)/);
+      if (lit) add([`${lit[1]}/${lit[2]}`], `Taskfile.yml's ${name}`);
+    }
+  }
+  for (const [name, job] of Object.entries(prWf?.jobs ?? {})) {
+    for (const s of job.steps ?? []) {
+      const run = String(s.run ?? '');
+      if (!VET_BUILD.test(run) || !/GOOS=/.test(run)) continue;
+      for (const m of run.matchAll(/\bfor\s+\w+\s+in\s+([^;\n]+)/g)) add(m[1].trim().split(/\s+/).filter((w) => PAIR.test(w)), `the ${name} job`);
+    }
+  }
+  return found;
+}
+
+export function generate(dir, { leave = [] } = {}) {
+  const wfDir = join(dir, '.github', 'workflows');
+  const files = readdirSync(wfDir).filter((f) => /\.ya?ml$/.test(f)).sort();
+  const pins = { verdict: pin('go-lib.md', 'verdict'), report: pin('go-nightly.md', 'nightly-report') };
+  const notes = { files: [], extra: [], dropped: [], hand: [], left: [], owed: new Set(), lines: [] };
+  const tasks = [];
+  const written = {};
+  const wfs = Object.fromEntries(files.map((f) => [f, yamlToJSON(join(wfDir, f))]));
+  const goMod = existsSync(join(dir, 'go.mod'));
+
+  const prFile = files.find((f) => !leave.includes(f) && kindOf(f, wfs[f]) === 'go-lib') ?? files.find((f) => kindOf(f, wfs[f]) === 'content');
+  const prCall = prFile ? Object.values(wfs[prFile].jobs ?? {}).map(presetCall).find((c) => c && ['go-lib', 'content'].includes(c.preset)) : null;
+  const nightlyFiles = files.filter((f) => !leave.includes(f) && kindOf(f, wfs[f]) === 'go-nightly');
+  const taskNames = new Set();
+  const nameTask = (base) => { let n = base; for (let i = 2; taskNames.has(n); i++) n = `${base}-${i}`; taskNames.add(n); return n; };
+
+  // Jobs with steps, in a file of the given kind: each dropped, moved to a task, or listed.
+  const sortJobs = (file, kind, prefix) => {
+    const wf = wfs[file];
+    const entries = [];
+    for (const [name, job] of Object.entries(wf.jobs ?? {})) {
+      const call = presetCall(job);
+      if (call) {
+        if (call.preset !== kind) notes.dropped.push({ file, job: name, why: `called ${call.preset}.yml, which ${kind === 'go-lib' ? 'this caller does not' : 'stays its own caller'}` });
+        continue;
+      }
+      if (job.uses) { notes.hand.push({ file, job: name, flags: [`called \`${job.uses}\`, a workflow of this repository's own`] }); continue; }
+      if (isHunt(name, job)) { notes.dropped.push({ file, job: name, why: 'a flake hunt by dispatch: owed go-flake-hunt' }); notes.owed.add('go-flake-hunt'); continue; }
+      const same = SAME[kind]?.[name];
+      if (same) { notes.dropped.push({ file, job: name, why: same }); continue; }
+      const flags = [];
+      const systems = systemsOf(job, flags);
+      if (kind === 'go-nightly' && nightlyVulnIsDeps(name, systems)) { notes.dropped.push({ file, job: name, why: "go-nightly's deps" }); continue; }
+      const t = taskOf(file, name, job, wf.env, wf.defaults);
+      const task = nameTask(`${prefix}-${name}`.replace(/[^a-z0-9-]/gi, '-').toLowerCase());
+      const timeout = Number(job['timeout-minutes']) || 0;
+      const owed = owedFor(kind, name, systems);
+      if (owed) notes.owed.add(owed);
+      tasks.push({ task, ...t });
+      entries.push({ task, systems, timeout: timeout && timeout <= 120 ? timeout : 0 });
+      notes.extra.push({ task, file, job: name, systems, owed });
+      if (flags.length || t.flags.length) notes.hand.push({ file, job: name, task, flags: [...flags, ...t.flags] });
+    }
+    return entries;
+  };
+
+  for (const file of files) {
+    const wf = wfs[file];
+    const kind = leave.includes(file) ? null : kindOf(file, wf);
+    if (!kind) {
+      notes.left.push({ file, why: leave.includes(file) ? 'left by --leave' : 'no preset fits it (a dispatch tool or a reusable workflow of the repository\'s own)' });
+      continue;
+    }
+    if (kind === 'public-text') {
+      written[file] = PUBLIC_TEXT;
+      notes.files.push({ file, was: describe(wf), now: 'public-text.yml@main' });
+      continue;
+    }
+    if ((kind === 'go-lib' && !goMod && !prCall)) {
+      notes.left.push({ file, why: 'no go.mod and no preset call: no preset for this language yet' });
+      notes.owed.add('a preset for this language');
+      continue;
+    }
+    if (kind === 'go-lib' || kind === 'content') {
+      if (file !== prFile) { notes.left.push({ file, why: `a second pull_request file; ${prFile} is the go-lib caller` }); continue; }
+      const call = prCall ?? { preset: kind, ref: 'main', with: {} };
+      const settings = { ...call.with };
+      if (call.preset === 'go-lib' && !('build-targets' in settings)) {
+        const tf = existsSync(join(dir, 'Taskfile.yml')) ? yamlToJSON(join(dir, 'Taskfile.yml')) : null;
+        const found = buildTargetsOf(tf, wf);
+        if (found.size) {
+          settings['build-targets'] = JSON.stringify([...found.keys()].sort()).replace(/","/g, '", "');
+          const where = [...new Set(found.values())].join(' and ');
+          notes.lines.push(`build-targets: ${found.size} GOOS/GOARCH ${found.size === 1 ? 'pair' : 'pairs'}, read from the vet and build loops of ${where}, now go-lib's build-matrix; once this lands, those loops may go.`);
+        } else notes.lines.push('build-targets: no GOOS/GOARCH list found in the Taskfile or the pull-request jobs, so go-lib builds for no other system: name one if the code has per-system files.');
+      }
+      const entries = sortJobs(file, call.preset, 'ci');
+      if (entries.length && call.preset !== 'go-lib') {
+        notes.lines.push(`${call.preset}.yml has no extra-checks input yet: the ${entries.length} moved ${entries.length === 1 ? 'task waits' : 'tasks wait'} in the Taskfile, run by nothing until it has.`);
+      } else if (entries.length) {
+        const os = new Set(JSON.parse(settings['checks-os'] ?? '["ubuntu-latest"]'));
+        for (const e of entries) e.systems.forEach((s) => os.add(s));
+        if (os.size > 1 || !os.has('ubuntu-latest')) settings['checks-os'] = JSON.stringify([...os]).replace(/","/g, '", "');
+        settings['extra-checks'] = extraChecksValue(entries);
+      }
+      const proof = Object.values(wf.jobs ?? {}).some((j) => (j.steps ?? []).some((s) => /actions\/verdict@/.test(s.uses ?? '') && String(s.with?.proof) === 'true'));
+      written[file] = goLibCaller(file, call.preset, wf, call, settings, pins, proof);
+      if (/^[0-9a-f]{40}$/.test(call.ref) && entries.length) notes.lines.push(`${file} keeps its pin at \`${call.ref.slice(0, 8)}\`, which predates extra-checks: pin it at the commit extra-checks lands at.`);
+      notes.files.push({ file, was: describe(wf), now: `${call.preset}.yml@${call.ref.length === 40 ? call.ref.slice(0, 8) : call.ref}` });
+      const t = triggersOf(wf);
+      if (t.schedule && !nightlyFiles.length) {
+        const cron = t.schedule[0]?.cron;
+        const nf = files.includes('nightly.yml') ? 'nightly-generated.yml' : 'nightly.yml';
+        const ns = Object.fromEntries(NIGHTLY_FROM_PR.filter((k) => k in call.with).map((k) => [k, call.with[k]]));
+        written[nf] = nightlyCaller(nf, { name: 'nightly' }, cron, { ref: call.ref }, ns, pins);
+        notes.files.push({ file: nf, was: `the schedule of ${file}`, now: 'go-nightly.yml' });
+        notes.lines.push(`${file}'s schedule (\`${cron}\`) moved to ${nf}, a go-nightly call; ${file} runs on pull requests alone.`);
+      }
+      continue;
+    }
+    if (kind === 'go-nightly') {
+      const cron = triggersOf(wf).schedule?.[0]?.cron ?? '17 3 * * *';
+      const own = Object.values(wf.jobs ?? {}).map(presetCall).find((c) => c?.preset === 'go-nightly');
+      const settings = own ? { ...own.with } : Object.fromEntries(NIGHTLY_FROM_PR.filter((k) => prCall && k in prCall.with).map((k) => [k, prCall.with[k]]));
+      if (!own) {
+        const legs = new Set();
+        for (const [n, j] of Object.entries(wf.jobs ?? {})) if (['test', 'arch', 'systems', 'os'].includes(n)) systemsOf(j, []).forEach((s) => legs.add(s));
+        const pr = new Set(JSON.parse(settings['os-pr'] ?? '["ubuntu-latest", "windows-latest"]'));
+        const extra = [...legs].filter((s) => !pr.has(s));
+        if (extra.length && [...extra].sort().join() !== [...OS_EXTRA_DEFAULT].sort().join()) settings['os-extra'] = JSON.stringify(extra).replace(/","/g, '", "');
+      }
+      const entries = sortJobs(file, 'go-nightly', 'nightly');
+      // go-nightly has no extra-checks input: the moved tasks wait in the Taskfile, owed (owedFor).
+      if (entries.length) notes.lines.push(`go-nightly.yml has no extra-checks input yet: ${entries.map((e) => `\`${e.task}\``).join(', ')} ${entries.length === 1 ? 'waits' : 'wait'} in the Taskfile, run by nothing until it has.`);
+      written[file] = nightlyCaller(file, wf, cron, own ?? { ref: prCall?.ref ?? 'main' }, settings, pins);
+      notes.files.push({ file, was: describe(wf), now: 'go-nightly.yml' });
+      continue;
+    }
+    if (kind === 'go-release-proof') {
+      const own = Object.values(wf.jobs ?? {}).map(presetCall).find((c) => c?.preset === 'go-release-proof');
+      const settings = own ? { ...own.with } : Object.fromEntries(PROOF_FROM_PR.filter((k) => prCall && k in prCall.with).map((k) => [k, prCall.with[k]]));
+      if (!own) {
+        const legs = new Set();
+        for (const j of Object.values(wf.jobs ?? {})) if (!presetCall(j)) systemsOf(j, []).forEach((s) => legs.add(s));
+        if (legs.size > 1) settings.os = JSON.stringify([...legs]).replace(/","/g, '", "');
+        const paths = [prFile, ...nightlyFiles].filter(Boolean).map((f) => `.github/workflows/${f}`);
+        if (paths.length) settings['workflow-paths'] = JSON.stringify(paths).replace(/","/g, '", "');
+        if (nightlyFiles.length && nightlyFiles[0] !== 'nightly.yml') settings['os-proof-paths'] = JSON.stringify([`.github/workflows/${nightlyFiles[0]}`]);
+      }
+      for (const [name, job] of Object.entries(wf.jobs ?? {})) {
+        if (presetCall(job)) continue;
+        const runs = (job.steps ?? []).filter((s) => s.run !== undefined).map((s) => `'${s.name ?? s.run.split('\n')[0]}'`);
+        if (/^(tier|release|release-tier|tag-checks)$/.test(name)) {
+          notes.dropped.push({ file, job: name, why: "go-release-proof: the tag's proof from its pull request, nightly and os legs" });
+          if (runs.length) notes.hand.push({ file, job: name, flags: [`its own steps beyond the proof (${runs.join(', ')}) have no go-release-proof input: port them, or drop each by name`] });
+        } else notes.hand.push({ file, job: name, flags: [`go-release-proof has no input for it (${runs.join(', ') || 'no run step'})`] });
+        notes.owed.add('extra-checks on go-release-proof');
+      }
+      written[file] = proofCaller(file, wf, own ?? { ref: 'main' }, settings);
+      notes.files.push({ file, was: describe(wf), now: 'go-release-proof.yml' });
+      continue;
+    }
+    if (kind === 'go-release') {
+      const settings = { tag: '${{ github.ref_name }}' };
+      const paths = [prFile, ...nightlyFiles].filter(Boolean).map((f) => `.github/workflows/${f}`);
+      if (paths.length) settings['workflow-paths'] = JSON.stringify(paths).replace(/","/g, '", "');
+      for (const [name, job] of Object.entries(wf.jobs ?? {})) {
+        if (name === 'publish') { notes.dropped.push({ file, job: name, why: "owed: go-release's publish job (no tag is cut through this caller until it lands)" }); notes.owed.add("go-release's publish"); continue; }
+        notes.hand.push({ file, job: name, flags: ['fill the matching go-release input (build-command, check-command, install, os) from it'] });
+      }
+      written[file] = releaseCaller(file, wf, { ref: 'main' }, settings);
+      notes.files.push({ file, was: describe(wf), now: 'go-release.yml' });
+    }
+  }
+
+  const plan = planTasks(dir, tasks);
+  for (const [file, text] of Object.entries(written)) writeFileSync(join(wfDir, file), text);
+  if (plan) writeFileSync(plan.path, plan.text);
+  return { notes, taskfile: plan?.label ?? null, written: Object.keys(written) };
+}
+
+function describe(wf) {
+  const jobs = Object.entries(wf.jobs ?? {});
+  const steps = jobs.filter(([, j]) => j.steps).length;
+  return `${jobs.length} job${jobs.length === 1 ? '' : 's'}, ${steps} with steps`;
+}
+
+// ---- the notes --------------------------------------------------------------------------------------
+
+export function render({ notes, taskfile }) {
+  const cell = (s) => String(s).replace(/\|/g, '\\|').replace(/\n/g, ' ');
+  let md = '## Generated callers\n\n';
+  md += 'Written by birdtable/ci `tools/callers/generate.mjs` from the workflows on main. A check of this pull request is a check of each `with:` value against the earlier file: every leg, system, domain, tag and target kept, or its drop named below.\n\n';
+  md += '| File | Was | Now |\n|---|---|---|\n' + notes.files.map((f) => `| \`${f.file}\` | ${cell(f.was)} | ${cell(f.now)} |`).join('\n') + '\n\n';
+  if (notes.extra.length) {
+    md += `### Extra checks (${taskfile})\n\n| Task | From | Systems | Owed input |\n|---|---|---|---|\n`;
+    md += notes.extra.map((e) => `| \`${e.task}\` | \`${e.file}\` ${e.job} | ${e.systems.join(', ')} | ${cell(e.owed || 'none: a product check')} |`).join('\n') + '\n\n';
+  }
+  if (notes.dropped.length) md += '### Dropped\n\n| Job | Why |\n|---|---|\n' + notes.dropped.map((d) => `| \`${d.file}\` ${d.job} | ${cell(d.why)} |`).join('\n') + '\n\n';
+  if (notes.hand.length) md += '### To port by hand\n\n' + notes.hand.map((h) => `- \`${h.file}\` ${h.job}${h.task ? ` (task \`${h.task}\`)` : ''}: ${h.flags.map(cell).join('; ')}`).join('\n') + '\n\n';
+  if (notes.left.length) md += '### Left as they are\n\n' + notes.left.map((l) => `- \`${l.file}\`: ${cell(l.why)}`).join('\n') + '\n\n';
+  if (notes.lines.length) md += notes.lines.map((l) => `- ${l}`).join('\n') + '\n\n';
+  if (notes.owed.size) md += '### Owed inputs\n\n' + [...notes.owed].map((o) => `- ${o}`).join('\n') + '\n';
+  return md;
+}
+
+// ---- command line -----------------------------------------------------------------------------------
+
+// Run as a command, the path compared through its links (a temporary folder on macOS is one).
+if (process.argv[1] && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1])) {
+  const args = process.argv.slice(2);
+  const dir = args.find((a, i) => !a.startsWith('--') && !['--leave', '--notes'].includes(args[i - 1]));
+  if (!dir) { console.error('usage: generate.mjs <checkout> [--leave <file>,...] [--notes <file>]'); process.exit(2); }
+  const opt = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : undefined; };
+  let result;
+  try {
+    result = generate(dir, { leave: (opt('--leave') ?? '').split(',').filter(Boolean) });
+  } catch (e) {
+    console.error(e.message);
+    process.exit(1);
+  }
+  const md = render(result);
+  if (opt('--notes')) writeFileSync(opt('--notes'), md); else process.stdout.write(md);
+}

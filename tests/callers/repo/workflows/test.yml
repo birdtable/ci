@@ -1,0 +1,72 @@
+name: test
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  GOPROXY: https://proxy.golang.org
+jobs:
+  scope:
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.s.outputs.code }}
+    steps:
+      - id: s
+        run: echo "code=true" >> "$GITHUB_OUTPUT"
+  ci:
+    uses: birdtable/ci/.github/workflows/go-lib.yml@main
+    with:
+      modules: '[".", "tools/gate"]'
+      select: 'off'
+      tree-wide: |
+        api/**
+        hooks/**
+  checks:
+    needs: [ci]
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: birdtable/.github/.github/actions/setup-go-lib@555e3ef446310518b460e1b35c00c69d382aaaf0
+      - name: tidy
+        run: go mod tidy -diff
+      - name: task ci
+        working-directory: tools/gate
+        run: go tool task ci
+  govulncheck:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        goos: [darwin, windows]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: govulncheck
+        env:
+          GOOS: ${{ matrix.goos }}
+        run: go tool govulncheck ./...
+  databases:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: example/duckdb-action@2222222222222222222222222222222222222222
+      - if: runner.os == 'Linux'
+        run: go test -tags databases ./databases/...
+  verdict:
+    if: always()
+    needs: [ci, checks, govulncheck, databases]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: birdtable/ci/actions/verdict@abee660db6d86480e63d2519a4b0cd3f7f4935eb # main
+        with:
+          needs: ${{ toJSON(needs) }}
+          proof: true
