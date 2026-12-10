@@ -1,0 +1,7 @@
+# The workflows own-ci does not read as callers: deferred, and untouched until they move. One a
+# line, "<owner>/<repository> <file>", exactly as the repository holds the file. Each leaves this list
+# when its workflow becomes a call of birdtable/ci. A caller has no input to add to it.
+birdtable/gragas golden-update.yml
+birdtable/gragas-plugins golden-update.yml
+birdtable/gragas install-run.yml
+birdtable/gragas-plugins red-bundle.yml

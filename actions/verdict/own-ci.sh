@@ -67,7 +67,24 @@ for f in "${files[@]}"; do
   jq -c --arg file "$name" '{file: $file, keys: keys, on: .on, permissions: .permissions, jobs: .jobs}' <<<"$doc" >>"$tmp/all"
 done
 
-report=$(jq -r '
+# The workflows deferred for now: own-ci-exceptions.txt, beside this script, names each by repository and
+# file, "birdtable/<repo> <file>.yml", one a line. A caller has no input for it: the list is this
+# repository's, so no repository can name its own. An excepted file is not judged as a caller, but it
+# is still read as YAML, and red on pull_request_target or workflow_run.
+repo=${REPO:-${GITHUB_REPOSITORY:-}}
+exfile=${EXCEPTIONS_FILE:-${BASH_SOURCE[0]%/*}/own-ci-exceptions.txt}
+excepted='[]'
+if [ -n "$repo" ] && [ -r "$exfile" ]; then
+  repo_lc=$(tr '[:upper:]' '[:lower:]' <<<"$repo")
+  excepted=$(awk -v r="$repo_lc" 'NF == 2 && $1 !~ /^#/ && tolower($1) == r { print $2 }' "$exfile" | jq -R -s -c 'split("\n") | map(select(length > 0))')
+  for f in "${files[@]}"; do
+    if jq -e --arg n "${f##*/}" 'index($n)' >/dev/null <<<"$excepted"; then
+      echo "own-ci: ${f##*/} is a deferred workflow of $repo and is not read as a caller"
+    fi
+  done
+fi
+
+report=$(jq -r --argjson exc "$excepted" '
   # The path is read in lower case, the ref as written: GitHub'\''s refs are case-sensitive.
   def uses: (.uses // "") | tostring | (index("@")) as $i
     | if $i == null then ascii_downcase else (.[:$i] | ascii_downcase) + .[$i:] end;
@@ -126,13 +143,17 @@ report=$(jq -r '
       else "asks to write: \($w | join(", "))"
       end;
   .file as $file
-  | (.keys - ["concurrency", "jobs", "name", "on", "permissions", "run-name"] | map(named) | select(. != [])
+  | if ($exc | index($file)) != null then
+      (select(events | any(. == "workflow_run" or . == "pull_request_target")) | "\($file): a deferred workflow runs on pull_request_target or workflow_run, which would run a fork'\''s change with the repository'\''s token")
+    else
+  (.keys - ["concurrency", "jobs", "name", "on", "permissions", "run-name"] | map(named) | select(. != [])
       | "\($file): sets \(join(", ")) at the top, which a caller does not take"),
     (select(.permissions == null) | "\($file): has no top-level permissions:, so its token has the repository'\''s default"),
     (select(events | any(. == "pull_request_target" or . == "workflow_run")) |
       "\($file): runs on pull_request_target or workflow_run, which would run a fork'\''s change with the repository'\''s token"),
     (select(writes != []) | "\($file): the top-level permissions ask to write: \(writes | join(", "))"),
-    (.jobs | to_entries[] | .key as $id | .value | (why, write_why) | "\($file): \($id): \(.)")' "$tmp/all") ||
+    (.jobs | to_entries[] | .key as $id | .value | (why, write_why) | "\($file): \($id): \(.)")
+    end' "$tmp/all") ||
   red "a workflow could not be judged"
 
 # A pin of birdtable/ci is a commit of its main. GitHub resolves a sha that exists only in a fork of the

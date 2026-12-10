@@ -16,7 +16,9 @@ fail() { echo "FAIL $1: $2"; fails=$((fails + 1)); }
 # judge runs case folder $1 through the script at $2 and prints nothing when its rules hold.
 judge() {
   local d=$1 script=$2 out status=0 want says
-  out=$(CASE_DIR=$d WORKFLOWS_DIR=$d bash "$script" 2>&1) || status=$?
+  # A case may name its repository ("repo" in case.json) and hold its own "exceptions" list; with
+  # none, no workflow is deferred.
+  out=$(CASE_DIR=$d WORKFLOWS_DIR=$d REPO=$(jq -r '.repo // ""' "$d/case.json") EXCEPTIONS_FILE=$d/exceptions bash "$script" 2>&1) || status=$?
   want=$(jq -r '.exit // 0' "$d/case.json")
   says=$(jq -r '.says' "$d/case.json")
   if [ "$status" != "$want" ]; then

@@ -1,0 +1,2 @@
+{"repo": "birdtable/gragas", "says": "own-ci: green",
+ "break": {"from": "if ($exc | index($file)) != null then", "to": "if ($exc | index($file)) == null then"}}
