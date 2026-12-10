@@ -10,7 +10,11 @@
 #                           contents: read with actions: read in the others, which read the
 #                           caller's runs; no job sets its own; no secret; no write. In
 #                           go-release.yml, publish alone sets its own, contents: write and
-#                           nothing more: the one write of the shared workflows.
+#                           nothing more: the one write of the shared workflows; and it alone
+#                           declares secrets, modules-app-id and modules-app-key, which job modules
+#                           alone reads, as it alone reads an app token. Jobs guard and modules each pass
+#                           VISIBILITY, github.event.repository.visibility: private-modules needs a
+#                           private repository.
 #   its own commit          each job's first step refuses a commit it cannot name (the refusal's if:
 #                           line and exit 1) and prints "birdtable/ci at", and each checkout of
 #                           go-lib is at job.workflow_sha.
@@ -38,9 +42,9 @@
 #   the release proof       go-release-proof.yml runs no test.sh; its proof job runs validate-sha
 #                           before tree-proof, and no job checks out the caller but through
 #                           validate-sha. go-release.yml likewise, with verdict as that job.
-#   the release             go-release.yml's needs are verdict: guard; engine: guard, verdict;
-#                           build and rebuild: guard, verdict, engine; install: guard, build; os:
-#                           guard, verdict; check: guard, build, rebuild, install, os; publish:
+#   the release             go-release.yml's needs are verdict: guard; modules: guard, verdict;
+#                           engine: guard, verdict, modules; build and rebuild: guard, verdict,
+#                           engine, modules; install: guard, build; os: guard, verdict, modules; check: guard, build, rebuild, install, os; publish:
 #                           guard, verdict, check. A run: script reads no ${{ }}: each input and
 #                           each *-command reaches it through env:. Each job that runs
 #                           build-command sets GORELEASER_CURRENT_TAG to inputs.tag. publish runs
@@ -73,6 +77,14 @@ esac
 
 awk -v f="$f" -v profile="$profile" '
 function bad(n, msg) { printf "rules: %s:%d: %s\n", f, n, msg; broken = 1 }
+# A line that reads a secret besides modules-app-id and modules-app-key.
+function nonapp(s) {
+  while (match(s, /secrets\.[A-Za-z0-9_-]+/)) {
+    if (substr(s, RSTART + 8, RLENGTH - 8) !~ /^modules-app-(id|key)$/) return 1
+    s = substr(s, RSTART + RLENGTH)
+  }
+  return 0
+}
 function strip(s) { sub(/[ \t]+#.*$/, "", s); return s }
 # A step ends: in the release proof and the release, an actions/checkout step must have been of
 # go-lib (.birdtable-ci); in the release, setup-go and setup-node must have been given no cache.
@@ -89,14 +101,15 @@ BEGIN {
   # go-lib.yml and go-flake-hunt.yml read contents alone; the others read the runs of the caller too.
   readonly = profile == "go-lib" || profile == "go-flake-hunt"
   proofjob = profile == "go-release" ? "verdict" : "proof"
-  split("guard|verdict|engine|build|rebuild|install|os|check|publish", relorder, "|")
+  split("guard|verdict|modules|engine|build|rebuild|install|os|check|publish", relorder, "|")
   relneeds["guard"] = ""
   relneeds["verdict"] = "guard"
-  relneeds["engine"] = "[guard, verdict]"
-  relneeds["build"] = "[guard, verdict, engine]"
-  relneeds["rebuild"] = "[guard, verdict, engine]"
+  relneeds["modules"] = "[guard, verdict]"
+  relneeds["engine"] = "[guard, verdict, modules]"
+  relneeds["build"] = "[guard, verdict, engine, modules]"
+  relneeds["rebuild"] = "[guard, verdict, engine, modules]"
   relneeds["install"] = "[guard, build]"
-  relneeds["os"] = "[guard, verdict]"
+  relneeds["os"] = "[guard, verdict, modules]"
   relneeds["check"] = "[guard, build, rebuild, install, os]"
   relneeds["publish"] = "[guard, verdict, check]"
   pubif = "needs.guard.outputs.publish == \047true\047 && needs.guard.result == \047success\047 && needs.verdict.result == \047success\047 && needs.check.result == \047success\047"
@@ -106,7 +119,34 @@ BEGIN {
 line ~ /^[ \t]*#/ { if (NR <= 5 && index(line, "docs/" profile ".md")) header = 1; next }
 { code = strip(line) }
 code ~ /(^|[ \t])concurrency:/ { bad(NR, "concurrency: is set; a called workflow sets none") }
-code ~ /secrets\./ || code ~ /^[ \t]+secrets:/ { bad(NR, "a secret is read; go-lib asks for none") }
+# go-release.yml alone declares secrets, two by name for the app of private-modules, and job modules
+# alone reads them, as it alone reads the token they mint.
+secblock && code !~ /^[ \t]*$/ && code !~ /^      / { secblock = 0 }
+secblock && code ~ /^      [a-z-]+:/ {
+  if (code !~ /^      modules-app-(id|key):[ \t]*$/) bad(NR, "a secret declared besides modules-app-id and modules-app-key")
+}
+profile == "go-release" && !injobs && code ~ /^    secrets:[ \t]*$/ { secblock = 1; next }
+code ~ /secrets\./ || code ~ /^[ \t]+secrets:/ {
+  if (profile != "go-release") bad(NR, "a secret is read; go-lib asks for none")
+  else if (job != "modules" || code ~ /^[ \t]+secrets:/ || nonapp(code))
+    bad(NR, "a secret is read outside job modules, or one besides modules-app-id and modules-app-key")
+}
+# A secret read by index or whole (secrets[\047name\047], toJSON(secrets)) names none the rule above can
+# judge: red in every profile. Only an expression is read, ${{ }} or an if:, so a job named secrets is no read.
+code ~ /\$\{\{[^}]*(^|[^A-Za-z0-9_.-])secrets[ \t]*[^ \t.A-Za-z0-9_-]/ || code ~ /^[ \t]*(- )?if:.*(^|[^A-Za-z0-9_.-])secrets[ \t]*[^ \t.A-Za-z0-9_-]/ {
+  bad(NR, "secrets read by index or whole; name each one as secrets.<name>")
+}
+code ~ /steps\.[A-Za-z0-9_-]+\.outputs\.token/ && !(profile == "go-release" && job == "modules") { bad(NR, "an app token is read outside job modules") }
+# The app token: minted in job modules alone, contents: read on the repositories of private-modules.
+code ~ /create-github-app-token@/ { if (profile != "go-release" || job != "modules") bad(NR, "an app token is minted outside job modules"); else mints++ }
+profile == "go-release" && job == "modules" && code ~ /^[ \t]+permission-[a-z-]+:/ {
+  if (code ~ /^[ \t]+permission-contents:[ \t]*read[ \t]*$/) scoperead = 1
+  else bad(NR, "the app token asks for more than contents: read")
+}
+profile == "go-release" && job == "modules" && code ~ /^[ \t]+repositories:/ && index(code, "${{ join(fromJSON(inputs.private-modules), \047,\047) }}") { scoperepos = 1 }
+profile == "go-release" && job == "modules" && code ~ /^[ \t]+owner:[ \t]*\$\{\{ github\.repository_owner \}\}[ \t]*$/ { scopeowner = 1 }
+# private-modules needs a private repository: guard and modules each read its visibility.
+profile == "go-release" && (job == "guard" || job == "modules") && code ~ /^          VISIBILITY:[ \t]*\$\{\{ github\.event\.repository\.visibility \}\}[ \t]*$/ { vis[job] = 1 }
 injobperms && code !~ /^[ \t]*$/ && code !~ /^      / { injobperms = 0 }
 { pubgrant = profile == "go-release" && job == "publish" && injobperms && code ~ /^      contents:[ \t]*write[ \t]*$/ }
 code ~ /:[ \t]*write(-all)?[ \t]*$/ && !pubgrant {
@@ -208,7 +248,10 @@ END {
     if (!treeproof) bad(jobline[proofjob] + 0, "job " proofjob " does not run tree-proof")
     if (validate && treeproof && validate > treeproof) bad(treeproof, "job " proofjob " runs tree-proof before validate-sha")
   }
-  if (profile == "go-release") for (i = 1; i in relorder; i++) if (!(relorder[i] in jobline)) bad(1, "no job " relorder[i] "; the release has nine jobs")
+  if (profile == "go-release") for (i = 1; i in relorder; i++) if (!(relorder[i] in jobline)) bad(1, "no job " relorder[i] "; the release has ten jobs")
+  if (profile == "go-release" && mints != 1) bad(jobline["modules"] + 0, "job modules does not mint the app token once")
+  if (profile == "go-release" && mints == 1 && !(scoperead && scoperepos && scopeowner)) bad(jobline["modules"], "job modules: the app token is not contents: read on the repositories of private-modules, of the caller organization")
+  if (profile == "go-release") for (j = 1; j <= 2; j++) { vj = j == 1 ? "guard" : "modules"; if (!vis[vj]) bad(jobline[vj] + 0, "job " vj " does not pass VISIBILITY: ${{ github.event.repository.visibility }}, which refuses private-modules in a repository that is not private") }
   if (profile == "go-release" && ("publish" in jobline)) {
     if (!pubwrite) bad(jobline["publish"], "job publish: permissions is not contents: write")
     if (ifs["publish"] != pubif) bad(ifline["publish"] ? ifline["publish"] : jobline["publish"], "job publish: if: is not " pubif)

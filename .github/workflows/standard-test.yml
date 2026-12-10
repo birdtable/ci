@@ -37,6 +37,7 @@
 #                     runner's own node and yq.
 #   go-lib-scripts    go-lib's scripts (tests/run.sh go-lib, deadline, proof, os, nightly,
 #                     release-proof and release): every case green, and each case's planted break red.
+#                     release's offline case runs the runner's own go and zip, offline.
 #   content           content.yml's scripts (tests/run.sh content), green and red, with lychee,
 #                     gitleaks and hatch fetched at their pins by content/tools.sh. The page:
 #                     docs/content.md.
