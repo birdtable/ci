@@ -300,6 +300,7 @@ jobs:
           echo "go-lib: testing $(git rev-parse HEAD)"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: go-lib's settings
+        id: settings
         env:
           SELF_REPOSITORY: ${{ github.repository }}
           TARGET_REPOSITORY: ${{ inputs.target-repository }}
@@ -352,7 +353,9 @@ jobs:
           race-file: ${{ inputs.race-file }}
           modules: ${{ inputs.modules }}
           tree-wide: ${{ inputs.tree-wide }}
-          whole-tree-checks: ${{ inputs.whole-tree-checks }}
+          whole-tree-checks: |
+            ${{ inputs.whole-tree-checks }}
+            ${{ steps.settings.outputs.extra-paths }}
           non-code: ${{ inputs.non-code }}
           docs: ${{ inputs.docs }}
           docs-tests: ${{ inputs.docs-tests }}
@@ -393,6 +396,7 @@ jobs:
           HUNT_OS: ${{ inputs.hunt-os }}
           LEG_SCRIPT: ${{ inputs.leg-script }}
           EXTRA_CHECKS: ${{ inputs.extra-checks }}
+          CHECKS: ${{ steps.changes.outputs.checks }}
           LEAKS: ${{ inputs.secrets-range }}
           TARGET_REPOSITORY: ${{ inputs.target-repository }}
           EVENT: ${{ github.event_name }}

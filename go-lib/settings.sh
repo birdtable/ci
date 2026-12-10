@@ -81,6 +81,8 @@ fi
 
 # extra-checks: the repository's own tasks, each its own job. A name is one task's, never a flag or a
 # variable of the task runner; a system an entry names is one of checks-os; a timeout is the job's minutes, at most 10.
+# paths are the globs of an entry a pull request runs only when it changes one of them: they go to the
+# changes action as the whole-tree check "extra-check:<task>" (the extra-paths output).
 if [ -n "${EXTRA_CHECKS:-}" ]; then
   extra=$(extra_checks "$EXTRA_CHECKS") ||
     refuse 'extra-checks is not a JSON list of task names and {"task": name, "timeout": minutes, "systems": [runner]} objects'
@@ -93,6 +95,13 @@ if [ -n "${EXTRA_CHECKS:-}" ]; then
   jq -e '[.[] | objects | select(has("timeout")) | .timeout
     | select((type == "number" and . == floor and . >= 1 and . <= 10) | not)] == []' <<<"$EXTRA_CHECKS" >/dev/null ||
     refuse "extra-checks holds a timeout that is not a whole number of minutes from 1 to 10"
+  jq -e '[.[] | objects | select(has("paths")) | .paths
+    | select((type == "array" and length > 0 and all(.[]; type == "string" and test("\\A[^\\s[:cntrl:]]+\\z"))) | not)] == []' \
+    <<<"$EXTRA_CHECKS" >/dev/null || refuse "extra-checks holds paths that are not a list of globs without spaces"
+  jq -e 'group_by(.task) | all(.[]; (map(.paths | sort) | unique | length) == 1)' <<<"$extra" >/dev/null ||
+    refuse "extra-checks names one task with two different paths"
+  lines=$(jq -r '[.[] | .task as $t | .paths[] | "extra-check:\($t) \(.)"] | unique | .[]' <<<"$extra" | tr -d '\r')
+  [ -z "$lines" ] || printf 'extra-paths<<EXTRA_PATHS\n%s\nEXTRA_PATHS\n' "$lines" >>"${GITHUB_OUTPUT:-/dev/stdout}"
 fi
 
 # no-test-packages: each entry is the import path of a package in one of the modules, found by the

@@ -7,7 +7,8 @@
 # RACE_PARTS, OS, TARGETS, LIVE; the settings UNIT, RACE, API (the setting), CHECKS_OS, TEST_TIMEOUT,
 # DEADLINE_SCALE, RUN, HUNT_OS, LEAKS (the setting secrets-range), TARGET_REPOSITORY, LEG_SCRIPT (settings.sh
 # checked it: an object of runner -> script); EVENT (github.event_name); and go-nightly.yml's NIGHTLY
-# (true in its plan alone), MOVED (moved.sh's answer) and FUZZTIME (a Go duration, or off).
+# (true in its plan alone), MOVED (moved.sh's answer) and FUZZTIME (a Go duration, or off); and
+# CHECKS, the changes output checks, read for the extra-checks entries that name paths.
 # Out ($GITHUB_OUTPUT): run (JSON object of job -> true/false, the jobs gate reads), and the matrices
 # unit, legs, report (Intel macOS legs, report-only), race, static, targets, hunt and live (JSON lists of
 # objects); with NIGHTLY, also fuzz and cache (cache-write's entries: runner, scope, the reader job
@@ -107,16 +108,24 @@ fi
 [ "${LIVE:-false}" = true ] && live=$(entry "$linux" live)$nl
 for t in $targets; do tgt="$tgt$(jq -n -c --arg target "$t" '{target: $target}')$nl"; done
 
-# extra-checks: one job per task and system, on every run that reaches code, whatever domains it
-# reaches: the task is the repository's own, and go-lib does not know what it reads. Its
-# timeout-minutes is the entry's timeout, else 10, whatever test-timeout and deadline-scale are.
-if [ "${TEST:-false}" = true ]; then
-  while IFS=$'\t' read -r task r minutes; do
-    [ -n "$task" ] || continue
-    extra="$extra$(entry "$r" extra-check |
-      jq -c --arg task "$task" --argjson minutes "$minutes" '. + {task: $task, minutes: $minutes}')$nl"
-  done < <(extra_checks "${EXTRA_CHECKS:-[]}" | jq -r '.[] | "\(.task)\t\(.runner)\t\(.minutes)"' | tr -d '\r')
-fi
+# extra-checks: one job per task and system. An entry without paths runs on every run that reaches
+# code, whatever domains it reaches: the task is the repository's own, and go-lib does not know what
+# it reads. An entry with paths runs when the changes action switched its check on: a changed file
+# matched, or the run is not narrowed (every push, tag and schedule). A check that changes does not
+# name runs too. Its timeout-minutes is the entry's timeout, else 10, whatever test-timeout and
+# deadline-scale are.
+checks=${CHECKS:-}
+[ -n "$checks" ] || checks='{}'
+test_said=false
+[ "${TEST:-false}" = true ] && test_said=true
+while IFS=$'\t' read -r task r minutes; do
+  [ -n "$task" ] || continue
+  extra="$extra$(entry "$r" extra-check |
+    jq -c --arg task "$task" --argjson minutes "$minutes" '. + {task: $task, minutes: $minutes}')$nl"
+done < <(extra_checks "${EXTRA_CHECKS:-[]}" |
+  jq -r --argjson test "$test_said" --argjson checks "$checks" '.[]
+    | select(if .paths == [] then $test else $checks["extra-check:" + .task] != false end)
+    | "\(.task)\t\(.runner)\t\(.minutes)"' | tr -d '\r')
 
 nonempty() { [ -n "$1" ] && echo true || echo false; }
 on() { [ "${1:-false}" = true ] && echo true || echo false; }

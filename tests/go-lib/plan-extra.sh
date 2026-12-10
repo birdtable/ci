@@ -23,7 +23,5 @@ check() {
   want_jq run '."extra-check" == false' 'none by default'
 }
 break_file=go-lib/plan.sh
-break_from='if [ "${TEST:-false}" = true ]; then
-  while'
-break_to='if false; then
-  while'
+break_from='    | "\(.task)\t\(.runner)\t\(.minutes)"'
+break_to='    | empty'
