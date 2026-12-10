@@ -28,7 +28,7 @@ preset by the workflow it calls, and writes down only what differs.
 | `test-timeout` | `10m` | `10m` | local | not used | not used | not used |
 | `deadline-scale` | `1` | `1` | not used | not used | not used | not used |
 | Nightly | `go-nightly.yml` | `go-nightly.yml` | dispatch only | none | none | weekly canary |
-| Tag | release proof | release proof, then the repository's own release build | dispatch-only release | package and verify | none | none: callers use main |
+| Tag | release proof | `go-release.yml`, then the repository's own `publish` job | dispatch-only release | package and verify | none | none: callers use main |
 | `os-proof` (at the tag) | `report` | `report` | not used | not used | not used | not used |
 | Required checks | `verdict`, `public-text / public-text` | `verdict`, `public-text / public-text` | none on GitHub | `verdict`, `public-text / public-text` | `verdict`, `public-text / public-text` | `verdict`, `public-text / public-text` |
 
