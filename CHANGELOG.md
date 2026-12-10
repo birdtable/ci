@@ -5,6 +5,14 @@ Callers use `@main`, so each entry is in effect from the commit that merges it.
 ## Unreleased
 
 - Every example on the pages pins each action at a full commit sha with a comment, birdtable/ci's own at a commit of main with `# main`, which the repository's Dependabot moves on. Reusable workflows stay `@main`. A repository that requires full-sha actions refused `birdtable/ci/actions/<name>@main`, so the one form now works in every repository: `docs/presets.md` says so, and the docs check (`tests/docs/examples.sh`) is red on an action in any page's yaml block that is at a branch, has no comment, or is birdtable/ci's without `# main`. `docs/go-lib.md` says that `build-matrix` is the per-system vet and build a library ran in its own task, run by passing its targets as `build-targets`. Callers change nothing.
+- New: `.github/workflows/go-release.yml`, a Go program's release build, called from its `release.yml` on a `v*` tag. It runs:
+  - `guard`: the settings, an annotated tag, validate-sha on main, the version's notes, the latest, then the caller's `guard-command`;
+  - `verdict`: tree-proof for the tag's tree;
+  - `engine` on each system's own runner, then `build` and `rebuild`, each on its own runner;
+  - `install` and `os` on the runners named;
+  - `check`: the two builds the same to the byte, then the assets and the notes uploaded as one artifact, `release-<tag>`.
+
+  It writes nothing and takes no secret: `contents: read` and `actions: read`. The caller's `publish` job, given on the page to copy, is the one write: it checks the artifact against the `sha` and `asset-count` outputs, runs `gh release create` and reads the release back. Each `*-command` setting reaches its step through `env:` alone. `go-lib/rules.sh` reads it by its own profile, and the canary calls it on a tag this repository never has, red at `guard`. Docs: `docs/go-release.md`.
 - New go-lib setting `leg-script`: a JSON object of runner to a script in the caller's repository. The script runs in the first of that runner's os legs, after the suite and its counts are green, so a library's own step on one system (memory tests under Rosetta on macOS, a database on macOS) no longer needs a second caller job on that runner. Refused, before any job runs, for `ubuntu-latest`, an Intel macOS runner, a runner no os leg of the call can run on (in neither `os-pr` nor `os-label`, nor `macos-latest` with `macos` other than `never`), or a path that is outside the repository or missing. Callers that do not set it change nothing.
 - go-nightly.yml takes `fetch-depth`, as go-lib.yml does: how many commits each checkout of the caller takes, `0` for all, for a library whose tests read history or tags. The default, 1, is what those jobs took before. Callers that do not set it change nothing.
 - New go-lib setting `unit` (default `true`): `false` runs no unit job, for a caller whose own jobs run
