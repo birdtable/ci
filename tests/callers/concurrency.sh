@@ -1,6 +1,6 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2154
-# A caller keeps its file's concurrency block as it was: the group and cancel-in-progress a run cancels
-# by are never replaced, on the go-lib caller or on the public-text one.
+# A caller keeps its file's concurrency block as it was written: the group and cancel-in-progress a run
+# cancels by are never replaced, nor quoted again, on the go-lib caller or on the public-text one.
 check() {
   put repo/go.mod 'module example.com/concurrency'
   put repo/.github/workflows/test.yml 'name: test' 'on:' '  pull_request:' 'concurrency:' \
@@ -17,12 +17,12 @@ check() {
   for f in test.yml:unit-'${{ github.head_ref }}':false public-text.yml:public-text-'${{ github.ref }}':true; do
     IFS=: read -r name group cancel <<<"$f"
     grep -q 'uses: birdtable/ci/' "$w/$name" || { fail "$name: want a preset call"; continue; }
-    for want in "  group: '$group'" "  cancel-in-progress: $cancel"; do
+    for want in "  group: $group" "  cancel-in-progress: $cancel"; do
       grep -qxF -- "$want" "$w/$name" || fail "$name: want '$want', got $(grep -A2 '^concurrency:' "$w/$name" | tr '\n' '|')"
     done
   done
 }
-# The file's own concurrency is never read, so each caller gets a group of the generator's.
+# The block is written again from its parsed value, so a group holding an expression is quoted.
 break_file=tools/callers/generate.mjs
-break_from="const concurrencyOf = (wf) => (wf?.concurrency === undefined ? '' : emit(0, 'concurrency', wf.concurrency));"
-break_to="const concurrencyOf = () => '';"
+break_from="const i = lines.findIndex((l) => /^concurrency:/.test(l));"
+break_to="const i = -1;"

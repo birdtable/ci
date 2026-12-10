@@ -240,12 +240,17 @@ function goosOfJob(job) {
 // The commands of a job's runs that are neither its generic work (a command `work` matches) nor bare
 // shell around it (cd, export, echo, set, a loop's head, do, done): what a drop as an input would
 // lose, for the notes to name. Each line is split into its commands on newlines, &&, ||, ; and |, so
-// a test chained after the build, or after a cd, is named as well.
+// a test chained after the build, or after a cd, is named as well. echo, export and set are bare only
+// when they run nothing: one holding $( or a backtick is named. Every uses: step is named too, but the
+// checkout, Go and cache set-up the preset does itself.
 function otherLines(job, work) {
   const shell = /^(#.*|for\s.*|do|done|fi|then|else|set(\s.*)?|export\s.*|echo(\s.*)?|cd(\s.*)?|\{|\}|[\w-]+\(\)\s*\{?|true|:)?$/;
+  const runs = (c) => c.includes('$(') || c.includes('`');
   const cmds = (job.steps ?? []).flatMap((s) => String(s.run ?? '').split(/\n|&&|\|\||;|\|/))
     .map((c) => c.trim().replace(/^(do|then|else)\s+/, '').trim());
-  return [...new Set(cmds.filter((c) => !shell.test(c) && !work.test(c)))];
+  const uses = (job.steps ?? []).filter((s) => s.uses && !QUIET_ACTIONS.some((re) => re.test(s.uses)))
+    .map((s) => `uses: ${s.uses}${s.with ? ` with ${JSON.stringify(s.with)}` : ''}`);
+  return [...new Set([...cmds.filter((c) => (runs(c) || !shell.test(c)) && !work.test(c)), ...uses])];
 }
 
 function systemsOf(job, flags) {
@@ -490,10 +495,17 @@ const HEAD = (file, preset) =>
   `# .github/workflows/${file}: the ${preset} preset, written by birdtable/ci tools/callers from this file's\n` +
   `# earlier jobs. What each job does and every setting: birdtable/ci docs/${preset}.md\n`;
 
-function withBlock(settings) {
+// The with: block. An entry the file's own call held with the same value (`written`, from writtenWith) is
+// written back as it was, its comments with it; one whose value the move changed keeps its comments.
+function withBlock(settings, written = {}) {
   const keys = Object.keys(settings);
   if (!keys.length) return '';
-  return '    with:\n' + keys.map((k) => entry(6, k, settings[k])).join('');
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b) || (typeof a !== 'object' && typeof b !== 'object' && String(a) === String(b));
+  return '    with:\n' + keys.map((k) => {
+    const was = written[k];
+    if (was && same(was.value, settings[k])) return was.text;
+    return (was?.comments.length ? `${was.comments.join('\n')}\n` : '') + entry(6, k, settings[k]);
+  }).join('');
 }
 
 function extraChecksValue(entries) {
@@ -513,8 +525,61 @@ function verdictJob(pins, needs, proof) {
     (proof ? '          proof: true\n' : '');
 }
 
-// A file's own concurrency block, kept as it was: a caller never changes what a run cancels.
-const concurrencyOf = (wf) => (wf?.concurrency === undefined ? '' : emit(0, 'concurrency', wf.concurrency));
+// Each workflow's text as its file holds it, so what a move keeps is written back as it was written:
+// the same quoting, the same comments. A caller changes only what the move changes.
+const SOURCE = new WeakMap();
+
+// A file's own concurrency block, kept as it was written, with the comment lines just above it: a caller
+// never changes what a run cancels, nor how the file says it.
+function concurrencyOf(wf) {
+  if (wf?.concurrency === undefined) return '';
+  const lines = (SOURCE.get(wf) ?? '').split('\n');
+  const i = lines.findIndex((l) => /^concurrency:/.test(l));
+  if (i < 0) return emit(0, 'concurrency', wf.concurrency);
+  let top = i;
+  while (top > 0 && /^#/.test(lines[top - 1])) top--;
+  let end = i + 1;
+  while (end < lines.length && (/^\s+\S/.test(lines[end]) || lines[end] === '')) end++;
+  while (end > i + 1 && lines[end - 1].trim() === '') end--;
+  return `${lines.slice(top, end).join('\n')}\n`;
+}
+
+// The with: entries of the file's own call of `preset`, as written: key -> { value, comments, text },
+// where comments are the comment lines just above the key and text is those with the key's own lines.
+// Only a call written as a job's `uses:` at indent 4 with its entries at 6, as every caller is; any
+// other shape gives none, and the entries are written afresh.
+function writtenWith(wf, preset) {
+  const job = Object.values(wf?.jobs ?? {}).find((j) => presetCall(j)?.repo === 'ci' && presetCall(j).preset === preset);
+  if (!job?.with) return {};
+  const lines = (SOURCE.get(wf) ?? '').split('\n');
+  const indent = (l) => l.match(/^ */)[0].length;
+  const u = lines.findIndex((l) => new RegExp(`^    uses:\\s*birdtable/ci/\\.github/workflows/${preset}\\.ya?ml@`).test(l));
+  if (u < 0) return {};
+  let w = u + 1;
+  while (w < lines.length && !/^    with:\s*$/.test(lines[w])) {
+    if (lines[w].trim() && indent(lines[w]) < 4) return {};
+    w++;
+  }
+  const out = {};
+  let pending = [];
+  let cur = null;
+  for (let i = w + 1; i < lines.length; i++) {
+    const l = lines[i];
+    if (l.trim() && indent(l) < 6) break;
+    const key = l.match(/^ {6}([\w-]+):/);
+    if (key) {
+      cur = { value: job.with[key[1]], comments: pending, lines: [l] };
+      out[key[1]] = cur;
+      pending = [];
+    } else if (/^ {6}#/.test(l)) pending.push(l);
+    else if (cur && (l === '' || indent(l) > 6)) cur.lines.push(l);
+  }
+  for (const e of Object.values(out)) {
+    while (e.lines.length > 1 && e.lines[e.lines.length - 1] === '') e.lines.pop();
+    e.text = `${[...e.comments, ...e.lines].join('\n')}\n`;
+  }
+  return out;
+}
 
 // A preset's uses: line, with `# main` where it is pinned at a commit.
 const usesOf = (preset, ref) => `birdtable/ci/.github/workflows/${preset}.yml@${ref}${/^[0-9a-f]{40}$/.test(ref) ? ' # main' : ''}`;
@@ -528,7 +593,7 @@ function goLibCaller(file, preset, wf, call, settings, pins, proof, on) {
   return HEAD(file, preset) + `name: ${scalar(name)}\n` + on +
     (concurrencyOf(wf) || `concurrency:\n  group: ${name}-${group}\n  cancel-in-progress: ${cancel}\n`) +
     'permissions:\n  contents: read\n' + (wf.permissions?.actions === 'read' ? '  actions: read\n' : '') +
-    `jobs:\n  ci:\n    uses: ${usesOf(preset, call.ref)}\n` + withBlock(settings) +
+    `jobs:\n  ci:\n    uses: ${usesOf(preset, call.ref)}\n` + withBlock(settings, writtenWith(wf, preset)) +
     verdictJob(pins, ['ci'], proof);
 }
 
@@ -536,7 +601,7 @@ function nightlyCaller(file, wf, on, call, settings, pins) {
   const name = wf?.name ?? file.replace(/\.ya?ml$/, '');
   return HEAD(file, 'go-nightly') + `name: ${scalar(name)}\n` + on + concurrencyOf(wf) +
     'permissions:\n  contents: read\n  actions: read\n' +
-    `jobs:\n  nightly:\n    uses: ${usesOf('go-nightly', call.ref)}\n` + withBlock(settings) +
+    `jobs:\n  nightly:\n    uses: ${usesOf('go-nightly', call.ref)}\n` + withBlock(settings, writtenWith(wf, 'go-nightly')) +
     `  verdict:\n    if: always()\n    needs: nightly\n    runs-on: ubuntu-latest\n    steps:\n` +
     `      - uses: birdtable/ci/actions/verdict@${pins.verdict} # main\n        with:\n          needs: \${{ toJSON(needs) }}\n          proof: true\n` +
     `  report:\n    if: always()\n    needs: nightly\n    runs-on: ubuntu-latest\n    permissions:\n      issues: write\n      actions: write\n    steps:\n` +
@@ -549,21 +614,21 @@ function proofCaller(file, wf, on, call, settings) {
   const name = wf.name ?? file.replace(/\.ya?ml$/, '');
   return HEAD(file, 'go-release-proof') + `name: ${scalar(name)}\n` + on + concurrencyOf(wf) +
     'permissions:\n  contents: read\n  actions: read\n' +
-    `jobs:\n  proof:\n    uses: ${usesOf('go-release-proof', call.ref)}\n` + withBlock(settings);
+    `jobs:\n  proof:\n    uses: ${usesOf('go-release-proof', call.ref)}\n` + withBlock(settings, writtenWith(wf, 'go-release-proof'));
 }
 
 function releaseCaller(file, wf, on, call, settings) {
   const name = wf.name ?? file.replace(/\.ya?ml$/, '');
   return HEAD(file, 'go-release') + `name: ${scalar(name)}\n` + on + concurrencyOf(wf) +
     'permissions:\n  contents: read\n  actions: read\n' +
-    `jobs:\n  release:\n    uses: ${usesOf('go-release', call.ref)}\n` + withBlock(settings);
+    `jobs:\n  release:\n    uses: ${usesOf('go-release', call.ref)}\n` + withBlock(settings, writtenWith(wf, 'go-release'));
 }
 
-const publicTextCaller = (on, concurrency, ref, settings) =>
+const publicTextCaller = (on, concurrency, ref, settings, written) =>
   '# .github/workflows/public-text.yml: birdtable/ci\'s public-text check, on every edit of the pull request.\n' +
   '# What it reads and why: birdtable/ci docs/public-text.md\n' +
   `name: public-text\n${on}${concurrency}` +
-  `permissions:\n  contents: read\njobs:\n  public-text:\n    uses: ${usesOf('public-text', ref)}\n` + withBlock(settings);
+  `permissions:\n  contents: read\njobs:\n  public-text:\n    uses: ${usesOf('public-text', ref)}\n` + withBlock(settings, written);
 
 // ---- the Taskfile -----------------------------------------------------------------------------------
 
@@ -657,6 +722,7 @@ export function generate(dir, { leave = [], pending = [], private: priv = false,
   const tasks = [];
   const written = {};
   const wfs = Object.fromEntries(files.map((f) => [f, yamlToJSON(join(wfDir, f))]));
+  for (const f of files) if (wfs[f] && typeof wfs[f] === 'object') SOURCE.set(wfs[f], readFileSync(join(wfDir, f), 'utf8'));
   const goMod = existsSync(join(dir, 'go.mod'));
   const noShell = noShellTaskfile(dir);
 
@@ -870,7 +936,7 @@ export function generate(dir, { leave = [], pending = [], private: priv = false,
         if (name === 'public-text') acc.dropped.push({ file, job: name, why: "birdtable/ci's public-text check, which this caller runs" });
         else block(acc, `job \`${name}\` is not the public-text check`);
       }
-      finish(file, acc, publicTextCaller(on.text, concurrencyOf(wf), ptRef, { ...own?.with }), { file, was: describe(wf), now: `public-text.yml@${ptRef.length === 40 ? ptRef.slice(0, 8) : ptRef}` });
+      finish(file, acc, publicTextCaller(on.text, concurrencyOf(wf), ptRef, { ...own?.with }, writtenWith(wf, 'public-text')), { file, was: describe(wf), now: `public-text.yml@${ptRef.length === 40 ? ptRef.slice(0, 8) : ptRef}` });
       continue;
     }
     if ((kind === 'go-lib' && !goMod && !prCall)) {
