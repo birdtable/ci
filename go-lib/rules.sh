@@ -37,6 +37,7 @@
 #                           env:. Each job that runs build-command sets GORELEASER_CURRENT_TAG to
 #                           inputs.tag. Nothing runs gh release: publishing is the caller's.
 #   the header              the file's first lines point to its own page, docs/<file>.md.
+#   the scan's record       go-nightly.yml's deps job uploads the artifact vuln-<vuln-sha>.
 #   the history             in go-lib.yml and go-nightly.yml, each checkout of the caller takes fetch-depth: 0 or
 #                           fetch-depth: inputs.fetch-depth.
 #   the checkouts           in every .yml beside the file, each actions/checkout step sets
@@ -146,6 +147,7 @@ injobs && job != "" {
     else bad(NR, profile == "go-nightly" ? "a cache save outside cache-write, the one job that writes the cache" : "a cache save; the call reads the cache and never writes it")
   }
   if (code ~ /uses:[ \t]*actions\/checkout@/) costep = NR
+  if (job == "deps" && index(code, "          name: vuln-${{ steps.deps.outputs.vuln-sha }}") == 1) record = 1
   if (costep && index(code, "          repository: ${{ inputs.target-repository ||") == 1) cocaller = 1
   if (costep && (code ~ /^          fetch-depth: 0[ \t]*$/ || index(code, "          fetch-depth: ${{ inputs.fetch-depth }}") == 1)) codepth = 1
   if (costep && code ~ /path:[ \t]*\.birdtable-ci[ \t]*$/) copath = 1
@@ -167,6 +169,7 @@ END {
   if (!header) bad(1, "the header does not point to docs/" profile ".md")
   if (perms != 1 || !permok) bad(permline + 0, profile == "go-lib" ? "permissions is not contents: read, once, at the top" : "permissions is not contents: read and actions: read, once, at the top")
   if (profile != "go-lib" && !actionsok) bad(permline + 0, "permissions does not hold actions: read, which the runs lookup needs")
+  if (profile == "go-nightly" && !record) bad(jobline["deps"] + 0, "job deps does not upload the artifact vuln-<vuln-sha>, which a release reads")
   if (profile == "go-nightly" && !saves) bad(jobline["cache-write"] + 0, "job cache-write does not write the cache with setup-go-lib/save")
   if (rel) {
     if (!validate) bad(jobline[proofjob] + 0, "job " proofjob " does not run validate-sha")

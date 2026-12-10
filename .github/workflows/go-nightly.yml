@@ -863,6 +863,26 @@ jobs:
           MODULES: ${{ inputs.modules }}
           VULN_GOOS: ${{ inputs.vuln-goos }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/deps.sh"
+      # The scan's two outputs for another run to read, such as a tag's release: a run reads only its
+      # own calls' outputs. Uploaded when the scan is red too, since the reader must see that.
+      - name: write the scan's record
+        if: always() && steps.deps.outputs.vuln-sha != ''
+        env:
+          VULN: ${{ steps.deps.outputs.vuln }}
+          VULN_SHA: ${{ steps.deps.outputs.vuln-sha }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/vuln"
+          printf '%s\n' "$VULN" > "$RUNNER_TEMP/vuln/vuln"
+          printf '%s\n' "$VULN_SHA" > "$RUNNER_TEMP/vuln/vuln-sha"
+      - name: the scan's record
+        if: always() && steps.deps.outputs.vuln-sha != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vuln-${{ steps.deps.outputs.vuln-sha }}
+          path: ${{ runner.temp }}/vuln
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
 
   # The only writer of the cache: for each test job a pull request runs (unit on Linux, an os-leg on
   # each other runner, race), that job's entry, by its scope, warmed by building every package and its
