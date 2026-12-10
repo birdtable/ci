@@ -70,7 +70,7 @@ check() {
   want_exit 1
   want_says 'job os: checks out a commit other than through validate-sha'
 
-  mutate '        uses: ./.birdtable-ci/actions/tree-proof # zizmor' '        uses: ./.birdtable-ci/actions/verdict # zizmor' proof.yml
+  mutate '        uses: ./../../_temp/birdtable-ci/actions/tree-proof # zizmor' '        uses: ./../../_temp/birdtable-ci/actions/verdict # zizmor' proof.yml
   rules proof.yml
   want_exit 1
   want_says 'job verdict does not run tree-proof'

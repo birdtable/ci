@@ -7,6 +7,7 @@ Callers use `@main`, so each entry is in effect from the commit that merges it.
 - New: `actions/verdict`'s `own-ci` input (docs/own-ci.md). With `own-ci: true`, the verdict is red when a job of any
   workflow of the repository has steps of its own or asks to write. Left out, nothing changes. `own-ci-sweep.yml`
   applies the same rules each week to every public repository.
+- Every example on the pages pins each action at a full commit sha with a comment, birdtable/ci's own at a commit of main with `# main`, which the repository's Dependabot moves on. Reusable workflows stay `@main`. A repository that requires full-sha actions refused `birdtable/ci/actions/<name>@main`, so the one form now works in every repository: `docs/presets.md` says so, and the docs check (`tests/docs/examples.sh`) is red on an action in any page's yaml block that is at a branch, has no comment, or is birdtable/ci's without `# main`. `docs/go-lib.md` says that `build-matrix` is the per-system vet and build a library ran in its own task, run by passing its targets as `build-targets`. Callers change nothing.
 - New: `.github/workflows/go-release.yml`, a Go program's release build, called from its `release.yml` on a `v*` tag. It runs:
   - `guard`: the settings, an annotated tag, validate-sha on main, the version's notes, the latest, then the caller's `guard-command`;
   - `verdict`: tree-proof for the tag's tree;

@@ -16,11 +16,11 @@ check() {
   want_exit 0
 
   # The proof job's validate-sha (the first) and tree-proof swapped.
-  mutate '        uses: ./.birdtable-ci/actions/validate-sha # zizmor' '        uses: ./.birdtable-ci/actions/tree-proof # zizmor' a.yml
-  FROM='uses: ./.birdtable-ci/actions/tree-proof # zizmor: ignore[self-repository] go-lib'"'"'s own checkout, at job.workflow_sha
+  mutate '        uses: ./../../_temp/birdtable-ci/actions/validate-sha # zizmor' '        uses: ./../../_temp/birdtable-ci/actions/tree-proof # zizmor' a.yml
+  FROM='uses: ./../../_temp/birdtable-ci/actions/tree-proof # zizmor: ignore[self-repository] go-lib'"'"'s own checkout, at job.workflow_sha
         with:
           sha: ${{ inputs.tag-sha || github.sha }}
-          tag-sha:' TO='uses: ./.birdtable-ci/actions/validate-sha # zizmor: ignore[self-repository] go-lib'"'"'s own checkout, at job.workflow_sha
+          tag-sha:' TO='uses: ./../../_temp/birdtable-ci/actions/validate-sha # zizmor: ignore[self-repository] go-lib'"'"'s own checkout, at job.workflow_sha
         with:
           sha: ${{ inputs.tag-sha || github.sha }}
           tag-sha:' perl -0777 -pe '$i = index($_, $ENV{FROM}); substr($_, $i, length $ENV{FROM}) = $ENV{TO} if $i >= 0' "$work/a.yml" >"$work/order.yml"
@@ -28,7 +28,7 @@ check() {
   want_exit 1
   want_says 'job proof runs tree-proof before validate-sha'
 
-  mutate '        run: bash .birdtable-ci/go-lib/build.sh' '        run: bash .birdtable-ci/go-lib/test.sh' test.yml
+  mutate '        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/build.sh"' '        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/test.sh"' test.yml
   rules test.yml
   want_exit 1
   want_says 'job build-matrix: runs test.sh; the release proof runs no test'
