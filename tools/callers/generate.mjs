@@ -418,6 +418,10 @@ export function generate(dir, { leave = [] } = {}) {
       // A job of birdtable/ci's verdict or nightly-report action, whatever its name, is the caller's own.
       const action = (job.steps ?? []).map((st) => /^birdtable\/ci\/actions\/(verdict|nightly-report)@/.exec(st.uses ?? '')).find(Boolean);
       if (action) { notes.dropped.push({ file, job: name, why: `written again: the ${action[1]} action at a commit` }); continue; }
+      // A join reads other jobs' results in its steps; the verdict joins them, and a task would read nothing.
+      if ((job.steps ?? []).some((st) => /\bneeds\.[\w-]+\.result\b/.test(JSON.stringify([st.env ?? {}, st.run ?? ''])))) {
+        notes.dropped.push({ file, job: name, why: "a join of other jobs' results: the verdict joins the preset's jobs" }); continue;
+      }
       const same = SAME[kind]?.[name];
       if (same) { notes.dropped.push({ file, job: name, why: same }); continue; }
       const flags = [];
