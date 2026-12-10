@@ -1,0 +1,4 @@
+on: pull_request
+jobs:
+  public-text:
+    uses: birdtable/.github/.github/workflows/public-text.yml@0123456789012345678901234567890123456789

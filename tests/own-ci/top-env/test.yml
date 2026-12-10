@@ -1,0 +1,9 @@
+on: pull_request
+permissions: {contents: read}
+env: {BASH_ENV: x}
+jobs:
+  verdict:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: birdtable/ci/actions/verdict@0123456789012345678901234567890123456789
+        with: {needs: x}

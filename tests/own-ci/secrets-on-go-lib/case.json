@@ -1,0 +1,2 @@
+{"exit": 1, "says": "test.yml: ci: passes secrets:, and only go-release.yml takes them: modules-app-id and modules-app-key",
+ "break": {"from": "release and (.secrets", "to": "true and (.secrets"}}

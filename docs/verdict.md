@@ -61,6 +61,7 @@ required check counts as passed. `needs` names every other job of the workflow.
 | `hunt` | string | empty | empty, or anything non-empty on a hunt dispatch | the repository, if it has a hunt dispatch | `${{ inputs.run }}` |
 | `call-skipped` | `true` · `false` | `false` | the caller's `if:` on its call, negated | the repository, when its call job has an `if:` | `${{ github.event.pull_request.draft == true }}` |
 | `proof` | `true` · `false` | `false` | `true` in a caller whose run can prove a tree | the repository: its test workflow's required job | `true` |
+| `own-ci` | `true` · `false` | `false` | `true` once every workflow of the repository is a call of birdtable/ci | the repository: its test workflow's required job | `true` |
 
 - `may-skip`: a job listed here may end as skipped. A name not in `needs` is refused, so a renamed
   job cannot leave a stale allowance behind. A job id is `[A-Za-z_][A-Za-z0-9_-]*`.
@@ -80,6 +81,9 @@ required check counts as passed. `needs` names every other job of the workflow.
   a red job of the caller's own beside the call means no proof. A release looks the artifact up by
   that name ([SPEC §8](../SPEC.md#8-batch-landing-and-the-release-proof)).
 
+- `own-ci`: the verdict is also red when a workflow of the repository has a job with steps of its own,
+  or one that asks to write. Rules and messages: [own-ci.md](own-ci.md).
+
 ## Outputs
 
 | Output | Type | Meaning |
@@ -98,8 +102,11 @@ in a few seconds.
 
 ## What it needs from the caller
 
-The needs context, and nothing else: no secret, no token, no permission. It reads no file of the
-caller's checkout. alls-green runs `python -m` in the job's working directory, which Python
+The needs context, and, unless `own-ci` is set, nothing else: no secret, no token, no
+permission. It reads no file of the caller's checkout. With `own-ci` it reads the repository's
+workflow files from GitHub with the run's token, which needs `contents: read`.
+
+alls-green runs `python -m` in the job's working directory, which Python
 would search first for the modules it imports, so the action sets `PYTHONSAFEPATH=1` on that
 step and first runs `python -P`, which refuses to start below Python 3.11, where that variable
 does nothing. A module the caller checked out, such as a `json.py`, is then never imported.

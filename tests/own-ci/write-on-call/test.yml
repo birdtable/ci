@@ -1,0 +1,6 @@
+on: pull_request
+jobs:
+  ci:
+    uses: birdtable/ci/.github/workflows/go-lib.yml@0123456789012345678901234567890123456789
+    permissions:
+      contents: write
