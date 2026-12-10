@@ -7,7 +7,7 @@
 # {target, os}), ENGINE_COMMAND, ENGINE_PATH; BUILD_COMMAND; DIST, ASSETS (one glob a line, inside
 # DIST), CHECKSUMS (a file name inside DIST); INSTALL (JSON list of {os, archive}), INSTALL_COMMAND;
 # OS (JSON list of runner labels), OS_COMMAND, OS_TIMEOUT_MINUTES; PRIVATE_MODULES (JSON list of
-# repository names).
+# repository names), VISIBILITY (the repository's: private-modules needs private).
 # Out: run={"modules", "engine", "install", "os"}, engine, install and os (each a matrix's include list), and
 # upload (the paths build uploads, one a line) to $GITHUB_OUTPUT; one line saying what runs; exit 1
 # on a setting it refuses.
@@ -70,6 +70,9 @@ jq -e --arg l "$label" 'type == "array" and all(.[]; type == "string" and test($
   >/dev/null 2>&1 <<<"${PRIVATE_MODULES:-}" ||
   refuse "private-modules is not a JSON list of repository names, each once"
 modules=$(jq length <<<"$PRIVATE_MODULES")
+# The modules job uploads their source as a run artifact, which a public repository's run serves to anyone.
+[ "$modules" -eq 0 ] || [ "${VISIBILITY:-}" = private ] ||
+  refuse "private-modules is set, but the repository is '${VISIBILITY:-}', not private: the modules' copy is a run artifact, and a public repository's run serves its artifacts to anyone"
 
 engine=$(jq -c '[.[] as $t | ("build", "rebuild") | {pass: ., target: $t.target, os: $t.os}]' <<<"$ENGINE_TARGETS")
 install=$(jq -c '.' <<<"$INSTALL")

@@ -149,6 +149,11 @@ from a branch builds, checks and proves the release, and `publish` is skipped. A
 A program whose `go.mod` requires a module of a private repository of its own organization names
 those repositories in `private-modules` and passes a GitHub App's id and key by name:
 
+The program's own repository must be private: the copy of the modules is a run artifact, and a
+public repository's run serves its artifacts to anyone. `guard` refuses `private-modules` in a
+repository that is public or internal, and `modules` refuses it again.
+
+
 ```yaml
     with:
       private-modules: '["corelib"]'
@@ -167,18 +172,23 @@ The `modules` job alone reads them, after `verdict` is green and before anything
 1. `actions/create-github-app-token` mints a token for the caller's organization with
    `contents: read` on the repositories of `private-modules` alone.
 2. `go-lib/release-modules.sh fetch` runs `go mod download` at the tag's commit with `GOPRIVATE`
-   set to those repositories and the token in a git url rewrite in that one command's
-   environment, never in git config, `GITHUB_ENV` or an output. Then it revokes the token
-   (`DELETE /installation/token`), red unless GitHub answers 204, whether the download passed or not.
+   set to those repositories and the token in git's `http.https://github.com/<owner>/.extraheader`,
+   set through `GIT_CONFIG_*` in that one command's environment: never in git config, `GITHUB_ENV`,
+   an output or a command's arguments. Then it revokes the token (`DELETE /installation/token`, the
+   header on curl's stdin), red unless GitHub answers 204, whether the download passed or not. An
+   exit on a refusal, a cancel or the job's timeout revokes it too, and the token action's post
+   step, which runs however the job ends, revokes what is left.
 3. It copies each listed repository's folder of the module cache's `cache/download` (zips,
    `go.mod` files, version lists: no git remote, and never `cache/vcs`) and uploads it as
    `release-modules`, red if the copy holds the token or if a listed repository is one `go.mod`
    does not require.
 
 `engine`, `build`, `rebuild`, `install` and `os` then download `release-modules`, and
-`go-lib/release-modules.sh use` puts it first in `GOPROXY` (`file://` the copy, then
-`https://proxy.golang.org,direct`) and the listed repositories in `GONOSUMDB`, so `go` reads the
-private modules from the copy, held to `go.sum`, and every other module as before. No job after
+`go-lib/release-modules.sh use` puts it into the job's module cache
+(`$(go env GOMODCACHE)/cache/download`) and sets `GOPRIVATE`, `GONOPROXY` and `GONOSUMDB` to the
+listed repositories, leaving `GOPROXY` as it was. `go` reads the private modules from the cache,
+held to `go.sum`, and every other module as before; a version the copy lacks fails on a git fetch
+with no token, so no proxy and no checksum database is asked for a private module's path. No job after
 `modules` holds a token that reads the private repositories, and no caller command runs where one
 exists. With `private-modules` empty, `modules` is skipped, no job reads a secret, and nothing else
 changes.
@@ -257,6 +267,7 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 | `go-release: guard: refused: no change notes for <version>` | no `<notes-dir>/<version>.md` at the tag's commit | Land the notes, then tag the commit that has them. |
 | `go-release: guard: refused: <file> holds no notes under its heading` | the notes file is a heading alone | As above. |
 | `go-release: guard: refused: <v> is later than <version> in <notes-dir>` | a later version's notes are already at the commit | Release the latest version, or tag an earlier commit. |
+| `go-release: refused: private-modules is set, but the repository is '<visibility>', not private` · `go-lib: modules: private-modules is set, but the repository is ...` | the caller is public or internal, so the modules' copy would be readable beyond the repository | Make the repository private, or require no private module. |
 | `go-lib: modules: private-modules is set but the secret modules-app-id is not passed` · `modules-app-key` | the caller sets `private-modules` and does not pass the secret | Pass both secrets by name in the call's `secrets:`. |
 | `go-lib: modules: go mod download failed, so the modules could not be fetched ...` | the app is not installed on a listed repository, lacks `contents: read`, or `go.mod` names a module that is not there | Install the app on each repository of `private-modules` with `contents: read`; read `go`'s error, with the token masked. |
 | `go-lib: modules: the app token was not revoked: GitHub answered <code> and not 204` | GitHub refused the revocation | Run again; report it if it repeats. The token expires within the hour. |
@@ -309,11 +320,11 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 ## Tests
 
 `tests/release` holds `settings` (skein's settings give each engine target twice and the install
-and os matrices; each bad setting is refused), `modules` (with `go` and `curl` stubbed: `fetch` gives `go mod download`
-the token in its url rewrite alone and `GOPRIVATE` the listed repositories alone, revokes the token
-whether the download passed or not, copies only the listed repositories and never `cache/vcs`, writes
+and os matrices; each bad setting is refused), `private` (`private-modules` is refused unless the repository is private), `modules` (with `go` and `curl` stubbed: `fetch` refuses a repository that is not private, gives `go mod download`
+the token in git's extraheader alone, in `GIT_CONFIG_*` and never in an argument, and `GOPRIVATE` the listed repositories alone, revokes the token
+with its header on curl's stdin whether the download passed or not, on a refusal and on a TERM, copies only the listed repositories and never `cache/vcs`, writes
 no output, and is red on an unrevoked token, a failed download, a copy holding the token, a listed
-repository not required and an empty token; `use` puts the copy first in `GOPROXY`), `guard` (GitHub's answers recorded: an annotated
+repository not required and an empty token; `use` puts the copy into the module cache, with `GOPRIVATE`, `GONOPROXY` and `GONOSUMDB` and no `GOPROXY`), `offline` (a real `go`, offline: the copy's version builds from the module cache, and a version the copy lacks fails on git and never asks the proxy or the checksum database), `guard` (GitHub's answers recorded: an annotated
 tag, a test tag and a candidate pass; a lightweight tag, a missing tag and a bad name are refused;
 the latest notes pass, by version order; a run on the tag says `publish` runs, a run on a branch,
 another tag or no ref says it is skipped), `check` (two same builds stage their assets and notes;

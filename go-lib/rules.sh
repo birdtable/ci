@@ -10,7 +10,9 @@
 #                           go-release.yml, publish alone sets its own, contents: write and
 #                           nothing more: the one write of the shared workflows; and it alone
 #                           declares secrets, modules-app-id and modules-app-key, which job modules
-#                           alone reads, as it alone reads an app token.
+#                           alone reads, as it alone reads an app token. Jobs guard and modules each pass
+#                           VISIBILITY, github.event.repository.visibility: private-modules needs a
+#                           private repository.
 #   its own commit          each job's first step refuses a commit it cannot name (the refusal's if:
 #                           line and exit 1) and prints "birdtable/ci at", and each checkout of
 #                           go-lib is at job.workflow_sha.
@@ -130,6 +132,8 @@ profile == "go-release" && job == "modules" && code ~ /^[ \t]+permission-[a-z-]+
 }
 profile == "go-release" && job == "modules" && code ~ /^[ \t]+repositories:/ && index(code, "${{ join(fromJSON(inputs.private-modules), \047,\047) }}") { scoperepos = 1 }
 profile == "go-release" && job == "modules" && code ~ /^[ \t]+owner:[ \t]*\$\{\{ github\.repository_owner \}\}[ \t]*$/ { scopeowner = 1 }
+# private-modules needs a private repository: guard and modules each read its visibility.
+profile == "go-release" && (job == "guard" || job == "modules") && code ~ /^          VISIBILITY:[ \t]*\$\{\{ github\.event\.repository\.visibility \}\}[ \t]*$/ { vis[job] = 1 }
 injobperms && code !~ /^[ \t]*$/ && code !~ /^      / { injobperms = 0 }
 { pubgrant = profile == "go-release" && job == "publish" && injobperms && code ~ /^      contents:[ \t]*write[ \t]*$/ }
 code ~ /:[ \t]*write(-all)?[ \t]*$/ && !pubgrant {
@@ -234,6 +238,7 @@ END {
   if (profile == "go-release") for (i = 1; i in relorder; i++) if (!(relorder[i] in jobline)) bad(1, "no job " relorder[i] "; the release has ten jobs")
   if (profile == "go-release" && mints != 1) bad(jobline["modules"] + 0, "job modules does not mint the app token once")
   if (profile == "go-release" && mints == 1 && !(scoperead && scoperepos && scopeowner)) bad(jobline["modules"], "job modules: the app token is not contents: read on the repositories of private-modules, of the caller organization")
+  if (profile == "go-release") for (j = 1; j <= 2; j++) { vj = j == 1 ? "guard" : "modules"; if (!vis[vj]) bad(jobline[vj] + 0, "job " vj " does not pass VISIBILITY: ${{ github.event.repository.visibility }}, which refuses private-modules in a repository that is not private") }
   if (profile == "go-release" && ("publish" in jobline)) {
     if (!pubwrite) bad(jobline["publish"], "job publish: permissions is not contents: write")
     if (ifs["publish"] != pubif) bad(ifline["publish"] ? ifline["publish"] : jobline["publish"], "job publish: if: is not " pubif)

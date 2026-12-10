@@ -1,18 +1,24 @@
 #!/usr/bin/env bash
-# release-modules: the private modules of go-release.yml, for a repository whose go.mod requires
+# release-modules: the private modules of go-release.yml, for a private repository whose go.mod requires
 # modules of its organization's private repositories. Its page: docs/go-release.md, "Private modules".
 #
-#   fetch  in the modules job, after the app token is minted: go mod download, with the token in
-#          the environment of that one command (a git url rewrite, never git config or GITHUB_ENV);
-#          then the token is revoked, and red unless GitHub answers 204; then each listed
-#          repository's modules are copied out of the module cache's download folder, the form a
-#          GOPROXY file:// URL serves, and the copy is red if it holds the token.
-#   use    in each job that builds: the copy is the first GOPROXY, and the listed repositories are
-#          left out of the checksum database, through GITHUB_ENV. No token is read.
+#   fetch  in the modules job, after the app token is minted, and only in a private repository: the
+#          modules' copy is a run artifact, and a public repository's run serves its artifacts to
+#          anyone. go mod download, with the token in the environment of that one command alone (git's
+#          http extraheader for the organization, through GIT_CONFIG_*, never git config, GITHUB_ENV or
+#          a command's arguments); then the token is revoked, and red unless GitHub answers 204; an exit
+#          on a refusal or a signal revokes it too. curl reads the token on stdin. Then each listed
+#          repository's modules are copied out of the module cache's download folder, and the copy is
+#          red if it holds the token.
+#   use    in each job that builds: the copy is put into the job's module cache, and the listed
+#          repositories are GOPRIVATE, GONOPROXY and GONOSUMDB, through GITHUB_ENV; GOPROXY stays as
+#          it was. go reads those modules from the cache, held to go.sum, and a version the copy lacks
+#          fails on a git fetch with no token: no proxy and no checksum database sees their paths.
 #
 # In (environment): STEP; PRIVATE_MODULES (a JSON list of repository names); OWNER (the
-# organization). fetch: TOKEN, MODCACHE (a new or empty folder for the module cache), OUT (the folder
-# the copy goes in), GITHUB_API_URL. use: MODULES (the folder the copy was downloaded to).
+# organization). fetch: VISIBILITY (the repository's: private, internal or public), TOKEN, MODCACHE (a
+# new or empty folder for the module cache), OUT (the folder the copy goes in), GITHUB_API_URL. use:
+# MODULES (the folder the copy was downloaded to).
 # Out: one line saying what it did; exit 1 on what it refuses.
 set -uo pipefail
 # shellcheck source=go-lib/lib.sh
@@ -29,24 +35,46 @@ while IFS= read -r r; do repos+=("$r"); done < <(jq -r '.[]' <<<"$PRIVATE_MODULE
 paths=$(printf "github.com/$OWNER/%s," "${repos[@]}")
 paths=${paths%,}
 # The module cache and a GOPROXY spell an upper-case letter as ! and the letter in lower case.
-esc() { printf "%s" "$1" | sed "s/[A-Z]/!&/g" | tr "A-Z" "a-z"; }
+esc() { printf "%s" "$1" | sed "s/[[:upper:]]/!&/g" | tr "[:upper:]" "[:lower:]"; }
 owner=$(esc "$OWNER")
 
 case ${STEP:-} in
 fetch)
+  # From here, any exit revokes a token not yet revoked: a refusal, a failed download, or a cancel.
+  revoked='' pid='' log=''
+  revoke() { # prints GitHub's answer; curl reads the token on stdin, never in its arguments
+    curl -sS -o /dev/null -w '%{http_code}' --config - -X DELETE -H 'Accept: application/vnd.github+json' \
+      "${GITHUB_API_URL:-https://api.github.com}/installation/token" 2>/dev/null \
+      <<<"header = \"Authorization: Bearer $TOKEN\""
+  }
+  onexit() {
+    [ -z "$pid" ] || kill "$pid" 2>/dev/null
+    [ -z "${TOKEN:-}" ] || [ -n "$revoked" ] || revoke >/dev/null
+    [ -z "$log" ] || rm -f "$log"
+  }
+  trap onexit EXIT
+  trap 'exit 1' INT TERM HUP
+  [ "${VISIBILITY:-}" = private ] ||
+    refuse "private-modules is set, but the repository is '${VISIBILITY:-}', not private: the modules' copy is a run artifact, and a public repository's run serves its artifacts to anyone"
   [ -n "${TOKEN:-}" ] || refuse "the app token is empty: the modules-app-id and modules-app-key secrets mint it"
   [ -n "${MODCACHE:-}" ] && mkdir -p "$MODCACHE" && [ -z "$(ls -A "$MODCACHE")" ] || refuse "MODCACHE is not an empty folder"
   [ -n "${OUT:-}" ] || refuse "OUT names no folder"
-  got=$(env GOMODCACHE="$MODCACHE" GOPRIVATE="$paths" GOFLAGS=-mod=readonly GOWORK=off \
-    GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 \
-    GIT_CONFIG_KEY_0="url.https://x-access-token:${TOKEN}@github.com/$OWNER/.insteadOf" \
-    GIT_CONFIG_VALUE_0="https://github.com/$OWNER/" \
-    go mod download 2>&1)
+  log=$(mktemp) || refuse "no file for go's log"
+  basic=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+  # In the background, so that a cancel's signal reaches the trap while go runs.
+  GOMODCACHE="$MODCACHE" GOPRIVATE="$paths" GOFLAGS=-mod=readonly GOWORK=off GIT_TERMINAL_PROMPT=0 \
+    GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://github.com/$OWNER/.extraheader" \
+    GIT_CONFIG_VALUE_0="Authorization: Basic $basic" go mod download >"$log" 2>&1 &
+  pid=$!
+  wait "$pid"
   status=$?
-  code=$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE \
-    -H "Authorization: Bearer $TOKEN" -H 'Accept: application/vnd.github+json' \
-    "${GITHUB_API_URL:-https://api.github.com}/installation/token" 2>/dev/null)
-  [ "$status" -eq 0 ] || refuse "go mod download failed, so the modules could not be fetched (is the app installed on ${repos[*]}, with contents: read?): ${got//"$TOKEN"/***}"
+  pid=
+  got=$(cat "$log")
+  got=${got//"$TOKEN"/***}
+  got=${got//"$basic"/***}
+  code=$(revoke)
+  [ "$code" != 204 ] || revoked=1
+  [ "$status" -eq 0 ] || refuse "go mod download failed, so the modules could not be fetched (is the app installed on ${repos[*]}, with contents: read?): $got"
   [ "$code" = 204 ] || refuse "the app token was not revoked: GitHub answered '$code' and not 204"
   for r in "${repos[@]}"; do
     from="$MODCACHE/cache/download/github.com/$owner/$(esc "$r")"
@@ -54,24 +82,24 @@ fetch)
     mkdir -p "$OUT/github.com/$owner"
     cp -R "$from" "$OUT/github.com/$owner/$(esc "$r")" || refuse "the modules of $r could not be copied"
   done
-  # The copy is served as a GOPROXY: it holds zips, go.mod files and version lists, no git remote.
-  if grep -rlF -e "$TOKEN" "$OUT" >/dev/null 2>&1; then
+  # The copy is the download folder's form: zips, go.mod files, .info files and version lists, no git remote.
+  if grep -rlF -e "$TOKEN" -e "$basic" "$OUT" >/dev/null 2>&1; then
     refuse "the copy of the modules holds the app token: nothing is uploaded"
   fi
   echo "modules: fetched ${repos[*]} of $OWNER, revoked the token, and copied $(find "$OUT" -name '*.zip' | wc -l | tr -d ' ') module zips"
   ;;
 use)
   [ -d "${MODULES:-}" ] || refuse "the copy of the modules is not at '${MODULES:-}': the modules job uploads it"
+  cache=$(go env GOMODCACHE) && [ -n "$cache" ] || refuse "go env GOMODCACHE names no folder"
   for r in "${repos[@]}"; do
-    [ -d "$MODULES/github.com/$owner/$(esc "$r")" ] || refuse "the copy of the modules lacks $r"
+    from="$MODULES/github.com/$owner/$(esc "$r")"
+    [ -d "$from" ] || refuse "the copy of the modules lacks $r"
+    to="$cache/cache/download/github.com/$owner/$(esc "$r")"
+    mkdir -p "$to" || refuse "no folder for $r in the module cache"
+    cp -R "$from/." "$to/" || refuse "the modules of $r could not be put into the module cache"
   done
-  p=${MODULES//\\//}
-  if [[ $p == /* ]]; then url="file://$p"; else url="file:///$p"; fi
-  {
-    echo "GOPROXY=$url,https://proxy.golang.org,direct"
-    echo "GONOSUMDB=$paths"
-  } >>"${GITHUB_ENV:-/dev/stdout}"
-  echo "modules: ${repos[*]} of $OWNER from the modules job's copy, first in GOPROXY"
+  for v in GOPRIVATE GONOPROXY GONOSUMDB; do echo "$v=$paths"; done >>"${GITHUB_ENV:-/dev/stdout}"
+  echo "modules: ${repos[*]} of $OWNER from the modules job's copy, in the module cache; no proxy or checksum database asked for them"
   ;;
 *) refuse "no step '${STEP:-}': fetch or use" ;;
 esac

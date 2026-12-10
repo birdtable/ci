@@ -221,6 +221,7 @@ jobs:
           OS_COMMAND: ${{ inputs.os-command }}
           OS_TIMEOUT_MINUTES: ${{ inputs.os-timeout-minutes }}
           PRIVATE_MODULES: ${{ inputs.private-modules }}
+          VISIBILITY: ${{ github.event.repository.visibility }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-settings.sh"
       - name: the tag is a release, annotated
         id: tag
@@ -299,10 +300,11 @@ jobs:
           batch-branch: ${{ inputs.batch-branch }}
           pages: ${{ inputs.pages }}
 
-  # The private modules, when private-modules names any: an app token with contents: read on those
-  # repositories alone, go mod download with it, the token revoked, and the modules' download
-  # folder uploaded, the form a GOPROXY file:// URL serves. No caller command runs here, and no
-  # later job sees the token: each job that builds takes the upload as its first GOPROXY.
+  # The private modules, when private-modules names any, in a private repository alone: an app token
+  # with contents: read on those repositories alone, go mod download with it, the token revoked (on any
+  # exit, a cancel included), and the modules' download folder uploaded. No caller command runs here,
+  # and no later job sees the token: each job that builds puts the upload into its module cache, and
+  # no proxy or checksum database is asked for those modules.
   modules:
     needs: [guard, verdict]
     if: fromJSON(needs.guard.outputs.run).modules
@@ -356,11 +358,11 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: ${{ join(fromJSON(inputs.private-modules), ',') }}
           permission-contents: read
-          skip-token-revoke: true
       - name: the modules fetched, the token revoked, and the modules copied out
         env:
           STEP: fetch
           PRIVATE_MODULES: ${{ inputs.private-modules }}
+          VISIBILITY: ${{ github.event.repository.visibility }}
           OWNER: ${{ github.repository_owner }}
           TOKEN: ${{ steps.app.outputs.token }}
           MODCACHE: ${{ runner.temp }}/modcache
@@ -424,7 +426,7 @@ jobs:
         with:
           name: release-modules
           path: ${{ runner.temp }}/private-modules
-      - name: the private modules, first in GOPROXY
+      - name: the private modules, in the module cache
         if: fromJSON(needs.guard.outputs.run).modules
         env:
           STEP: use
@@ -494,7 +496,7 @@ jobs:
         with:
           name: release-modules
           path: ${{ runner.temp }}/private-modules
-      - name: the private modules, first in GOPROXY
+      - name: the private modules, in the module cache
         if: fromJSON(needs.guard.outputs.run).modules
         env:
           STEP: use
@@ -590,7 +592,7 @@ jobs:
         with:
           name: release-modules
           path: ${{ runner.temp }}/private-modules
-      - name: the private modules, first in GOPROXY
+      - name: the private modules, in the module cache
         if: fromJSON(needs.guard.outputs.run).modules
         env:
           STEP: use
@@ -679,7 +681,7 @@ jobs:
         with:
           name: release-modules
           path: ${{ runner.temp }}/private-modules
-      - name: the private modules, first in GOPROXY
+      - name: the private modules, in the module cache
         if: fromJSON(needs.guard.outputs.run).modules
         env:
           STEP: use
@@ -750,7 +752,7 @@ jobs:
         with:
           name: release-modules
           path: ${{ runner.temp }}/private-modules
-      - name: the private modules, first in GOPROXY
+      - name: the private modules, in the module cache
         if: fromJSON(needs.guard.outputs.run).modules
         env:
           STEP: use

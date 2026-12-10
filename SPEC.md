@@ -280,12 +280,16 @@ These are rules, and each shared workflow's tests hold them:
   the tag or past a red `verdict`.
 - **The one secret is go-release.yml's private modules app.** A caller whose `go.mod` requires a private
   repository of its organization sets `private-modules` and passes `modules-app-id` and `modules-app-key`
-  by name, never `secrets: inherit`. The `modules` job alone reads them: it mints one token with
-  `contents: read` on those repositories alone, runs `go mod download` with it, revokes it (red unless
-  GitHub answers 204), and uploads the modules' download folder, never a git remote; the jobs that build
-  read that copy through `GOPROXY` and hold no token. No caller command runs in `modules`. With
+  by name, never `secrets: inherit`, and only from a private repository: `guard` and `modules` refuse
+  it in one that is public or internal. The `modules` job alone reads them: it mints one token with
+  `contents: read` on those repositories alone, runs `go mod download` with it in git's extraheader,
+  never in an argument, revokes it (red unless GitHub answers 204, and on any exit), and uploads the
+  modules' download folder, never a git remote; the jobs that build put that copy into the module cache
+  with `GOPRIVATE`, `GONOPROXY` and `GONOSUMDB` on those paths, so no proxy or checksum database is
+  asked for them, and hold no token. No caller command runs in `modules`. With
   `private-modules` empty no job reads a secret. The go-release rules are red on another secret, on a
-  secret or token read outside `modules`, and on a token wider than `contents: read` on `private-modules`.
+  secret or token read outside `modules`, on a token wider than `contents: read` on `private-modules`,
+  and on a `guard` or `modules` job that does not pass the repository's visibility.
 - **Anything else that writes stays in the caller.** That covers creating a tag. A shared action that writes runs as a step of the caller's own job, with the
   caller's token, and is called at a full 40-hex commit, with that commit also passed as its `ref` input;
   its first step checks the commit it was loaded from against `ref` and stops when they differ, so it never

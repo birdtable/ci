@@ -7,8 +7,9 @@
 # that runs off the tag (no tag: skipped) or past a red verdict (red verdict: skipped), asks for more
 # than contents: write or for none, or a job besides publish that sets permissions or publishes. So is
 # a secret declared besides modules-app-id and modules-app-key, a secret or the app token read outside
-# job modules, a token asking more than contents: read or not scoped to private-modules, and a
-# building job that does not need modules.
+# job modules, a token asking more than contents: read or not scoped to private-modules, a
+# building job that does not need modules, and a guard or modules job that does not
+# pass the repository's visibility.
 wf=.github/workflows/go-release.yml
 mutate() { # $1 text of the file (its first place), $2 what it becomes, $3 the copy's name in work
   mkdir -p "$work"
@@ -189,6 +190,25 @@ check() {
   rules needs-modules.yml
   want_exit 1
   want_says 'job build: needs is not [guard, verdict, engine, modules]'
+
+  # private-modules needs a private repository: guard and modules each pass its visibility.
+  mutate '          PRIVATE_MODULES: ${{ inputs.private-modules }}
+          VISIBILITY: ${{ github.event.repository.visibility }}
+' '          PRIVATE_MODULES: ${{ inputs.private-modules }}
+' vis-guard.yml
+  rules vis-guard.yml
+  want_exit 1
+  want_says 'job guard does not pass VISIBILITY: ${{ github.event.repository.visibility }}'
+
+  mutate '          STEP: fetch
+          PRIVATE_MODULES: ${{ inputs.private-modules }}
+          VISIBILITY: ${{ github.event.repository.visibility }}
+' '          STEP: fetch
+          PRIVATE_MODULES: ${{ inputs.private-modules }}
+' vis-modules.yml
+  rules vis-modules.yml
+  want_exit 1
+  want_says 'job modules does not pass VISIBILITY: ${{ github.event.repository.visibility }}'
 }
 break_file=go-lib/rules.sh
 break_from='if (builds[j] && !tagged[j])'
