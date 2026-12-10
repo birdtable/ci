@@ -20,7 +20,7 @@ reader who has never seen the repositories that call it.
 - `.github/workflows/go-nightly.yml`: the go-lib preset's nightly. It runs the whole tree on every runner, with race over every package, shuffle, fuzz and the vulnerability scan, and is skipped when main has not moved, except for the scan. Its page: `docs/go-nightly.md`.
 - `actions/nightly-report/`: the nightly's red nights on one standing issue, and the keeper of its schedule. It is called at a commit and checks it was loaded at that commit. Its page: `docs/nightly-report.md`.
 - `.github/workflows/go-release-proof.yml`: the go-lib preset's release proof. It runs validate-sha on main, tree-proof for the tag's tree and `os-proof`, then build and api, with no test run and nothing written. Its page: `docs/go-release-proof.md`.
-- `.github/workflows/go-release.yml`: a Go program's release build from a tag. It runs validate-sha on main and tree-proof for the tag's tree, builds the release twice to the same bytes, runs it on each system named, and hands the assets and the notes back as one artifact, with nothing written: the caller publishes. Its scripts are `go-lib/release-*.sh`. Its page: `docs/go-release.md`.
+- `.github/workflows/go-release.yml`: a Go program's release build from a tag. It runs validate-sha on main and tree-proof for the tag's tree, builds the release twice to the same bytes, runs it on each system named, and hands the assets and the notes back as one artifact. On the tag itself, once every job before it is green, its `publish` job creates the release from them and reads it back: the one write in the shared workflows (section 9). Its scripts are `go-lib/release-*.sh`. Its page: `docs/go-release.md`.
 - `.github/workflows/standard-test.yml`: this repository's own tests and lint, and its `verdict`.
 - `.github/workflows/canary.yml`: this repository's shared units, as a pull request leaves them, run against the public callers at their main. Its page: `docs/canary.md`.
 
@@ -255,7 +255,7 @@ setting, job or artifact, with the test that proves it.
 | `os-proof` | At a tag, what the results of the other systems mean: `require` (a green run of each system of the nightly on this tree is a condition of the tag), `report` (they are looked up and printed, never a condition) or `off` (not looked up). Default `report`; `require` only where a repository sets it. | Fixture `tests/release-proof/os-proof`: recorded answers with a red macOS leg on the tag's tree; `report` passes and prints it, `require` is red naming the leg, `off` prints nothing. |
 | The nightly's `vuln` output | `go-nightly.yml` exposes `vuln` (the vulnerability scan's conclusion, `success` · `failure`) and `vuln-sha` (the commit it read). The scan runs every night, whether or not main moved, so a release can ask for a green scan of a recent night. | Fixture `tests/nightly/vuln`: a nightly over an unmoved main still writes `vuln` and `vuln-sha`; with a failing scan, `vuln=failure`. |
 | `deadline-scale` | On hosted macOS, `test-timeout` is multiplied by this number. A test that runs past the scaled deadline is reported as `deadline` with its own reason line, not as a test failure. | Fixture `tests/deadline/scale`: a recorded `go test -json` stream that ends in a timeout panic is reported as `unit: deadline: …`, and the scaled timeout is printed (`10m × 2 on macos-latest`). |
-| Tagging | Creating the tag, and publishing a release, stay the caller's own job. | Not in this repository: see section 9. |
+| Tagging | Creating the tag stays the caller's own job. Publishing a Go program's release is go-release.yml's `publish` job, the one write in the shared workflows: on the tag alone, after a green `verdict`, with GITHUB_TOKEN. | `tests/release/publish.sh`, `tests/release/guard.sh` and the go-release rules: see section 9. |
 
 Inside a reusable workflow, `github.workflow` and the run's workflow path are the caller's. So the caller
 keeps its own workflow file name, and anything that looks a run up by that path keeps working after the move.
@@ -267,8 +267,15 @@ These are rules, and each shared workflow's tests hold them:
 - **A shared workflow, at any ref, declares `permissions: contents: read`,** plus read scopes only. It
   takes no `contents: write`, `id-token: write` or `packages: write`, and no secret. Pinning it by commit
   changes which version runs, never what it may do.
-- **Anything that writes stays in the caller.** That covers creating a tag, publishing a release and
-  uploading its assets. A shared action that writes runs as a step of the caller's own job, with the
+- **The one exception is go-release.yml's `publish` job.** It alone sets its own permissions,
+  `contents: write` and nothing else; it runs only when the run is on the tag itself and `guard`, `verdict`
+  and `check` are green; its token is GITHUB_TOKEN and it reads no other secret; it creates the release
+  from `.changes/<v>.md` and the assets `check` staged, and reads it back, red on any mismatch. A job may
+  not ask for more than its caller grants, so a caller grants `contents: write` on its one calling job,
+  and pins go-release.yml by full commit, never `@main`. The go-release rules (`go-lib/rules.sh`) are red
+  on a write anywhere else, on more than `contents: write` in `publish`, and on a `publish` that runs off
+  the tag or past a red `verdict`.
+- **Anything else that writes stays in the caller.** That covers creating a tag. A shared action that writes runs as a step of the caller's own job, with the
   caller's token, and is called at a full 40-hex commit, with that commit also passed as its `ref` input;
   its first step checks the commit it was loaded from against `ref` and stops when they differ, so it never
   runs at a moving `main`. A composite action has no `job.workflow_sha`, so it reads that commit from
@@ -330,7 +337,7 @@ to fail is not counted as a check. The fixtures live in `tests/`, and `tests/run
 | loaded ref | A writing action's first step, over recorded `github.action_path` values: `@main`, an empty segment, a commit other than `ref`. Each stops the step; only the matching commit passes. |
 | docs | A key of a workflow or action that its page does not document, and a key a page documents that no unit has: red, naming each. A workflow or action whose header names no page, two, or one outside `docs/` and SPEC.md: red. An example caller whose fence names no fixture, that differs from its fixture by a byte, or whose fixture actionlint or shellcheck refuses, and a fixture no page names: red. A relative link or anchor that names nothing, and a web link that does not answer: red. |
 | every workflow | actionlint, zizmor and shellcheck with nothing switched off; the permission rules of section 9; then the canary runs, required before merge. A tool pinned in several jobs of standard-test.yml has one version and one sha256 in every copy: a copy that differs is red, naming the pin. |
-| read-only rule | A copy of a shared workflow with `contents: write` planted in one job, and one with a secret read: the section 9 check is red, naming the job and the scope. Built with the workflow-rules check go-lib.yml brings. |
+| read-only rule | A copy of a shared workflow with `contents: write` planted in one job (any job but go-release's `publish`), and one with a secret read: the section 9 check is red, naming the job and the scope. Built with the workflow-rules check go-lib.yml brings. |
 | loaded commit | A copy of a shared workflow whose job checks out `github.sha` (or the default ref) for its scripts instead of `job.workflow_sha`, and one whose first log line is not that commit: the check is red, naming the job. |
 
 ## 12. What is not standardised

@@ -2,8 +2,8 @@
 
 `.github/workflows/go-release.yml` builds a Go program's release from a tag: the archives and
 packages, built twice to the same bytes, run on each system named, with the version's notes. A
-program's own `release.yml` calls it with the tag, and publishes what it hands back in a job of its
-own. The tag is released on proof, not on a new test run of the whole tree:
+program's own `release.yml` calls it with the tag, and on the tag itself the call publishes the
+release. The tag is released on proof, not on a new test run of the whole tree:
 
 1. `guard` refuses a tag that is not a release: not `vX.Y.Z` or `vX.Y.Z-rc.N` (a test tag adds
    `-ci-test` or `-ci-test.N`), lightweight, off main ([validate-sha](validate-sha.md)), with no
@@ -17,9 +17,14 @@ own. The tag is released on proof, not on a new test run of the whole tree:
    runner named, the systems the whole-tree proof left out.
 6. `check` holds the two builds to the same bytes, and uploads the assets and the notes as one
    artifact.
+7. `publish` creates the release from that artifact, and reads it back: only when the run is on
+   the tag itself, and `guard`, `verdict` and `check` are green.
 
-Nothing here writes: no cache, no release, no tag, no secret. The caller's `publish` job is the one
-job with `contents: write`: it needs the call, takes the artifact and publishes it.
+`publish` is the one job here that writes, and the only one in the shared workflows: it sets
+`contents: write` and nothing else, its token is GITHUB_TOKEN, and it reads no other secret. No
+job writes a cache or a tag. A job may not ask for more than its caller grants, so the caller
+grants `contents: write` (and `actions: read`) on its one calling job, and pins the call by full
+commit, never `@main`.
 
 ```
   v* tag ──► caller's release.yml ──► go-release.yml (contents: read, actions: read)
@@ -32,8 +37,9 @@ job with `contents: write`: it needs the call, takes the artifact and publishes 
      build ─► install <os>          rebuild          os <os>
                 ▼ all green (install and os: or not asked for)
      check: the two checksums files the same ─► artifact release-<tag>: assets/, notes.md
-                ▼
-  caller's publish job (contents: write): sha, asset count, gh release create, read back
+                ▼ all green, and the run is on the tag (else skipped)
+     publish (contents: write): the tag still at sha, no release yet, assets held to checksums
+                ─► gh release create ─► read back: title, draft, pre-release, notes, assets
 ```
 
 ## Contents
@@ -49,13 +55,13 @@ job with `contents: write`: it needs the call, takes the artifact and publishes 
 
 ## A caller
 
-A program's `release.yml`, with its `publish` job as it is to be copied: the call's artifact,
-checked against the commit the call proved and the number of assets it staged, published, then
-read back. A release workflow pins the call by commit (`go-release.yml@<40-hex sha>`); `@main` is
-shown here.
+A program's `release.yml`: one job, the call, with `contents: write` for `publish`. It pins
+go-release.yml at a full commit of birdtable/ci's main, never `@main`, so what may write is the
+code the caller read; a commit from before `publish` landed builds and publishes nothing. The
+caller has no job of its own: `publish` is the call's.
 
 ```yaml caller=tests/docs/callers/go-release.yml
-# .github/workflows/release.yml: a Go program's release, built by birdtable/ci and published here.
+# .github/workflows/release.yml: a Go program's release, built and published by birdtable/ci.
 # What each job does and every setting: birdtable/ci docs/go-release.md
 name: release
 on:
@@ -65,8 +71,13 @@ permissions:
   contents: read
   actions: read
 jobs:
+  # The one calling job, and the one grant of contents: write: go-release.yml's publish job takes it,
+  # on the tag alone, after a green verdict. Pinned at a full commit, never @main.
   release:
-    uses: birdtable/ci/.github/workflows/go-release.yml@main
+    permissions:
+      contents: write
+      actions: read
+    uses: birdtable/ci/.github/workflows/go-release.yml@fe65c45e2e9ef68517c00b183e32e8c02be56541 # main
     with:
       tag: ${{ github.ref_name }}
       workflow-paths: '[".github/workflows/test.yml"]'
@@ -86,53 +97,13 @@ jobs:
       install-command: SKEIN_SMOKE_ARCHIVE="$DIST/$ARCHIVE" go test -count=1 -run '^TestTheReleaseArchiveRunsInAFreshHome$' ./internal/smoke
       os: '["macos-latest"]'
       os-command: go mod tidy -diff && go test -count=1 -timeout 45m ./...
-
-  # The one job that writes: the call's artifact, at the commit the call proved, published as is.
-  publish:
-    needs: release
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    env:
-      TAG: ${{ github.ref_name }}
-      SHA: ${{ needs.release.outputs.sha }}
-      COUNT: ${{ needs.release.outputs.asset-count }}
-      MODE: ${{ needs.release.outputs.mode }}
-      PRERELEASE: ${{ needs.release.outputs.prerelease }}
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ needs.release.outputs.artifact }}
-          path: release
-      - name: the tag's commit and the assets, as the call proved them
-        run: |
-          set -euo pipefail
-          now=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)
-          [ "$now" = "$SHA" ] || { echo "::error::$TAG is at $now, not $SHA, the commit the call proved"; exit 1; }
-          got=$(find release/assets -type f | wc -l | tr -d ' ')
-          [ "$got" = "$COUNT" ] || { echo "::error::$got assets downloaded, not the $COUNT the call staged"; exit 1; }
-          (cd release/assets && sha256sum --ignore-missing -c checksums.txt)
-      - name: publish
-        run: |
-          set -euo pipefail
-          flags=(--verify-tag --title "$TAG" --notes-file release/notes.md)
-          [ "$MODE" != test ] || flags+=(--draft)
-          [ "$PRERELEASE" != true ] || flags+=(--prerelease)
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" "${flags[@]}" release/assets/*
-      - name: read the release back
-        run: |
-          set -euo pipefail
-          draft=false
-          [ "$MODE" != test ] || draft=true
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,assets |
-            jq -e --argjson d "$draft" --argjson p "$PRERELEASE" --argjson n "$COUNT" \
-              '.isDraft == $d and .isPrerelease == $p and (.assets | length) == $n'
 ```
 
-A test tag (`v1.4.0-ci-test`) runs the whole release and is published as a draft, which the
-caller deletes; `-rc.N` is published as a pre-release.
+`publish` runs only when the run is on the tag itself: a tag push, as above, or a dispatch on the
+tag's ref (`gh workflow run release.yml --ref v1.4.0`, with the `tag` input the same). A dispatch
+from a branch builds, checks and proves the release, and `publish` is skipped. A test tag
+(`v1.4.0-ci-test`) runs the whole release and is published as a draft, which the caller deletes;
+`-rc.N` is published as a pre-release.
 
 ## Inputs
 
@@ -187,7 +158,7 @@ on the commit, and a test tag and its release on one commit take each other's na
 |---|---|
 | `sha` | The tag's 40-hex commit, checked on main and proved. |
 | `version` | `vX.Y.Z` or `vX.Y.Z-rc.N`; a test tag's, without `-ci-test`. |
-| `mode` | `release`, or `test` for a test tag, which the caller publishes as a draft. |
+| `mode` | `release`, or `test` for a test tag, which `publish` makes a draft. |
 | `prerelease` | `true` for `vX.Y.Z-rc.N`, else `false`. |
 | `proved-tree` | The tag's tree, which a green whole-tree run proved. |
 | `proof-run` | The proving run's page. |
@@ -195,6 +166,8 @@ on the commit, and a test tag and its release on one commit take each other's na
 | `asset-count` | The number of files under the artifact's `assets/`, the checksums file with them. |
 | `assets` | A JSON list of those files' names. |
 | `ci-sha` | The commit of birdtable/ci the run used. |
+| `publish` | `true` when the run is on the tag itself, so `publish` runs once every job before it is green; else `false`. |
+| `release-url` | The release's page, once `publish` created it and read it back; else empty. |
 
 ## Jobs
 
@@ -211,8 +184,9 @@ caller's code only through validate-sha at the tag's commit, with `on-main: true
 | `install <os>` | `build` is green and `install` is not empty | `release-build` into `dist`, then `install-command` with the matrix's `ARCHIVE`. |
 | `os <os>` | `verdict` is green and `os` is not empty | setup-go with no cache, then `os-command`, within `os-timeout-minutes`. |
 | `check` | `build` and `rebuild` are green, and `install` and `os` are green or not asked for | `go-lib/release-check.sh`: the two checksums files the same, build's files held to it, each asset named in it; then `assets/` and `notes.md` (the notes without their heading) uploaded as `release-<tag>`. |
+| `publish` | the run is on the tag itself, and `guard`, `verdict` and `check` are green | with `contents: write` alone: `release-<tag>` downloaded, then `go-lib/release-publish.sh hold` (the tag still at the proved commit, no release of it yet, the files `check` staged, each held to the checksums file), `create` (`gh release create --verify-tag`, a draft for a test tag, a pre-release for a candidate) and `read` (GitHub's release read back). |
 
-There is no gate: a red job is red on its own, and the caller's `publish` job needs the call.
+There is no gate: a red job is red on its own, and `publish` needs `guard`, `verdict` and `check`.
 
 ## Failure messages
 
@@ -233,25 +207,35 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 | `go-release: check: <file> does not hold to <checksums>` | a file changed after its sum was taken | Take the sums last. |
 | `go-release: check: <file> is not named in <checksums>` | an asset the checksums file leaves out | Sum every asset, or narrow `assets`. |
 | `go-release: check: build made no asset that assets names` | `assets` matches nothing | Fix `assets`. |
+| `go-release: publish: <tag> is at <sha>, not <sha>, the commit verdict proved: the tag moved` | the tag was moved after the run started, or between `create` and `read` | Release from a run on the tag as it is now. |
+| `go-release: publish: a release of <tag> already exists: delete it to publish <tag> again` | a run of this tag published it already, or someone made it by hand | Delete the release if it is to be made again, and run again. |
+| `go-release: publish: the artifact holds <files>, not the <files> check staged` · `<file> does not hold to <checksums>` | the downloaded artifact is not what `check` uploaded | Run again; report it if it repeats. |
+| `go-release: publish: the artifact holds no notes for <tag>` | `notes.md` is empty | As guard's notes messages. |
+| `go-release: publish: gh release create <tag> failed: <GitHub's error>` | GitHub refused the release | Read GitHub's error; delete any half-made release, and run again. |
+| `go-release: publish: GitHub has <n> releases of <tag>, not 1` · `the release of <tag> is titled ...` · `has draft ...` · `has pre-release ...` · `does not hold the notes check staged` · `holds <files>, not the <files> check staged` · `holds assets not uploaded: <files>` | the release read back is not the one asked for | Delete the release, and run again; report it if it repeats. |
 
 ## The workflow's own rules
 
 `go-lib/rules.sh` reads go-release.yml by go-lib.yml's rules
 ([go-lib.md](go-lib.md#the-workflows-own-rules)), with these differences:
 
-- `permissions` holds `contents: read` and `actions: read`, once, at the top, and no job sets its
-  own: nothing writes, and no secret is read;
-- nothing runs `gh release`: publishing is the caller's job;
+- `permissions` holds `contents: read` and `actions: read`, once, at the top, and only `publish`
+  sets its own: `contents: write`, and nothing else. A write anywhere else is red, and no secret is
+  read;
+- `publish` needs `[guard, verdict, check]`, and its `if:` is exactly
+  `needs.guard.outputs.publish == 'true' && needs.guard.result == 'success' && needs.verdict.result == 'success' && needs.check.result == 'success'`:
+  off the tag it is skipped, and after a red `verdict` it is skipped;
+- nothing runs `gh release` in the file, and only `publish` runs `go-lib/release-publish.sh`;
 - `verdict` runs validate-sha before tree-proof, and no job checks out the caller's code but
   through validate-sha (go-lib's own checkout at `job.workflow_sha` aside);
 - no job runs `test.sh`;
 - each setup-go is given `cache: false` and each setup-node `package-manager-cache: false`;
 - a `run:` script reads no `${{ }}`: every input, and every `*-command`, reaches it through `env:`;
 - each job that runs `build-command` sets `GORELEASER_CURRENT_TAG` to `inputs.tag`;
-- the jobs are `guard`, `verdict`, `engine`, `build`, `rebuild`, `install`, `os` and `check`, and
-  their needs are: `verdict` needs `guard`; `engine` `[guard, verdict]`; `build` and `rebuild`
-  `[guard, verdict, engine]`; `install` `[guard, build]`; `os` `[guard, verdict]`; `check`
-  `[guard, build, rebuild, install, os]`;
+- the nine jobs are `guard`, `verdict`, `engine`, `build`, `rebuild`, `install`, `os`, `check` and
+  `publish`, and their needs are: `verdict` needs `guard`; `engine` `[guard, verdict]`; `build` and
+  `rebuild` `[guard, verdict, engine]`; `install` `[guard, build]`; `os` `[guard, verdict]`; `check`
+  `[guard, build, rebuild, install, os]`; `publish` `[guard, verdict, check]`;
 - there is no `gate`;
 - the file's first lines point to this page.
 
@@ -260,9 +244,16 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 `tests/release` holds `settings` (skein's settings give each engine target twice and the install
 and os matrices; each bad setting is refused), `guard` (GitHub's answers recorded: an annotated
 tag, a test tag and a candidate pass; a lightweight tag, a missing tag and a bad name are refused;
-the latest notes pass, by version order), `check` (two same builds stage their assets and notes;
-builds that differ, a changed file and an unnamed asset are red) and `rules` (the file keeps its
-rules, and each broken copy is red, naming the rule), each green on the repository and red under
+the latest notes pass, by version order; a run on the tag says `publish` runs, a run on a branch,
+another tag or no ref says it is skipped), `check` (two same builds stage their assets and notes;
+builds that differ, a changed file and an unnamed asset are red), `publish` (GitHub's answers
+recorded: `hold` passes the tag at its commit with no release and the assets held to the checksums
+file, and refuses a moved tag, a release that exists, an asset missing or changed and no notes;
+`create` makes a draft only for a test tag and a pre-release only for a candidate; `read` is red
+on each mismatch read back: no release, its title, draft, pre-release, notes, an asset missing or
+not uploaded, a tag moved after) and `rules` (the file keeps its rules, and each broken copy is
+red, naming the rule: among them a `publish` off the tag, one past a red `verdict`, one with more
+than `contents: write` or none, and a write or `release-publish.sh` in another job), each green on the repository and red under
 its planted break: `bash tests/run.sh release`. The canary calls the workflow on a tag this
-repository never has, so GitHub reads the whole file and guard refuses the tag
-([canary.md](canary.md)).
+repository never has, so GitHub reads the whole file and guard refuses the tag; `publish` never
+runs there ([canary.md](canary.md)).

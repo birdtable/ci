@@ -18,7 +18,7 @@
 #                 this pull request's head (validate-sha refuses it before tree-proof)
 #   release-proof each of the two red, and for its own reason
 #   release-no-tag  this head's go-release.yml on a tag that does not exist: GitHub reads the
-#                 whole file, and guard refuses the tag
+#                 whole file, and guard refuses the tag, so publish never runs
 #   release       that call red at guard, with no commit named
 #   content-workflow  this head's content.yml, called on this pull request as a content
 #                 repository calls it, with a pinned gragas as its validate
@@ -26,7 +26,10 @@
 #
 # It runs nothing from a caller's pull request: go-run is checked out at its main, which its own
 # required checks guard. It holds no secret, its token reads contents (and actions, for the jobs
-# that read runs) and nothing else, and no checkout keeps a credential. setup-go-lib's cache is read
+# that read runs) and nothing else, but on release-no-tag, and no checkout keeps a credential.
+# release-no-tag grants contents: write because go-release.yml's publish job asks for it, and GitHub
+# refuses a call whose job asks for more than its caller grants; publish runs on the tag alone, after
+# a green guard, and this run is on a pull request with a tag guard refuses, so nothing is written. setup-go-lib's cache is read
 # here and never written: the nightly's cache-write runs setup-go-lib/save, whose gate refuses
 # anything but main by schedule or dispatch, so on a pull request it saves nothing.
 name: canary
@@ -252,8 +255,9 @@ jobs:
   # It is not a need of canary; the release job below is.
   release-no-tag:
     name: release-no-tag, red by design
+    # contents: write for publish, which never runs here: the run is not on the tag, and guard is red.
     permissions:
-      contents: read
+      contents: write
       actions: read
     uses: ./.github/workflows/go-release.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
     with:

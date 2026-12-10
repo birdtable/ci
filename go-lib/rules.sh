@@ -6,7 +6,9 @@
 #   no concurrency          a group set in a called workflow can cancel its caller.
 #   the token               permissions is set once, at the top: contents: read in go-lib.yml, and
 #                           contents: read with actions: read in the others, which read the
-#                           caller's runs; no job sets its own; no secret; no write.
+#                           caller's runs; no job sets its own; no secret; no write. In
+#                           go-release.yml, publish alone sets its own, contents: write and
+#                           nothing more: the one write of the shared workflows.
 #   its own commit          each job's first step refuses a commit it cannot name (the refusal's if:
 #                           line and exit 1) and prints "birdtable/ci at", and each checkout of
 #                           go-lib is at job.workflow_sha.
@@ -32,10 +34,13 @@
 #                           validate-sha. go-release.yml likewise, with verdict as that job.
 #   the release             go-release.yml's needs are verdict: guard; engine: guard, verdict;
 #                           build and rebuild: guard, verdict, engine; install: guard, build; os:
-#                           guard, verdict; check: guard, build, rebuild, install, os. A run: script
-#                           reads no ${{ }}: each input and each *-command reaches it through
-#                           env:. Each job that runs build-command sets GORELEASER_CURRENT_TAG to
-#                           inputs.tag. Nothing runs gh release: publishing is the caller's.
+#                           guard, verdict; check: guard, build, rebuild, install, os; publish:
+#                           guard, verdict, check. A run: script reads no ${{ }}: each input and
+#                           each *-command reaches it through env:. Each job that runs
+#                           build-command sets GORELEASER_CURRENT_TAG to inputs.tag. publish runs
+#                           only on the tag and when guard, verdict and check are green (its if:,
+#                           word for word), and runs release-publish.sh, which no other job runs;
+#                           the file itself runs no gh release.
 #   the header              the file's first lines point to its own page, docs/<file>.md.
 #   the history             in go-lib.yml and go-nightly.yml, each checkout of the caller takes fetch-depth: 0 or
 #                           fetch-depth: inputs.fetch-depth.
@@ -75,7 +80,7 @@ BEGIN {
   rel = profile == "go-release-proof" || profile == "go-release"
   planner = profile == "go-release-proof" ? "proof" : "changes"
   proofjob = profile == "go-release" ? "verdict" : "proof"
-  split("guard|verdict|engine|build|rebuild|install|os|check", relorder, "|")
+  split("guard|verdict|engine|build|rebuild|install|os|check|publish", relorder, "|")
   relneeds["guard"] = ""
   relneeds["verdict"] = "guard"
   relneeds["engine"] = "[guard, verdict]"
@@ -84,6 +89,8 @@ BEGIN {
   relneeds["install"] = "[guard, build]"
   relneeds["os"] = "[guard, verdict]"
   relneeds["check"] = "[guard, build, rebuild, install, os]"
+  relneeds["publish"] = "[guard, verdict, check]"
+  pubif = "needs.guard.outputs.publish == \047true\047 && needs.guard.result == \047success\047 && needs.verdict.result == \047success\047 && needs.check.result == \047success\047"
   cachewant = profile == "go-release-proof" ? "off" : "${{ inputs.cache }}"
 }
 { line = $0 }
@@ -91,8 +98,12 @@ line ~ /^[ \t]*#/ { if (NR <= 5 && index(line, "docs/" profile ".md")) header = 
 { code = strip(line) }
 code ~ /(^|[ \t])concurrency:/ { bad(NR, "concurrency: is set; a called workflow sets none") }
 code ~ /secrets\./ || code ~ /^[ \t]+secrets:/ { bad(NR, "a secret is read; go-lib asks for none") }
-code ~ /:[ \t]*write[ \t]*$/ { bad(NR, "a write permission; the token reads and never writes") }
-profile == "go-release" && code ~ /(^|[^a-z-])gh[ \t]+release/ { bad(NR, "gh release is run; the caller publishes, not the release") }
+injobperms && code !~ /^[ \t]*$/ && code !~ /^      / { injobperms = 0 }
+{ pubgrant = profile == "go-release" && job == "publish" && injobperms && code ~ /^      contents:[ \t]*write[ \t]*$/ }
+code ~ /:[ \t]*write(-all)?[ \t]*$/ && !pubgrant {
+  bad(NR, profile == "go-release" ? "a write permission besides publish\047s contents: write; publish alone writes" : "a write permission; the token reads and never writes")
+}
+profile == "go-release" && code ~ /(^|[^a-z-])gh[ \t]+release/ { bad(NR, "gh release is run in the workflow; publish runs it through release-publish.sh alone") }
 code ~ /^permissions:/ { perms++; permline = NR; inperms = 1; next }
 inperms && code ~ /^  [a-z-]+:/ {
   if (code ~ /^  contents:[ \t]*read[ \t]*$/) permok = 1
@@ -101,7 +112,16 @@ inperms && code ~ /^  [a-z-]+:/ {
   next
 }
 inperms && code ~ /^[^ ]/ { inperms = 0 }
-code ~ /^    permissions:/ { bad(NR, "a job sets its own permissions") }
+code ~ /^    permissions:/ {
+  if (profile == "go-release" && job == "publish") {
+    injobperms = 1
+    if (code !~ /^    permissions:[ \t]*$/) bad(NR, "job publish: permissions is not contents: write alone")
+  } else bad(NR, profile == "go-release" ? "a job sets its own permissions; publish alone does" : "a job sets its own permissions")
+}
+injobperms && code ~ /^      [a-z-]+:/ {
+  if (code ~ /^      contents:[ \t]*write[ \t]*$/) pubwrite = 1
+  else bad(NR, "job publish: permissions holds more than contents: write")
+}
 code ~ /^jobs:/ { injobs = 1; next }
 injobs && code ~ /^  [a-z][a-z0-9-]*:[ \t]*$/ {
   endstep()
@@ -123,6 +143,10 @@ injobs && job != "" {
     if (code ~ /run:[ \t]*[|>][-+]?[ \t]*$/) { inrun = 1; match(line, /^ */); runind = RLENGTH }
   }
   if (index(code, "GORELEASER_CURRENT_TAG: ${{ inputs.tag }}")) tagged[job] = 1
+  if (profile == "go-release" && index(code, "go-lib/release-publish.sh")) {
+    if (job == "publish") publishes = 1
+    else bad(NR, "job " job ": runs release-publish.sh; publish alone does")
+  }
   if (code ~ /uses:[ \t]*actions\/setup-go@/) gostep = NR
   if (gostep && code ~ /^[ \t]+cache:[ \t]*false[ \t]*$/) gonocache = 1
   if (code ~ /uses:[ \t]*actions\/setup-node@/) nodestep = NR
@@ -173,7 +197,12 @@ END {
     if (!treeproof) bad(jobline[proofjob] + 0, "job " proofjob " does not run tree-proof")
     if (validate && treeproof && validate > treeproof) bad(treeproof, "job " proofjob " runs tree-proof before validate-sha")
   }
-  if (profile == "go-release") for (i = 1; i in relorder; i++) if (!(relorder[i] in jobline)) bad(1, "no job " relorder[i] "; the release has eight jobs")
+  if (profile == "go-release") for (i = 1; i in relorder; i++) if (!(relorder[i] in jobline)) bad(1, "no job " relorder[i] "; the release has nine jobs")
+  if (profile == "go-release" && ("publish" in jobline)) {
+    if (!pubwrite) bad(jobline["publish"], "job publish: permissions is not contents: write")
+    if (ifs["publish"] != pubif) bad(ifline["publish"] ? ifline["publish"] : jobline["publish"], "job publish: if: is not " pubif)
+    if (!publishes) bad(jobline["publish"], "job publish does not run release-publish.sh")
+  }
   for (i = 1; i <= njobs; i++) {
     j = jobs[i]
     if (!first[j]) bad(jobline[j], "job " j ": its first step does not print birdtable/ci at its commit")
