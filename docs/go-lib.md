@@ -225,7 +225,7 @@ Each job also prints its time, as [the budget](#the-10-minute-job-budget-and-how
 A check that is the repository's own (it reads the product's rules, or needs a database or a browser) is a
 task in its Taskfile, named in `extra-checks`. The caller holds no job for it. Each task and system is one
 job, on every run that reaches code (`test` true: a ready pull request, a batch, a tested push), and `gate`
-reads them all, so a red one means no proof. A hunt runs none, and the nightly does not run them.
+reads them all, so a red one means no proof. A hunt runs none. The nightly, the release proof and content.yml take the same setting and run the entries too: [go-nightly.md](go-nightly.md#jobs), [go-release-proof.md](go-release-proof.md#jobs) and [content.md](content.md#extra-checks).
 
 An entry with `paths` is gated by them instead: a pull request runs it when it changes a file that
 matches one, whether or not it reaches code, and leaves it out of the matrix otherwise. A run that is
