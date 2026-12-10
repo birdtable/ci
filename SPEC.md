@@ -277,6 +277,12 @@ These are rules, and each shared workflow's tests hold them:
   and pins go-release.yml by full commit, never `@main`. The go-release rules (`go-lib/rules.sh`) are red
   on a write anywhere else, on more than `contents: write` in `publish`, and on a `publish` that runs off
   the tag or past a red `verdict`.
+- **A pull request's run never holds a write.** A workflow of this repository that a pull request starts
+  (`pull_request` or `pull_request_target`, in any form of `on:`) grants no write anywhere: no scope at
+  `write` in its top level or a job, and no `write-all`. A pull request that edits a workflow runs its own
+  edit, so a write there would be in the hands of the pull request's head. canary-release.yml, which grants
+  go-release.yml `contents: write`, runs on a push to main and by hand alone. `tests/writes/check.sh` holds
+  the rule, in standard-test's `writes` job.
 - **Anything else that writes stays in the caller.** That covers creating a tag. A shared action that writes runs as a step of the caller's own job, with the
   caller's token, and is called at a full 40-hex commit, with that commit also passed as its `ref` input;
   its first step checks the commit it was loaded from against `ref` and stops when they differ, so it never
@@ -340,6 +346,7 @@ to fail is not counted as a check. The fixtures live in `tests/`, and `tests/run
 | docs | A key of a workflow or action that its page does not document, and a key a page documents that no unit has: red, naming each. A workflow or action whose header names no page, two, or one outside `docs/` and SPEC.md: red. An example caller whose fence names no fixture, that differs from its fixture by a byte, or whose fixture actionlint or shellcheck refuses, and a fixture no page names: red. A relative link or anchor that names nothing, and a web link that does not answer: red. |
 | every workflow | actionlint, zizmor and shellcheck with nothing switched off; the permission rules of section 9; then the canary runs, required before merge. A tool pinned in several jobs of standard-test.yml has one version and one sha256 in every copy: a copy that differs is red, naming the pin. |
 | read-only rule | A copy of a shared workflow with `contents: write` planted in one job (any job but go-release's `publish`), and one with a secret read: the section 9 check is red, naming the job and the scope. Built with the workflow-rules check go-lib.yml brings. |
+| pull_request write rule | Every workflow of this repository that a pull request starts, read by `tests/writes/check.sh`: a scope at `write` in its top level, in a job or in a calling job, and `write-all`, each red, naming the file and the grant; so is canary-release.yml with a `pull_request` trigger added, and a folder with no workflow. A write in a workflow started by a push or a dispatch, or in a `workflow_call` file, is green. Suite `tests/writes`, in standard-test's `writes` job. |
 | loaded commit | A copy of a shared workflow whose job checks out `github.sha` (or the default ref) for its scripts instead of `job.workflow_sha`, and one whose first log line is not that commit: the check is red, naming the job. |
 
 ## 12. What is not standardised
