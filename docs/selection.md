@@ -125,6 +125,7 @@ still leaves every package the pull request changed in the run.
 | `pkgs` | string of `./path` entries, space-separated | The reached packages. Empty with `full=true` means the whole of each module. | `./internal/clock ./internal/jobs` |
 | `domain-pkgs` | JSON object: domain name to `./path` entries, space-separated | Each domain's reached packages, which its unit, os-leg, race and static jobs run over. `{}` on a whole-tree run, and a domain missing from it (or one the paths grain places, whose lines are globs) runs every package it holds. | `{"kernel": "./internal/clock ./internal/jobs"}` |
 | `domains` | JSON list of domain names | The matrix of the unit and static jobs, in the domains file's order (slowest first). | `["app", "kernel"]` |
+| `domain-parts` | JSON object: domain name to a number above 1 | The domains the file splits with `parts=N`, whether or not this change reaches them. `{}` when none is. | `{"live": 3}` |
 | `race-parts` | JSON list of domain names | The matrix of the race job: the domains holding a reached package that is on the race list. | `["kernel"]` |
 | `os` | JSON list of runners | The OS legs this change needs. Empty when the diff reaches no code. See [Which systems](#which-systems-the-os-output). | `["ubuntu-latest", "windows-latest", "macos-latest"]` |
 | `targets` | JSON list of `GOOS/GOARCH` | The build matrix: `build-targets` when a reached package has OS-specific files, otherwise empty. | `[]` |
@@ -162,13 +163,17 @@ A domain is a group of packages that test together in one job. The file is small
 repository, by default at `.github/ci/domains.txt`:
 
 ```
-# <domain> <path>, slowest domain first
-live    service/...
+# <domain> <path> [parts=N], slowest domain first
+live    service/... parts=3
 live    sandbox/...
 core    ...
 ```
 
 - One `<domain> <path>` pair a line. `#` starts a comment line. Blank lines are ignored.
+- A line may end `parts=N`, N from 1 to 20: [go-lib](go-lib.md#parts-a-domain-in-n-jobs) runs that domain's
+  tests as N jobs. One line gives it for the whole domain; two lines of one domain that give different
+  numbers are an error. A domain that takes parts is named with letters, digits, `.`, `_` and `-` alone.
+  The `package` grain reads no domains file, so it has no parts.
 - A path is relative to the repository root, without `./`. A path ending `/...` holds that package and every
   package under it; `...` alone holds every package. A path without `/...` holds that one package.
 - **The longest matching path wins.** Above, `service/run` is in `live`, everything else in `core`. Two lines

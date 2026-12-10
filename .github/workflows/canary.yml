@@ -1,10 +1,10 @@
 # canary: the shared units of this pull request's head, run against the public callers at their main,
 # so a change that would turn a caller red is red here first. Its page: docs/canary.md.
 #
-# The callers' units are public-text, setup-go-lib, go-lib.yml, go-nightly.yml, go-release-proof.yml
-# and content.yml, and the callers are go-run and, for content.yml and the release proof, this
-# repository itself. go-release.yml is called by canary-release.yml, on main and by hand: its call
-# grants contents: write, and no pull_request run holds a write.
+# The callers' units are public-text, setup-go-lib, go-lib.yml, go-nightly.yml, go-flake-hunt.yml,
+# go-release-proof.yml and content.yml, and the callers are go-run and, for content.yml and the
+# release proof, this repository itself. go-release.yml is called by canary-release.yml, on main and
+# by hand: its call grants contents: write, and no pull_request run holds a write.
 #
 #   public-text   this head's public-text.yml, run on this pull request as a caller runs it; and
 #                 this head's check.mjs and patterns.json over the last change go-run's main took
@@ -14,6 +14,8 @@
 #   go-lib-lint-task  the same, with lint-task and extra-checks naming go-run's own lint task
 #   go-nightly    this head's go-nightly.yml, called on go-run's main: every runner of os-pr and one
 #                 of os-extra, race, fuzz for 10s, deps
+#   go-flake-hunt this head's go-flake-hunt.yml, called on go-run's main: two of its exit package's
+#                 tests, 3 times in 2 shards on Linux and Windows on Arm, race where it runs
 #   release-proof-on-main, release-proof-off-main  this head's go-release-proof.yml on this
 #                 repository's commits: main's (validate-sha passes, tree-proof finds no proof) and
 #                 this pull request's head (validate-sha refuses it before tree-proof)
@@ -195,6 +197,23 @@ jobs:
       vuln-goos: '["linux", "darwin", "windows"]'
       fuzztime: 10s
 
+  # This head's go-flake-hunt.yml, as a library's flake-hunt.yml calls it, over go-run's main: two
+  # of the exit package's tests, a few times, in 2 shards on two systems, so the plan, the matrix, the
+  # hunt jobs and the gate all run. race: true runs race on Linux; the plan turns it off on
+  # windows-11-arm, which has no race detector. target-repository is the canary's alone.
+  go-flake-hunt:
+    uses: ./.github/workflows/go-flake-hunt.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+    with:
+      target-repository: birdtable/go-run
+      target-ref: main
+      test: ^(TestEndBuildsTheKindsWordAndCodeFromTheTable|TestNewRefusesATableThatCannotBeRead)$
+      packages: ./exit
+      count: '3'
+      shards: '2'
+      systems: '["ubuntu-latest", "windows-11-arm"]'
+      race: true
+      minutes: '5'
+
   # This head's go-release-proof.yml, as a library's release.yml calls it, on two of this
   # repository's own commits. Main's (the pull request's base, on main): validate-sha passes and
   # tree-proof finds no proof, since nothing here uploads proved-tree-<tree>. This pull request's
@@ -254,7 +273,7 @@ jobs:
   # The check a ruleset requires, by this name: red unless every job above is green.
   canary:
     if: ${{ always() }}
-    needs: [public-text-workflow, public-text-go-run, go-run, go-lib, go-lib-lint-task, go-nightly, release-proof, content-workflow]
+    needs: [public-text-workflow, public-text-go-run, go-run, go-lib, go-lib-lint-task, go-nightly, go-flake-hunt, release-proof, content-workflow]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

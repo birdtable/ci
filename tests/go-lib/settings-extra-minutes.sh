@@ -13,6 +13,6 @@ check() {
     want_says 'go-lib: refused: extra-checks holds a timeout that is not a whole number of minutes from 1 to 10'
   done
 }
-break_file=go-lib/settings.sh
+break_file=go-lib/lib.sh
 break_from='. >= 1 and . <= 10'
 break_to='. >= 0'

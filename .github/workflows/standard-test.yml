@@ -18,15 +18,23 @@
 #   actionlint        every workflow, with shellcheck over each run: block.
 #   shellcheck        every *.sh file, and each run: block of every composite action.
 #   zizmor            every workflow, action and the dependabot file, its online audits included.
+#   writes            the pull_request write rule (tests/run.sh writes): no workflow here that a pull
+#                     request starts (pull_request, pull_request_target, pull_request_review,
+#                     pull_request_review_comment, merge_group; aliases expanded) grants a write, in
+#                     any form; green on this tree, with at least 3 such workflows counted, red on the
+#                     repositories the suite builds, canary-release.yml with a pull_request trigger
+#                     among them.
 #   changes           the changes action's fixtures (tests/run.sh changes): every case green, and
 #                     each case's planted break red.
-#   script-tests      tests/run.sh's verdict, test-counts, validate-sha, tree-proof and actions suites:
+#   script-tests      tests/run.sh's verdict, test-counts, validate-sha, tree-proof, actions and callers suites:
 #                     verdict's rules over each fixture of tests/verdict, test-counts' over each
 #                     stream of tests/test-counts, validate-sha's over each case of
 #                     tests/validate-sha, tree-proof's over each case of tests/tree-proof (GitHub's
 #                     recorded answers, the proving run on page 3 among them), and that each
 #                     fixture matrix and verdict's needs name everything they should; actions'
-#                     over nightly-report's loaded-ref check and report (tests/actions).
+#                     over nightly-report's loaded-ref check and report (tests/actions); callers' over
+#                     tools/callers/generate.mjs on its fixture repository (tests/callers), with the
+#                     runner's own node and yq.
 #   go-lib-scripts    go-lib's scripts (tests/run.sh go-lib, deadline, proof, os, nightly,
 #                     release-proof and release): every case green, and each case's planted break red.
 #                     release's offline case runs the runner's own go and zip, offline.
@@ -409,6 +417,34 @@ jobs:
         run: |
           "$RUNNER_TEMP/lint/zizmor" --format github --strict-collection --collect=all .
 
+  # The pull_request write rule (tests/writes/check.sh) over every workflow here, with its cases: a
+  # workflow a pull request starts (pull_request or pull_request_target) grants no write anywhere, so
+  # no edit a pull request makes to a workflow runs with a write token. yq is the shellcheck job's pin.
+  writes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: fetch yq
+        env:
+          YQ_VERSION: 4.54.3
+          YQ_SHA256: 129534601871538efe0ba4c5e62a34fb1d5f469bcb975c4fddeb467d82974973
+        run: |
+          mkdir "$RUNNER_TEMP/lint"
+          cd "$RUNNER_TEMP/lint"
+          curl -fsSL --retry 3 -o yq \
+            "https://github.com/mikefarah/yq/releases/download/v${YQ_VERSION}/yq_linux_amd64"
+          echo "${YQ_SHA256}  yq" | sha256sum -c -
+          chmod +x yq
+          ./yq --version
+      - name: tests/run.sh writes
+        run: YQ="$RUNNER_TEMP/lint/yq" bash tests/run.sh writes
+
   # The changes action's fixtures (tests/changes): each case must be green against the action and red
   # with its planted break in place. The action builds its graph helper with the Go on PATH.
   changes:
@@ -478,16 +514,17 @@ jobs:
         shell: bash
         run: |
           red=0
-          for suite in verdict test-counts validate-sha tree-proof actions own-ci; do
+          for suite in verdict test-counts validate-sha tree-proof actions own-ci callers; do
             bash tests/run.sh "$suite" || red=1
           done
           [ "$red" = 0 ]
 
   # go-lib's scripts (go-lib/), each suite's cases green and each case's planted break red:
   # tests/go-lib (counts, settings, plan, gate, the cache, the budget and the workflow's own rules),
-  # tests/deadline, tests/proof, tests/os, tests/nightly (go-nightly.yml's scripts and rules) and
-  # tests/release-proof (go-release-proof.yml's) and tests/release (go-release.yml's scripts and
-  # rules). A case that runs go test runs a stub of go, so no Go is fetched here.
+  # tests/deadline, tests/proof, tests/os, tests/nightly (go-nightly.yml's scripts and rules),
+  # tests/release-proof (go-release-proof.yml's), tests/release (go-release.yml's scripts and rules)
+  # and tests/flake-hunt (go-flake-hunt.yml's plan, gate and rules). A case that runs go test runs a
+  # stub of go, so no Go is fetched here.
   go-lib-scripts:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -495,12 +532,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: tests/run.sh go-lib, deadline, proof, os, nightly, release-proof and release
+      - name: tests/run.sh go-lib, deadline, proof, os, nightly, release-proof, release and flake-hunt
         shell: bash
         run: |
-          for suite in go-lib deadline proof os nightly release-proof release; do
+          for suite in go-lib deadline proof os nightly release-proof release flake-hunt; do
             bash tests/run.sh "$suite"
           done
+      - name: parts=N on the runner's go
+        shell: bash
+        run: bash tests/parts-real.sh
 
   # content.yml's scripts (tests/run.sh content) with the tools content.yml fetches, each by
   # content/tools.sh at its pin: lychee, gitleaks, and hatch built from its module with the pinned
@@ -839,7 +879,7 @@ jobs:
   # may be skipped. tests/verdict/lib.sh checks that needs names every job.
   verdict:
     if: ${{ always() }}
-    needs: [public-text-test, go-proc, wrong-sha, other-sha, actionlint, shellcheck, zizmor, changes, script-tests, content, docs, verdict-fixtures, verdict-planted, test-counts-fixtures, validate-sha, tree-proof, go-lib-scripts]
+    needs: [public-text-test, go-proc, wrong-sha, other-sha, actionlint, shellcheck, zizmor, writes, changes, script-tests, content, docs, verdict-fixtures, verdict-planted, test-counts-fixtures, validate-sha, tree-proof, go-lib-scripts]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

@@ -16,7 +16,9 @@ fail() { echo "FAIL $1: $2"; fails=$((fails + 1)); }
 # judge runs case folder $1 through the script at $2 and prints nothing when its rules hold.
 judge() {
   local d=$1 script=$2 out status=0 want says
-  out=$(WORKFLOWS_DIR=$d bash "$script" 2>&1) || status=$?
+  # A case may name its repository ("repo" in case.json) and hold its own "exceptions" list; with
+  # none, no workflow is deferred.
+  out=$(CASE_DIR=$d WORKFLOWS_DIR=$d GITHUB_REPOSITORY=$(jq -r '.repo // ""' "$d/case.json") EXCEPTIONS_FILE=$d/exceptions bash "$script" 2>&1) || status=$?
   want=$(jq -r '.exit // 0' "$d/case.json")
   says=$(jq -r '.says' "$d/case.json")
   if [ "$status" != "$want" ]; then
@@ -25,6 +27,22 @@ judge() {
     echo "no line '$says' in: $(tr '\n' ' ' <<<"$out")"
   fi
 }
+
+# A stand-in for gh: birdtable/ci's compare/<sha>...main says ahead for each sha (main is ahead of a commit
+# it holds), diverged for a sha the case lists in its forks file (a commit in a fork alone), and behind
+# for one in its past file (a commit past main's tip).
+stub=$(mktemp -d)
+cat >"$stub/gh" <<'STUB'
+#!/usr/bin/env bash
+sha=${2#repos/birdtable/ci/compare/}
+sha=${sha%...main}
+if grep -qx "$sha" "$CASE_DIR/fails" 2>/dev/null; then exit 1; fi
+if grep -qx "$sha" "$CASE_DIR/forks" 2>/dev/null; then echo diverged; exit 0; fi
+if grep -qx "$sha" "$CASE_DIR/past" 2>/dev/null; then echo behind; exit 0; fi
+echo ahead
+STUB
+chmod +x "$stub/gh"
+export PATH="$stub:$PATH"
 
 script=actions/verdict/own-ci.sh
 text=$(cat "$script")
@@ -58,7 +76,7 @@ for d in tests/own-ci/*/; do
     pass "$name red under its break"
   fi
 done
-rm -f "$broken"
+rm -rf "$broken" "$stub"
 
 # The action runs the check when own-ci is true, and before the proof is written.
 at() { awk -v t="$1" 'index($0, t) { print NR; exit }' actions/verdict/action.yml; }

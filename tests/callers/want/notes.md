@@ -1,0 +1,42 @@
+## Generated callers
+
+Written by birdtable/ci `tools/callers/generate.mjs` from the workflows on main. A check of this pull request is a check of each `with:` value against the earlier file: every leg, system, domain, tag and target kept, or its drop named below.
+
+| File | Was | Now |
+|---|---|---|
+| `public-text.yml` | 1 job, 0 with steps | public-text.yml@main |
+| `test.yml` | 6 jobs, 5 with steps | go-lib.yml@main |
+
+### Extra checks (Taskfile.yml)
+
+| Task | From | Systems | Owed input |
+|---|---|---|---|
+| `ci-checks` | `test.yml` checks | ubuntu-latest, windows-latest | none: a product check |
+| `ci-databases` | `test.yml` databases | ubuntu-latest | none: a product check |
+
+### Dropped
+
+| Job | Why |
+|---|---|
+| `test.yml` scope | go-lib selects what a change reaches (`select`) |
+| `test.yml` govulncheck | go-lib's deps, once for each system of `vuln-goos` (darwin, linux, windows) |
+| `test.yml` verdict | written again: the verdict action at a commit |
+
+### To port by hand
+
+- `test.yml` databases (task `ci-databases`): it set no timeout-minutes, and an extra-checks job has 10; job `services:`, which a task does not start; step 2: `uses: example/duckdb-action@2222222222222222222222222222222222222222`; step 3 runs only `if: runner.os == 'Linux'`
+
+### Left as they are
+
+- `daily.yml`: kept as it is, since a caller would drop work: job `stress` has timeout-minutes 240, over the 10 an extra-checks job has: split it into tasks that fit; job `hunt` is a flake hunt
+- `flake-hunt.yml`: no preset fits it (a dispatch tool or a reusable workflow of the repository's own)
+- `release-tier.yml`: kept as it is, since a caller would drop work: job `tier` runs steps beyond the proof ('task release'), which go-release-proof has no input for
+
+### Notes
+
+- build-targets: 5 GOOS/GOARCH pairs, read from the vet and build loops of Taskfile.yml's vet, now go-lib's build-matrix; once this lands, those loops may go.
+
+### Owed inputs
+
+- go-flake-hunt
+- extra-checks on go-release-proof

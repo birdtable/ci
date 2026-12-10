@@ -235,8 +235,11 @@ const revisionQueries = {
 // API (GITHUB_GRAPHQL_URL) with the token GITHUB_TOKEN: the body's every revision that GitHub keeps
 // (userContentEdits, whose diff is the whole body as edited), and the title before each rename
 // (RenamedTitleEvent). A revision whose owner deleted it from the history is not public, and is left
-// out; a body edit that is not deleted and has no diff, or a rename with no earlier title or time, is
-// one that could not be read, and throws. get is fetch, or a stand-in. Any failure throws, so a history
+// out; an edit with a null diff and a time is refused, and its time named (a revision GitHub will not
+// serve is unread text, and never passed): its owner deletes it from the history, and it is then left out;
+// a body edit with a diff
+// that is neither text nor null, or a rename with no earlier title or time, is one that could not be
+// read, and throws. get is fetch, or a stand-in. Any failure throws, so a history
 // that could not be read is never read as an empty one; nothing it read is ever in what it throws.
 //
 // It takes the token: env's GITHUB_TOKEN is deleted before anything else is done, read or refused, so
@@ -278,6 +281,13 @@ export async function fetchRevisions(env, get = fetch) {
   const body = [];
   for (const n of await all("userContentEdits")) {
     if (n && n.deletedAt != null) continue;
+    // An edit GitHub answers with a null diff and a time may hold text this check cannot read, and
+    // nothing shows that it does not, so it is refused, as before. The line names its time (a
+    // timestamp as GitHub writes one, and nothing else of what was read) and the way out: the owner
+    // deletes that revision from the body's history, which sets deletedAt, and the check skips it.
+    if (n && n.diff === null && typeof n.editedAt === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(n.editedAt)) {
+      throw new Error(`GitHub's GraphQL API would not serve the body edit of ${n.editedAt}: delete that revision from the pull request body's edit history (the body's "edited" menu, "Delete revision"), then run the check again`);
+    }
     if (typeof n?.diff !== "string") throw new Error("GitHub's GraphQL API answered a body edit that is not deleted and has no diff");
     body.push({ at: n.editedAt, text: n.diff });
   }

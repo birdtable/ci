@@ -1,0 +1,32 @@
+version: '3'
+
+tasks:
+  lint:
+    cmds:
+      - go tool golangci-lint run
+
+  vet:
+    cmds:
+      - for: { matrix: { OS: [linux, windows], ARCH: [amd64, arm64] } }
+        cmd: GOOS={{.ITEM.OS}} GOARCH={{.ITEM.ARCH}} go vet ./...
+      - cmd: GOOS=linux GOARCH=386 go vet ./...
+
+  # The jobs birdtable/ci tools/callers moved out of the workflows, each run by go-lib's extra-checks.
+  ci-checks:
+    desc: 'test.yml''s checks job, as birdtable/ci tools/callers moved it'
+    env:
+      GOPROXY: 'https://proxy.golang.org'
+    cmds:
+      - |
+        go mod tidy -diff
+      - |
+        cd tools/gate
+        go tool task ci
+
+  ci-databases:
+    desc: 'test.yml''s databases job, as birdtable/ci tools/callers moved it'
+    env:
+      GOPROXY: 'https://proxy.golang.org'
+    cmds:
+      - |
+        go test -tags databases ./databases/...

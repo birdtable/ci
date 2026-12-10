@@ -28,6 +28,17 @@ states its `permissions:`, so its token never has the repository's default.
 Anything else is red: a `run:` step anywhere, a job with another action's step (an
 `actions/checkout` too), and a call of any other reusable workflow, a local `./` one included.
 
+One list of deferred workflows is the exception: `actions/verdict/own-ci-exceptions.txt`, in this
+repository, names each by `<owner>/<repository> <file> <sha256 of the file's bytes>`. own-ci does
+not judge such a file as a caller, whatever steps it holds, and says so in its log; it is still red
+on `pull_request_target` and `workflow_run`. The entry pins the content: a deferred file whose bytes
+differ from its pin is judged as a caller, which is red, and the line says its entry changes only by
+a change to birdtable/ci, so every edit to a deferred workflow is reviewed here. The match is on
+`GITHUB_REPOSITORY` (which no job can set) and the file name together, so the same file name in
+another repository is red, and a caller has no input to extend the list. An entry leaves the list
+when its workflow becomes a call of birdtable/ci. Today: gragas `golden-update.yml` and
+`install-run.yml`, gragas-plugins `golden-update.yml` and `red-bundle.yml`.
+
 What a repository would keep as a job of its own is one of three things: something the standard
 already does, which it drops; something the standard lacks and more than one repository uses, which
 becomes an input in birdtable/ci; or the product's own test, which belongs in its Taskfile or its
@@ -84,6 +95,8 @@ REPO=<owner>/<name> REF= bash actions/verdict/own-ci.sh
 | `<file>: <job>: passes secrets:, and only go-release.yml takes them: modules-app-id and modules-app-key` | `secrets: inherit`, another name, or secrets on another call | Take it out, or name only those two on the `go-release.yml` call. |
 | `<file>: <job>: sets <keys>, which … does not take` · `<file>: sets <keys> at the top, which a caller does not take` | a key outside the lists above | Take it out. |
 | `<file>: <job>: runs on something other than ubuntu-latest` · `has a step with no with:` | the standard's job is changed | Copy it from the page of the workflow it follows. |
+| `<file>: runs on pull_request_target or workflow_run, …` | the file would run a fork's change with the repository's token | Run on `pull_request`. |
+| `birdtable/ci@<sha> is not a commit of birdtable/ci's main (compare says …)` | a pin of a commit that exists only in a fork, or that main does not hold | Pin a commit of main. The check asks GitHub to compare it with main, so the verdict job needs `contents: read`. |
 | `<file>: has no top-level permissions:, …` | the token would have the repository's default | State them, `contents: read` first. |
 | `<file>: <job>: asks to write: <scopes>` · `<file>: the top-level permissions ask to write: <scopes>` | a permission beyond the two above | Take it out; for a release, call `go-release.yml` at a commit. |
 | `cannot read the workflows of <repository>: the job needs contents: read` | the token cannot read the files | Give the verdict job `contents: read`. |

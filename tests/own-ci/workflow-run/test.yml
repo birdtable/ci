@@ -1,0 +1,7 @@
+on:
+  push:
+  workflow_run: {workflows: [test], types: [completed]}
+permissions: {contents: read}
+jobs:
+  ci:
+    uses: birdtable/ci/.github/workflows/go-lib.yml@0123456789012345678901234567890123456789

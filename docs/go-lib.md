@@ -28,6 +28,7 @@ workflow is wrong. What is not built yet is listed [at the end](#not-built-yet).
 - [Jobs, and when each runs](#jobs-and-when-each-runs)
 - [The cache](#the-cache)
 - [The 10-minute job budget, and how a caller meets it](#the-10-minute-job-budget-and-how-a-caller-meets-it)
+- [parts: a domain in N jobs](#parts-a-domain-in-n-jobs)
 - [Variables each job hands to the repository's task](#variables-each-job-hands-to-the-repositorys-task)
 - [Failure messages, and what to do about each](#failure-messages-and-what-to-do-about-each)
 - [The workflow's own rules](#the-workflows-own-rules)
@@ -146,6 +147,7 @@ as the first row says. The rest are go-lib.yml's own:
 | `lint-modules` | JSON list of module folders, each listed in `modules` | empty: every module | A module that golangci-lint does not read, such as a tool module of its own that is vetted and tidied but held to no lint configuration. `go vet` and `gofmt` still read it. | `lint-modules: '["."]'` |
 | `lint-task` | a Taskfile target's name, or empty | empty | Empty: the static job runs `golangci-lint` itself. A library that lints with a golangci-lint it builds, or with steps of its own, names its target; the target replaces the `golangci-lint` step and runs once in each static job, while `gofmt` and `go vet` still run. It reads `CI_PKGS` and `CI_LINT_NEW_FROM_REV`. `prepare` does not run in a static job, so the target builds what it needs. `lint-modules` and `lint-goos` cannot be set with it. | `lint-task: lint` |
 | `lint-goos` | JSON list of GOOS values go knows, each once | empty: the runner's own system | A library with code for more than one system: the Linux static job runs `golangci-lint` once for each listed system, with `CGO_ENABLED=0` for all but `linux`, so a finding in a `_windows.go` or `_darwin.go` file is red on the pull request. A static job on another runner of `checks-os` lints its own system only. | `lint-goos: '["linux", "darwin", "windows"]'` |
+| `lint-summary` | boolean | `false` | `true`: the static job also runs `golangci-lint` over the whole of each linted module, on each system `lint-goos` lists, with no `new-from-rev`, and its summary counts the findings by linter, in one table with an `all` row. A finding that several systems or modules report counts once. The run gates nothing, since findings (exit 1) leave the job green, and it is separate from the gating lint; any other exit is red. Nothing is counted when `lint-task` lints. | `lint-summary: true` |
 | `vuln-goos` | JSON list of GOOS values go knows, each once | empty: the runner's own system | A library with code for more than one system: the `deps` job runs govulncheck in each module once for each listed system, from Linux, with `CGO_ENABLED=0` for all but `linux`, since govulncheck reads only the files the GOOS selects and a standard-library advisory can reach one system alone. A govulncheck run through `go tool` or `go run` is built for the runner first, so the GOOS reaches the scan alone. go-nightly.yml takes it too. | `vuln-goos: '["linux", "darwin", "windows"]'` |
 | `secrets-range` | boolean | `true` | As content.yml's: `false` leaves out [the leak scan](#leaks) for a repository that runs one of its own. Say why in a comment. | `secrets-range: false` |
 | `api` | boolean | `true` | `false` only before a library's first tag. | `api: false` |
@@ -206,10 +208,12 @@ version, and a result that changed with no change in the library can be traced t
 | `os-leg <runner> <domain>` | `test`, for each runner of `os` other than Linux | The unit job on that system, over the same packages (under `-race` with `race: all` or `legs`, a `windows` arm runner apart). The first leg of a runner that `leg-script` names then runs that script. | Windows, macOS, and any runner added to `os-pr` |
 | `os-report <runner> <domain>` | an Intel macOS runner is among `os` | The unit job there, report-only: it prints `os: <runner> is report-only`, never fails the call (`continue-on-error`), and is not among `gate`'s needs. | Intel macOS |
 | `race <runner> <domain>` | `test`, one job per entry of `race-parts`, unless `race: off` or `legs` | The domain's packages under `-race`. The race file chooses which domains race; within a domain, every reached package races. | Linux (every `os` runner with `race: all`) |
-| `static <runner> <domain>` | `static`, one job per entry of `domains` and runner of `checks-os` | `gofmt` on the changed Go files (every tracked one on a whole-tree run; not on Windows), `go vet` over the domain's reached packages, `golangci-lint` over the modules of `lint-modules` (only findings new since the base with `lint-scope: changed`), on the Linux job once per system of `lint-goos`. Run through `go tool` or `go run`, golangci-lint is built for the runner first and then run with the GOOS set, so only the lint reads it. When `checks.lint` is true (the lint configuration changed), whole files and every package, and by itself no unit job. The first static job also runs `gragas`, unless `gragas: off`. | `checks-os` |
+| `parts` | a test job of this run is one of a domain's [parts](#parts-a-domain-in-n-jobs) | Red unless the parts of each job ran every listed test exactly once. | Linux, seconds |
+| `static <runner> <domain>` | `static`, one job per entry of `domains` and runner of `checks-os` | `gofmt` on the changed Go files (every tracked one on a whole-tree run; not on Windows), `go vet` over the domain's reached packages, `golangci-lint` over the modules of `lint-modules` (only findings new since the base with `lint-scope: changed`), on the Linux job once per system of `lint-goos`. Run through `go tool` or `go run`, golangci-lint is built for the runner first and then run with the GOOS set, so only the lint reads it. When `checks.lint` is true (the lint configuration changed), whole files and every package, and by itself no unit job. | `checks-os` |
+| `gragas <runner>` | `gragas`, one job, on the first system of `checks-os` | The repository's rule checks, as its `.gragas/pin.yaml` names them, on every change that is more than the changelog, `.changes` or images: a pull request of documents alone runs it too, since a rulebook reads documents. Not with `gragas: off`. With `advisory` the job's red does not fail the call. | `gragas`, `checks-os` |
 | `workflow-lint` | `full` (a file under `.github/` is tree-wide, so it sets `full`) | `actionlint`, with `shellcheck` over each `run:` block, over the caller's workflows, and `zizmor --offline` over `.github/workflows/`. A caller with no `zizmor.yml` of its own gets go-lib's (`go-lib/zizmor.yml`): birdtable's own workflows and actions may be used by branch, every other action by commit. The pins are standard-test.yml's. | Linux |
 | <a id="leaks"></a>`leaks` | a pull request or a push, whatever `changes` answered (a secret in a file that reaches no code is still out), unless `secrets-range: false`; never in a hunt or the canary, whose run has no range of its own | hatch and gitleaks over the commits the pull request or the push brings, by the `.gitleaks.toml` of the base the pull request goes into, so a pull request cannot loosen its own scan. `go-lib/leaks.sh` runs the content preset's own scripts, `content/tools.sh` (the pinned tools, each checked) and `content/secrets.sh`, at `job.workflow_sha`: one scan, in one form, for both presets ([content.md](content.md)). | Linux |
-| `deps` | `deps` | `go mod verify`, `go mod tidy -diff` and `govulncheck ./...` in each module, once for each system of `vuln-goos`. Licences are not checked yet. | Linux |
+| `deps` | `deps`, or `test` (a pull request that tests code) | `go mod verify`, `go mod tidy -diff` and `govulncheck ./...` in each module, once for each system of `vuln-goos`. Licences are not checked yet. When only `test` is true, a code change that touched no dependency, the job runs `govulncheck` alone, so a vulnerability found in the code a library already has is red on the next code pull request, on every system `vuln-goos` lists. | Linux |
 | `docs` | `docs` | The relative links of the changed Markdown files (every tracked one on a whole-tree run) lead to a file; a link with a URI scheme is not relative and is passed over; a link inside a fenced block or a code span is code, and is not read. A Markdown file under a `testdata/` folder is a test's input and is not read. A file under changie's `changesDir` (from `.changie.yaml`) is copied into its changelog, so its links lead from the changelog's folder. The `docs-tests` packages run in the `unit` job, which `docs-tests` selects. | Linux |
 | `api` | `api`, and the `api` setting is true | Each module's exported API (`apidiff -m -incompatible`) against its newest tag by version that HEAD does not hold: `v*` for the root module, `<folder>/v*` for a module in a folder, so a release run at a tag compares it with the tag before. A module with no such tag says so and passes; at a release (`RELEASE_TAG`, go-release-proof.yml's) of a new major version, the API is new by design and passes. | Linux |
 | `build-matrix <target>` | `targets` is not empty | `go vet` and `go build` of the reached packages for each `GOOS/GOARCH`, cross-compiled with `CGO_ENABLED=0`. A library whose own task vets and builds for each system (`GOOS=… go vet ./...` over a list of targets) passes that list as `build-targets` and drops the loop: this job is that check, over every module `modules` names. | Linux |
@@ -226,7 +230,7 @@ Each job also prints its time, as [the budget](#the-10-minute-job-budget-and-how
 A check that is the repository's own (it reads the product's rules, or needs a database or a browser) is a
 task in its Taskfile, named in `extra-checks`. The caller holds no job for it. Each task and system is one
 job, on every run that reaches code (`test` true: a ready pull request, a batch, a tested push), and `gate`
-reads them all, so a red one means no proof. A hunt runs none, and the nightly does not run them.
+reads them all, so a red one means no proof. A hunt runs none. The nightly, the release proof and content.yml take the same setting and run the entries too: [go-nightly.md](go-nightly.md#jobs), [go-release-proof.md](go-release-proof.md#jobs) and [content.md](content.md#extra-checks).
 
 An entry with `paths` is gated by them instead: a pull request runs it when it changes a file that
 matches one, whether or not it reaches code, and leaves it out of the matrix otherwise. A run that is
@@ -303,6 +307,39 @@ the job-time line. Planted break: the job deadline removed, the step runs on and
   does not split a caller's job for it.
 - `test-timeout` (`10m` by default) is the per-package deadline inside a job, not the job's budget.
 
+## parts: a domain in N jobs
+
+A domain too slow for one job is split by its line in the domains file
+([selection.md](selection.md#the-domains-file)), `parts=N` with N from 2 to 20:
+
+```
+journeys internal/journeys/... parts=3
+```
+
+Each of its unit, os-leg, os-report and race jobs then runs as N jobs, named `... 1/3`, `2/3` and `3/3`.
+Each lists the tests of the domain's reached packages with `go test -list`, and runs with `-run` the
+top-level tests (`Test`, `Fuzz` and `Example`) that a hash of package and test name gives it. A test
+added or removed moves no other test. A package with no test to list runs whole, in one part, so
+`actions/test-counts` still judges it. A part with no test of its own runs nothing and is green.
+`parts=1`, and a line with no `parts`, are one job, as before.
+
+The `parts` job then reads what each part listed and ran, and is red when a test ran in no part or more
+than once, when the parts listed different tests, or when a part left no record. It prints each domain's
+passed, failed and skipped counts summed over its parts. os-report stays report-only and is not checked.
+
+What to know before splitting:
+
+- `go test -list` builds the test binaries and runs `TestMain`, so each part pays for the build, and a
+  `TestMain` with slow set-up runs for the list and again for the run.
+- The split is by count of names, not by time, so one slow test is still slow in its part.
+- With `task`, a part is a share of the domain's *packages*: the task runs a package whole, so a package is in
+  one part, by a hash of its import path, and the task's `CI_PKGS` is the part's packages. A task that
+  ignores `CI_PKGS` runs every test in every part, and the `parts` job is red for it. A domain of one
+  package cannot be split with a task. A flake hunt (`run`) and go-nightly.yml run domains whole.
+- `static` and the other jobs are not split. `leg-script` runs in part 1.
+- Each part is a job of the run. `tree-proof` reads 100 jobs of a run, so a run with more is no proof.
+- The records are artifacts named `go-lib-parts-…`, kept one day.
+
 ## Variables each job hands to the repository's task
 
 The standard says when and where the task runs, and over which packages. What the task does with them is the
@@ -346,6 +383,9 @@ Every message starts with the job's name, so a search of the log finds it.
 | `<job>: jq did not read modules <list> as a list of strings, so no test ran` | The runner's `jq` is missing or failed; its own message is the line above. | Read that line; report it here with the run's link. |
 | `<job>: no module had a package to test (modules <list>, packages <packages>), so no test ran` | The job reached no `go test` call. | Check `modules` and the domain's packages. |
 | `<job>: the test run ended with status <n>, which neither go test nor go-lib answers` | The shell running the tests died; its message is above. | Report it here with the run's link. |
+| `<job>: module <m>: go test -list failed, so this part ran no test` | A package does not build, or its `TestMain` fails. | Read the output above it. |
+| `parts: <job>: ran in no part` · `ran more than once` · `ran and was not listed` · `its parts listed different tests` | The parts did not run the list exactly once: a test whose name depends on the system or the run, or a fault in go-lib. | Give the test one name; otherwise report it to birdtable/ci. |
+| `parts: <job>: no record of part <i> of <n>` | That part did not reach the end of its tests. | Read that part's job. |
 | `unit: task <task>: no task runner: put task on PATH (tools.lock) or pin it in tools/task.mod` | `task` is set and the repository pins no task runner. | Pin one, or leave `task` empty. |
 | `unit: deadline: <job> passed <duration> (<test-timeout> × <scale> on <runner>): <packages>` | `go test` hit its timeout. | Find the slow test in the log above. If the system is simply slower, raise `deadline-scale`; otherwise fix the test. |
 | `unit: deadline: <job> ran out of job time (<minutes>m): <packages still running>` | The job reached its own deadline, two minutes short of `timeout-minutes`, while its packages ran in turns. | Split the domain: its packages together take longer than one job. |
@@ -387,10 +427,12 @@ Every message starts with the job's name, so a search of the log finds it.
 
 `go-lib/rules.sh` reads a workflow's text and is red when it breaks one of these, so a change to the
 workflow that breaks one is red in this repository before any caller runs it. It reads `go-lib.yml`
-by the rules below, and `go-nightly.yml`, `go-release-proof.yml` and `go-release.yml` by the same
-rules with the differences their pages list ([go-nightly.md](go-nightly.md#the-workflows-own-rules),
+by the rules below, and `go-nightly.yml`, `go-release-proof.yml`, `go-release.yml` and
+`go-flake-hunt.yml` by the same rules with the differences their pages list
+([go-nightly.md](go-nightly.md#the-workflows-own-rules),
 [go-release-proof.md](go-release-proof.md#the-workflows-own-rules),
-[go-release.md](go-release.md#the-workflows-own-rules)); the profile is the file's name.
+[go-release.md](go-release.md#the-workflows-own-rules),
+[go-flake-hunt.md](go-flake-hunt.md#the-workflows-own-rules)); the profile is the file's name.
 For `go-lib.yml`:
 
 - no `concurrency:` (a group set in a called workflow can cancel its caller);
@@ -402,7 +444,8 @@ For `go-lib.yml`:
 - a job that runs the tests runs `actions/test-counts` from go-lib's own checkout after them, and,
   but for `hunt`, gives it `package-line: ${{ inputs.package-line }}` and `runner: ${{ matrix.runner }}`;
 - every job but `changes`, `gate`, `proof` and `os-report` runs when, and only when, the plan's run
-  object names it: `if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).<job>`;
+  object names it: `if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).<job>`,
+  with `always() && ` before it on `parts`, which follows test jobs that may be skipped;
 - `gate` has `if: always()` and needs every job but itself, `proof` and `os-report`;
 - the file's first lines point to this page;
 

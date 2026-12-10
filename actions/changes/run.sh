@@ -260,6 +260,7 @@ read_at() { # $1 rev, $2 path -> file $3; returns 1 when the path is not there
 
 domains_lines=''  # "<domain> <path>" lines, in order
 domain_names=''
+domain_parts='' # "<domain> <N>" lines, for each domain a line gives parts=N
 have_domains=false
 if read_at "$settings_rev" "$domains_file" "$work/domains"; then
 	have_domains=true
@@ -268,7 +269,19 @@ if read_at "$settings_rev" "$domains_file" "$work/domains"; then
 		line=${line#"${line%%[![:space:]]*}"}
 		case $line in '' | '#'*) continue ;; esac
 		IFS=' ' read -r dname dpath drest <<<"$line" || true
-		[ -n "$dpath" ] && [ -z "$drest" ] || refuse "$domains_file: \"$line\" is not \"<domain> <path>\""
+		dparts=''
+		if [[ $drest =~ ^parts=([1-9]|1[0-9]|20)$ ]]; then dparts=${BASH_REMATCH[1]} drest=''; fi
+		[ -n "$dpath" ] && [ -z "$drest" ] || refuse "$domains_file: \"$line\" is not \"<domain> <path> [parts=1..20]\""
+		if [ -n "$dparts" ]; then
+			# The name goes into each part's record and artifact names.
+			[[ $dname =~ ^[A-Za-z0-9._-]+$ ]] || refuse "$domains_file: $dname takes parts, so its name is letters, digits, . _ and - alone"
+			for prior in $domain_parts; do
+				if [ "${prior%% *}" = "$dname" ] && [ "${prior#* }" != "$dparts" ]; then
+					refuse "$domains_file: $dname is given parts=${prior#* } and parts=$dparts"
+				fi
+			done
+			has "$domain_parts" "$dname $dparts" || domain_parts="$domain_parts$dname $dparts$nl"
+		fi
 		dpath=$(clean_path "$dpath")
 		for prior in $seen_paths; do
 			if [ "${prior#* }" = "$dpath" ] && [ "${prior%% *}" != "$dname" ]; then
@@ -303,6 +316,7 @@ fi
 [ "$sel" = domain ] && ! $have_domains && refuse "select is domain, and $domains_file does not exist at the base commit"
 if [ "$grain" = package ] || { [ "$grain" != domain ] && [ "$grain" != paths ] && ! $have_domains; }; then
 	domains_lines="all ...$nl"
+	domain_parts=''
 	domain_names="all$nl"
 fi
 
@@ -1030,6 +1044,11 @@ if ! $full && [ "$grain" != paths ]; then
 		| from_entries')
 fi
 
+# domain-parts: {domain: N} for each domain split into N > 1 parts, from the base commit's file.
+domain_parts_json=$(printf '%s' "$domain_parts" | jq -R -s -c '
+	split("\n") | map(select(length > 0) | split(" ") | {key: .[0], value: (.[1] | tonumber)})
+	| map(select(.value > 1)) | from_entries')
+
 delim="EOF_$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
 {
 	printf 'skip=%s\nfull=%s\ntest=%s\nstatic=%s\ndocs=%s\ndeps=%s\napi=%s\n' "$skip" "$full" "$test" "$static" "$docs" "$deps" "$api"
@@ -1037,6 +1056,7 @@ delim="EOF_$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
 	printf 'pkgs=%s\n' "$pkgs"
 	printf 'domain-pkgs=%s\n' "$domain_pkgs"
 	printf 'domains=%s\n' "$(to_json "$domains")"
+	printf 'domain-parts=%s\n' "$domain_parts_json"
 	printf 'race-parts=%s\n' "$(to_json "$race_domains")"
 	printf 'os=%s\n' "$(to_json "$os_list")"
 	printf 'targets=%s\n' "$(to_json "$targets")"

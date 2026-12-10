@@ -1,0 +1,19 @@
+# public-text-cancel: the proof that GitHub honours public-text.yml's own concurrency in a called
+# workflow. It calls this head's public-text.yml as a caller would, and on purpose sets no
+# concurrency of its own, so the only group that can cancel a run of it is the called workflow's.
+# Two runs on one pull request's ref (a push, then another push or an edit of the title or body,
+# before the first run ends): the first run's public-text job is cancelled, and GitHub names
+# public-text.yml's group as the reason. A first run that ends green instead is the proof failing.
+# Its page: docs/public-text.md.
+name: public-text-cancel
+
+on:
+  pull_request:
+    types: [synchronize, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  public-text:
+    uses: ./.github/workflows/public-text.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/

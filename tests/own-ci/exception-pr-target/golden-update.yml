@@ -1,0 +1,9 @@
+name: golden
+on: pull_request_target
+permissions:
+  contents: read
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - run: make golden
