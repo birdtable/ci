@@ -1,0 +1,271 @@
+# go-flake-hunt: a flake hunt for a Go library, called by the library's own workflow on a schedule or
+# a dispatch. Its page: docs/go-flake-hunt.md, with every input, output, job and failure message, and
+# the caller's file.
+#
+# The tests to hunt are the test setting (a go test -run pattern), or the names the repository's
+# find-task prints, one per line. Each runs count times in each of shards jobs on each runner of
+# systems, every job 10 minutes at most. No test to hunt is no job, and green. go-lib/flake-hunt.sh
+# checks the settings and writes the jobs in the plan job, and gives gate its one result.
+#
+# As in go-lib.yml: each job checks this repository out at job.workflow_sha, moves it at once out of
+# the caller's tree to $RUNNER_TEMP/birdtable-ci and prints that commit first; no concurrency of its
+# own; the token reads contents and nothing else, and no secret is asked for. It reads the cache and
+# never writes it, writes no issue and uploads nothing: a hunt finds a flake, it proves no tree.
+name: go-flake-hunt
+
+on:
+  workflow_call:
+    inputs:
+      # The tests: docs/go-flake-hunt.md, "The tests". At most one of the two; neither is no hunt.
+      test:
+        type: string
+        default: ''
+      find-task:
+        type: string
+        default: ''
+      # Settings: docs/go-flake-hunt.md, "Settings". Those go-lib.yml also has mean the same here.
+      count:
+        type: string
+        default: '100'
+      shards:
+        type: string
+        default: '1'
+      systems:
+        type: string
+        default: '["ubuntu-latest"]'
+      race:
+        type: string
+        default: 'false'
+      minutes:
+        type: string
+        default: '10'
+      packages:
+        type: string
+        default: ''
+      tags:
+        type: string
+        default: ''
+      modules:
+        type: string
+        default: '["."]'
+      sha:
+        type: string
+        default: ''
+      fetch-depth:
+        type: number
+        default: 1
+      prepare:
+        type: string
+        default: ''
+      cleanup:
+        type: string
+        default: ''
+      cache:
+        type: string
+        default: read
+      # The canary's: another repository's tree. A library leaves both empty.
+      target-repository:
+        type: string
+        default: ''
+      target-ref:
+        type: string
+        default: ''
+    outputs:
+      tests:
+        description: The go test -run pattern the hunt ran; empty when there was no test to hunt.
+        value: ${{ jobs.plan.outputs.tests }}
+      gate:
+        description: success or failure, the joined result of every job in the call.
+        value: ${{ jobs.gate.outputs.gate }}
+      ci-sha:
+        description: The commit of birdtable/ci the run used.
+        value: ${{ jobs.plan.outputs.ci-sha }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # Checks the settings, runs the find-task when there is one, and writes the hunt's jobs.
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      ci-sha: ${{ steps.commit.outputs.sha }}
+      run: ${{ steps.plan.outputs.run }}
+      hunt: ${{ steps.plan.outputs.hunt }}
+      tests: ${{ steps.plan.outputs.tests }}
+    steps:
+      - name: name go-lib's own commit
+        id: commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+          echo "sha=$WORKFLOW_SHA" >> "$GITHUB_OUTPUT"
+      - name: check out the caller
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.target-repository || github.repository }}
+          ref: ${{ inputs.target-ref || inputs.sha || github.sha }}
+          fetch-depth: ${{ inputs.fetch-depth }}
+          persist-credentials: false
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: name the caller's commit
+        run: |
+          mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+          echo "go-flake-hunt: hunting at $(git rev-parse HEAD)"
+      # Go and the tools, for the find-task alone: the task runner is the repository's own.
+      - name: set up Go, the cache (read) and the tools
+        if: inputs.find-task != ''
+        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          cache: ${{ inputs.cache }}
+      - name: plan
+        id: plan
+        env:
+          TEST: ${{ inputs.test }}
+          FIND_TASK: ${{ inputs.find-task }}
+          COUNT: ${{ inputs.count }}
+          SHARDS: ${{ inputs.shards }}
+          SYSTEMS: ${{ inputs.systems }}
+          RACE: ${{ inputs.race }}
+          MINUTES: ${{ inputs.minutes }}
+          PACKAGES: ${{ inputs.packages }}
+          TAGS: ${{ inputs.tags }}
+          PREPARE: ${{ inputs.prepare }}
+          CLEANUP: ${{ inputs.cleanup }}
+          SHA: ${{ inputs.sha }}
+          TARGET_REPOSITORY: ${{ inputs.target-repository }}
+          TARGET_REF: ${{ inputs.target-ref }}
+          SELF_REPOSITORY: ${{ github.repository }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/flake-hunt.sh"
+
+  # The hunt: the tests, count times, in each job of the plan, on its runner, in 10 minutes at most.
+  hunt:
+    name: hunt ${{ matrix.runner }} ${{ matrix.shard }}
+    needs: plan
+    if: needs.plan.result == 'success' && fromJSON(needs.plan.outputs.run).hunt
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.hunt) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.minutes }}
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+          echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+      - name: check out the caller
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.target-repository || github.repository }}
+          ref: ${{ inputs.target-ref || inputs.sha || github.sha }}
+          fetch-depth: ${{ inputs.fetch-depth }}
+          persist-credentials: false
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: name the caller's commit
+        run: |
+          mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+          echo "go-flake-hunt: hunting at $(git rev-parse HEAD)"
+      - name: set up Go, the cache (read) and the tools
+        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          cache: ${{ inputs.cache }}
+      - name: prepare
+        if: inputs.prepare != ''
+        env:
+          PREPARE: ${{ inputs.prepare }}
+        run: bash "$PREPARE"
+      - name: test
+        id: test
+        env:
+          CI_TEST_JSON: ${{ runner.temp }}/go-lib-test.json
+          JOB: hunt ${{ matrix.runner }} ${{ matrix.shard }}
+          LABEL: ${{ matrix.label }}
+          TIMEOUT: ${{ matrix.timeout }}
+          MINUTES: ${{ matrix.minutes }}
+          MODULES: ${{ inputs.modules }}
+          CI_PKGS: ${{ inputs.packages }}
+          RACE: ${{ matrix.race }}
+          TAGS: ${{ inputs.tags }}
+          RUN: ${{ needs.plan.outputs.tests }}
+          COUNT: ${{ inputs.count }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/test.sh"
+      # The counts over the events: red on a failed, skipped or unfinished test, and a non-zero exit
+      # with every package green. A hunt runs chosen tests, so a package with none of them is not red.
+      - name: test counts
+        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
+        uses: ./../../_temp/birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          json: ${{ runner.temp }}/go-lib-test.json
+          exit-status: ${{ steps.test.outputs.status }}
+          every-package: false
+      - name: cleanup
+        if: always() && inputs.cleanup != ''
+        env:
+          CLEANUP: ${{ inputs.cleanup }}
+        run: bash "$CLEANUP"
+
+  # One result for the call: red when the plan was, or when a planned hunt job was not green.
+  gate:
+    if: always()
+    needs: [plan, hunt]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      gate: ${{ steps.gate.outputs.gate }}
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: move go-lib out of the caller's tree
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: gate
+        id: gate
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          RUN: ${{ needs.plan.outputs.run }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/flake-hunt.sh" gate
