@@ -1,0 +1,11 @@
+name: flake-hunt
+on:
+  workflow_dispatch:
+    inputs:
+      test:
+        type: string
+jobs:
+  hunt:
+    runs-on: ubuntu-latest
+    steps:
+      - run: go test -count=100 -run "$TEST" ./...

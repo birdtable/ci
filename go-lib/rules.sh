@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# The workflow rules: what go-lib.yml, go-nightly.yml, go-release-proof.yml and go-release.yml must
-# keep, read from their text, so a change that breaks one is red here before any caller runs it. Its
-# page: docs/go-lib.md, "The workflow's own rules"; go-release.yml's are in docs/go-release.md too.
+# The workflow rules: what go-lib.yml, go-nightly.yml, go-release-proof.yml, go-release.yml and
+# go-flake-hunt.yml must keep, read from their text, so a change that breaks one is red here before
+# any caller runs it. Its page: docs/go-lib.md, "The workflow's own rules"; go-release.yml's are in
+# docs/go-release.md too, and go-flake-hunt.yml's in docs/go-flake-hunt.md.
 #
 #   no concurrency          a group set in a called workflow can cancel its caller.
-#   the token               permissions is set once, at the top: contents: read in go-lib.yml, and
+#   the token               permissions is set once, at the top: contents: read in go-lib.yml and
+#                           go-flake-hunt.yml, and
 #                           contents: read with actions: read in the others, which read the
 #                           caller's runs; no job sets its own; no secret; no write. In
 #                           go-release.yml, publish alone sets its own, contents: write and
@@ -17,11 +19,14 @@
 #                           job, which saves and must. go-release-proof.yml passes cache: off.
 #                           go-release.yml gives each setup-go cache: false and each setup-node
 #                           package-manager-cache: false.
-#   the deadline            a job that runs test.sh takes its timeout from matrix.minutes.
+#   the deadline            a job that runs test.sh takes its timeout from matrix.minutes. In
+#                           go-flake-hunt.yml, every job's timeout-minutes is matrix.minutes or 10 at
+#                           most.
 #   the counts              a job that runs test.sh runs go-lib's own actions/test-counts too.
 #   the package line        in go-lib.yml, such a job, but hunt, gives test-counts
 #                           package-line: inputs.package-line and runner: matrix.runner.
-#   the plan                every job but the planner (changes; proof in go-release-proof.yml),
+#   the plan                every job but the planner (changes; proof in go-release-proof.yml; plan
+#                           in go-flake-hunt.yml),
 #                           gate, proof and os-report runs when, and only when, the plan's run
 #                           object names it: if: reads
 #                           fromJSON(needs.<planner>.outputs.run).<the job's own id>.
@@ -44,7 +49,7 @@
 #                           the file itself runs no gh release.
 #   the header              the file's first lines point to its own page, docs/<file>.md.
 #   the scan's record       go-nightly.yml's deps job uploads the artifact vuln-<vuln-sha>.
-#   the history             in go-lib.yml and go-nightly.yml, each checkout of the caller takes fetch-depth: 0 or
+#   the history             in go-lib.yml, go-nightly.yml and go-flake-hunt.yml, each checkout of the caller takes fetch-depth: 0 or
 #                           fetch-depth: inputs.fetch-depth.
 #   the checkouts           in every .yml beside the file, each actions/checkout step sets
 #                           persist-credentials: false.
@@ -53,7 +58,7 @@
 #                           no file of ci's is in the caller's tree when the caller's own steps run.
 #
 # In: $1 or WORKFLOW, the workflow file (.github/workflows/go-lib.yml when neither is given); PROFILE,
-# go-lib, go-nightly, go-release-proof or go-release, the file's rules (its name's, when unset;
+# go-lib, go-nightly, go-release-proof, go-release or go-flake-hunt, the file's rules (its name's, when unset;
 # go-lib's for any other name). Out: one line per broken rule, "rules: <file>:<line>: <what>", and exit 1 when any rule
 # is broken.
 set -uo pipefail
@@ -62,7 +67,7 @@ f=${1:-${WORKFLOW:-.github/workflows/go-lib.yml}}
 [ -f "$f" ] || { echo "rules: $f: no such file"; exit 1; }
 profile=${PROFILE:-$(basename "$f" .yml)}
 case $profile in
-go-lib | go-nightly | go-release-proof | go-release) ;;
+go-lib | go-nightly | go-release-proof | go-release | go-flake-hunt) ;;
 *) profile=go-lib ;;
 esac
 
@@ -73,14 +78,16 @@ function strip(s) { sub(/[ \t]+#.*$/, "", s); return s }
 # go-lib (.birdtable-ci); in the release, setup-go and setup-node must have been given no cache.
 function endstep() {
   if (rel && costep && !copath) bad(costep, "job " job ": checks out a commit other than through validate-sha")
-  if ((profile == "go-lib" || profile == "go-nightly") && costep && cocaller && !codepth) bad(costep, "job " job ": checks the caller out without fetch-depth: 0 or the fetch-depth setting")
+  if ((profile == "go-lib" || profile == "go-nightly" || profile == "go-flake-hunt") && costep && cocaller && !codepth) bad(costep, "job " job ": checks the caller out without fetch-depth: 0 or the fetch-depth setting")
   if (profile == "go-release" && gostep && !gonocache) bad(gostep, "job " job ": setup-go is not given cache: false")
   if (profile == "go-release" && nodestep && !nodenocache) bad(nodestep, "job " job ": setup-node is not given package-manager-cache: false")
   costep = 0; copath = 0; cocaller = 0; codepth = 0; gostep = 0; gonocache = 0; nodestep = 0; nodenocache = 0
 }
 BEGIN {
   rel = profile == "go-release-proof" || profile == "go-release"
-  planner = profile == "go-release-proof" ? "proof" : "changes"
+  planner = profile == "go-release-proof" ? "proof" : profile == "go-flake-hunt" ? "plan" : "changes"
+  # go-lib.yml and go-flake-hunt.yml read contents alone; the others read the runs of the caller too.
+  readonly = profile == "go-lib" || profile == "go-flake-hunt"
   proofjob = profile == "go-release" ? "verdict" : "proof"
   split("guard|verdict|engine|build|rebuild|install|os|check|publish", relorder, "|")
   relneeds["guard"] = ""
@@ -109,8 +116,8 @@ profile == "go-release" && code ~ /(^|[^a-z-])gh[ \t]+release/ { bad(NR, "gh rel
 code ~ /^permissions:/ { perms++; permline = NR; inperms = 1; next }
 inperms && code ~ /^  [a-z-]+:/ {
   if (code ~ /^  contents:[ \t]*read[ \t]*$/) permok = 1
-  else if (profile != "go-lib" && code ~ /^  actions:[ \t]*read[ \t]*$/) actionsok = 1
-  else bad(NR, profile == "go-lib" ? "permissions holds more than contents: read" : "permissions holds more than contents: read and actions: read")
+  else if (!readonly && code ~ /^  actions:[ \t]*read[ \t]*$/) actionsok = 1
+  else bad(NR, readonly ? "permissions holds more than contents: read" : "permissions holds more than contents: read and actions: read")
   next
 }
 inperms && code ~ /^[^ ]/ { inperms = 0 }
@@ -192,8 +199,8 @@ injobs && job != "" {
 END {
   endstep()
   if (!header) bad(1, "the header does not point to docs/" profile ".md")
-  if (perms != 1 || !permok) bad(permline + 0, profile == "go-lib" ? "permissions is not contents: read, once, at the top" : "permissions is not contents: read and actions: read, once, at the top")
-  if (profile != "go-lib" && !actionsok) bad(permline + 0, "permissions does not hold actions: read, which the runs lookup needs")
+  if (perms != 1 || !permok) bad(permline + 0, readonly ? "permissions is not contents: read, once, at the top" : "permissions is not contents: read and actions: read, once, at the top")
+  if (!readonly && !actionsok) bad(permline + 0, "permissions does not hold actions: read, which the runs lookup needs")
   if (profile == "go-nightly" && !record) bad(jobline["deps"] + 0, "job deps does not upload the artifact vuln-<vuln-sha>, which a release reads")
   if (profile == "go-nightly" && !saves) bad(jobline["cache-write"] + 0, "job cache-write does not write the cache with setup-go-lib/save")
   if (rel) {
@@ -213,6 +220,7 @@ END {
     if (!refuses[j] || !exits[j]) bad(jobline[j], "job " j ": its first step does not refuse a commit it cannot name")
     if (tests[j] && tmo[j] != "${{ matrix.minutes }}") bad(jobline[j], "job " j ": runs test.sh, and its timeout is not matrix.minutes")
     if (tests[j] && !counts[j]) bad(jobline[j], "job " j ": runs test.sh, and not actions/test-counts")
+    if (profile == "go-flake-hunt" && tmo[j] != "${{ matrix.minutes }}" && !(tmo[j] ~ /^([1-9]|10)$/)) bad(jobline[j], "job " j ": its timeout-minutes is not 10 at most")
     if (profile == "go-lib" && tests[j] && j != "hunt" && (!lined[j] || !labelled[j])) bad(jobline[j], "job " j ": runs test.sh, and does not give test-counts package-line and runner")
     if (profile == "go-release") {
       if (!(j in relneeds)) bad(jobline[j], "job " j ": not a job of the release")
@@ -232,7 +240,7 @@ END {
     if ("gate" in jobline) bad(jobline["gate"], "a gate job; the release proof has none")
     exit broken
   }
-  gatewant = "[changes, " gatewant "]"
+  gatewant = "[" planner ", " gatewant "]"
   if (!("gate" in jobline)) bad(1, "no gate job")
   else {
     if (ifs["gate"] != "always()") bad(jobline["gate"], "job gate: if: is not always()")

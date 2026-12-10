@@ -22,7 +22,7 @@ trap 'rm -rf "$tmp"' EXIT
 copy_repo() { # $1 destination
   mkdir -p "$1"
   local d
-  for d in go-lib actions .github docs; do
+  for d in go-lib actions .github docs tools; do
     [ -e "$root/$d" ] && cp -R "$root/$d" "$1/"
   done
   return 0

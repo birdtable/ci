@@ -1,0 +1,12 @@
+version: '3'
+
+tasks:
+  lint:
+    cmds:
+      - go tool golangci-lint run
+
+  vet:
+    cmds:
+      - for: { matrix: { OS: [linux, windows], ARCH: [amd64, arm64] } }
+        cmd: GOOS={{.ITEM.OS}} GOARCH={{.ITEM.ARCH}} go vet ./...
+      - cmd: GOOS=linux GOARCH=386 go vet ./...

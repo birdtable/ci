@@ -20,13 +20,15 @@
 #   zizmor            every workflow, action and the dependabot file, its online audits included.
 #   changes           the changes action's fixtures (tests/run.sh changes): every case green, and
 #                     each case's planted break red.
-#   script-tests      tests/run.sh's verdict, test-counts, validate-sha, tree-proof and actions suites:
+#   script-tests      tests/run.sh's verdict, test-counts, validate-sha, tree-proof, actions and callers suites:
 #                     verdict's rules over each fixture of tests/verdict, test-counts' over each
 #                     stream of tests/test-counts, validate-sha's over each case of
 #                     tests/validate-sha, tree-proof's over each case of tests/tree-proof (GitHub's
 #                     recorded answers, the proving run on page 3 among them), and that each
 #                     fixture matrix and verdict's needs name everything they should; actions'
-#                     over nightly-report's loaded-ref check and report (tests/actions).
+#                     over nightly-report's loaded-ref check and report (tests/actions); callers' over
+#                     tools/callers/generate.mjs on its fixture repository (tests/callers), with the
+#                     runner's own node and yq.
 #   go-lib-scripts    go-lib's scripts (tests/run.sh go-lib, deadline, proof, os, nightly,
 #                     release-proof and release): every case green, and each case's planted break red.
 #   content           content.yml's scripts (tests/run.sh content), green and red, with lychee,
@@ -477,16 +479,17 @@ jobs:
         shell: bash
         run: |
           red=0
-          for suite in verdict test-counts validate-sha tree-proof actions own-ci; do
+          for suite in verdict test-counts validate-sha tree-proof actions own-ci callers; do
             bash tests/run.sh "$suite" || red=1
           done
           [ "$red" = 0 ]
 
   # go-lib's scripts (go-lib/), each suite's cases green and each case's planted break red:
   # tests/go-lib (counts, settings, plan, gate, the cache, the budget and the workflow's own rules),
-  # tests/deadline, tests/proof, tests/os, tests/nightly (go-nightly.yml's scripts and rules) and
-  # tests/release-proof (go-release-proof.yml's) and tests/release (go-release.yml's scripts and
-  # rules). A case that runs go test runs a stub of go, so no Go is fetched here.
+  # tests/deadline, tests/proof, tests/os, tests/nightly (go-nightly.yml's scripts and rules),
+  # tests/release-proof (go-release-proof.yml's), tests/release (go-release.yml's scripts and rules)
+  # and tests/flake-hunt (go-flake-hunt.yml's plan, gate and rules). A case that runs go test runs a
+  # stub of go, so no Go is fetched here.
   go-lib-scripts:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -494,10 +497,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: tests/run.sh go-lib, deadline, proof, os, nightly, release-proof and release
+      - name: tests/run.sh go-lib, deadline, proof, os, nightly, release-proof, release and flake-hunt
         shell: bash
         run: |
-          for suite in go-lib deadline proof os nightly release-proof release; do
+          for suite in go-lib deadline proof os nightly release-proof release flake-hunt; do
             bash tests/run.sh "$suite"
           done
       - name: parts=N on the runner's go
