@@ -21,7 +21,7 @@ check() {
     put "$c/.github/workflows/test.yml" "${wf[@]}"
   done
   put last-key/Taskfile.yml "version: '3'" 'tasks:' '  ci:' '    cmds: [go vet ./...]' 'vars:' '  X: y'
-  put taken/Taskfile.yml "version: '3'" 'tasks:' '  ci-checks:' '    cmds: [go vet ./...]'
+  put taken/Taskfile.yml "version: '3'" 'tasks:' '  check-checks:' '    cmds: [go vet ./...]'
   for c in last-key taken; do
     cp -R "$work/$c" "$work/$c.before"
     status=0
@@ -31,7 +31,7 @@ check() {
     diff -r "$work/$c.before" "$work/$c" >/dev/null || fail "$c: the repository changed though the generator refused: $(diff -r "$work/$c.before" "$work/$c" | head -5 | tr '\n' '|')"
   done
   grep -qF 'tasks is not its last key' "$work/last-key.log" || fail "last-key: the log does not say why: $(tr '\n' '|' <"$work/last-key.log")"
-  grep -qF 'already has a task ci-checks' "$work/taken.log" || fail "taken: the log does not say why: $(tr '\n' '|' <"$work/taken.log")"
+  grep -qF 'already has a task check-checks' "$work/taken.log" || fail "taken: the log does not say why: $(tr '\n' '|' <"$work/taken.log")"
 }
 # The workflows are written before the Taskfile is checked, so a refusal leaves them half rewritten.
 break_file=tools/callers/generate.mjs

@@ -13,8 +13,8 @@ check() {
     node "$CI/tools/callers/generate.mjs" repo --notes notes.md) >"$work/log" 2>&1 || status=$?
   [ "$status" = 0 ] || { fail "exit status: want 0, got $status: $(tr '\n' '|' <"$work/log")"; return; }
   local tf=$work/repo/Taskfile.yml
-  ! grep -q '^  ci-all:' "$tf" || fail "Taskfile.yml: want no task for the join, got ci-all"
-  grep -q '^  ci-after:' "$tf" || fail "Taskfile.yml: want the after job as ci-after"
+  ! grep -q '^  check-all:' "$tf" || fail "Taskfile.yml: want no task for the join, got check-all"
+  grep -q '^  check-after:' "$tf" || fail "Taskfile.yml: want the after job as check-after"
   grep -qF -- "| \`test.yml\` all | a join of other jobs' results" "$work/notes.md" ||
     fail "the notes do not say the all job was dropped as a join"
 }

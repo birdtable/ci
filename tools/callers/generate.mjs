@@ -33,13 +33,26 @@
 //     named in the notes where one is owed;
 //   - listed for a hand port, where the job holds something a task cannot (an action, a GitHub expression,
 //     a service, a write to GitHub's files), so nothing is lost without a line saying so.
+// A repository owns no CI: only a product check (a gate test, a contract, an explorer, a journey) becomes
+// a task, named check-<job>, never ci-<anything>. A generic job (golangci-lint for each GOOS, a lint
+// findings summary, a cross-build, a tool warm-up, or one that runs a .github/ci script or a ci-* task)
+// is never moved. Where go-lib's input on main covers it, it is dropped and the input set from it:
+// `lint-goos` from the systems it linted (linux kept), `build-targets` from the GOOS/GOARCH pairs it
+// built, and any other line it ran named for a hand port. A tool warm-up is dropped, as tools are cached
+// by the tools.lock route. Otherwise (a lint summary until lint-summary lands, a gap an input does not
+// cover, a .github/ci script) it waits for what is owed for it, named, and its file stays as it is until
+// then. No file is ever written under .github/ci.
 // A file no preset fits (a dispatch tool, a reusable workflow of the repository's own) is left as it is,
 // and the notes say why. Nothing here reads a secret or writes outside <checkout>. The presets' inputs
 // and jobs are read from the .github/workflows of the birdtable/ci checkout this file is in.
 //
-// YAML is read through yq (mikefarah, v4): $YQ, or yq on PATH.
-import { readFileSync, writeFileSync, readdirSync, existsSync, realpathSync, statSync } from 'node:fs';
+// YAML is read through yq (mikefarah, v4): $YQ when it is set, or else the yq tools/callers/yq.lock pins
+// for this system, fetched once into the user's cache and refused unless its sha256 is the pinned one.
+// A yq that happens to be on PATH is never used: its version is nobody's choice.
+import { readFileSync, writeFileSync, readdirSync, existsSync, realpathSync, statSync, mkdirSync, renameSync, chmodSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -48,9 +61,49 @@ const ciRoot = join(here, '..', '..');
 
 // ---- reading ----------------------------------------------------------------------------------------
 
+let yqBin = process.env.YQ || '';
+
 function yamlToJSON(file) {
-  const out = execFileSync(process.env.YQ || 'yq', ['-o', 'json', '.', file], { encoding: 'utf8' });
+  if (!yqBin) throw new Error('generate: no yq: set YQ, or run generate.mjs as a command, which fetches the pinned one');
+  const out = execFileSync(yqBin, ['-o', 'json', '.', file], { encoding: 'utf8' });
   return JSON.parse(out || 'null');
+}
+
+// The yq yq.lock pins for this system: from the cache when its sha256 is the pinned one, else fetched
+// from the release, checked, and only then put in the cache. Any other bytes are refused, not run.
+async function pinnedYq() {
+  const sys = { 'darwin/arm64': 'darwin_arm64', 'darwin/x64': 'darwin_amd64', 'linux/x64': 'linux_amd64', 'linux/arm64': 'linux_arm64', 'win32/x64': 'windows_amd64.exe' }[`${process.platform}/${process.arch}`];
+  const lines = readFileSync(join(here, 'yq.lock'), 'utf8').split('\n').filter((l) => l && !l.startsWith('#')).map((l) => l.split(/\s+/));
+  const row = sys && lines.find(([, asset]) => asset === `yq_${sys}`);
+  if (!row) throw new Error(`generate: no yq: yq.lock pins none for ${process.platform}/${process.arch}; set YQ to a yq v4 binary`);
+  const [version, asset, sum] = row;
+  const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
+  const cache = process.env.XDG_CACHE_HOME || (process.platform === 'win32' ? process.env.LOCALAPPDATA : '') || join(homedir(), '.cache');
+  const dir = join(cache, 'birdtable-ci', `yq-${version}`);
+  const bin = join(dir, asset);
+  if (existsSync(bin)) {
+    const got = sha(readFileSync(bin));
+    if (got !== sum) throw new Error(`generate: refused: ${bin} is not the yq yq.lock pins (sha256 ${got}, want ${sum}); remove it and run again`);
+    return bin;
+  }
+  const url = `https://github.com/mikefarah/yq/releases/download/v${version}/${asset}`;
+  let bytes;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    bytes = Buffer.from(await res.arrayBuffer());
+  } catch (e) {
+    throw new Error(`generate: no yq: fetching ${url} failed (${e.message}); set YQ to a yq v${version} binary, or run where github.com answers`);
+  }
+  const got = sha(bytes);
+  if (got !== sum) throw new Error(`generate: refused: ${url} has sha256 ${got}, not the ${sum} yq.lock pins`);
+  mkdirSync(dir, { recursive: true });
+  const part = `${bin}.${process.pid}.part`;
+  writeFileSync(part, bytes);
+  chmodSync(part, 0o755);
+  renameSync(part, bin);
+  console.error(`generate: yq v${version} fetched to ${bin}, sha256 as yq.lock pins`);
+  return bin;
 }
 
 // The action pins a caller uses, read from birdtable/ci's own pages, so they move with Dependabot's.
@@ -142,6 +195,64 @@ function isHunt(name, job) {
   return /(^|-)(hunt|flake|repeat)$/.test(name) || /inputs\.os/.test(String(job['runs-on'] ?? ''));
 }
 
+// A generic CI job, which a repository does not own, as { input, what }: the go-lib input that takes it
+// (null where none is named yet) and what the job is. Null for a product check. lint-goos and
+// cross-build (go-lib's build-targets) are inputs on main; lint-summary is owed until --pending names
+// it; a tool warm-up is no input's, as tools are cached by the tools.lock route.
+function genericOf(name, job) {
+  const steps = job.steps ?? [];
+  const run = steps.map((s) => String(s.run ?? '')).join('\n');
+  const envs = JSON.stringify([job.env ?? {}, ...steps.map((s) => s.env ?? {})]);
+  const perGoos = Object.keys(job.strategy?.matrix ?? {}).some((k) => /^goos$/i.test(k)) || /\bGOOS=/.test(run) || /"GOOS":/.test(envs);
+  const lint = /golangci-lint/.test(run);
+  if (/warm/i.test(name) || /\bci-warm\b/.test(run)) return { input: 'tool-cache', what: 'a tool warm-up' };
+  if ((/lint/i.test(name) && /summary/i.test(name)) || (lint && /GITHUB_STEP_SUMMARY/.test(run))) return { input: 'lint-summary', what: 'a lint findings summary' };
+  if (lint && perGoos) return { input: 'lint-goos', what: 'golangci-lint for each GOOS' };
+  if (VET_BUILD.test(run) && perGoos) return { input: 'cross-build', what: 'a cross-build' };
+  const own = run.match(/(?:^|[\s"'/])(\.github\/ci\/[\w./-]+)/m) ?? run.match(/\btask\s+(ci-[\w:-]+)/);
+  if (own) return { input: null, what: `\`${own[1]}\`, CI of the repository's own` };
+  return null;
+}
+
+// The GOOS/GOARCH pairs one job's own loops and literals build or vet.
+function pairsOfJob(job) {
+  const run = (job.steps ?? []).map((s) => String(s.run ?? '')).join('\n');
+  const pairs = [...run.matchAll(/\bfor\s+\w+\s+in\s+([^;\n]+)/g)].flatMap((m) => m[1].trim().split(/\s+/).filter((w) => PAIR.test(w)));
+  for (const m of run.matchAll(/GOOS=([a-z0-9]+)\s+GOARCH=([a-z0-9]+)/g)) pairs.push(`${m[1]}/${m[2]}`);
+  return pairs;
+}
+
+// The GOOS values one job lints or builds for: its matrix's goos, GOOS=<literal> in its runs or env, and
+// the words of a loop whose variable GOOS is set from. Only values go knows.
+const GOOS = new Set(['aix', 'android', 'darwin', 'dragonfly', 'freebsd', 'illumos', 'ios', 'js', 'linux', 'netbsd', 'openbsd', 'plan9', 'solaris', 'wasip1', 'windows']);
+function goosOfJob(job) {
+  const run = (job.steps ?? []).map((s) => String(s.run ?? '')).join('\n');
+  const out = new Set();
+  const m = job.strategy?.matrix ?? {};
+  for (const [k, v] of Object.entries(m)) if (/^goos$/i.test(k) && Array.isArray(v)) v.forEach((g) => out.add(String(g)));
+  for (const inc of Array.isArray(m.include) ? m.include : []) for (const [k, v] of Object.entries(inc ?? {})) if (/^goos$/i.test(k)) out.add(String(v));
+  for (const x of run.matchAll(/\bGOOS=["']?([a-z0-9]+)\b/g)) out.add(x[1]);
+  if (/\bGOOS=["']?\$/.test(run)) for (const f of run.matchAll(/\bfor\s+\w+\s+in\s+([^;\n]+)/g)) f[1].trim().split(/\s+/).forEach((w) => out.add(w.split('/')[0]));
+  for (const env of [job.env ?? {}, ...(job.steps ?? []).map((s) => s.env ?? {})]) if (typeof env.GOOS === 'string') out.add(env.GOOS);
+  return [...out].filter((g) => GOOS.has(g)).sort();
+}
+
+// The commands of a job's runs that are neither its generic work (a command `work` matches) nor bare
+// shell around it (cd, export, echo, set, a loop's head, do, done): what a drop as an input would
+// lose, for the notes to name. Each line is split into its commands on newlines, &&, ||, ; and |, so
+// a test chained after the build, or after a cd, is named as well. echo, export and set are bare only
+// when they run nothing: one holding $( or a backtick is named. Every uses: step is named too, but the
+// checkout, Go and cache set-up the preset does itself.
+function otherLines(job, work) {
+  const shell = /^(#.*|for\s.*|do|done|fi|then|else|set(\s.*)?|export\s.*|echo(\s.*)?|cd(\s.*)?|\{|\}|[\w-]+\(\)\s*\{?|true|:)?$/;
+  const runs = (c) => c.includes('$(') || c.includes('`');
+  const cmds = (job.steps ?? []).flatMap((s) => String(s.run ?? '').split(/\n|&&|\|\||;|\|/))
+    .map((c) => c.trim().replace(/^(do|then|else)\s+/, '').trim());
+  const uses = (job.steps ?? []).filter((s) => s.uses && !QUIET_ACTIONS.some((re) => re.test(s.uses)))
+    .map((s) => `uses: ${s.uses}${s.with ? ` with ${JSON.stringify(s.with)}` : ''}`);
+  return [...new Set([...cmds.filter((c) => (runs(c) || !shell.test(c)) && !work.test(c)), ...uses])];
+}
+
 function systemsOf(job, flags) {
   const ro = job['runs-on'];
   if (typeof ro === 'string' && !ro.includes('${{')) return [ro];
@@ -226,6 +337,12 @@ function taskOf(file, name, job, wfEnv, wfDefaults) {
   for (const [i, st] of (job.steps ?? []).entries()) {
     const label = st.name ? `step '${st.name}'` : `step ${i + 1}`;
     if (st.uses) {
+      // go-lib checks out the caller alone: a checkout of another repository is the job's own.
+      const other = /^actions\/checkout@/.test(st.uses) ? st.with?.repository : undefined;
+      if (other !== undefined && !/^\$\{\{\s*github\.repository\s*\}\}$/.test(String(other))) {
+        flags.push(`${label} checks out \`${other}\`, which go-lib's checkout does not: port it by hand`);
+        continue;
+      }
       if (!QUIET_ACTIONS.some((re) => re.test(st.uses))) flags.push(`${label}: \`uses: ${st.uses}\`${st.with ? ` with ${JSON.stringify(st.with)}` : ''}`);
       continue;
     }
@@ -378,10 +495,17 @@ const HEAD = (file, preset) =>
   `# .github/workflows/${file}: the ${preset} preset, written by birdtable/ci tools/callers from this file's\n` +
   `# earlier jobs. What each job does and every setting: birdtable/ci docs/${preset}.md\n`;
 
-function withBlock(settings) {
+// The with: block. An entry the file's own call held with the same value (`written`, from writtenWith) is
+// written back as it was, its comments with it; one whose value the move changed keeps its comments.
+function withBlock(settings, written = {}) {
   const keys = Object.keys(settings);
   if (!keys.length) return '';
-  return '    with:\n' + keys.map((k) => entry(6, k, settings[k])).join('');
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b) || (typeof a !== 'object' && typeof b !== 'object' && String(a) === String(b));
+  return '    with:\n' + keys.map((k) => {
+    const was = written[k];
+    if (was && same(was.value, settings[k])) return was.text;
+    return (was?.comments.length ? `${was.comments.join('\n')}\n` : '') + entry(6, k, settings[k]);
+  }).join('');
 }
 
 function extraChecksValue(entries) {
@@ -401,8 +525,61 @@ function verdictJob(pins, needs, proof) {
     (proof ? '          proof: true\n' : '');
 }
 
-// A file's own concurrency block, kept as it was: a caller never changes what a run cancels.
-const concurrencyOf = (wf) => (wf?.concurrency === undefined ? '' : emit(0, 'concurrency', wf.concurrency));
+// Each workflow's text as its file holds it, so what a move keeps is written back as it was written:
+// the same quoting, the same comments. A caller changes only what the move changes.
+const SOURCE = new WeakMap();
+
+// A file's own concurrency block, kept as it was written, with the comment lines just above it: a caller
+// never changes what a run cancels, nor how the file says it.
+function concurrencyOf(wf) {
+  if (wf?.concurrency === undefined) return '';
+  const lines = (SOURCE.get(wf) ?? '').split('\n');
+  const i = lines.findIndex((l) => /^concurrency:/.test(l));
+  if (i < 0) return emit(0, 'concurrency', wf.concurrency);
+  let top = i;
+  while (top > 0 && /^#/.test(lines[top - 1])) top--;
+  let end = i + 1;
+  while (end < lines.length && (/^\s+\S/.test(lines[end]) || lines[end] === '')) end++;
+  while (end > i + 1 && lines[end - 1].trim() === '') end--;
+  return `${lines.slice(top, end).join('\n')}\n`;
+}
+
+// The with: entries of the file's own call of `preset`, as written: key -> { value, comments, text },
+// where comments are the comment lines just above the key and text is those with the key's own lines.
+// Only a call written as a job's `uses:` at indent 4 with its entries at 6, as every caller is; any
+// other shape gives none, and the entries are written afresh.
+function writtenWith(wf, preset) {
+  const job = Object.values(wf?.jobs ?? {}).find((j) => presetCall(j)?.repo === 'ci' && presetCall(j).preset === preset);
+  if (!job?.with) return {};
+  const lines = (SOURCE.get(wf) ?? '').split('\n');
+  const indent = (l) => l.match(/^ */)[0].length;
+  const u = lines.findIndex((l) => new RegExp(`^    uses:\\s*birdtable/ci/\\.github/workflows/${preset}\\.ya?ml@`).test(l));
+  if (u < 0) return {};
+  let w = u + 1;
+  while (w < lines.length && !/^    with:\s*$/.test(lines[w])) {
+    if (lines[w].trim() && indent(lines[w]) < 4) return {};
+    w++;
+  }
+  const out = {};
+  let pending = [];
+  let cur = null;
+  for (let i = w + 1; i < lines.length; i++) {
+    const l = lines[i];
+    if (l.trim() && indent(l) < 6) break;
+    const key = l.match(/^ {6}([\w-]+):/);
+    if (key) {
+      cur = { value: job.with[key[1]], comments: pending, lines: [l] };
+      out[key[1]] = cur;
+      pending = [];
+    } else if (/^ {6}#/.test(l)) pending.push(l);
+    else if (cur && (l === '' || indent(l) > 6)) cur.lines.push(l);
+  }
+  for (const e of Object.values(out)) {
+    while (e.lines.length > 1 && e.lines[e.lines.length - 1] === '') e.lines.pop();
+    e.text = `${[...e.comments, ...e.lines].join('\n')}\n`;
+  }
+  return out;
+}
 
 // A preset's uses: line, with `# main` where it is pinned at a commit.
 const usesOf = (preset, ref) => `birdtable/ci/.github/workflows/${preset}.yml@${ref}${/^[0-9a-f]{40}$/.test(ref) ? ' # main' : ''}`;
@@ -416,7 +593,7 @@ function goLibCaller(file, preset, wf, call, settings, pins, proof, on) {
   return HEAD(file, preset) + `name: ${scalar(name)}\n` + on +
     (concurrencyOf(wf) || `concurrency:\n  group: ${name}-${group}\n  cancel-in-progress: ${cancel}\n`) +
     'permissions:\n  contents: read\n' + (wf.permissions?.actions === 'read' ? '  actions: read\n' : '') +
-    `jobs:\n  ci:\n    uses: ${usesOf(preset, call.ref)}\n` + withBlock(settings) +
+    `jobs:\n  ci:\n    uses: ${usesOf(preset, call.ref)}\n` + withBlock(settings, writtenWith(wf, preset)) +
     verdictJob(pins, ['ci'], proof);
 }
 
@@ -424,7 +601,7 @@ function nightlyCaller(file, wf, on, call, settings, pins) {
   const name = wf?.name ?? file.replace(/\.ya?ml$/, '');
   return HEAD(file, 'go-nightly') + `name: ${scalar(name)}\n` + on + concurrencyOf(wf) +
     'permissions:\n  contents: read\n  actions: read\n' +
-    `jobs:\n  nightly:\n    uses: ${usesOf('go-nightly', call.ref)}\n` + withBlock(settings) +
+    `jobs:\n  nightly:\n    uses: ${usesOf('go-nightly', call.ref)}\n` + withBlock(settings, writtenWith(wf, 'go-nightly')) +
     `  verdict:\n    if: always()\n    needs: nightly\n    runs-on: ubuntu-latest\n    steps:\n` +
     `      - uses: birdtable/ci/actions/verdict@${pins.verdict} # main\n        with:\n          needs: \${{ toJSON(needs) }}\n          proof: true\n` +
     `  report:\n    if: always()\n    needs: nightly\n    runs-on: ubuntu-latest\n    permissions:\n      issues: write\n      actions: write\n    steps:\n` +
@@ -437,21 +614,21 @@ function proofCaller(file, wf, on, call, settings) {
   const name = wf.name ?? file.replace(/\.ya?ml$/, '');
   return HEAD(file, 'go-release-proof') + `name: ${scalar(name)}\n` + on + concurrencyOf(wf) +
     'permissions:\n  contents: read\n  actions: read\n' +
-    `jobs:\n  proof:\n    uses: ${usesOf('go-release-proof', call.ref)}\n` + withBlock(settings);
+    `jobs:\n  proof:\n    uses: ${usesOf('go-release-proof', call.ref)}\n` + withBlock(settings, writtenWith(wf, 'go-release-proof'));
 }
 
 function releaseCaller(file, wf, on, call, settings) {
   const name = wf.name ?? file.replace(/\.ya?ml$/, '');
   return HEAD(file, 'go-release') + `name: ${scalar(name)}\n` + on + concurrencyOf(wf) +
     'permissions:\n  contents: read\n  actions: read\n' +
-    `jobs:\n  release:\n    uses: ${usesOf('go-release', call.ref)}\n` + withBlock(settings);
+    `jobs:\n  release:\n    uses: ${usesOf('go-release', call.ref)}\n` + withBlock(settings, writtenWith(wf, 'go-release'));
 }
 
-const publicTextCaller = (on, concurrency, ref, settings) =>
+const publicTextCaller = (on, concurrency, ref, settings, written) =>
   '# .github/workflows/public-text.yml: birdtable/ci\'s public-text check, on every edit of the pull request.\n' +
   '# What it reads and why: birdtable/ci docs/public-text.md\n' +
   `name: public-text\n${on}${concurrency}` +
-  `permissions:\n  contents: read\njobs:\n  public-text:\n    uses: ${usesOf('public-text', ref)}\n` + withBlock(settings);
+  `permissions:\n  contents: read\njobs:\n  public-text:\n    uses: ${usesOf('public-text', ref)}\n` + withBlock(settings, written);
 
 // ---- the Taskfile -----------------------------------------------------------------------------------
 
@@ -545,7 +722,9 @@ export function generate(dir, { leave = [], pending = [], private: priv = false,
   const tasks = [];
   const written = {};
   const wfs = Object.fromEntries(files.map((f) => [f, yamlToJSON(join(wfDir, f))]));
+  for (const f of files) if (wfs[f] && typeof wfs[f] === 'object') SOURCE.set(wfs[f], readFileSync(join(wfDir, f), 'utf8'));
   const goMod = existsSync(join(dir, 'go.mod'));
+  const noShell = noShellTaskfile(dir);
 
   // One file per role. The pull-request role goes to test.yml, then ci.yml, then the first such file,
   // a file left by --leave included: that file keeps the role, and any other pull-request file is left.
@@ -620,7 +799,7 @@ export function generate(dir, { leave = [], pending = [], private: priv = false,
 
   // Jobs with steps, in a file of the given kind: each dropped as the preset's own work, moved to a task
   // an extra-checks input runs, or a block that keeps the file as it is.
-  const sortJobs = (file, kind, prefix, acc) => {
+  const sortJobs = (file, kind, prefix, acc, settings) => {
     const wf = wfs[file];
     const entries = [];
     for (const [name, job] of Object.entries(wf.jobs ?? {})) {
@@ -658,15 +837,72 @@ export function generate(dir, { leave = [], pending = [], private: priv = false,
         }
       }
       if (kind === 'go-nightly' && nightlyVulnIsDeps(name, systems)) { acc.dropped.push({ file, job: name, why: "go-nightly's deps" }); continue; }
+      // A repository owns no CI: a generic job waits for the input owed for it, and is never a task.
+      const generic = genericOf(name, job);
+      if (generic) {
+        const json = (a) => JSON.stringify(a).replace(/","/g, '", "');
+        const handOther = (work) => {
+          const other = otherLines(job, work);
+          if (other.length) acc.hand.push({ file, job: name, flags: [`it also ran ${list(other)}, which the input does not: port each, or say why it goes`] });
+        };
+        if (generic.input === 'tool-cache') {
+          acc.dropped.push({ file, job: name, why: 'a tool warm-up, which checks nothing: tools are cached by the tools.lock route, not by an input of the caller' });
+          continue;
+        }
+        if (generic.input === 'cross-build' && kind === 'go-lib' && hasInput(kind, 'build-targets')) {
+          const pairs = pairsOfJob(job);
+          if (pairs.length) {
+            const targets = JSON.parse(settings['build-targets'] ?? '[]');
+            const added = [...new Set(pairs)].filter((p) => !targets.includes(p));
+            if (added.length) {
+              settings['build-targets'] = json([...targets, ...added].sort());
+              const none = acc.lines.findIndex((l) => l.startsWith('build-targets: no GOOS/GOARCH list found'));
+              if (none >= 0) acc.lines.splice(none, 1);
+              acc.lines.push(`build-targets: ${list(added)} added, from job \`${name}\` in ${file}.`);
+            }
+            acc.dropped.push({ file, job: name, why: "go-lib's build-matrix, over the build-targets read from it" });
+            handOther(VET_BUILD);
+            continue;
+          }
+          block(acc, `job \`${name}\` is a cross-build that names no GOARCH, and build-targets takes GOOS/GOARCH pairs`, `cross-build on ${kind}: job \`${name}\` names no GOARCH`);
+          continue;
+        }
+        if (generic.input === 'lint-goos' && kind === 'go-lib' && hasInput(kind, 'lint-goos')) {
+          const goos = goosOfJob(job);
+          if ('lint-task' in settings) { block(acc, `job \`${name}\` is golangci-lint for each GOOS, and \`lint-task\` replaces the step lint-goos sets`, `lint-goos on ${kind} with lint-task: job \`${name}\``); continue; }
+          if (!goos.length) { block(acc, `job \`${name}\` is golangci-lint for each GOOS, and no GOOS go knows is read from it`, `lint-goos on ${kind}: job \`${name}\`'s GOOS not read`); continue; }
+          // The runner's own system is linted with lint-goos empty, so it stays in the list.
+          const was = settings['lint-goos'] ? JSON.parse(settings['lint-goos']) : [];
+          const all = [...new Set(['linux', ...was, ...goos])].sort();
+          if (all.length !== was.length) {
+            settings['lint-goos'] = json(all);
+            acc.lines.push(`lint-goos: ${list(goos)}, from job \`${name}\` in ${file}; linux stays, as the runner's own system.`);
+          }
+          acc.dropped.push({ file, job: name, why: "go-lib's static job, golangci-lint once for each system of `lint-goos`" });
+          handOther(/golangci-lint|\bgo\s+(vet|mod\s+download)\b|\bgofmt\b/);
+          continue;
+        }
+        const input = generic.input ? `${generic.input} on ${kind}` : `a ${kind} input for job \`${name}\``;
+        if (generic.input && pending.includes(`${kind}:${generic.input}`)) {
+          acc.dropped.push({ file, job: name, why: `${generic.what}: ${kind}'s ${generic.input}, owed` });
+          acc.hand.push({ file, job: name, flags: [`set \`${generic.input}\` from this job`] });
+          acc.owed.add(input);
+          continue;
+        }
+        block(acc, `job \`${name}\` is ${generic.what}, generic CI a repository does not own: it waits for ${input}`, input);
+        continue;
+      }
       if (!hasInput(kind, 'extra-checks')) { acc.unrun.push(name); continue; }
-      // An extra-checks job has at most 10 minutes; a longer one is split by hand, not cut short.
+      // An extra-checks job has at most 10 minutes. A longer cap is not a run time: the job is left whole
+      // until its run is measured, then moved at 10 or split by hand, never cut short.
       const minutes = job['timeout-minutes'];
-      if (Number(minutes) > EXTRA_MINUTES) { block(acc, `job \`${name}\` has timeout-minutes ${minutes}, over the ${EXTRA_MINUTES} an extra-checks job has: split it into tasks that fit`); continue; }
+      if (Number(minutes) > EXTRA_MINUTES) { block(acc, `job \`${name}\` has timeout-minutes ${minutes}, over the ${EXTRA_MINUTES} an extra-checks job has, and a cap is not a run time: measure it, then move it at ${EXTRA_MINUTES}, or split it`); continue; }
       if (/gragas/.test(name) && kind === 'go-lib') {
         acc.hand.push({ file, job: name, flags: ["go-lib's gragas step now adds the plugins named in `.gragas/plugins`, and `lint-goos` lints each system: set `gragas` and `lint-goos` from this job, then drop its task"] });
       }
       const t = taskOf(file, name, job, wf.env, wf.defaults);
-      const task = nameTask(acc, `${prefix}-${name}`.replace(/[^a-z0-9-]/gi, '-').toLowerCase());
+      if (noShell) flags.push(`this repository's tests hold Taskfile.yml to no shell (go-testkit's taskfile lint, in \`${noShell}\`), and the task is the job's shell: port it to Go`);
+      const task = nameTask(acc, `${prefix}-${name.replace(/^ci[-_]/i, '')}`.replace(/[^a-z0-9-]/gi, '-').toLowerCase());
       const timeout = Number.isInteger(Number(minutes)) && Number(minutes) >= 1 ? Number(minutes) : 0;
       if (!timeout) flags.push(minutes === undefined ? `it set no timeout-minutes, and an extra-checks job has ${EXTRA_MINUTES}` : `its timeout-minutes ${scalar(minutes)} is no whole number of minutes, and an extra-checks job has ${EXTRA_MINUTES}`);
       const owed = pending.includes(`${kind}:extra-checks`) ? `extra-checks on ${kind}` : '';
@@ -700,7 +936,7 @@ export function generate(dir, { leave = [], pending = [], private: priv = false,
         if (name === 'public-text') acc.dropped.push({ file, job: name, why: "birdtable/ci's public-text check, which this caller runs" });
         else block(acc, `job \`${name}\` is not the public-text check`);
       }
-      finish(file, acc, publicTextCaller(on.text, concurrencyOf(wf), ptRef, { ...own?.with }), { file, was: describe(wf), now: `public-text.yml@${ptRef.length === 40 ? ptRef.slice(0, 8) : ptRef}` });
+      finish(file, acc, publicTextCaller(on.text, concurrencyOf(wf), ptRef, { ...own?.with }, writtenWith(wf, 'public-text')), { file, was: describe(wf), now: `public-text.yml@${ptRef.length === 40 ? ptRef.slice(0, 8) : ptRef}` });
       continue;
     }
     if ((kind === 'go-lib' && !goMod && !prCall)) {
@@ -720,7 +956,7 @@ export function generate(dir, { leave = [], pending = [], private: priv = false,
           acc.lines.push(`build-targets: ${found.size} GOOS/GOARCH ${found.size === 1 ? 'pair' : 'pairs'}, read from the vet and build loops of ${where}, now go-lib's build-matrix; once this lands, those loops may go.`);
         } else acc.lines.push('build-targets: no GOOS/GOARCH list found in the Taskfile or the pull-request jobs, so go-lib builds for no other system: name one if the code has per-system files.');
       }
-      const entries = sortJobs(file, call.preset, 'ci', acc);
+      const entries = sortJobs(file, call.preset, 'check', acc, settings);
       applyVuln(file, settings, acc);
       if (entries.length) {
         const os = new Set(JSON.parse(settings['checks-os'] ?? '["ubuntu-latest"]'));
@@ -745,7 +981,7 @@ export function generate(dir, { leave = [], pending = [], private: priv = false,
         const extra = [...legs].filter((s) => !pr.has(s));
         if (extra.length && [...extra].sort().join() !== [...OS_EXTRA_DEFAULT].sort().join()) settings['os-extra'] = JSON.stringify(extra).replace(/","/g, '", "');
       }
-      const entries = sortJobs(file, 'go-nightly', 'nightly', acc);
+      const entries = sortJobs(file, 'go-nightly', 'nightly', acc, settings);
       applyVuln(file, settings, acc);
       if (entries.length) settings['extra-checks'] = extraChecksValue(entries);
       finish(file, acc, nightlyCaller(file, wf, on.text, { ref: refFor(file, own?.repo === 'ci' ? own.ref : undefined, acc) }, settings, pins),
@@ -824,6 +1060,23 @@ function layoutReaders(dir, rewritten) {
   return found;
 }
 
+// The first Go file of a checkout that imports go-testkit's taskfile lint, which holds Taskfile.yml to
+// no shell utility, pipe, redirection or loop: a moved run: step breaks that test, so it is a hand port.
+function noShellTaskfile(dir) {
+  let found = null;
+  const walk = (rel) => {
+    for (const e of readdirSync(join(dir, rel), { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (found) return;
+      const p = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) { if (!SKIP.has(e.name)) walk(p); continue; }
+      if (!e.isFile() || !e.name.endsWith('.go') || statSync(join(dir, p)).size > 1 << 20) continue;
+      if (/"github\.com\/birdtable\/go-testkit\/taskfile"/.test(readFileSync(join(dir, p), 'utf8'))) found = p;
+    }
+  };
+  walk('');
+  return found;
+}
+
 function describe(wf) {
   const jobs = Object.entries(wf.jobs ?? {});
   const steps = jobs.filter(([, j]) => j.steps).length;
@@ -859,6 +1112,7 @@ if (process.argv[1] && realpathSync(fileURLToPath(import.meta.url)) === realpath
   const opt = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : undefined; };
   let result;
   try {
+    if (!yqBin) yqBin = await pinnedYq();
     const csv = (k) => (opt(k) ?? '').split(',').filter(Boolean);
     result = generate(dir, { leave: csv('--leave'), pending: csv('--pending'), private: args.includes('--private'), pin: opt('--pin') ?? '' });
   } catch (e) {

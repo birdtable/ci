@@ -24,7 +24,7 @@ jobs:
       build-targets: '["linux/386", "linux/amd64", "linux/arm64", "windows/amd64", "windows/arm64"]'
       vuln-goos: '["darwin", "linux", "windows"]'
       checks-os: '["ubuntu-latest", "windows-latest"]'
-      extra-checks: '[{"task":"ci-checks","systems":["ubuntu-latest","windows-latest"],"timeout":8,"paths":["**"]}, {"task":"ci-databases","paths":["**"]}]'
+      extra-checks: '[{"task":"check-checks","systems":["ubuntu-latest","windows-latest"],"timeout":8,"paths":["**"]}, {"task":"check-databases","paths":["**"]}]'
   verdict:
     if: always()
     needs: [ci]
