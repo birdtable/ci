@@ -28,7 +28,7 @@ Written by birdtable/ci `tools/callers/generate.mjs` from the workflows on main.
 
 ### Left as they are
 
-- `daily.yml`: kept as it is, since a caller would drop work: job `hunt` is a flake hunt; job `stress` would move to tasks that nothing runs, as go-nightly has no extra-checks input yet
+- `daily.yml`: kept as it is, since a caller would drop work: job `stress` has timeout-minutes 240, over the 10 an extra-checks job has, and a cap is not a run time: measure it, then move it at 10, or split it; job `hunt` is a flake hunt
 - `flake-hunt.yml`: no preset fits it (a dispatch tool or a reusable workflow of the repository's own)
 - `release-tier.yml`: kept as it is, since a caller would drop work: job `tier` runs steps beyond the proof ('task release'), which go-release-proof has no input for
 
@@ -39,5 +39,4 @@ Written by birdtable/ci `tools/callers/generate.mjs` from the workflows on main.
 ### Owed inputs
 
 - go-flake-hunt
-- extra-checks on go-nightly
 - extra-checks on go-release-proof

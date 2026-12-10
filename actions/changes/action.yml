@@ -120,6 +120,9 @@ outputs:
   domains:
     description: JSON list of the domains the unit and static jobs run.
     value: ${{ steps.run.outputs.domains }}
+  domain-parts:
+    description: JSON object of each domain split by parts=N (N above 1) in the domains file to N; {} when none is.
+    value: ${{ steps.run.outputs.domain-parts }}
   race-parts:
     description: JSON list of the domains the race job runs.
     value: ${{ steps.run.outputs.race-parts }}

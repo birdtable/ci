@@ -156,17 +156,17 @@ else
   fail "alls-green runs with the working directory off sys.path" "PYTHONSAFEPATH on its step: $safe; python -P before it: $guard"
 fi
 
-# script-tests and go-lib-scripts together run every suite of tests/run.sh but changes, content and
-# docs, which each have a job of their own name, with Go or with the tools they read, that runs it;
+# script-tests and go-lib-scripts together run every suite of tests/run.sh but changes, content, docs
+# and writes, which each have a job of their own name, with Go or with the tools they read, that runs it;
 # so no suite is left unrun.
-for own in changes content docs; do
+for own in changes content docs writes; do
   if awk -v job="  $own:" -v run="bash tests/run.sh $own" '$0 == job {s = 1; next} s && /^  [a-z-]+:$/ {exit} s && index($0, run) {found = 1} END {exit !found}' "$wf"; then
     pass "the $own job runs the $own suite"
   else
     fail "the $own job runs the $own suite" "no job '$own' in $wf runs 'bash tests/run.sh $own'"
   fi
 done
-suites=$(for d in tests/*/lib.sh; do basename "$(dirname "$d")"; done | grep -vx -e changes -e content -e docs | sort | tr '\n' ' ')
+suites=$(for d in tests/*/lib.sh; do basename "$(dirname "$d")"; done | grep -vx -e changes -e content -e docs -e writes | sort | tr '\n' ' ')
 ran=$(for job in script-tests go-lib-scripts; do
   awk -v job="  $job:" '$0 == job {s = 1} s && /for suite in / {sub(/.*for suite in /, ""); sub(/; do.*/, ""); print; exit}' "$wf"
 done | tr ' ' '\n' | grep -v '^$' | sort | tr '\n' ' ')

@@ -214,12 +214,65 @@ plan_case() {
   got=$(cd "$r" && env -u GITHUB_OUTPUT "$@" bash "$plan" 2>&1 | awk -F= '/^(validate|links|secrets|skipped)=/ { printf "%s%s", sep, $2; sep = " " }') || true
   if [ "$got" = "$want" ]; then pass "content/$name"; else fail "content/$name" "want '$want', got '$got'"; fi
 }
-plan_case plan-code 'true true true []' SKIP=false LINKS=true SECRETS=true VALIDATE=v
-plan_case plan-non-code 'false false true ["validate","links"]' SKIP=true LINKS=true SECRETS=true VALIDATE=v
-plan_case plan-secrets-off 'false false false ["validate","links","secrets"]' SKIP=true LINKS=true SECRETS=false VALIDATE=v
-plan_case plan-links-off 'true false true ["links"]' SKIP=false LINKS=false SECRETS=true VALIDATE=v
+plan_case plan-code 'true true true ["extra-check"]' SKIP=false LINKS=true SECRETS=true VALIDATE=v
+plan_case plan-non-code 'false false true ["validate","links","extra-check"]' SKIP=true LINKS=true SECRETS=true VALIDATE=v
+plan_case plan-secrets-off 'false false false ["validate","links","secrets","extra-check"]' SKIP=true LINKS=true SECRETS=false VALIDATE=v
+plan_case plan-links-off 'true false true ["links","extra-check"]' SKIP=false LINKS=false SECRETS=true VALIDATE=v
 expect plan-no-validate red "the validate setting is empty" -- env SKIP=false LINKS=true SECRETS=true VALIDATE=' ' bash "$plan"
 expect plan-bad-skip red "changes gave skip 'maybe'" -- env SKIP=maybe LINKS=true SECRETS=true VALIDATE=v bash "$plan"
+
+# extra_case <case> <want: extra-check extra, two lines> <NAME=value...>: plan.sh's extra-check switch and matrix.
+extra_case() {
+  local name=$1 want=$2 got
+  shift 2
+  got=$(cd "$r" && env -u GITHUB_OUTPUT "$@" bash "$plan" 2>&1 | awk -F= '/^(extra-check|extra)=/ { printf "%s%s", sep, $2; sep = " " }') || true
+  if [ "$got" = "$want" ]; then pass "content/$name"; else fail "content/$name" "want '$want', got '$got'"; fi
+}
+xs='["lint",{"task":"cross","paths":["tools/**"],"timeout":4}]'
+extra_case plan-extra-code 'true [{"task":"lint","runner":"ubuntu-latest","minutes":10}]' SKIP=false LINKS=true SECRETS=true VALIDATE=v EXTRA_CHECKS="$xs" CHECKS='{"extra-check:cross":false}'
+extra_case plan-extra-paths 'true [{"task":"lint","runner":"ubuntu-latest","minutes":10},{"task":"cross","runner":"ubuntu-latest","minutes":4}]' SKIP=false LINKS=true SECRETS=true VALIDATE=v EXTRA_CHECKS="$xs" CHECKS='{"extra-check:cross":true}'
+extra_case plan-extra-docs-only 'true [{"task":"cross","runner":"ubuntu-latest","minutes":4}]' SKIP=true LINKS=true SECRETS=true VALIDATE=v EXTRA_CHECKS="$xs" CHECKS='{"extra-check:cross":true}'
+extra_case plan-extra-none 'false []' SKIP=false LINKS=true SECRETS=true VALIDATE=v
+
+# extra.sh: the extra-checks setting, refused before a job runs; each path a line of whole-tree checks.
+extra="$here/content/extra.sh"
+new_repo
+expect extra-off 0 "" -- env -u GITHUB_OUTPUT EXTRA_CHECKS= bash "$extra"
+expect extra-paths 0 "extra-check:cross tools/**" -- env -u GITHUB_OUTPUT EXTRA_CHECKS="$xs" bash "$extra"
+expect extra-not-a-list red "content: refused: extra-checks is not a JSON list" -- env EXTRA_CHECKS='lint' bash "$extra"
+expect extra-flag red "content: refused: extra-checks holds an entry that is not a task's name" -- env EXTRA_CHECKS='["--help"]' bash "$extra"
+expect extra-system red "content: refused: extra-checks names a system that" -- env EXTRA_CHECKS='[{"task":"a","systems":["windows-latest"]}]' bash "$extra"
+expect extra-timeout red "content: refused: extra-checks holds a timeout" -- env EXTRA_CHECKS='[{"task":"a","timeout":11}]' bash "$extra"
+
+# task.sh: the task runner comes from the repository's tools.lock, a release binary checked against its
+# sha256, with no Go. A curl that serves a local archive stands in for the download.
+task="$here/content/task.sh"
+mkdir -p "$scratch/stub" "$scratch/arc"
+printf '#!/bin/sh\necho task\n' >"$scratch/arc/task"
+chmod +x "$scratch/arc/task"
+tar -czf "$scratch/task.tar.gz" -C "$scratch/arc" task
+# shellcheck disable=SC2016 # the stub's own $@ and $out
+printf '#!/bin/sh\nwhile [ "$#" -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done\ncp "%s" "$out"\n' "$scratch/task.tar.gz" >"$scratch/stub/curl"
+chmod +x "$scratch/stub/curl"
+sum=$(if command -v sha256sum >/dev/null; then sha256sum "$scratch/task.tar.gz"; else shasum -a 256 "$scratch/task.tar.gz"; fi | cut -d' ' -f1)
+wrongsum=${sum/#?/$([ "${sum:0:1}" = 0 ] && echo 1 || echo 0)}
+new_repo
+printf 'task linux amd64 %s https://example.invalid/task.tar.gz\n' "$sum" >"$r/tools.lock"
+rm -rf "${scratch:?}/bin"
+expect task-pinned 0 "task for linux/amd64: sha256 $sum" -- env PATH="$scratch/stub:$PATH" LOCK=tools.lock BIN="$scratch/bin" bash "$task"
+[ -x "$scratch/bin/task" ] || fail content/task-pinned "no task binary in the bin folder"
+printf 'task linux amd64 %s https://example.invalid/task.tar.gz\n' "$wrongsum" >"$r/tools.lock"
+rm -rf "${scratch:?}/bin"
+expect task-wrong-sha256 red "is sha256 $sum, and the lock says $wrongsum" -- env PATH="$scratch/stub:$PATH" LOCK=tools.lock BIN="$scratch/bin" bash "$task"
+[ ! -e "$scratch/bin/task" ] || fail content/task-wrong-sha256 "the archive was unpacked after its sha256 was refused"
+printf 'golangci-lint linux amd64 %s https://example.invalid/x.tar.gz\n' "$sum" >"$r/tools.lock"
+expect task-no-line red "has no task line" -- env LOCK=tools.lock BIN="$scratch/bin" bash "$task"
+printf 'task build github.com/go-task/task/v3/cmd/task@v3.55.0\n' >"$r/tools.lock"
+expect task-built red "builds task from source, which needs Go" -- env LOCK=tools.lock BIN="$scratch/bin" bash "$task"
+printf 'task darwin arm64 %s https://example.invalid/task.tar.gz\n' "$sum" >"$r/tools.lock"
+expect task-no-linux red "has no task line for linux amd64" -- env LOCK=tools.lock BIN="$scratch/bin" bash "$task"
+rm "$r/tools.lock"
+expect task-no-lock red "no tools.lock" -- env LOCK=tools.lock BIN="$scratch/bin" bash "$task"
 
 # ---------------------------------------------------------------------------------------------------
 # tools.sh: a download that is not its pin is refused. Each case runs a copy of tools.sh with one

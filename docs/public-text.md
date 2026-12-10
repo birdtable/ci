@@ -72,6 +72,8 @@ None. The result is the job's own conclusion. The log and the job summary end wi
 One job, `public-text`, on `ubuntu-latest`, on every `pull_request` event the caller's file names,
 in under a minute. It runs on `pull_request` only, never `pull_request_target`.
 
+One run at a time for each caller's workflow and ref. The workflow sets its own `concurrency`, with the group `public-text-<calling repository>-<calling workflow's name>-<ref>` and `cancel-in-progress: true`. A later push or edit cancels the run still in progress, so a caller needs no group of its own for this check; one it keeps does no harm, as its group is never this one.
+
 ## What it needs from the caller
 
 - `permissions: contents: read`, and nothing more. The job's own token reads the pull request's
@@ -132,3 +134,5 @@ gitleaks when `GITLEAKS` names it. standard-test.yml runs it as `public-text-tes
 gitleaks public-text.yml fetches; a test holds the two pins the same. The workflow itself runs on
 every pull request here twice: main's copy as the required check, and this head's copy in the
 canary.
+
+`.github/workflows/public-text-cancel.yml` proves GitHub honours that group in a called workflow. It calls this head's copy on each push and each edit of a pull request here, and sets no concurrency of its own. When two runs fall on one pull request's ref, the first run's job is cancelled, and GitHub names the group as the reason.

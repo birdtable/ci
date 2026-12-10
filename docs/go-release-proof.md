@@ -84,6 +84,7 @@ ref, so that `api` knows the tag.
 | `modules` | JSON list | `["."]` | Module folders, as in go-lib.yml. |
 | `build-targets` | JSON list | linux, darwin and windows, each amd64 and arm64 | GOOS/GOARCH pairs for build-matrix; `[]` builds nothing. |
 | `api` | `true` or `false` | `true` | `false` before a library's first tag. |
+| `extra-checks` | JSON list | `[]` | As go-lib.yml's ([go-lib.md](go-lib.md#extra-checks)): the repository's own tasks, run at the tag's commit. A system an entry names is a runner of `os`; `paths` are ignored, a tag being the whole tree. |
 
 ## os-proof
 
@@ -126,6 +127,7 @@ never makes `require` red. Under `report`, an error from GitHub is a warning; un
 | `proof` | always | `go-lib/release-plan.sh` (the settings, and the plan), validate-sha with `on-main: true`, tree-proof, `go-lib/os-proof.sh`. |
 | `build-matrix <target>` | `proof` is green and `build-targets` is not empty | validate-sha, setup-go-lib with `cache: off`, then go vet and go build of every package of each module for the target, with cgo off. |
 | `api` | `proof` is green and `api` is true | validate-sha with every commit and tag, setup-go-lib with `cache: off`, then apidiff of each module against its tag before this one. A tag of a new major version (`v2.0.0` after `v1.x`) passes: its API is new by design. |
+| `extra-check <task> <runner>` | `proof` is green and `extra-checks` names a task | validate-sha with every commit and tag, setup-go-lib with `cache: off`, then the task, for each task and system of `extra-checks`, under the entry's `timeout`. No `prepare`: a release's tag commit is built as it is. |
 
 There is no gate: `proof` is red on its own, and a caller's publish job needs the call.
 
