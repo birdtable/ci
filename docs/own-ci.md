@@ -17,8 +17,10 @@ A call holds only `name`, `needs`, `if`, `uses`, `with`, `permissions`, `strateg
 The standard's two jobs hold only `name`, `needs`, `if`, `runs-on`, `timeout-minutes`, `permissions`
 and `steps`, and a step only `id`, `name`, `if`, `uses` and `with`. So no `env:`, `defaults:`,
 `shell:`, `container:` or `services:`: the actions run bash, and any of these would run the
-repository's own code inside it. No caller job passes `secrets:`: a shared workflow runs with
-`GITHUB_TOKEN` alone.
+repository's own code inside it. A shared workflow runs with `GITHUB_TOKEN` alone, so a `secrets:`
+key is red, with one exception: a job that calls `go-release.yml` at a 40-hex commit may pass
+`modules-app-id` and `modules-app-key`, by those names, which let it read private modules.
+`secrets: inherit` and any other name are red.
 
 A file holds only `name`, `run-name`, `on`, `permissions`, `concurrency` and `jobs` at the top, and
 states its `permissions:`, so its token never has the repository's default.
@@ -79,7 +81,7 @@ REPO=<owner>/<name> REF= bash actions/verdict/own-ci.sh
 | `<file>: <job>: calls a workflow that is not birdtable/ci's` | a job-level `uses:` of another reusable workflow | Call birdtable/ci's. |
 | `<file>: <job>: calls birdtable/ci at a ref that is neither main nor a 40-hex commit` | a branch or tag, which no review stands behind | Call `@main` or a commit of main. |
 | `<file>: <job>: calls go-release.yml at a ref that is not a 40-hex commit` | `@main`, a tag or a branch, on the one call that may write | Call `go-release.yml` at a full commit of main. |
-| `<file>: <job>: passes secrets:, and a shared workflow takes none` | `secrets: inherit` or a named one | Take it out. |
+| `<file>: <job>: passes secrets:, and only go-release.yml takes them: modules-app-id and modules-app-key` | `secrets: inherit`, another name, or secrets on another call | Take it out, or name only those two on the `go-release.yml` call. |
 | `<file>: <job>: sets <keys>, which … does not take` · `<file>: sets <keys> at the top, which a caller does not take` | a key outside the lists above | Take it out. |
 | `<file>: <job>: runs on something other than ubuntu-latest` · `has a step with no with:` | the standard's job is changed | Copy it from the page of the workflow it follows. |
 | `<file>: has no top-level permissions:, …` | the token would have the repository's default | State them, `contents: read` first. |

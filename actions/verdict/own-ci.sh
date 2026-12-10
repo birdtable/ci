@@ -86,9 +86,12 @@ report=$(jq -r '
   def more:
     ((keys - ["if", "name", "needs", "permissions", "runs-on", "steps", "timeout-minutes"]) +
       ([.steps[] | keys[]] | unique - ["id", "if", "name", "uses", "with"])) | map(named);
-  # A call holds no more either, and never a secret: a shared workflow runs with GITHUB_TOKEN alone.
+  # A call holds no more either. A shared workflow runs with GITHUB_TOKEN alone, but for go-release.yml,
+  # which reads private modules with an app'\''s id and key, passed by those two names and no other.
   def call_more: (keys - ["concurrency", "if", "name", "needs", "permissions", "secrets", "strategy", "uses", "with"]) | map(named);
   def release: uses | test("^birdtable/ci/\\.github/workflows/go-release\\.yml@[0-9a-f]{40}\\z");
+  def module_secrets: release and (.secrets | type == "object"
+    and (keys - ["modules-app-id", "modules-app-key"]) == []);
   def why:
     if has("uses") then
       if uses | startswith("birdtable/ci/.github/workflows/") | not then
@@ -99,7 +102,8 @@ report=$(jq -r '
       elif (.uses | tostring | test("@main\\z") | not) and (uses | test("@[0-9a-f]{40}\\z") | not) then
         "calls birdtable/ci at a ref that is neither main nor a 40-hex commit"
       else
-        (select(has("secrets")) | "passes secrets:, and a shared workflow takes none"),
+        (select(has("secrets") and (module_secrets | not)) |
+          "passes secrets:, and only go-release.yml takes them: modules-app-id and modules-app-key"),
         (call_more | select(. != []) | "sets \(join(", ")), which a call does not take")
       end
     elif standard then
