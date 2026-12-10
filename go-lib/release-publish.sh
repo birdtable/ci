@@ -2,19 +2,24 @@
 # release-publish: go-release.yml's publish job, the one job whose token writes, in three steps,
 # named by $1 or STEP. Its page: docs/go-release.md.
 #
-#   hold     before anything is written: the tag still names the commit verdict proved, no release
+#   hold     before anything is written: the commit verdict proved is on main (validate-sha's own
+#            check, asked of GitHub), <notes-dir>/<version>.md is a file at it, the tag still names
+#            that commit, no release
 #            of the tag exists yet, the artifact holds the assets check staged (by name, and each
 #            held to the checksums file) and notes, and the mode and pre-release are ones guard gives.
 #   create   gh release create, at the tag (--verify-tag: it never makes a tag), titled the tag,
-#            with the notes: a draft for a test tag, a pre-release for vX.Y.Z-rc.N.
-#            Out: url.
-#   read     asks GitHub for every release of the tag: one, titled the tag, a draft only for a test
-#            tag, a pre-release only for a candidate, its notes the staged notes, its assets the
-#            staged assets by name, each uploaded, and the tag still at the commit verdict proved.
-#            Any other answer is red: publishing passing is not the release being right.
+#            with the notes, always as a draft, which no one but the repository's writers sees; a
+#            pre-release for vX.Y.Z-rc.N.
+#   read     asks GitHub for every release of the tag: one, titled the tag, a draft, a pre-release
+#            only for a candidate, its notes the staged notes, its assets the staged assets by name,
+#            each uploaded, and the tag still at the commit verdict proved. Any other answer is red,
+#            and the release stays a draft: a wrong release is never public.
+#   public   a release tag's draft read back again, the tag checked last, then made public by its
+#            id (draft=false), then read back as read does, now not a draft. A test tag's
+#            release stays a draft. Out: url, the release's page.
 #
-# In (environment): TAG, REPO, GH_TOKEN, SHA (the commit verdict proved), MODE and PRERELEASE
-# (guard's), STAGE (check's artifact: assets/ and notes.md), ASSETS (check's JSON list of the files
+# In (environment): TAG, REPO, GH_TOKEN, SHA (the commit verdict proved), VERSION, MODE and
+# PRERELEASE (guard's), NOTES_DIR, STAGE (check's artifact: assets/ and notes.md), ASSETS (check's JSON list of the files
 # under assets/), CHECKSUMS.
 set -uo pipefail
 # shellcheck source=go-lib/lib.sh
@@ -42,7 +47,29 @@ releases() {
     refuse "GitHub's list of releases is not JSON: $all"
 }
 
-want_draft() { if [ "$MODE" = test ]; then echo true; else echo false; fi; }
+# release_is $1 (true or false): GitHub has one release of the tag, as check staged it, with draft $1,
+# and the tag still names the commit verdict proved; else refused. Sets rel.
+release_is() {
+  local want_draft=$1 n draft pre names want left
+  releases
+  n=$(jq length <<<"$have")
+  [ "$n" = 1 ] || refuse "GitHub has $n releases of $TAG, not 1"
+  rel=$(jq -c '.[0]' <<<"$have")
+  [ "$(jq -r '.name' <<<"$rel")" = "$TAG" ] || refuse "the release of $TAG is titled '$(jq -r '.name' <<<"$rel")', not $TAG"
+  draft=$(jq -r '.draft' <<<"$rel")
+  [ "$draft" = "$want_draft" ] || refuse "the release of $TAG has draft $draft, not $want_draft"
+  pre=$(jq -r '.prerelease' <<<"$rel")
+  [ "$pre" = "$PRERELEASE" ] || refuse "the release of $TAG has pre-release $pre, not $PRERELEASE"
+  [ "$(jq -r '.body // ""' <<<"$rel" | tr -d '\r')" = "$(cat "$STAGE/notes.md")" ] ||
+    refuse "the release of $TAG does not hold the notes check staged"
+  names=$(jq -c '[.assets[].name] | sort' <<<"$rel")
+  want=$(jq -c 'sort' <<<"$ASSETS")
+  [ "$names" = "$want" ] || refuse "the release of $TAG holds $names, not the $want check staged"
+  left=$(jq -r '[.assets[] | select(.state != "uploaded") | .name] | join(", ")' <<<"$rel")
+  [ -z "$left" ] || refuse "the release of $TAG holds assets not uploaded: $left"
+  tagsha
+  echo "publish: GitHub has the release of $TAG: draft $draft, pre-release $pre, $(jq length <<<"$want") assets, at $SHA"
+}
 
 step=${1:-${STEP:-}}
 case $step in
@@ -50,6 +77,14 @@ hold)
   case $MODE in release | test) ;; *) refuse "mode is '$MODE', not release or test" ;; esac
   case $PRERELEASE in true | false) ;; *) refuse "pre-release is '$PRERELEASE', not true or false" ;; esac
   [[ $SHA =~ ^[0-9a-f]{40}$ ]] || refuse "no commit from verdict: '$SHA'"
+  # On main, by validate-sha's own check of GitHub's main and compare, run here again: what writes
+  # does not lean on a job before it alone.
+  SHA=$SHA ON_MAIN=true REPO=$REPO bash "$(dirname "${BASH_SOURCE[0]}")/../actions/validate-sha/run.sh" before ||
+    refuse "$TAG is at $SHA, which is not on main: nothing is published off main"
+  notes="$NOTES_DIR/$VERSION.md"
+  kind=$(gh api "repos/$REPO/contents/$notes?ref=$SHA" --jq .type 2>&1) ||
+    refuse "no change notes for $VERSION: GitHub has no $notes at $SHA: $kind"
+  [ "$kind" = file ] || refuse "no change notes for $VERSION: $notes at $SHA is a $kind, not a file"
   tagsha
   releases
   [ "$(jq length <<<"$have")" = 0 ] || refuse "a release of $TAG already exists: delete it to publish $TAG again"
@@ -67,37 +102,35 @@ hold)
   echo "publish: $TAG at $SHA, $(jq length <<<"$want") assets held to $CHECKSUMS; no release of $TAG yet"
   ;;
 create)
-  flags=(--repo "$REPO" --verify-tag --title "$TAG" --notes-file "$STAGE/notes.md")
-  [ "$(want_draft)" = false ] || flags+=(--draft)
+  flags=(--repo "$REPO" --verify-tag --title "$TAG" --notes-file "$STAGE/notes.md" --draft)
   [ "$PRERELEASE" = false ] || flags+=(--prerelease)
   files=()
   for f in "$STAGE"/assets/*; do files+=("$f"); done
-  url=$(gh release create "$TAG" "${flags[@]}" "${files[@]}" 2>&1) || refuse "gh release create $TAG failed: $url"
-  out url "$url"
-  echo "publish: $TAG created, ${#files[@]} assets: $url"
+  got=$(gh release create "$TAG" "${flags[@]}" "${files[@]}" 2>&1) || refuse "gh release create $TAG failed: $got"
+  echo "publish: $TAG created as a draft, ${#files[@]} assets"
   ;;
 read)
-  releases
-  n=$(jq length <<<"$have")
-  [ "$n" = 1 ] || refuse "GitHub has $n releases of $TAG, not 1"
-  rel=$(jq -c '.[0]' <<<"$have")
-  [ "$(jq -r '.name' <<<"$rel")" = "$TAG" ] || refuse "the release of $TAG is titled '$(jq -r '.name' <<<"$rel")', not $TAG"
-  draft=$(jq -r '.draft' <<<"$rel")
-  [ "$draft" = "$(want_draft)" ] || refuse "the release of $TAG has draft $draft, not $(want_draft) for a $MODE tag"
-  pre=$(jq -r '.prerelease' <<<"$rel")
-  [ "$pre" = "$PRERELEASE" ] || refuse "the release of $TAG has pre-release $pre, not $PRERELEASE"
-  [ "$(jq -r '.body // ""' <<<"$rel" | tr -d '\r')" = "$(cat "$STAGE/notes.md")" ] ||
-    refuse "the release of $TAG does not hold the notes check staged"
-  names=$(jq -c '[.assets[].name] | sort' <<<"$rel")
-  want=$(jq -c 'sort' <<<"$ASSETS")
-  [ "$names" = "$want" ] || refuse "the release of $TAG holds $names, not the $want check staged"
-  left=$(jq -r '[.assets[] | select(.state != "uploaded") | .name] | join(", ")' <<<"$rel")
-  [ -z "$left" ] || refuse "the release of $TAG holds assets not uploaded: $left"
-  tagsha
-  echo "publish: GitHub has the release of $TAG: draft $draft, pre-release $pre, $(jq length <<<"$want") assets, at $SHA"
-  summary "publish: $TAG released at $SHA: draft $draft, pre-release $pre, $(jq length <<<"$want") assets"
+  release_is true
+  ;;
+public)
+  if [ "$MODE" = test ]; then
+    release_is true
+    out url "$(jq -r '.html_url // ""' <<<"$rel")"
+    echo "publish: $TAG is a test tag: its release stays a draft"
+    summary "publish: $TAG, a test tag, released as a draft at $SHA"
+    exit 0
+  fi
+  # The draft read back once more, the tag checked last, then made public by its id: GitHub's
+  # lookup by tag name does not find a draft.
+  release_is true
+  id=$(jq -r '.id' <<<"$rel")
+  [[ $id =~ ^[0-9]+$ ]] || refuse "GitHub's release of $TAG has no id: '$id'"
+  got=$(gh api -X PATCH "repos/$REPO/releases/$id" -F draft=false 2>&1) || refuse "making the release of $TAG public failed: $got"
+  release_is false
+  out url "$(jq -r '.html_url // ""' <<<"$rel")"
+  summary "publish: $TAG released at $SHA: pre-release $PRERELEASE, $(jq length <<<"$ASSETS") assets"
   ;;
 *)
-  red "go-release: publish: no step '$step': hold, create or read"
+  red "go-release: publish: no step '$step': hold, create, read or public"
   ;;
 esac

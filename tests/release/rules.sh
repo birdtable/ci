@@ -84,6 +84,12 @@ check() {
   want_exit 1
   want_says 'job publish: if: is not'
 
+  # A tag off main, or with no .changes file: guard is red, so publish's if: must ask for a green guard.
+  mutate "publish == 'true' && needs.guard.result == 'success' && " "publish == 'true' && " guard-red.yml
+  rules guard-red.yml
+  want_exit 1
+  want_says 'job publish: if: is not'
+
   mutate '    needs: [guard, verdict, check]' '    needs: [guard, check]' publish-needs.yml
   rules publish-needs.yml
   want_exit 1

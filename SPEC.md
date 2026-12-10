@@ -23,6 +23,7 @@ reader who has never seen the repositories that call it.
 - `.github/workflows/go-release.yml`: a Go program's release build from a tag. It runs validate-sha on main and tree-proof for the tag's tree, builds the release twice to the same bytes, runs it on each system named, and hands the assets and the notes back as one artifact. On the tag itself, once every job before it is green, its `publish` job creates the release from them and reads it back: the one write in the shared workflows (section 9). Its scripts are `go-lib/release-*.sh`. Its page: `docs/go-release.md`.
 - `.github/workflows/standard-test.yml`: this repository's own tests and lint, and its `verdict`.
 - `.github/workflows/canary.yml`: this repository's shared units, as a pull request leaves them, run against the public callers at their main. Its page: `docs/canary.md`.
+- `.github/workflows/canary-release.yml`: this repository's go-release.yml on a tag it never has, on a push to main and by hand, never on a pull request, since its call grants `contents: write`. Its page: `docs/canary.md`.
 
 ## Contents
 
@@ -270,7 +271,8 @@ These are rules, and each shared workflow's tests hold them:
 - **The one exception is go-release.yml's `publish` job.** It alone sets its own permissions,
   `contents: write` and nothing else; it runs only when the run is on the tag itself and `guard`, `verdict`
   and `check` are green; its token is GITHUB_TOKEN and it reads no other secret; it creates the release
-  from `.changes/<v>.md` and the assets `check` staged, and reads it back, red on any mismatch. A job may
+  from `.changes/<v>.md` and the assets `check` staged as a draft, and reads it back, red on any mismatch,
+  before it makes a release tag's draft public and reads it back again. A job may
   not ask for more than its caller grants, so a caller grants `contents: write` on its one calling job,
   and pins go-release.yml by full commit, never `@main`. The go-release rules (`go-lib/rules.sh`) are red
   on a write anywhere else, on more than `contents: write` in `publish`, and on a `publish` that runs off

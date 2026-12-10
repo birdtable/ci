@@ -672,9 +672,11 @@ jobs:
 
   # The one job that writes, on the tag alone: guard says the run is on the tag, and guard, verdict
   # and check are green. It checks out nothing of the caller's and builds nothing. It takes check's
-  # artifact, holds the tag to the commit verdict proved and each asset to the checksums file,
-  # creates the release with the notes (a draft for a test tag, a pre-release for vX.Y.Z-rc.N) and
-  # reads it back from GitHub. Its token is GITHUB_TOKEN, contents: write and nothing else.
+  # artifact, holds the commit verdict proved to main (validate-sha's check, again) and to its
+  # <notes-dir>/<version>.md, the tag to that commit and each asset to the checksums file, then
+  # creates the release with the notes as a draft (a pre-release for vX.Y.Z-rc.N), reads it back,
+  # and only then makes a release tag's draft public and reads it back again: a wrong release is
+  # never public. A test tag's stays a draft. Its token is GITHUB_TOKEN, contents: write alone.
   publish:
     needs: [guard, verdict, check]
     if: needs.guard.outputs.publish == 'true' && needs.guard.result == 'success' && needs.verdict.result == 'success' && needs.check.result == 'success'
@@ -683,15 +685,17 @@ jobs:
     permissions:
       contents: write
     outputs:
-      url: ${{ steps.read.outcome == 'success' && steps.create.outputs.url || '' }}
+      url: ${{ steps.public.outputs.url }}
     env:
       REPO: ${{ github.repository }}
       GH_TOKEN: ${{ github.token }}
       SHA: ${{ needs.guard.outputs.sha }}
+      VERSION: ${{ needs.guard.outputs.version }}
       MODE: ${{ needs.guard.outputs.mode }}
       PRERELEASE: ${{ needs.guard.outputs.prerelease }}
       ASSETS: ${{ needs.check.outputs.assets }}
       CHECKSUMS: ${{ inputs.checksums }}
+      NOTES_DIR: ${{ inputs.notes-dir }}
     steps:
       - name: name go-lib's own commit
         env:
@@ -720,13 +724,16 @@ jobs:
         env:
           STAGE: ${{ runner.temp }}/release
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-publish.sh" hold
-      - name: create the release
-        id: create
+      - name: create the release, as a draft
         env:
           STAGE: ${{ runner.temp }}/release
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-publish.sh" create
-      - name: the release GitHub has is the one asked for
-        id: read
+      - name: the draft GitHub has is the one asked for
         env:
           STAGE: ${{ runner.temp }}/release
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-publish.sh" read
+      - name: a release tag's draft made public, and read back
+        id: public
+        env:
+          STAGE: ${{ runner.temp }}/release
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-publish.sh" public

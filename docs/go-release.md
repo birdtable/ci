@@ -17,8 +17,9 @@ release. The tag is released on proof, not on a new test run of the whole tree:
    runner named, the systems the whole-tree proof left out.
 6. `check` holds the two builds to the same bytes, and uploads the assets and the notes as one
    artifact.
-7. `publish` creates the release from that artifact, and reads it back: only when the run is on
-   the tag itself, and `guard`, `verdict` and `check` are green.
+7. `publish` creates the release from that artifact as a draft, reads it back, and only then
+   makes it public and reads it back again: only when the run is on the tag itself, and `guard`,
+   `verdict` and `check` are green. A wrong release is never public.
 
 `publish` is the one job here that writes, and the only one in the shared workflows: it sets
 `contents: write` and nothing else, its token is GITHUB_TOKEN, and it reads no other secret. No
@@ -38,8 +39,10 @@ commit, never `@main`.
                 ▼ all green (install and os: or not asked for)
      check: the two checksums files the same ─► artifact release-<tag>: assets/, notes.md
                 ▼ all green, and the run is on the tag (else skipped)
-     publish (contents: write): the tag still at sha, no release yet, assets held to checksums
-                ─► gh release create ─► read back: title, draft, pre-release, notes, assets
+     publish (contents: write): sha on main, its notes file, the tag still at sha, no release
+                yet, assets held to checksums
+                ─► gh release create --draft ─► read back: title, draft, pre-release, notes, assets
+                ─► made public by its id ─► read back again, not a draft (a test tag stays a draft)
 ```
 
 ## Contents
@@ -102,7 +105,7 @@ jobs:
 `publish` runs only when the run is on the tag itself: a tag push, as above, or a dispatch on the
 tag's ref (`gh workflow run release.yml --ref v1.4.0`, with the `tag` input the same). A dispatch
 from a branch builds, checks and proves the release, and `publish` is skipped. A test tag
-(`v1.4.0-ci-test`) runs the whole release and is published as a draft, which the caller deletes;
+(`v1.4.0-ci-test`) runs the whole release and its release stays a draft, which the caller deletes;
 `-rc.N` is published as a pre-release.
 
 ## Inputs
@@ -158,7 +161,7 @@ on the commit, and a test tag and its release on one commit take each other's na
 |---|---|
 | `sha` | The tag's 40-hex commit, checked on main and proved. |
 | `version` | `vX.Y.Z` or `vX.Y.Z-rc.N`; a test tag's, without `-ci-test`. |
-| `mode` | `release`, or `test` for a test tag, which `publish` makes a draft. |
+| `mode` | `release`, or `test` for a test tag, whose release `publish` leaves a draft. |
 | `prerelease` | `true` for `vX.Y.Z-rc.N`, else `false`. |
 | `proved-tree` | The tag's tree, which a green whole-tree run proved. |
 | `proof-run` | The proving run's page. |
@@ -184,7 +187,7 @@ caller's code only through validate-sha at the tag's commit, with `on-main: true
 | `install <os>` | `build` is green and `install` is not empty | `release-build` into `dist`, then `install-command` with the matrix's `ARCHIVE`. |
 | `os <os>` | `verdict` is green and `os` is not empty | setup-go with no cache, then `os-command`, within `os-timeout-minutes`. |
 | `check` | `build` and `rebuild` are green, and `install` and `os` are green or not asked for | `go-lib/release-check.sh`: the two checksums files the same, build's files held to it, each asset named in it; then `assets/` and `notes.md` (the notes without their heading) uploaded as `release-<tag>`. |
-| `publish` | the run is on the tag itself, and `guard`, `verdict` and `check` are green | with `contents: write` alone: `release-<tag>` downloaded, then `go-lib/release-publish.sh hold` (the tag still at the proved commit, no release of it yet, the files `check` staged, each held to the checksums file), `create` (`gh release create --verify-tag`, a draft for a test tag, a pre-release for a candidate) and `read` (GitHub's release read back). |
+| `publish` | the run is on the tag itself, and `guard`, `verdict` and `check` are green | with `contents: write` alone: `release-<tag>` downloaded, then `go-lib/release-publish.sh hold` (the proved commit on main, by validate-sha's check run again, and `<notes-dir>/<version>.md` a file at it; the tag still at that commit; no release of it yet, the files `check` staged, each held to the checksums file), `create` (`gh release create --verify-tag --draft`, a pre-release for a candidate), `read` (GitHub's draft read back) and `public` (a release tag's draft read back again and the tag checked, made public by its id, and read back not a draft; a test tag's stays a draft). |
 
 There is no gate: a red job is red on its own, and `publish` needs `guard`, `verdict` and `check`.
 
@@ -207,12 +210,15 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 | `go-release: check: <file> does not hold to <checksums>` | a file changed after its sum was taken | Take the sums last. |
 | `go-release: check: <file> is not named in <checksums>` | an asset the checksums file leaves out | Sum every asset, or narrow `assets`. |
 | `go-release: check: build made no asset that assets names` | `assets` matches nothing | Fix `assets`. |
+| `go-release: publish: <tag> is at <sha>, which is not on main: nothing is published off main` | the commit is not main's head or behind it (validate-sha's message comes first) | Tag a commit on main. guard and verdict refuse it first; this is publish's own check. |
+| `go-release: publish: no change notes for <version>: ...` | `<notes-dir>/<version>.md` is not a file at the commit | Land the notes, then tag the commit that has them. guard refuses it first. |
 | `go-release: publish: <tag> is at <sha>, not <sha>, the commit verdict proved: the tag moved` | the tag was moved after the run started, or between `create` and `read` | Release from a run on the tag as it is now. |
 | `go-release: publish: a release of <tag> already exists: delete it to publish <tag> again` | a run of this tag published it already, or someone made it by hand | Delete the release if it is to be made again, and run again. |
 | `go-release: publish: the artifact holds <files>, not the <files> check staged` · `<file> does not hold to <checksums>` | the downloaded artifact is not what `check` uploaded | Run again; report it if it repeats. |
 | `go-release: publish: the artifact holds no notes for <tag>` | `notes.md` is empty | As guard's notes messages. |
 | `go-release: publish: gh release create <tag> failed: <GitHub's error>` | GitHub refused the release | Read GitHub's error; delete any half-made release, and run again. |
-| `go-release: publish: GitHub has <n> releases of <tag>, not 1` · `the release of <tag> is titled ...` · `has draft ...` · `has pre-release ...` · `does not hold the notes check staged` · `holds <files>, not the <files> check staged` · `holds assets not uploaded: <files>` | the release read back is not the one asked for | Delete the release, and run again; report it if it repeats. |
+| `go-release: publish: GitHub has <n> releases of <tag>, not 1` · `the release of <tag> is titled ...` · `has draft ...` · `has pre-release ...` · `does not hold the notes check staged` · `holds <files>, not the <files> check staged` · `holds assets not uploaded: <files>` | the release read back is not the one asked for; before `public` it is still a draft, which no one but the repository's writers sees | Delete the release, and run again; report it if it repeats. |
+| `go-release: publish: making the release of <tag> public failed: <GitHub's error>` · `GitHub's release of <tag> has no id` | GitHub refused to make the draft public | Read GitHub's error; the release is still a draft: delete it, and run again. |
 
 ## The workflow's own rules
 
@@ -247,12 +253,16 @@ tag, a test tag and a candidate pass; a lightweight tag, a missing tag and a bad
 the latest notes pass, by version order; a run on the tag says `publish` runs, a run on a branch,
 another tag or no ref says it is skipped), `check` (two same builds stage their assets and notes;
 builds that differ, a changed file and an unnamed asset are red), `publish` (GitHub's answers
-recorded: `hold` passes the tag at its commit with no release and the assets held to the checksums
-file, and refuses a moved tag, a release that exists, an asset missing or changed and no notes;
-`create` makes a draft only for a test tag and a pre-release only for a candidate; `read` is red
-on each mismatch read back: no release, its title, draft, pre-release, notes, an asset missing or
-not uploaded, a tag moved after) and `rules` (the file keeps its rules, and each broken copy is
-red, naming the rule: among them a `publish` off the tag, one past a red `verdict`, one with more
+recorded: `hold` passes the commit on main with its notes file, the tag at it, no release and the
+assets held to the checksums file, and refuses a commit off main (ahead or diverged), no notes file
+or one that is not a file, a moved tag, a release that exists, an asset missing or changed and no notes;
+`create` always makes a draft, and a pre-release only for a candidate; `read` is red on each
+mismatch read back, with nothing made public: no release, its title, not a draft, pre-release,
+notes, an asset missing or not uploaded, a tag moved after; `public` makes a release tag's draft
+public by its id and reads it back, leaves a test tag's a draft, and is red on a tag moved first,
+with nothing made public, on GitHub refusing, and on a release still a draft after) and `rules` (the file keeps its rules, and each broken copy is
+red, naming the rule: among them a `publish` off the tag, one past a red `guard` (a tag off main,
+or with no notes) or a red `verdict`, one with more
 than `contents: write` or none, and a write or `release-publish.sh` in another job), each green on the repository and red under
 its planted break: `bash tests/run.sh release`. The canary calls the workflow on a tag this
 repository never has, so GitHub reads the whole file and guard refuses the tag; `publish` never
