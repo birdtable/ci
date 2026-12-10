@@ -85,6 +85,7 @@ ref, so that `api` knows the tag.
 | `build-targets` | JSON list | linux, darwin and windows, each amd64 and arm64 | GOOS/GOARCH pairs for build-matrix; `[]` builds nothing. |
 | `api` | `true` or `false` | `true` | `false` before a library's first tag. |
 | `extra-checks` | JSON list | `[]` | As go-lib.yml's ([go-lib.md](go-lib.md#extra-checks)): the repository's own tasks, run at the tag's commit. A system an entry names is a runner of `os`; `paths` are ignored, a tag being the whole tree. |
+| `prepare`, `cleanup` | path | empty | As go-lib.yml's: a script inside the repository that each `extra-check` job runs before its task (`prepare`) and after it, always (`cleanup`): a sysctl, a volume, a database, a second account. A path that leaves the repository is refused; one the tag's commit does not hold fails the job before the task. |
 
 ## os-proof
 
@@ -127,7 +128,7 @@ never makes `require` red. Under `report`, an error from GitHub is a warning; un
 | `proof` | always | `go-lib/release-plan.sh` (the settings, and the plan), validate-sha with `on-main: true`, tree-proof, `go-lib/os-proof.sh`. |
 | `build-matrix <target>` | `proof` is green and `build-targets` is not empty | validate-sha, setup-go-lib with `cache: off`, then go vet and go build of every package of each module for the target, with cgo off. |
 | `api` | `proof` is green and `api` is true | validate-sha with every commit and tag, setup-go-lib with `cache: off`, then apidiff of each module against its tag before this one. A tag of a new major version (`v2.0.0` after `v1.x`) passes: its API is new by design. |
-| `extra-check <task> <runner>` | `proof` is green and `extra-checks` names a task | validate-sha with every commit and tag, setup-go-lib with `cache: off`, then the task, for each task and system of `extra-checks`, under the entry's `timeout`. No `prepare`: a release's tag commit is built as it is. |
+| `extra-check <task> <runner>` | `proof` is green and `extra-checks` names a task | validate-sha with every commit and tag, setup-go-lib with `cache: off`, then `prepare` (when set), the task, for each task and system of `extra-checks`, under the entry's `timeout`, and `cleanup` (when set, always). A release's tag commit is otherwise built as it is. |
 
 There is no gate: `proof` is red on its own, and a caller's publish job needs the call.
 
@@ -140,6 +141,8 @@ validate-sha's ([validate-sha.md](validate-sha.md#failure-messages)), and these:
 |---|---|---|
 | `go-release-proof: refused: os-proof is not one of require report off` | the setting | Pass one of them. |
 | `go-release-proof: refused: api is not true or false` | the setting | Pass `true` or `false`. |
+| `go-release-proof: refused: prepare script <p> is not a path inside the repository` · `… cleanup script …` | the setting is absolute, climbs out with `..`, or holds a backslash | Name a script in the repository. |
+| `go-release-proof: refused: prepare script <p> does not exist` · `… cleanup script …` | the tag's commit holds no such file | Add the script, or fix the path. |
 | `go-release-proof: refused: os is not a JSON list of runner labels` | the setting | Pass a list such as `["ubuntu-latest"]`. |
 | `go-release-proof: refused: os-proof-paths is not a JSON list of files under .github/workflows` | the setting | Pass the nightly's file paths. |
 | `go-release-proof: refused: build-targets is not a JSON list of GOOS/GOARCH` | the setting | Pass pairs such as `linux/amd64`. |
