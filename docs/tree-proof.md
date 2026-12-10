@@ -12,8 +12,9 @@ alone: nothing is checked out, and nothing is written.
             │
             ▼  tag-sha's tree the same?        (GitHub, tag-sha's commit, when it is another)
             │
-            ▼  the green runs of each workflow file, newest first, 100 a page
-            │
+            ▼  sha's own runs of each workflow file, by head_sha; then the green runs of every
+            │  commit, newest first, 100 a page (GitHub's status-filtered listing can leave a
+            │  green run out for good, so sha's own runs are asked for by their head first)
             ▼  each run whose head commit has the tree:
                this repository's run, of its own code (no fork), of a workflow-paths file, green?
                a batch, a push to main, a schedule on main, a merge queue's run for main or a
@@ -139,7 +140,8 @@ A caller reads these outputs, never a job name: inside a reusable workflow, job 
 
 It is a step of a release's job, after validate-sha. It runs on Linux, macOS and Windows runners
 with bash, jq and the GitHub CLI, as GitHub's hosted images have them. It makes one call for the
-tree and one for each page it reads, plus two for each run of the tree that gets as far as its
+tree, one for each file's runs by head_sha and one for each page it reads, plus two for each run
+of the tree that gets as far as its
 artifacts. Ten pages take a few seconds.
 
 ## What it needs from the caller
@@ -177,8 +179,8 @@ cut to 100 characters, and the sha only once it is known to be 40 hex digits.
 | `GitHub's answer for the tag's commit <tag-sha> names no tree` | the answer is not that commit's | Report it. |
 | `sha <sha> has the tree <tree>, and the tag's commit <tag-sha> has the tree <tree>: a proof of sha would not be the tag's` | `sha` is another tree than the tag's | Pass the tag's commit as `sha`, or leave both defaults. A tag on an untested tree is proven by a whole-tree run of that tree. |
 | `<repo> has no workflow file <file>` | GitHub answered 404 for the file's runs | Name the caller's file as it is in the repository. |
-| `could not ask GitHub for page <n> of <file>'s green runs: <gh's error>` | the API refused or failed: a rate limit, a token without `actions: read`, an outage | Fix what gh names and re-run. It is never passed over. |
-| `GitHub's answer for page <n> of <file>'s runs is not a list of runs` | GitHub's answer changed | Report it. |
+| `could not ask GitHub for page <n> of <file>'s green runs: <gh's error>`, or `for <sha>'s runs of <file>` | the API refused or failed: a rate limit, a token without `actions: read`, an outage | Fix what gh names and re-run. It is never passed over. |
+| `GitHub's answer for page <n> of <file>'s runs is not a list of runs`, or `for <sha>'s runs of <file>` | GitHub's answer changed | Report it. |
 | `could not ask GitHub for run <id>'s artifacts: <gh's error>` or `... jobs: ...` | as above | As above. |
 | `no green whole-tree run proves the tree <tree> (<sha>'s): N green runs read, M of them of this tree and refused above` | no run passed | Read the lines above it: each run of the tree is named with the reason it was not taken. Run the whole tree on this tree (re-run the night's run, or push to main), then re-run the tag's job. |
 
