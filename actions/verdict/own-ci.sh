@@ -95,7 +95,8 @@ report=$(jq -r '
         "calls a workflow that is not birdtable/ci'\''s"
       elif (uses | startswith("birdtable/ci/.github/workflows/go-release.yml@")) and (release | not) then
         "calls go-release.yml at a ref that is not a 40-hex commit"
-      elif uses | test("@(main|[0-9a-f]{40})\\z") | not then
+      # GitHub reads a ref case and all: main is read as written, not lowercased as the path is.
+      elif (.uses | tostring | test("@main\\z") | not) and (uses | test("@[0-9a-f]{40}\\z") | not) then
         "calls birdtable/ci at a ref that is neither main nor a 40-hex commit"
       else
         (select(has("secrets")) | "passes secrets:, and a shared workflow takes none"),
