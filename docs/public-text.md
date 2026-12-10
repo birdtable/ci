@@ -35,21 +35,37 @@ the workflow and the files it reads are always one commit. The log names that co
 ## Use
 
 A caller calls it from a workflow file of its own, so an edit to the title or body runs this check
-again and nothing else:
+again and nothing else. It reads a push only where the caller's tests run on one: for a go-lib
+caller, whose tests skip a draft, a push to a ready pull request. The push hook checks the text of
+a push it skips, and marking the draft ready reads it again here:
 
 ```yaml caller=tests/docs/callers/public-text.yml
 name: public-text
 on:
   pull_request:
-    types: [opened, edited, synchronize, reopened]
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+concurrency:
+  group: public-text-${{ github.ref }}${{ github.event.action == 'synchronize' && github.event.pull_request.draft && format('-unread-{0}', github.run_id) || '' }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
   public-text:
+    if: ${{ github.event.action != 'synchronize' || !github.event.pull_request.draft }}
     uses: birdtable/ci/.github/workflows/public-text.yml@main
 ```
 
-The required check is then `public-text / public-text`.
+The required check is then `public-text / public-text`. A caller whose tests start on other events,
+such as a label, gates the push on those instead, and adds them to `types` so the check reads the
+head again when they come.
+
+**Skip at the caller's job, never in this workflow.** A caller's job skipped by its `if` never calls
+this workflow. Its check is named `public-text`, so the required `public-text / public-text` is
+missing at that head, and the merge waits until a run reads it. A job skipped inside this workflow
+would report `public-text / public-text` as skipped, and a ruleset takes a skipped required check
+as passed: an unread head could merge. So this workflow's job has no `if` on the event. A skipped
+push also takes a group of its own (`-unread-<run id>`), because a newer run in the shared group
+cancels the one before it, and a run that reads nothing must not cancel one that reads.
 
 This repository calls it the same way, at `@main` and not from its own tree
 (`.github/workflows/public-text-pr.yml`). A pull request here that edits `public-text.yml` or
