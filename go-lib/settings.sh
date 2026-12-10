@@ -4,11 +4,13 @@
 # messages". The selection settings are the changes action's to check.
 #
 # In (environment): SELF_REPOSITORY (github.repository), TARGET_REPOSITORY, TARGET_REF, MODULES,
-# LINT_MODULES, LINT_NEW_FROM_REV, LINT_GOOS, LINT_TASK, VULN_GOOS, NO_TEST_PACKAGES, PACKAGE_LINE, OS_PR, OS_LABEL,
+# LINT_MODULES, LINT_NEW_FROM_REV, LINT_GOOS, LINT_TASK, VULN_GOOS, NO_TEST_PACKAGES, PACKAGE_LINE, ALLOWED_SKIPS, OS_PR, OS_LABEL,
 # MACOS (these two read for leg-script's runners), OS_EXTRA, UNIT, FUZZTIME,
 # ONLY_IF_MOVED (these three go-nightly.yml's), CHECKS_OS, RACE, LINT_SCOPE, GRAGAS, CACHE, DRAFT, API,
 # PROOF_FROM_LABEL, TEST_TIMEOUT, DEADLINE_SCALE, LIVE_TAGS, PREPARE, CLEANUP, LEG_SCRIPT, RUN, COUNT, HUNT_OS, UNTIL, TODAY (YYYY-MM-DD, the run's date).
 # PREPARE, CLEANUP and LEG_SCRIPT's scripts are checked against the working directory, the caller's checkout.
+# CI_BASE (a pull request's base commit, else empty), BASE_REF (its branch) and DOMAINS_FILE tell a head
+# cut before the repository's move from a missing file.
 # Out: exit 1 with one "go-lib: refused: ..." line on the first wrong value.
 set -euo pipefail
 # shellcheck source=go-lib/lib.sh
@@ -79,6 +81,31 @@ if [ -n "${LINT_TASK:-}" ]; then
     refuse "lint-modules and lint-goos are the golangci-lint step's, which lint-task replaces"
 fi
 
+# extra-checks: the repository's own tasks, each its own job. A name is one task's, never a flag or a
+# variable of the task runner; a system an entry names is one of checks-os; a timeout is the job's minutes, at most 10.
+# paths are the globs of an entry a pull request runs only when it changes one of them: they go to the
+# changes action as the whole-tree check "extra-check:<task>" (the extra-paths output).
+if [ -n "${EXTRA_CHECKS:-}" ]; then
+  extra=$(extra_checks "$EXTRA_CHECKS") ||
+    refuse 'extra-checks is not a JSON list of task names and {"task": name, "timeout": minutes, "systems": [runner]} objects'
+  jq -e 'all(.[]; .task | test("\\A[A-Za-z0-9_][A-Za-z0-9_:./-]*\\z"))' <<<"$extra" >/dev/null ||
+    refuse "extra-checks holds an entry that is not a task's name"
+  jq -e --argjson os "${CHECKS_OS:-[\"ubuntu-latest\"]}" '[.[] | objects | .systems // [] | .[]] - $os == []' \
+    <<<"$EXTRA_CHECKS" >/dev/null || refuse "extra-checks names a system that checks-os does not list"
+  jq -e '(map([.task, .runner]) | unique | length) == length' <<<"$extra" >/dev/null ||
+    refuse "extra-checks names a task twice on one system"
+  jq -e '[.[] | objects | select(has("timeout")) | .timeout
+    | select((type == "number" and . == floor and . >= 1 and . <= 10) | not)] == []' <<<"$EXTRA_CHECKS" >/dev/null ||
+    refuse "extra-checks holds a timeout that is not a whole number of minutes from 1 to 10"
+  jq -e '[.[] | objects | select(has("paths")) | .paths
+    | select((type == "array" and length > 0 and all(.[]; type == "string" and test("\\A[^\\s[:cntrl:]]+\\z"))) | not)] == []' \
+    <<<"$EXTRA_CHECKS" >/dev/null || refuse "extra-checks holds paths that are not a list of globs without spaces"
+  jq -e 'group_by(.task) | all(.[]; (map(.paths | sort) | unique | length) == 1)' <<<"$extra" >/dev/null ||
+    refuse "extra-checks names one task with two different paths"
+  lines=$(jq -r '[.[] | .task as $t | .paths[] | "extra-check:\($t) \(.)"] | unique | .[]' <<<"$extra" | tr -d '\r')
+  [ -z "$lines" ] || printf 'extra-paths<<EXTRA_PATHS\n%s\nEXTRA_PATHS\n' "$lines" >>"${GITHUB_OUTPUT:-/dev/stdout}"
+fi
+
 # no-test-packages: each entry is the import path of a package in one of the modules, found by the
 # go.mod whose module path is its longest prefix, and a folder holding a .go file that is not a test.
 # An import path holds no empty, . or .. element: go test never names one, so such an entry exempts nothing.
@@ -109,6 +136,12 @@ if [ -n "${PACKAGE_LINE:-}" ]; then
     refuse "package-line is not a number of seconds above 0, or a JSON object of such numbers"
 fi
 
+if [ -n "${ALLOWED_SKIPS:-}" ]; then
+  jq -e 'type == "array" and all(.[]; type == "object" and keys == ["package", "system", "test", "why"]
+      and all(.[]; type == "string" and . != "") and (.system | IN("linux", "darwin", "windows")))' >/dev/null 2>&1 <<<"$ALLOWED_SKIPS" ||
+    refuse "allowed-skips is not a JSON list of {package, test, system, why} objects, system one of linux, darwin or windows"
+fi
+
 dur_secs "${TEST_TIMEOUT:-10m}" >/dev/null || refuse "test-timeout is not a Go duration of h, m and s, such as 10m"
 [ "$(dur_secs "${TEST_TIMEOUT:-10m}")" -gt 0 ] || refuse "test-timeout is zero"
 scale=${DEADLINE_SCALE:-1}
@@ -119,11 +152,27 @@ fi
 [[ ${LIVE_TAGS:-live} =~ ^[A-Za-z0-9_.]+(,[A-Za-z0-9_.]+)*$ ]] ||
   refuse "live-tags is not a comma-separated list of build tags"
 
+# predates is red when $1, a file the call reads from this tree, is on the base and not here because the
+# head was cut before the repository moved onto go-lib: the caller comes from the merge ref, the tree is
+# the head's. The move is the base's first commit that wrote a call of go-lib.yml into a workflow.
+predates() {
+  local p=$1 base=${BASE_REF:-main} moves move
+  [ -n "${CI_BASE:-}" ] && [ ! -f "$p" ] && git cat-file -e "$CI_BASE:$p" 2>/dev/null || return 0
+  moves=$(git log --reverse --format=%H -Sbirdtable/ci/.github/workflows/go-lib.yml@ "$CI_BASE" -- .github/workflows)
+  move=${moves%%$'\n'*}
+  [ -z "$move" ] || git merge-base --is-ancestor "$move" HEAD ||
+    red "go-lib: this pull request's tree predates the repository's move ($p is on $base, not here): merge $base into the branch"
+}
+# The two files no setting has to name: a head that deletes one of its own is not refused.
+predates "${DOMAINS_FILE:-.github/ci/domains.txt}"
+predates tools.lock
+
 for s in prepare:PREPARE cleanup:CLEANUP; do
   var=${s#*:}
   p=${!var:-}
   [ -n "$p" ] || continue
   case $p in /* | ../* | */../* | *\\*) refuse "${s%%:*} script $p is not a path inside the repository" ;; esac
+  predates "$p"
   [ -f "$p" ] || refuse "${s%%:*} script $p does not exist"
 done
 
@@ -149,6 +198,7 @@ if [ -n "${LEG_SCRIPT:-}" ]; then
     fi
     grep -qxF -- "$r" <<<"$leg_runners" || refuse "leg-script names $r, which no os leg of this call runs on"
     case $script in '' | /* | ../* | */../* | *\\*) refuse "leg-script script $script is not a path inside the repository" ;; esac
+    predates "$script"
     [ -f "$script" ] || refuse "leg-script script $script does not exist"
   done <<<"$pairs"
 fi

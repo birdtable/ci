@@ -1,0 +1,6 @@
+on: push
+jobs:
+  release:
+    uses: birdtable/ci/.github/workflows/go-release.yml@main
+    permissions:
+      contents: write

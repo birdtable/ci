@@ -10,7 +10,7 @@ fail() { echo "FAIL $1: $2"; fails=$((fails + 1)); }
 
 # test-counts: each tests/test-counts/<name>.jsonl, a stream go test -json wrote, is judged by
 # actions/test-counts/run.sh, with the inputs exit-status, every-package, no-test-packages, package-line and
-# runner when <name>.want sets them;
+# runner and allowed-skips when <name>.want sets them, on a Linux runner;
 # <name>.want says the exit, an ::error line it must print ("says"),
 # and the counts line, which must be in the log and the summary; an empty counts line is an input
 # refused before anything is read, so no counts line and no output may be written. A red run's log must stop workflow
@@ -20,23 +20,35 @@ for f in tests/test-counts/*.jsonl; do
   want=tests/test-counts/$name.want
   [ -f "$want" ] || { fail "test-counts/$name" "no $want"; continue; }
   out=$(mktemp) gho=$(mktemp) ghs=$(mktemp)
+  rec=$(mktemp)
   set +e
   JSON=$f EXIT_STATUS=$(jq -r '."exit-status" // ""' "$want") EVERY_PACKAGE=$(jq -r '."every-package" // "true"' "$want") \
     NO_TEST_PACKAGES=$(jq -r '."no-test-packages" // "" | if type == "string" then . else tojson end' "$want") \
     PACKAGE_LINE=$(jq -r '."package-line" // "" | if type == "string" then . else tojson end' "$want") \
-    RUNNER_LABEL=$(jq -r '.runner // ""' "$want") \
-    GITHUB_OUTPUT=$gho GITHUB_STEP_SUMMARY=$ghs bash actions/test-counts/run.sh >"$out" 2>&1
+    RUNNER_LABEL=$(jq -r '.runner // ""' "$want") RUNNER_OS=Linux \
+    ALLOWED_SKIPS=$(jq -r '."allowed-skips" // "" | if type == "string" then . else tojson end' "$want") \
+    SKIPS_RECORD=$rec GITHUB_OUTPUT=$gho GITHUB_STEP_SUMMARY=$ghs bash actions/test-counts/run.sh >"$out" 2>&1
   status=$?
   set -e
   want_exit=$(jq -r '.exit' "$want")
   says=$(jq -r '.says' "$want")
   counts=$(jq -r '.counts' "$want")
+  prints=$(jq -r '.prints // ""' "$want")
+  warns=$(jq -r '.warns // ""' "$want")
+  warned=$(sed -n 's/^::warning title=test-counts:://p' "$out")
+  record=$(jq -c '.record // empty' "$want")
   first=$(grep -n -m1 '^::stop-commands::' "$out" | cut -d: -f1 || true)
   token=$(grep -m1 '^::stop-commands::' "$out" | sed 's/^::stop-commands:://' || true)
   if [ "$status" != "$want_exit" ]; then
     fail "test-counts/$name" "run.sh exit $status, want $want_exit: $(tr '\n' ' ' <"$out")"
   elif [ -n "$says" ] && ! grep -qxF -- "::error title=test-counts::$says" "$out"; then
     fail "test-counts/$name" "no line '::error title=test-counts::$says' in: $(grep '^::error' "$out" | tr '\n' ' ')"
+  elif [ -n "$record" ] && [ "$(jq -c . "$rec")" != "$record" ]; then
+    fail "test-counts/$name" "record '$(cat "$rec")', want '$record'"
+  elif [ "$warned" != "$warns" ]; then
+    fail "test-counts/$name" "warnings '$warned', want '$warns'"
+  elif [ -n "$prints" ] && { ! grep -qxF -- "$prints" "$out"; }; then
+    fail "test-counts/$name" "no line '$prints'"
   elif [ -z "$counts" ]; then
     if [ "$want_exit" != 1 ] || [ -s "$gho" ] || [ -s "$ghs" ] || grep -q '^tests: ' "$out"; then
       fail "test-counts/$name" "a refused input, yet it read the stream: $(tr '\n' ' ' <"$out")"
@@ -48,12 +60,12 @@ for f in tests/test-counts/*.jsonl; do
   elif [ "$(grep -c -E '^(passed|failed|skipped|unfinished)=[0-9]+$' "$gho")" != 4 ]; then
     fail "test-counts/$name" "outputs: $(tr '\n' ' ' <"$gho")"
   elif [ "$want_exit" = 1 ] && { [ -z "$token" ] || [ "$(tail -1 "$out")" != "::$token::" ] ||
-    grep -q -v -E '^(tests: |::error title=test-counts::|::stop-commands::)' < <(head -n "$first" "$out"); }; then
+    grep -q -v -E '^(tests: |allowed skip: |::warning title=test-counts::|::error title=test-counts::|::stop-commands::)' < <(head -n "$first" "$out"); }; then
     fail "test-counts/$name" "commands are not stopped around the tests' output: $(tr '\n' ' ' <"$out")"
   else
     pass "test-counts/$name"
   fi
-  rm -f "$out" "$gho" "$ghs"
+  rm -f "$out" "$gho" "$ghs" "$rec"
 done
 
 # The line's planted break: with the comparison gone, over-line's stream goes green.

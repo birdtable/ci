@@ -1,0 +1,8 @@
+on: pull_request
+jobs:
+  verdict:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: birdtable/ci/actions/verdict@main
+        with:
+          needs: "{}"

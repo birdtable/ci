@@ -5,13 +5,16 @@
 # status, or empty when the caller does not pass it; EVERY_PACKAGE, true (the default) or false;
 # NO_TEST_PACKAGES, a JSON list of import paths that EVERY_PACKAGE does not count, or empty;
 # PACKAGE_LINE, the most seconds a package may take (a number, or {"<runner>": s, "default": s}),
-# or empty; RUNNER_LABEL, the runner label that picks the object's entry.
+# or empty; RUNNER_LABEL, the runner label that picks the object's entry; ALLOWED_SKIPS, a JSON list of
+# {"package", "test", "system", "why"}, the skips that are not red on that system, or empty; RUNNER_OS, the
+# runner's system, as GitHub sets it; SKIPS_RECORD, a path to write {"ran", "skipped"} to: this system's
+# listed entries whose package passed, and those that skipped. Empty, or no listed skips: nothing.
 # Out: passed, failed, skipped and unfinished counts to $GITHUB_OUTPUT; the counts and a table of
 # every test or package that made it red to $GITHUB_STEP_SUMMARY (each is stdout when unset); the
 # output of each such test, and of a package that failed with no failed test, to the log, read as
 # text alone; and exit 1 with ::error lines when red.
 #
-# Red on: a failed test or package, a skipped test, a build failure, a test or package that started
+# Red on: a failed test or package, a skipped test ALLOWED_SKIPS does not name here, a build failure, a test or package that started
 # and never ended (a panic outside the test's own goroutine, a killed binary, a cut stream), a package
 # with no passing test, its test files none (unless EVERY_PACKAGE is false or NO_TEST_PACKAGES names
 # it), a package over PACKAGE_LINE, a non-zero EXIT_STATUS when nothing else is red, and no test
@@ -46,6 +49,20 @@ if ! jq -e 'type == "array" and all(.[]; type == "string")' >/dev/null 2>&1 <<<"
   exit 1
 fi
 
+allowed=${ALLOWED_SKIPS:-[]}
+if ! jq -e 'type == "array" and all(.[]; type == "object" and keys == ["package", "system", "test", "why"]
+    and all(.[]; type == "string" and . != "") and (.system | IN("linux", "darwin", "windows")))' >/dev/null 2>&1 <<<"$allowed"; then
+  say 'allowed-skips is not a JSON list of {package, test, system, why} objects, system one of linux, darwin or windows'
+  exit 1
+fi
+# The system as go names it; any other value allows nothing.
+case ${RUNNER_OS:-} in
+Linux) system=linux ;;
+macOS) system=darwin ;;
+Windows) system=windows ;;
+*) system='' ;;
+esac
+
 # The line for this runner, in seconds; null is no line.
 limit=null
 if [ -n "${PACKAGE_LINE:-}" ]; then
@@ -71,10 +88,12 @@ jq -R -c 'fromjson? | select(type == "object")' "$JSON" >"$events"
 
 # Each name is shown as printable ASCII alone, so a test's name cannot carry a line break or a
 # control character into the log, an annotation or the summary.
-report=$(jq -s -c --argjson exempt "$exempt" --argjson limit "$limit" '
+report=$(jq -s -c --argjson exempt "$exempt" --argjson limit "$limit" --argjson allowed "$allowed" --arg system "$system" '
   def ended: .Action == "pass" or .Action == "fail" or .Action == "skip";
   def shown: tostring | gsub("[^ -~]"; "?");
   def key: [(.Package // "" | shown), (.Test // "" | shown)];
+  # Matched on the names as go wrote them, not as they are shown.
+  def named: . as $e | any($allowed[]; .system == $system and .package == $e.Package and .test == $e.Test);
   (map(select(.Test != null))) as $t
   | (map(select(.Test == null and .Package != null))) as $p
   | ([$t[] | select(.Action == "run") | key] | unique) as $started
@@ -86,6 +105,16 @@ report=$(jq -s -c --argjson exempt "$exempt" --argjson limit "$limit" '
       passed: [$t[] | select(.Action == "pass")] | length,
       failed: [$t[] | select(.Action == "fail") | key] | unique,
       skipped: [$t[] | select(.Action == "skip") | key] | unique,
+      unlisted: [$t[] | select(.Action == "skip" and (named | not)) | key] | unique,
+      allowed: [$t[] | select(.Action == "skip" and named) | . as $e
+        | key + [first($allowed[] | select(.system == $system and .package == $e.Package and .test == $e.Test) | .why | shown)]] | unique,
+      # A listed skip of this system that did not happen: its package passed here and no event skipped
+      # the test. A run of chosen tests (every-package false) says so only of a test it ran.
+      stale: [$allowed[] | . as $a | select(.system == $system)
+        | select(any($p[]; .Action == "pass" and .Package == $a.package))
+        | select(any($t[]; .Package == $a.package and .Test == $a.test and .Action == "skip") | not)
+        | select(env.EVERY_PACKAGE != "false" or any($t[]; .Package == $a.package and .Test == $a.test))
+        | [($a.package | shown), ($a.test | shown)]] | unique,
       unfinished: ($started - $done),
       build: ([.[] | select(.Action == "build-fail") | (.ImportPath // .Package // "") | shown]
               + [$p[] | select(.Action == "fail" and (.FailedBuild // "") != "") | .FailedBuild | shown]
@@ -105,6 +134,14 @@ report=$(jq -s -c --argjson exempt "$exempt" --argjson limit "$limit" '
   | .plone = (.pfailed - ([.failed[], .unfinished[]] | map(.[0])) - .build)
   | del(.pfailed)' "$events")
 
+if [ -n "${SKIPS_RECORD:-}" ] && [ "$allowed" != '[]' ]; then
+  jq -s -c --argjson allowed "$allowed" --arg system "$system" '. as $events | [$allowed[] | select(.system == $system)
+    | {package, test, system}] as $mine
+    | {ran: [$mine[] | . as $a | select(any($events[]; .Test == null and .Action == "pass" and .Package == $a.package))],
+       skipped: [$mine[] | . as $a | select(any($events[]; .Action == "skip" and .Package == $a.package and .Test == $a.test))]}' \
+    "$events" >"$SKIPS_RECORD"
+fi
+
 field() { jq -r --arg f "$1" '.[$f]' <<<"$report"; }
 count() { jq -r --arg f "$1" '.[$f] | length' <<<"$report"; }
 # The first ten names of a list, and how many more there are.
@@ -122,6 +159,7 @@ punfinished=$(count punfinished)
 plone=$(count plone)
 nopass=$(count nopass)
 slow=$(count slow)
+unlisted=$(count unlisted)
 
 line="tests: $passed passed, $failed failed, $skipped skipped, $unfinished unfinished"
 echo "$line"
@@ -134,7 +172,7 @@ echo "$line"
 
 red=0
 [ "$failed" = 0 ] || { say "failed ($failed): $(names failed)"; red=1; }
-[ "$skipped" = 0 ] || { say "skipped ($skipped), and a skip proves nothing on this runner: $(names skipped)"; red=1; }
+[ "$unlisted" = 0 ] || { say "skipped ($unlisted), and a skip proves nothing on this runner: $(names unlisted)"; red=1; }
 [ "$unfinished" = 0 ] || { say "started and never ended ($unfinished), a panic outside the test or a killed binary: $(names unfinished)"; red=1; }
 [ "$build" = 0 ] || { say "did not build ($build): $(names build)"; red=1; }
 [ "$punfinished" = 0 ] || { say "package started and never ended ($punfinished), the stream is cut: $(names punfinished)"; red=1; }
@@ -150,10 +188,18 @@ if [ "$red" = 0 ] && [ -n "${EXIT_STATUS:-}" ] && [ "$EXIT_STATUS" != 0 ]; then
   red=1
 fi
 
-# The summary: the counts, then one row per test or package that made the run red. Pipes and
-# backticks in a name are replaced, so a name cannot break the table.
+jq -r --arg system "$system" '.allowed[] | "allowed skip: \(.[0]) \(.[1]) on \($system) (\(.[2]))"' <<<"$report"
+jq -r --arg system "$system" '.stale[]
+  | "::warning title=test-counts::listed skip did not happen on \($system): \(.[0]) \(.[1])"' <<<"$report"
+
+# The summary: the counts, the allowed skips, then one row per test or package that made the run red.
+# Pipes and backticks in a name are replaced, so a name cannot break the table.
 {
   echo "$line"
+  jq -r 'def cell: gsub("[|`]"; "?");
+    if (.allowed | length) == 0 then empty
+    else "", "| Allowed skip in | Test | Why |", "|---|---|---|", (.allowed[] | "| `\(.[0] | cell)` | `\(.[1] | cell)` | \(.[2] | cell) |") end,
+    (.stale[] | "", "Listed skip that did not happen: `\(.[0] | cell)` `\(.[1] | cell)`. Take it out of allowed-skips.")' <<<"$report"
   if [ "$red" = 1 ]; then
     echo
     echo "| What | Package | Test |"
@@ -161,7 +207,7 @@ fi
     jq -r '
       def cell: gsub("[|`]"; "?");
       (.failed[] | "| failed | `\(.[0] | cell)` | `\(.[1] | cell)` |"),
-      (.skipped[] | "| skipped | `\(.[0] | cell)` | `\(.[1] | cell)` |"),
+      (.unlisted[] | "| skipped | `\(.[0] | cell)` | `\(.[1] | cell)` |"),
       (.unfinished[] | "| never ended | `\(.[0] | cell)` | `\(.[1] | cell)` |"),
       (.build[] | "| did not build | `\(cell)` | |"),
       (.punfinished[] | "| package never ended | `\(cell)` | |"),
