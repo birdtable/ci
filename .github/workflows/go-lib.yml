@@ -93,6 +93,9 @@ on:
       lint-goos:
         type: string
         default: ''
+      lint-summary:
+        type: boolean
+        default: false
       lint-task:
         type: string
         default: ''
@@ -918,6 +921,7 @@ jobs:
           LINT_MODULES: ${{ inputs.lint-modules }}
           LINT_NEW_FROM_REV: ${{ inputs.lint-new-from-rev }}
           LINT_GOOS: ${{ inputs.lint-goos }}
+          LINT_SUMMARY: ${{ inputs.lint-summary }}
           LINT_TASK: ${{ inputs.lint-task }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/static.sh"
       - name: budget
