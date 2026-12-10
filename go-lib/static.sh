@@ -11,8 +11,8 @@
 # finding, only those newer than it; empty: every line), LINT_GOOS (JSON list of the GOOS values a
 # Linux job lints for; empty: the runner's own), LINT_TASK (a task of the repository that lints in place
 # of golangci-lint here, run once, with CI_PKGS and CI_LINT_NEW_FROM_REV; empty: golangci-lint),
-# LINT_SUMMARY (true: each golangci-lint run also writes its findings as JSON, and the job summary counts them by
-# linter, a finding on several systems once), RUNNER_OS. Run from the caller's checkout.
+# LINT_SUMMARY (true: golangci-lint also runs over the whole tree on each system, report-only, and the job summary
+# counts its findings by linter, a finding on several systems once), RUNNER_OS. Run from the caller's checkout.
 # Out: one red line per finding, each starting "static:", and exit 1 on any.
 set -uo pipefail
 # shellcheck source=go-lib/lib.sh
@@ -106,22 +106,16 @@ if [ -n "${goos_list[*]}" ]; then
     ;;
   esac
 fi
-lint_json=${RUNNER_TEMP:-${TMPDIR:-/tmp}}/go-lib-lint-json
-lint_runs=0
 # lint_run runs golangci-lint in module $1 for GOOS $2 (empty: the runner's own) over pkgs.
 lint_run() {
-  local m=$1 g=$2 env=() out=()
-  if [ "${LINT_SUMMARY:-false}" = true ]; then
-    mkdir -p "$lint_json"
-    out=(--output.json.path="$lint_json/lint-$((++lint_runs)).json" --output.text.path=stdout)
-  fi
+  local m=$1 g=$2 env=()
   if [ -n "$g" ]; then
     env=(GOOS="$g")
     [ "$g" = linux ] || env+=(CGO_ENABLED=0)
   fi
   echo "static: module $m: ${env[*]-}${env[*]+ }$lint run ${new[*]-} $pkgs"
   # shellcheck disable=SC2086 # lint is a command and its arguments; pkgs a list of ./paths
-  (cd "$m" && env ${env[@]+"${env[@]}"} $lint run ${out[@]+"${out[@]}"} ${new[@]+"${new[@]}"} $pkgs) ||
+  (cd "$m" && env ${env[@]+"${env[@]}"} $lint run ${new[@]+"${new[@]}"} $pkgs) ||
     bad "static: golangci-lint: module $m${g:+: GOOS=$g}: the findings are above"
 }
 while IFS= read -r m; do
@@ -139,19 +133,47 @@ while IFS= read -r m; do
     lint_run "$m" "$g"
   done
 done < <(json_lines "${MODULES:-[\".\"]}")
-# The findings by linter, when the caller asked for them: one table in the job summary, a finding that several
-# systems or modules report counted once. A run that could not start left no file, and is red above.
-if [ "${LINT_SUMMARY:-false}" = true ] && compgen -G "$lint_json/lint-*.json" >/dev/null; then
-  key='[.FromLinter, .Pos.Filename, .Pos.Line, .Pos.Column, .Text]'
-  {
-    echo "### golangci-lint, by linter (a finding on several systems counts once)"
-    echo ""
-    echo "| linter | findings |"
-    echo "| --- | --- |"
-    jq -s -r "[.[].Issues[]?] | unique_by($key) | group_by(.FromLinter) | map({l: .[0].FromLinter, n: length})
-      | sort_by(-.n, .l)[] | \"| \\(.l) | \\(.n) |\"" "$lint_json"/lint-*.json
-    echo "| all | $(jq -s "[.[].Issues[]?] | unique_by($key) | length" "$lint_json"/lint-*.json) |"
-  } | { while IFS= read -r l; do summary "$l"; done; }
+# The findings by linter, when the caller asked for them (lint-summary): golangci-lint over the whole of each linted
+# module, for each system of goos_list, with no new-from-rev, as a run of its own that gates nothing, so a library sees
+# every finding it carries and a red lint is still the gating runs above. One table in the job summary, a finding that
+# several systems report counted once. A run that ends with more than the findings' exit (1) did not lint, and is red.
+if [ "${LINT_SUMMARY:-false}" = true ] && [ -z "${LINT_TASK:-}" ]; then
+  lint_json=${RUNNER_TEMP:-${TMPDIR:-/tmp}}/go-lib-lint-json
+  mkdir -p "$lint_json"
+  lint_runs=0
+  while IFS= read -r m; do
+    [ -n "$(module_pkgs "$m")" ] || continue
+    # lint-modules narrows the count as it narrows the gating lint
+    if [ -n "${LINT_MODULES:-}" ]; then
+      grep -qxF -- "$m" < <(json_lines "$LINT_MODULES") || continue
+    fi
+    for g in "${goos_list[@]}"; do
+      env=()
+      if [ -n "$g" ]; then
+        env=(GOOS="$g")
+        [ "$g" = linux ] || env+=(CGO_ENABLED=0)
+      fi
+      echo "static: module $m: findings by linter: ${env[*]-}${env[*]+ }$lint run ./..."
+      status=0
+      lint_runs=$((lint_runs + 1))
+      # shellcheck disable=SC2086 # lint is a command and its arguments
+      (cd "$m" && env ${env[@]+"${env[@]}"} $lint run --allow-parallel-runners --timeout 20m \
+        --output.json.path="$lint_json/lint-$lint_runs.json" --output.text.path=/dev/null ./...) || status=$?
+      if [ "$status" -gt 1 ]; then bad "static: golangci-lint: module $m${g:+: GOOS=$g}: the count's run ended with exit $status"; fi
+    done
+  done < <(json_lines "${MODULES:-[\".\"]}")
+  if compgen -G "$lint_json/lint-*.json" >/dev/null; then
+    key='[.FromLinter, .Pos.Filename, .Pos.Line, .Pos.Column, .Text]'
+    {
+      echo "### golangci-lint, by linter (the whole tree; a finding on several systems counts once)"
+      echo ""
+      echo "| linter | findings |"
+      echo "| --- | --- |"
+      jq -s -r "[.[].Issues[]?] | unique_by($key) | group_by(.FromLinter) | map({l: .[0].FromLinter, n: length})
+        | sort_by(-.n, .l)[] | \"| \\(.l) | \\(.n) |\"" "$lint_json"/lint-*.json
+      echo "| all | $(jq -s "[.[].Issues[]?] | unique_by($key) | length" "$lint_json"/lint-*.json) |"
+    } | { while IFS= read -r l; do summary "$l"; done; }
+  fi
 fi
 # lint-task: the repository's own task lints, as one that builds its own golangci-lint does. It is told
 # the commit golangci-lint would have reported from here; empty means every finding.

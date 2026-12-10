@@ -1,7 +1,8 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2154
 # (A case is sourced by tests/cases.sh; its break strings are text of break_file, taken literally.)
-# lint-summary: with it on, each golangci-lint run writes its findings as JSON, and the job summary holds one
-# table, the findings by linter with an all row, a finding that two systems report counted once. Off, which is
+# lint-summary: with it on, golangci-lint also runs over the whole tree on each system, with no new-from-rev, as a
+# run that gates nothing (findings are exit 1, which stays green; any other exit is red), and the job summary holds
+# one table, the findings by linter with an all row, a finding that two systems report counted once. Off, which is
 # the default, golangci-lint is called as it was and no summary is written.
 calls() { tr '\n' '|' <"$work/calls"; }
 check() {
@@ -24,9 +25,11 @@ for a in "$@"; do case $a in --output.json.path=*) out=${a#--output.json.path=} 
   mkdir -p "$tmp"
   : >"$sum"
   : >"$work/calls"
-  run go-lib/static.sh 'LINT_GOOS=["linux","windows"]' LINT_SUMMARY=true RUNNER_OS=Linux "CALLS=$work/calls" "RUNNER_TEMP=$tmp" "GITHUB_STEP_SUMMARY=$sum"
+  run go-lib/static.sh 'LINT_GOOS=["linux","windows"]' LINT_SUMMARY=true LINT_NEW_FROM_REV=HEAD RUNNER_OS=Linux "CALLS=$work/calls" "RUNNER_TEMP=$tmp" "GITHUB_STEP_SUMMARY=$sum"
   want_exit 0
   grep -qF -- '--output.json.path=' "$work/calls" || fail "golangci-lint: lint-summary on, want a JSON output path, got '$(calls)'"
+  ! grep -F -- '--output.json.path=' "$work/calls" | grep -qF -- '--new-from-rev' || fail "golangci-lint: the count wants the whole tree, got a new-from-rev run: '$(calls)'"
+  grep -F -- '--new-from-rev' "$work/calls" | grep -qvF -- '--output.json.path=' || fail "golangci-lint: the gating run keeps its new-from-rev, got '$(calls)'"
   [ "$(grep -c '^| errcheck | 2 |$' "$sum")" = 1 ] || fail "summary: want errcheck 2 (one finding on two systems counted once), got '$(tr '\n' '|' <"$sum")'"
   [ "$(grep -c '^| revive | 1 |$' "$sum")" = 1 ] || fail "summary: want revive 1, got '$(tr '\n' '|' <"$sum")'"
   [ "$(grep -c '^| all | 3 |$' "$sum")" = 1 ] || fail "summary: want all 3, got '$(tr '\n' '|' <"$sum")'"
