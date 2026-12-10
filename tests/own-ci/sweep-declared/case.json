@@ -1,0 +1,2 @@
+{"says": "declared caller job: test.yml: publish",
+ "break": {"from": "startswith(\"birdtable/ci/actions/verdict@\")", "to": "startswith(\"nothing@\")"}}

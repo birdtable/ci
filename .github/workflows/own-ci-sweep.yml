@@ -1,0 +1,25 @@
+# The weekly sweep of own-ci: which public repositories still run CI of their own, and which caller
+# jobs each declares. Its page: docs/own-ci.md.
+name: own-ci sweep
+
+on:
+  schedule:
+    - cron: '41 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: own-ci, every public repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ORG: ${{ github.repository_owner }}
+        run: bash actions/verdict/own-ci-sweep.sh

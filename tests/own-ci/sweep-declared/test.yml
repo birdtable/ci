@@ -1,0 +1,13 @@
+on: pull_request
+jobs:
+  verdict:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: birdtable/ci/actions/verdict@0123456789012345678901234567890123456789
+        with:
+          needs: "{}"
+          caller-jobs: '["publish"]'
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - run: make publish

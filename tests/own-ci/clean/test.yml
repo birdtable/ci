@@ -1,0 +1,15 @@
+on: pull_request
+jobs:
+  ci:
+    uses: birdtable/ci/.github/workflows/go-lib.yml@0123456789012345678901234567890123456789
+  verdict:
+    needs: [ci]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: birdtable/ci/actions/verdict@0123456789012345678901234567890123456789
+        with:
+          needs: "{}"
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: Birdtable/CI/actions/nightly-report@0123456789012345678901234567890123456789

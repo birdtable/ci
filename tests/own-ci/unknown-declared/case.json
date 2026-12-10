@@ -1,0 +1,2 @@
+{"caller-jobs": ["publish"], "exit": 1, "says": "names a job no workflow has: publish",
+ "break": {"from": "($declared - $all | .[]", "to": "([] | .[]"}}

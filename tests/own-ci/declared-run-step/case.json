@@ -1,0 +1,2 @@
+{"caller-jobs": ["publish"], "says": "declared caller job: test.yml: publish",
+ "break": {"from": "($declared | index($id))", "to": "false"}}

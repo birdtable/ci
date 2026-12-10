@@ -1,0 +1,2 @@
+{"caller-jobs": [], "exit": 1, "says": "test.yml: publish: has steps of its own",
+ "break": {"from": "startswith(\"birdtable/ci/actions/\")", "to": "startswith(\"\")"}}
