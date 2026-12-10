@@ -1,0 +1,2 @@
+{"exit": 1, "says": "test.yml: runs on pull_request_target or workflow_run",
+ "break": {"from": "elif type == \"array\" then . elif", "to": "elif"}}

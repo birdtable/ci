@@ -1,0 +1,2 @@
+{"exit": 1, "says": "test.yml: ci: calls birdtable/ci at a ref that is neither main nor a 40-hex commit",
+ "break": {"from": "(.[:$i] | ascii_downcase) + .[$i:]", "to": "ascii_downcase"}}
