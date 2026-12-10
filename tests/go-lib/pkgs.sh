@@ -25,6 +25,6 @@ esac'
   run go-lib/pkgs.sh DOMAIN=all 'DOMAIN_PKGS={}'
   printed '' all
 }
-break_file=go-lib/pkgs.sh
-break_from='      if (score > best) {'
-break_to='      if (score >= 0) {'
+break_file=go-lib/lib.sh
+break_from='        if (score > best) {'
+break_to='        if (score >= 0) {'

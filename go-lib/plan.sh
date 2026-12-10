@@ -74,6 +74,39 @@ list() { # newline-separated JSON objects -> a JSON list
   jq -s -c '.' <<<"${1:-}"
 }
 
+# split_plan: split.sh's plan, runner -> {by, jobs}, for each runner whose system split names.
+split_plan=${SPLIT_PLAN:-}
+[ -n "$split_plan" ] || split_plan='{}'
+
+# legs_of prints runner $1's test job entries, one a line: split's jobs for it when its plan has any,
+# else one a domain of the run, each split by its parts. $2 and $3 are entry's race and script; the
+# script goes on the first entry alone. A job of split's that names its packages carries them (pkgs),
+# and a packed one its part, parts, shares and packed as split.sh gave them.
+legs_of() {
+  local r=$1 under=${2:-false} script=${3:-} jobs j d e
+  jobs=$(jq -c --arg r "$r" '.[$r].jobs // [] | .[]' <<<"$split_plan")
+  if [ -z "$jobs" ]; then
+    for d in $domains; do
+      split "$r" "$d" "$under" "$script"
+      script=''
+    done
+    return
+  fi
+  while IFS= read -r j; do
+    [ -n "$j" ] || continue
+    d=$(jq -r '.domain' <<<"$j" | tr -d '\r')
+    if jq -e 'has("pkgs")' >/dev/null <<<"$j"; then
+      e=$(entry "$r" "$d" "$under" "$script")
+      jq -c --argjson j "$j" '. + ($j | del(.domain, .weight))
+        | if .packed or (.parts // 1) <= 1 then .
+          else range(1; .parts + 1) as $i | . + {part: $i} | if $i > 1 then del(.script) else . end end' <<<"$e"
+    else
+      split "$r" "$d" "$under" "$script"
+    fi
+    script=''
+  done <<<"$jobs"
+}
+
 domains=$(json_lines "${DOMAINS:-[]}")
 race_parts=$(json_lines "${RACE_PARTS:-[]}")
 os=$(json_lines "${OS:-[]}")
@@ -93,7 +126,7 @@ esac
 if $test_on; then
   # unit: false drops the unit job alone, for a caller whose own jobs run its tests on Linux.
   if [ "${UNIT:-true}" = true ]; then
-    for d in $domains; do unit="$unit$(split "$linux" "$d" "$unit_race")$nl"; done
+    unit="$(legs_of "$linux" "$unit_race")$nl"
   fi
   # Each runner of os but the Linux one the unit job runs on is a leg, over the same domains. An Intel
   # macOS runner's legs are report-only: the os-report job runs them and prints them, and gate, which
@@ -101,17 +134,14 @@ if $test_on; then
   for r in $os; do
     [ "$r" = "$linux" ] && continue
     if is_intel_macos "$r"; then
-      for d in $domains; do report="$report$(split "$r" "$d")$nl"; done
+      report="$report$(legs_of "$r")$nl"
       summary "os: $r is report-only: its legs run in os-report and are printed, and gate does not read them"
       echo "go-lib: os: $r is report-only"
       continue
     fi
     # leg-script's script for this runner goes on its first leg alone, so it runs once per run.
     script=$(jq -r --arg r "$r" '.[$r] // ""' <<<"$leg_scripts")
-    for d in $domains; do
-      legs="$legs$(split "$r" "$d" "$leg_race" "$script")$nl"
-      script=''
-    done
+    legs="$legs$(legs_of "$r" "$leg_race" "$script")$nl"
   done
   race_os=$linux
   [ "${RACE:-linux}" = all ] && race_os=$(printf '%s\n%s' "$linux" "$os" | awk 'NF && !seen[$0]++')

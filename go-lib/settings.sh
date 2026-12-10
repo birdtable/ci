@@ -7,7 +7,7 @@
 # LINT_MODULES, LINT_NEW_FROM_REV, LINT_GOOS, LINT_TASK, VULN_GOOS, NO_TEST_PACKAGES, PACKAGE_LINE, ALLOWED_SKIPS, OS_PR, OS_LABEL,
 # MACOS (these two read for leg-script's runners), OS_EXTRA, UNIT, FUZZTIME,
 # ONLY_IF_MOVED (these three go-nightly.yml's), CHECKS_OS, RACE, LINT_SCOPE, GRAGAS, CACHE, DRAFT, API,
-# PROOF_FROM_LABEL, TEST_TIMEOUT, DEADLINE_SCALE, LIVE_TAGS, PREPARE, CLEANUP, LEG_SCRIPT, RUN, COUNT, HUNT_OS, UNTIL, TODAY (YYYY-MM-DD, the run's date).
+# PROOF_FROM_LABEL, TEST_TIMEOUT, DEADLINE_SCALE, LIVE_TAGS, PREPARE, CLEANUP, LEG_SCRIPT, SPLIT, RUN, COUNT, HUNT_OS, UNTIL, TODAY (YYYY-MM-DD, the run's date).
 # PREPARE, CLEANUP and LEG_SCRIPT's scripts are checked against the working directory, the caller's checkout.
 # CI_BASE (a pull request's base commit, else empty), BASE_REF (its branch) and DOMAINS_FILE tell a head
 # cut before the repository's move from a missing file.
@@ -192,6 +192,65 @@ if [ -n "${LEG_SCRIPT:-}" ]; then
     predates "$script"
     [ -f "$script" ] || refuse "leg-script script $script does not exist"
   done <<<"$pairs"
+fi
+
+# split: a system's test legs (the unit jobs on Linux, os-leg and os-report elsewhere) on a basis of
+# its own. Each key is linux, macos, windows or * (every system not named); each value names its
+# basis, by, and that basis's own keys alone. docs/go-lib.md, "split: a system's legs on a basis".
+if [ -n "${SPLIT:-}" ]; then
+  jq -e 'type == "object"' >/dev/null 2>&1 <<<"$SPLIT" || refuse "split is not a JSON object of system to basis"
+  while IFS=$'\t' read -r sys spec; do
+    [ -n "$sys" ] || continue
+    case $sys in linux | macos | windows | '*') ;; *) refuse "split names '$sys', which is not linux, macos, windows or *" ;; esac
+    by=$(jq -r 'if type == "object" and (.by | type) == "string" then .by else "" end' <<<"$spec" | tr -d '\r')
+    case $by in
+    domains) keys='["by","jobs"]' ;;
+    time | size | packages) keys='["by","parts"]' ;;
+    folders) keys='["by","groups"]' ;;
+    '') refuse "split's $sys is not an object with by, its basis" ;;
+    *) refuse "split's $sys has by '$by', which is not domains, time, size, packages or folders" ;;
+    esac
+    extra=$(jq -r --argjson k "$keys" '(keys - $k) | join(", ")' <<<"$spec" | tr -d '\r')
+    [ -z "$extra" ] || refuse "split's $sys ($by) has a key $by does not take: $extra"
+    case $by in
+    time | size | packages)
+      jq -e '.parts | type == "number" and . == floor and . >= 1 and . <= 20' >/dev/null <<<"$spec" ||
+        refuse "split's $sys ($by) needs parts, a whole number from 1 to 20"
+      ;;
+    domains | folders)
+      if [ "$by" = folders ]; then what=groups of=paths; else what=jobs of=domains; fi
+      jq -e --arg w "$what" '($w == "jobs" and (has($w) | not)) or (.[$w] | type == "object" and length > 0 and all(to_entries[];
+          (.key | test("\\A[A-Za-z0-9][A-Za-z0-9._-]*\\z")) and (.value | type == "array" and length > 0 and all(.[]; type == "string" and . != ""))))' \
+        >/dev/null <<<"$spec" ||
+        refuse "split's $sys ($by) needs $what, an object of job name ([A-Za-z0-9._-]) to a list of $of"
+      ;;
+    esac
+    if [ "$by" = domains ] && jq -e 'has("jobs")' >/dev/null <<<"$spec"; then
+      df=${DOMAINS_FILE:-.github/ci/domains.txt}
+      [ -f "$df" ] || refuse "split's $sys (domains) groups domains into jobs, and there is no domains file $df"
+      known=$(awk '!/^[ \t]*(#|$)/ { print $1 }' "$df" | tr -d '\r')
+      while IFS= read -r d; do
+        [ -n "$d" ] || continue
+        grep -qxF -- "$d" <<<"$known" || refuse "split's $sys (domains) names the domain $d, which $df does not"
+      done < <(jq -r '.jobs[][]' <<<"$spec" | tr -d '\r')
+      twice=$(jq -r '[.jobs[][]] | group_by(.)[] | select(length > 1) | .[0]' <<<"$spec" | tr -d '\r')
+      [ -z "$twice" ] || refuse "split's $sys (domains) puts the domain ${twice%%$'\n'*} in two jobs"
+    fi
+    if [ "$by" = folders ]; then
+      mods=$(json_lines "${MODULES:-[\".\"]}")
+      while IFS= read -r p; do
+        [ -n "$p" ] || continue
+        case /$p/ in */../* | */./* | *//* | *\\*) refuse "split's $sys (folders) holds the path $p, which is not a path from the repository's root" ;; esac
+        case $p in /* | ./*) refuse "split's $sys (folders) holds the path $p, which is not a path from the repository's root" ;; esac
+        [ "$p" = ... ] && continue
+        d=${p%/...}
+        m=$(module_of "$d" "$mods")
+        if [ "$m" = . ] && ! grep -qxF . <<<"$mods"; then
+          refuse "split's $sys (folders) holds the path $p, which is in none of modules"
+        fi
+      done < <(jq -r '.groups[][]' <<<"$spec" | tr -d '\r')
+    fi
+  done < <(jq -r 'to_entries[] | "\(.key)\t\(.value | tojson)"' <<<"$SPLIT" | tr -d '\r')
 fi
 
 # A hunt: one test, many times, on one system, until a date.
