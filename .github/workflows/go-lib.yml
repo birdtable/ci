@@ -96,6 +96,9 @@ on:
       lint-task:
         type: string
         default: ''
+      vuln-goos:
+        type: string
+        default: ''
       secrets-range:
         type: boolean
         default: true
@@ -302,6 +305,7 @@ jobs:
           LINT_NEW_FROM_REV: ${{ inputs.lint-new-from-rev }}
           LINT_GOOS: ${{ inputs.lint-goos }}
           LINT_TASK: ${{ inputs.lint-task }}
+          VULN_GOOS: ${{ inputs.vuln-goos }}
           NO_TEST_PACKAGES: ${{ inputs.no-test-packages }}
           PACKAGE_LINE: ${{ inputs.package-line }}
           OS_PR: ${{ inputs.os-pr }}
@@ -898,6 +902,7 @@ jobs:
         continue-on-error: ${{ inputs.gragas == 'advisory' }}
         env:
           GRAGAS: ${{ inputs.gragas }}
+          BASE_BRANCH: ${{ github.event.repository.default_branch }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/gragas.sh"
       - name: budget
         if: always()
@@ -1089,6 +1094,7 @@ jobs:
       - name: go mod verify, go mod tidy and govulncheck
         env:
           MODULES: ${{ inputs.modules }}
+          VULN_GOOS: ${{ inputs.vuln-goos }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/deps.sh"
       - name: budget
         if: always()
