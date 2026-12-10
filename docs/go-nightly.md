@@ -6,7 +6,7 @@ system, so it runs the whole tree every night main has moved:
 
 - the unit tests on Linux, and an OS leg on every other runner of `os-pr` and `os-extra`;
 - race over every package;
-- go test's shuffle;
+- go test's shuffle, each test `count` times (1 to 3);
 - each fuzz target for `fuzztime`;
 - the live tests.
 
@@ -132,6 +132,7 @@ differ or are the nightly's own:
 | `prepare`, `cleanup` | path | empty | As go-lib.yml's. |
 | `fetch-depth` | number of commits, `0` for all | `1` | As go-lib.yml's: a library whose tests read history or tags sets `0`, for each checkout of the caller. |
 | `deadline-scale` | number | `1` | As go-lib.yml's. |
+| `count` | `1`, `2` or `3` | `1` | Each test runs this many times in a shuffled order (`go test -shuffle=on -count=N`). `test-timeout` covers all N runs of a package, so raise it with `count`. |
 | `live-tags` | comma-separated tags | `live` | As go-lib.yml's. |
 
 There is no time budget: a night has 60 minutes.
@@ -156,6 +157,7 @@ There is no time budget: a night has 60 minutes.
 | `changes` | always | Settings, `moved`, the night's runners (`os-pr` and `os-extra`), the changes action over the whole tree, and the plan. |
 | `unit`, `os-leg`, `os-report` | moved | As in go-lib.yml, with every package counted (`every-package`). `os-report` holds an Intel macOS runner's legs and never fails the night. |
 | `race` | moved | Race over every package. |
+| `parts` | moved, and a domain has `parts=N` | As go-lib.yml's: a domain a `domains-file` line gives `parts=N` runs in N jobs on each of its unit, os-leg and race jobs, and this job checks that between them they ran every test once ([go-lib.md](go-lib.md#parts-a-domain-in-n-jobs)). With `count`, a test that ran N times in its part counts once. |
 | `live` | moved, and live tests exist | The live tests. |
 | `fuzz` | moved, and `fuzztime` is not `off` | Each `Fuzz<Name>` target of each module, alone, for `fuzztime`, on Linux. A failing target's inputs are uploaded as `fuzz-inputs`. Targets the job deadline would cut are named in the summary, not red. |
 | `deps` | every night | Checksums, tidiness and govulncheck of each module, once for each system of `vuln-goos`; outputs `vuln` and `vuln-sha`. |
@@ -180,6 +182,7 @@ nightly adds:
 |---|---|---|
 | `go-lib: refused: only-if-moved is not true or false` | the setting | Pass `true` or `false`. |
 | `go-lib: refused: fuzztime is not off or a Go duration of h, m and s, such as 1m` | the setting | Pass `off` or a duration. |
+| `go-nightly: count is '<n>', which is not 1, 2 or 3` | the setting | Pass `1`, `2` or `3`. |
 | `fuzz: <pkg> <Name> failed: the input is above, and go test wrote it to <pkg>'s testdata/fuzz/<Name>` | a fuzz target failed | Download `fuzz-inputs`, add the input to the package's `testdata/fuzz`, fix the code. |
 | `fuzz: module <m>: go list failed, as above` | the module does not list | Read the log above. |
 | `deps: govulncheck: module <m>: the findings are above` · `… GOOS=<goos>: the findings are above` | a known vulnerability is reachable | Update the dependency, or the Go version. |
