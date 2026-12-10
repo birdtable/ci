@@ -37,9 +37,13 @@
 // and the notes say why. Nothing here reads a secret or writes outside <checkout>. The presets' inputs
 // and jobs are read from the .github/workflows of the birdtable/ci checkout this file is in.
 //
-// YAML is read through yq (mikefarah, v4): $YQ, or yq on PATH.
-import { readFileSync, writeFileSync, readdirSync, existsSync, realpathSync, statSync } from 'node:fs';
+// YAML is read through yq (mikefarah, v4): $YQ when it is set, or else the yq tools/callers/yq.lock pins
+// for this system, fetched once into the user's cache and refused unless its sha256 is the pinned one.
+// A yq that happens to be on PATH is never used: its version is nobody's choice.
+import { readFileSync, writeFileSync, readdirSync, existsSync, realpathSync, statSync, mkdirSync, renameSync, chmodSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -48,9 +52,49 @@ const ciRoot = join(here, '..', '..');
 
 // ---- reading ----------------------------------------------------------------------------------------
 
+let yqBin = process.env.YQ || '';
+
 function yamlToJSON(file) {
-  const out = execFileSync(process.env.YQ || 'yq', ['-o', 'json', '.', file], { encoding: 'utf8' });
+  if (!yqBin) throw new Error('generate: no yq: set YQ, or run generate.mjs as a command, which fetches the pinned one');
+  const out = execFileSync(yqBin, ['-o', 'json', '.', file], { encoding: 'utf8' });
   return JSON.parse(out || 'null');
+}
+
+// The yq yq.lock pins for this system: from the cache when its sha256 is the pinned one, else fetched
+// from the release, checked, and only then put in the cache. Any other bytes are refused, not run.
+async function pinnedYq() {
+  const sys = { 'darwin/arm64': 'darwin_arm64', 'darwin/x64': 'darwin_amd64', 'linux/x64': 'linux_amd64', 'linux/arm64': 'linux_arm64', 'win32/x64': 'windows_amd64.exe' }[`${process.platform}/${process.arch}`];
+  const lines = readFileSync(join(here, 'yq.lock'), 'utf8').split('\n').filter((l) => l && !l.startsWith('#')).map((l) => l.split(/\s+/));
+  const row = sys && lines.find(([, asset]) => asset === `yq_${sys}`);
+  if (!row) throw new Error(`generate: no yq: yq.lock pins none for ${process.platform}/${process.arch}; set YQ to a yq v4 binary`);
+  const [version, asset, sum] = row;
+  const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
+  const cache = process.env.XDG_CACHE_HOME || (process.platform === 'win32' ? process.env.LOCALAPPDATA : '') || join(homedir(), '.cache');
+  const dir = join(cache, 'birdtable-ci', `yq-${version}`);
+  const bin = join(dir, asset);
+  if (existsSync(bin)) {
+    const got = sha(readFileSync(bin));
+    if (got !== sum) throw new Error(`generate: refused: ${bin} is not the yq yq.lock pins (sha256 ${got}, want ${sum}); remove it and run again`);
+    return bin;
+  }
+  const url = `https://github.com/mikefarah/yq/releases/download/v${version}/${asset}`;
+  let bytes;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    bytes = Buffer.from(await res.arrayBuffer());
+  } catch (e) {
+    throw new Error(`generate: no yq: fetching ${url} failed (${e.message}); set YQ to a yq v${version} binary, or run where github.com answers`);
+  }
+  const got = sha(bytes);
+  if (got !== sum) throw new Error(`generate: refused: ${url} has sha256 ${got}, not the ${sum} yq.lock pins`);
+  mkdirSync(dir, { recursive: true });
+  const part = `${bin}.${process.pid}.part`;
+  writeFileSync(part, bytes);
+  chmodSync(part, 0o755);
+  renameSync(part, bin);
+  console.error(`generate: yq v${version} fetched to ${bin}, sha256 as yq.lock pins`);
+  return bin;
 }
 
 // The action pins a caller uses, read from birdtable/ci's own pages, so they move with Dependabot's.
@@ -859,6 +903,7 @@ if (process.argv[1] && realpathSync(fileURLToPath(import.meta.url)) === realpath
   const opt = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : undefined; };
   let result;
   try {
+    if (!yqBin) yqBin = await pinnedYq();
     const csv = (k) => (opt(k) ?? '').split(',').filter(Boolean);
     result = generate(dir, { leave: csv('--leave'), pending: csv('--pending'), private: args.includes('--private'), pin: opt('--pin') ?? '' });
   } catch (e) {
