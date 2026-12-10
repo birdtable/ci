@@ -655,9 +655,14 @@ test("run: the real gitleaks finds a secret that the pull request tries to hide 
     t.diagnostic("GITLEAKS is not set, so the real gitleaks was not run");
     return;
   }
-  const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-  let key = "";
-  for (let i = 0; i < 40; i++) key += chars[Math.floor(Math.random() * chars.length)];
+  // A fixed key, derived so it is never a literal here. A random one was missed now and then:
+  // generic-api-key passes over a value holding one of its stopwords ("spec", "hook", "team"…),
+  // and about one random key in eighty holds one. This one holds none, so the real gitleaks finds it.
+  const key = createHash("sha512")
+    .update("public-text fixture 3")
+    .digest("base64")
+    .replace(/[^A-Za-z0-9]/g, "")
+    .slice(0, 40);
   const line = j("aws_", "secret = ", JSON.stringify(key));
   const first = repo({ "a.txt": `${line}\n` }, "m");
   const found = check(first, {}, ["--gitleaks", bin]);
