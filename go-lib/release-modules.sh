@@ -83,7 +83,8 @@ fetch)
     cp -R "$from" "$OUT/github.com/$owner/$(esc "$r")" || refuse "the modules of $r could not be copied"
   done
   # The copy is the download folder's form: zips, go.mod files, .info files and version lists, no git remote.
-  if grep -rlF -e "$TOKEN" -e "$basic" "$OUT" >/dev/null 2>&1; then
+  # The patterns come on a file descriptor, never in argv, where any process of the runner could read them.
+  if grep -rlF -f <(printf '%s\n%s\n' "$TOKEN" "$basic") "$OUT" >/dev/null 2>&1; then
     refuse "the copy of the modules holds the app token: nothing is uploaded"
   fi
   echo "modules: fetched ${repos[*]} of $OWNER, revoked the token, and copied $(find "$OUT" -name '*.zip' | wc -l | tr -d ' ') module zips"

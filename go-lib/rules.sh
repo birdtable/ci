@@ -131,6 +131,11 @@ code ~ /secrets\./ || code ~ /^[ \t]+secrets:/ {
   else if (job != "modules" || code ~ /^[ \t]+secrets:/ || nonapp(code))
     bad(NR, "a secret is read outside job modules, or one besides modules-app-id and modules-app-key")
 }
+# A secret read by index or whole (secrets[\047name\047], toJSON(secrets)) names none the rule above can
+# judge: red in every profile. Only an expression is read, ${{ }} or an if:, so a job named secrets is no read.
+code ~ /\$\{\{[^}]*(^|[^A-Za-z0-9_.-])secrets[ \t]*[^ \t.A-Za-z0-9_-]/ || code ~ /^[ \t]*(- )?if:.*(^|[^A-Za-z0-9_.-])secrets[ \t]*[^ \t.A-Za-z0-9_-]/ {
+  bad(NR, "secrets read by index or whole; name each one as secrets.<name>")
+}
 code ~ /steps\.[A-Za-z0-9_-]+\.outputs\.token/ && !(profile == "go-release" && job == "modules") { bad(NR, "an app token is read outside job modules") }
 # The app token: minted in job modules alone, contents: read on the repositories of private-modules.
 code ~ /create-github-app-token@/ { if (profile != "go-release" || job != "modules") bad(NR, "an app token is minted outside job modules"); else mints++ }

@@ -6,7 +6,7 @@
 # through validate-sha, or runs no tree-proof in verdict is red, naming the rule. So is a publish
 # that runs off the tag (no tag: skipped) or past a red verdict (red verdict: skipped), asks for more
 # than contents: write or for none, or a job besides publish that sets permissions or publishes. So is
-# a secret declared besides modules-app-id and modules-app-key, a secret or the app token read outside
+# a secret declared besides modules-app-id and modules-app-key, secrets read by index or whole, a secret or the app token read outside
 # job modules, a token asking more than contents: read or not scoped to private-modules, a
 # building job that does not need modules, and a guard or modules job that does not
 # pass the repository's visibility.
@@ -163,6 +163,16 @@ check() {
   rules secret-guard.yml
   want_exit 1
   want_says 'a secret is read outside job modules'
+
+  mutate "          HAS_KEY: \${{ secrets.modules-app-key != '' }}" "          HAS_KEY: \${{ secrets['modules-app-key'] != '' }}" secret-index.yml
+  rules secret-index.yml
+  want_exit 1
+  want_says 'secrets read by index or whole; name each one as secrets.<name>'
+
+  mutate '          OS_COMMAND: ${{ inputs.os-command }}' '          OS_COMMAND: ${{ toJSON(secrets) }}' secret-whole.yml
+  rules secret-whole.yml
+  want_exit 1
+  want_says 'secrets read by index or whole; name each one as secrets.<name>'
 
   mutate '          app-id: ${{ secrets.modules-app-id }}' '          app-id: ${{ secrets.GITHUB_TOKEN }}' secret-other.yml
   rules secret-other.yml

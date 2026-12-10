@@ -151,7 +151,10 @@ those repositories in `private-modules` and passes a GitHub App's id and key by 
 
 The program's own repository must be private: the copy of the modules is a run artifact, and a
 public repository's run serves its artifacts to anyone. `guard` refuses `private-modules` in a
-repository that is public or internal, and `modules` refuses it again.
+repository that is public or internal, and `modules` refuses it again. Even in a private
+repository, anyone with read access to it can download `release-modules` from the run for the
+artifact's one day of retention: that is the source of every listed repository, so give read access
+to the program only to those who may read those repositories.
 
 
 ```yaml
