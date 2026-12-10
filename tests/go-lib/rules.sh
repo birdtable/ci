@@ -68,7 +68,7 @@ concurrency:
   want_says 'job race: if: is not'
 
   # The first test-counts step is unit's.
-  mutate 'uses: ./.birdtable-ci/actions/test-counts #' 'uses: ./.birdtable-ci/actions/test-countz #' counts.yml
+  mutate 'uses: ./../../_temp/birdtable-ci/actions/test-counts #' 'uses: ./../../_temp/birdtable-ci/actions/test-countz #' counts.yml
   run go-lib/rules.sh WORKFLOW=counts.yml
   want_exit 1
   want_says 'job unit: runs test.sh, and not actions/test-counts'

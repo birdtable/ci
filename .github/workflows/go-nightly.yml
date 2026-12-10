@@ -11,8 +11,8 @@
 # and go-lib/plan.sh turns it, with the changes action's answer, into the "run" object every job's
 # if: reads, and so does gate.
 #
-# As in go-lib.yml: each job checks this repository out at job.workflow_sha into .birdtable-ci and
-# prints that commit first; no concurrency of its own; the token reads contents and actions (the
+# As in go-lib.yml: each job checks this repository out at job.workflow_sha, moves it at once out of
+# the caller's tree to $RUNNER_TEMP/birdtable-ci and prints that commit first; no concurrency of its own; the token reads contents and actions (the
 # moved lookup reads the caller's runs) and nothing else, and no secret is asked for. It writes no
 # issue and uploads no proof: the caller's required job uploads proved-tree-<tree> through the
 # verdict action, and the caller's report job runs actions/nightly-report with its own token.
@@ -170,7 +170,7 @@ jobs:
       - name: name the caller's commit
         id: caller
         run: |
-          echo /.birdtable-ci/ >> .git/info/exclude
+          mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
           echo "go-lib: testing $(git rev-parse HEAD)"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: go-lib's settings
@@ -191,7 +191,7 @@ jobs:
           CLEANUP: ${{ inputs.cleanup }}
           FUZZTIME: ${{ inputs.fuzztime }}
           ONLY_IF_MOVED: ${{ inputs.only-if-moved }}
-        run: bash .birdtable-ci/go-lib/settings.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/settings.sh"
       - name: has main moved
         id: moved
         env:
@@ -203,7 +203,7 @@ jobs:
           SHA: ${{ steps.caller.outputs.sha }}
           RUN_ID: ${{ github.run_id }}
           GH_TOKEN: ${{ github.token }}
-        run: bash .birdtable-ci/go-lib/moved.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/moved.sh"
       # Every runner of os-pr and then os-extra, once each, in that order; the changes action adds none
       # of its own (macos: never), so a runner left out of both is not run.
       - name: the night's runners
@@ -216,12 +216,12 @@ jobs:
           echo "go-lib: runners $os"
           echo "os=$os" >> "$GITHUB_OUTPUT"
       - name: set up Go, the cache (read) and the tools
-        uses: ./.birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
       - name: changes
         id: changes
-        uses: ./.birdtable-ci/actions/changes # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        uses: ./../../_temp/birdtable-ci/actions/changes # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           domains-file: ${{ inputs.domains-file }}
           race-file: ${{ inputs.race-file }}
@@ -249,7 +249,7 @@ jobs:
           RACE: ${{ inputs.race }}
           TEST_TIMEOUT: ${{ inputs.test-timeout }}
           DEADLINE_SCALE: ${{ inputs.deadline-scale }}
-        run: bash .birdtable-ci/go-lib/plan.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/plan.sh"
 
   # The reached packages of each domain, on Linux.
   unit:
@@ -292,14 +292,14 @@ jobs:
         env:
           FETCH_DEPTH: ${{ inputs.fetch-depth }}
         run: |
-          echo /.birdtable-ci/ >> .git/info/exclude
+          mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
           echo "go-lib: testing $(git rev-parse HEAD)"
           if [ "$FETCH_DEPTH" = 0 ] && [ "$(git rev-parse --is-shallow-repository)" != false ]; then
             echo "::error title=go-lib::fetch-depth is 0 and this checkout is shallow"
             exit 1
           fi
       - name: set up Go, the cache (read) and the tools
-        uses: ./.birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
       - name: prepare
@@ -314,7 +314,7 @@ jobs:
           DOMAINS_FILE: ${{ inputs.domains-file }}
           MODULES: ${{ inputs.modules }}
         run: |
-          pkgs=$(bash .birdtable-ci/go-lib/pkgs.sh)
+          pkgs=$(bash "$RUNNER_TEMP/birdtable-ci/go-lib/pkgs.sh")
           echo "go-lib: $DOMAIN: ${pkgs:-the whole of each module}"
           echo "CI_PKGS=$pkgs" >> "$GITHUB_ENV"
       - name: test
@@ -330,13 +330,13 @@ jobs:
           TASK: ${{ inputs.task }}
           CI_DOMAIN: ${{ matrix.domain }}
           CI_FULL: ${{ needs.changes.outputs.full }}
-        run: bash .birdtable-ci/go-lib/test.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/test.sh"
       # The counts over the events: red on a failed, skipped or unfinished test, a package with no
       # passing test (not on a hunt, which runs chosen tests, nor one no-test-packages names), and a
       # non-zero exit with every package green.
       - name: test counts
         if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
-        uses: ./.birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        uses: ./../../_temp/birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           json: ${{ runner.temp }}/go-lib-test.json
           exit-status: ${{ steps.test.outputs.status }}
@@ -389,14 +389,14 @@ jobs:
         env:
           FETCH_DEPTH: ${{ inputs.fetch-depth }}
         run: |
-          echo /.birdtable-ci/ >> .git/info/exclude
+          mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
           echo "go-lib: testing $(git rev-parse HEAD)"
           if [ "$FETCH_DEPTH" = 0 ] && [ "$(git rev-parse --is-shallow-repository)" != false ]; then
             echo "::error title=go-lib::fetch-depth is 0 and this checkout is shallow"
             exit 1
           fi
       - name: set up Go, the cache (read) and the tools
-        uses: ./.birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
       - name: prepare
@@ -411,7 +411,7 @@ jobs:
           DOMAINS_FILE: ${{ inputs.domains-file }}
           MODULES: ${{ inputs.modules }}
         run: |
-          pkgs=$(bash .birdtable-ci/go-lib/pkgs.sh)
+          pkgs=$(bash "$RUNNER_TEMP/birdtable-ci/go-lib/pkgs.sh")
           echo "go-lib: $DOMAIN: ${pkgs:-the whole of each module}"
           echo "CI_PKGS=$pkgs" >> "$GITHUB_ENV"
       - name: test
@@ -427,13 +427,13 @@ jobs:
           TASK: ${{ inputs.task }}
           CI_DOMAIN: ${{ matrix.domain }}
           CI_FULL: ${{ needs.changes.outputs.full }}
-        run: bash .birdtable-ci/go-lib/test.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/test.sh"
       # The counts over the events: red on a failed, skipped or unfinished test, a package with no
       # passing test (not on a hunt, which runs chosen tests, nor one no-test-packages names), and a
       # non-zero exit with every package green.
       - name: test counts
         if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
-        uses: ./.birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        uses: ./../../_temp/birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           json: ${{ runner.temp }}/go-lib-test.json
           exit-status: ${{ steps.test.outputs.status }}
@@ -489,7 +489,7 @@ jobs:
           RUNNER_LABEL: ${{ matrix.runner }}
           FETCH_DEPTH: ${{ inputs.fetch-depth }}
         run: |
-          echo /.birdtable-ci/ >> .git/info/exclude
+          mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
           echo "go-lib: testing $(git rev-parse HEAD)"
           echo "os: $RUNNER_LABEL is report-only: gate does not read this job"
           if [ "$FETCH_DEPTH" = 0 ] && [ "$(git rev-parse --is-shallow-repository)" != false ]; then
@@ -497,7 +497,7 @@ jobs:
             exit 1
           fi
       - name: set up Go, the cache (read) and the tools
-        uses: ./.birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
       - name: prepare
@@ -512,7 +512,7 @@ jobs:
           DOMAINS_FILE: ${{ inputs.domains-file }}
           MODULES: ${{ inputs.modules }}
         run: |
-          pkgs=$(bash .birdtable-ci/go-lib/pkgs.sh)
+          pkgs=$(bash "$RUNNER_TEMP/birdtable-ci/go-lib/pkgs.sh")
           echo "go-lib: $DOMAIN: ${pkgs:-the whole of each module}"
           echo "CI_PKGS=$pkgs" >> "$GITHUB_ENV"
       - name: test
@@ -528,13 +528,13 @@ jobs:
           TASK: ${{ inputs.task }}
           CI_DOMAIN: ${{ matrix.domain }}
           CI_FULL: ${{ needs.changes.outputs.full }}
-        run: bash .birdtable-ci/go-lib/test.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/test.sh"
       # The counts over the events: red on a failed, skipped or unfinished test, a package with no
       # passing test (not on a hunt, which runs chosen tests, nor one no-test-packages names), and a
       # non-zero exit with every package green.
       - name: test counts
         if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
-        uses: ./.birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        uses: ./../../_temp/birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           json: ${{ runner.temp }}/go-lib-test.json
           exit-status: ${{ steps.test.outputs.status }}
@@ -587,14 +587,14 @@ jobs:
         env:
           FETCH_DEPTH: ${{ inputs.fetch-depth }}
         run: |
-          echo /.birdtable-ci/ >> .git/info/exclude
+          mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
           echo "go-lib: testing $(git rev-parse HEAD)"
           if [ "$FETCH_DEPTH" = 0 ] && [ "$(git rev-parse --is-shallow-repository)" != false ]; then
             echo "::error title=go-lib::fetch-depth is 0 and this checkout is shallow"
             exit 1
           fi
       - name: set up Go, the cache (read) and the tools
-        uses: ./.birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
       - name: prepare
@@ -609,7 +609,7 @@ jobs:
           DOMAINS_FILE: ${{ inputs.domains-file }}
           MODULES: ${{ inputs.modules }}
         run: |
-          pkgs=$(bash .birdtable-ci/go-lib/pkgs.sh)
+          pkgs=$(bash "$RUNNER_TEMP/birdtable-ci/go-lib/pkgs.sh")
           echo "go-lib: $DOMAIN: ${pkgs:-the whole of each module}"
           echo "CI_PKGS=$pkgs" >> "$GITHUB_ENV"
       - name: test
@@ -625,13 +625,13 @@ jobs:
           TASK: ${{ inputs.task }}
           CI_DOMAIN: ${{ matrix.domain }}
           CI_FULL: ${{ needs.changes.outputs.full }}
-        run: bash .birdtable-ci/go-lib/test.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/test.sh"
       # The counts over the events: red on a failed, skipped or unfinished test, a package with no
       # passing test (not on a hunt, which runs chosen tests, nor one no-test-packages names), and a
       # non-zero exit with every package green.
       - name: test counts
         if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
-        uses: ./.birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        uses: ./../../_temp/birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           json: ${{ runner.temp }}/go-lib-test.json
           exit-status: ${{ steps.test.outputs.status }}
@@ -682,14 +682,14 @@ jobs:
         env:
           FETCH_DEPTH: ${{ inputs.fetch-depth }}
         run: |
-          echo /.birdtable-ci/ >> .git/info/exclude
+          mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
           echo "go-lib: testing $(git rev-parse HEAD)"
           if [ "$FETCH_DEPTH" = 0 ] && [ "$(git rev-parse --is-shallow-repository)" != false ]; then
             echo "::error title=go-lib::fetch-depth is 0 and this checkout is shallow"
             exit 1
           fi
       - name: set up Go, the cache (read) and the tools
-        uses: ./.birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
       - name: prepare
@@ -711,13 +711,13 @@ jobs:
           TASK: ${{ inputs.task }}
           CI_DOMAIN: live
           CI_FULL: ${{ needs.changes.outputs.full }}
-        run: bash .birdtable-ci/go-lib/test.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/test.sh"
       # The counts over the events: red on a failed, skipped or unfinished test, a package with no
       # passing test (not on a hunt, which runs chosen tests, nor one no-test-packages names), and a
       # non-zero exit with every package green.
       - name: test counts
         if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
-        uses: ./.birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        uses: ./../../_temp/birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           json: ${{ runner.temp }}/go-lib-test.json
           exit-status: ${{ steps.test.outputs.status }}
@@ -768,14 +768,14 @@ jobs:
         env:
           FETCH_DEPTH: ${{ inputs.fetch-depth }}
         run: |
-          echo /.birdtable-ci/ >> .git/info/exclude
+          mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
           echo "go-lib: fuzzing $(git rev-parse HEAD)"
           if [ "$FETCH_DEPTH" = 0 ] && [ "$(git rev-parse --is-shallow-repository)" != false ]; then
             echo "::error title=go-lib::fetch-depth is 0 and this checkout is shallow"
             exit 1
           fi
       - name: set up Go, the cache (read) and the tools
-        uses: ./.birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
       - name: prepare
@@ -788,7 +788,7 @@ jobs:
           MODULES: ${{ inputs.modules }}
           FUZZTIME: ${{ matrix.fuzztime }}
           MINUTES: ${{ matrix.minutes }}
-        run: bash .birdtable-ci/go-lib/fuzz.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/fuzz.sh"
       - name: the failing inputs
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -843,21 +843,21 @@ jobs:
         env:
           FETCH_DEPTH: ${{ inputs.fetch-depth }}
         run: |
-          echo /.birdtable-ci/ >> .git/info/exclude
+          mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
           echo "go-lib: testing $(git rev-parse HEAD)"
           if [ "$FETCH_DEPTH" = 0 ] && [ "$(git rev-parse --is-shallow-repository)" != false ]; then
             echo "::error title=go-lib::fetch-depth is 0 and this checkout is shallow"
             exit 1
           fi
       - name: set up Go, the cache (read) and the tools
-        uses: ./.birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
       - name: go mod verify, go mod tidy and govulncheck
         id: deps
         env:
           MODULES: ${{ inputs.modules }}
-        run: bash .birdtable-ci/go-lib/deps.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/deps.sh"
 
   # The only writer of the cache: for each test job a pull request runs (unit on Linux, an os-leg on
   # each other runner, race), that job's entry, by its scope, warmed by building every package and its
@@ -902,14 +902,14 @@ jobs:
         env:
           FETCH_DEPTH: ${{ inputs.fetch-depth }}
         run: |
-          echo /.birdtable-ci/ >> .git/info/exclude
+          mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
           echo "go-lib: warming the cache at $(git rev-parse HEAD)"
           if [ "$FETCH_DEPTH" = 0 ] && [ "$(git rev-parse --is-shallow-repository)" != false ]; then
             echo "::error title=go-lib::fetch-depth is 0 and this checkout is shallow"
             exit 1
           fi
       - name: set up Go, the cache (read) and the tools
-        uses: ./.birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           scope: ${{ matrix.scope }}
           cache: ${{ inputs.cache }}
@@ -925,7 +925,7 @@ jobs:
             (cd "$m" && go build "${flags[@]}" ./... && go test "${flags[@]}" -count=1 -run '^$' ./... >/dev/null)
           done < <(jq -r '.[]' <<<"$MODULES" | tr -d '\r')
       - name: write the cache
-        uses: ./.birdtable-ci/actions/setup-go-lib/save # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib/save # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
 
   # One result for the call. Red when any job failed, was cancelled, or was skipped while the plan said
   # it should run. os-report is not among its needs: an Intel macOS leg is report-only.
@@ -954,12 +954,14 @@ jobs:
           ref: ${{ job.workflow_sha }}
           path: .birdtable-ci
           persist-credentials: false
+      - name: move go-lib out of the caller's tree
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
       - name: gate
         id: gate
         env:
           NEEDS: ${{ toJSON(needs) }}
           RUN: ${{ needs.changes.outputs.run }}
-        run: bash .birdtable-ci/go-lib/gate.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/gate.sh"
 
   # Names the tree a green night proved, as the proof-tree output: never on an unmoved main, which
   # tested nothing. It uploads nothing: the caller's required job does, through the verdict action's
@@ -996,6 +998,8 @@ jobs:
           ref: ${{ job.workflow_sha }}
           path: .birdtable-ci
           persist-credentials: false
+      - name: move go-lib out of the caller's tree
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
       - name: proof
         id: proof
         env:
@@ -1005,4 +1009,4 @@ jobs:
           TARGET_REPOSITORY: ${{ inputs.target-repository }}
           EVENT: ${{ github.event_name }}
         run: |
-          TREE=$(git rev-parse 'HEAD^{tree}') bash .birdtable-ci/go-lib/proof.sh
+          TREE=$(git rev-parse 'HEAD^{tree}') bash "$RUNNER_TEMP/birdtable-ci/go-lib/proof.sh"
