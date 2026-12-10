@@ -78,19 +78,21 @@ report=$(jq -r '
       end;
   def steps_all(re): (.steps // []) as $s
     | (has("uses") | not) and ($s | length) > 0 and all($s[]; (has("run") | not) and (uses | test(re)));
-  def standard: steps_all("^birdtable/ci/actions/(verdict|nightly-report)@");
+  def standard: steps_all("^birdtable/ci/actions/(verdict|nightly-report)@[0-9a-f]{40}\\z");
   def why:
     if has("uses") then
       if uses | startswith("birdtable/ci/.github/workflows/") then empty
       else "calls a workflow that is not birdtable/ci'\''s" end
     elif standard then empty
+    elif steps_all("^birdtable/ci/actions/(verdict|nightly-report)@") then
+      "names an action of birdtable/ci at a ref that is not a 40-hex commit"
     else "has steps of its own (\([.steps[]? | select(has("run"))] | length) run:); a job is a call of birdtable/ci"
     end;
   def write_why:
     writes as $w
     | if $w == [] then empty
       elif (uses | test("^birdtable/ci/\\.github/workflows/go-release\\.yml@[0-9a-f]{40}\\z")) and $w == ["contents"] then empty
-      elif steps_all("^birdtable/ci/actions/nightly-report@") and ($w - ["issues", "actions"]) == [] then empty
+      elif steps_all("^birdtable/ci/actions/nightly-report@[0-9a-f]{40}\\z") and ($w - ["issues", "actions"]) == [] then empty
       else "asks to write: \($w | join(", "))"
       end;
   .file as $file

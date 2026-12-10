@@ -11,7 +11,7 @@ Every job of every `.github/workflows/*.yml` and `*.yaml` is one of:
 | The job | Why it is allowed |
 |---|---|
 | `uses: birdtable/ci/.github/workflows/<name>.yml@<ref>`, with `with:` | a call of the standard |
-| steps that are each `uses: birdtable/ci/actions/verdict@<ref>` or `actions/nightly-report@<ref>` | the standard's own two jobs, which no called workflow stands for |
+| steps that are each `uses: birdtable/ci/actions/verdict@<40-hex>` or `actions/nightly-report@<40-hex>`, with no `run:` | the standard's own two jobs, which no called workflow stands for |
 
 Anything else is red: a `run:` step anywhere, a job with another action's step (an
 `actions/checkout` too), and a call of any other reusable workflow, a local `./` one included.
@@ -62,6 +62,7 @@ REPO=<owner>/<name> REF= bash actions/verdict/own-ci.sh
 | Message | Why | What to do |
 |---|---|---|
 | `<file>: <job>: has steps of its own (<n> run:); a job is a call of birdtable/ci` | the job is not a call, nor the standard's verdict or report | Drop it, make it an input of the standard, or move it to the repository's Taskfile. |
+| `<file>: <job>: names an action of birdtable/ci at a ref that is not a 40-hex commit` | `@main`, a tag or a short sha | Pin the full commit, with `# main` after it. |
 | `<file>: <job>: calls a workflow that is not birdtable/ci's` | a job-level `uses:` of another reusable workflow | Call birdtable/ci's. |
 | `<file>: <job>: asks to write: <scopes>` · `<file>: the top-level permissions ask to write: <scopes>` | a permission beyond the two above | Take it out; for a release, call `go-release.yml` at a commit. |
 | `cannot read the workflows of <repository>: the job needs contents: read` | the token cannot read the files | Give the verdict job `contents: read`. |
