@@ -116,6 +116,7 @@ differ or are the nightly's own:
 |---|---|---|---|
 | `os-pr` | JSON list | `["ubuntu-latest", "windows-latest"]` | The pull request's runners; the night runs these and `os-extra`. |
 | `os-extra` | JSON list | `["macos-latest", "macos-15-intel", "ubuntu-24.04-arm", "windows-11-arm"]` | The night's other runners. An Intel macOS runner's legs are report-only (`os-report`). |
+| `split` | JSON object | `''` | As go-lib.yml's ([split](go-lib.md#split-a-systems-legs-on-a-basis)), over the night's runners. |
 | `fuzztime` | Go duration or `off` | `1m` | How long each fuzz target runs. `off` runs no fuzz. |
 | `only-if-moved` | `true` or `false` | `true` | `false` runs every night in full. |
 | `race` | `linux` and the rest | `linux` | Race runs over every package, not the race parts. |
@@ -158,7 +159,7 @@ There is no time budget: a night has 60 minutes.
 | `changes` | always | Settings, `moved`, the night's runners (`os-pr` and `os-extra`), the changes action over the whole tree, and the plan. |
 | `unit`, `os-leg`, `os-report` | moved | As in go-lib.yml, with every package counted (`every-package`). `os-report` holds an Intel macOS runner's legs and never fails the night. |
 | `race` | moved | Race over every package. |
-| `parts` | moved, and a domain has `parts=N` | As go-lib.yml's: a domain a `domains-file` line gives `parts=N` runs in N jobs on each of its unit, os-leg and race jobs, and this job checks that between them they ran every test once ([go-lib.md](go-lib.md#parts-a-domain-in-n-jobs)). With `count`, a test that ran N times in its part counts once. |
+| `parts` | moved, and a domain has `parts=N` | As go-lib.yml's: a domain a `domains-file` line gives `parts=N` runs in N jobs on each of its unit, os-leg and race jobs, and this job checks that between them they ran every test once ([go-lib.md](go-lib.md#parts-a-domain-in-n-jobs)). With `count`, a test that ran N times in its part counts once. It checks a system's [split](go-lib.md#split-a-systems-legs-on-a-basis) jobs as one, and on a green night of main by schedule or dispatch keeps each runner's test time a package for split's `time` basis. |
 | `live` | moved, and live tests exist | The live tests. |
 | `extra-check <task> <runner>` | moved, and `extra-checks` names a task | Each task of `extra-checks` on each of its systems, as in go-lib.yml (the checkout, Go and tools, the cache read, `prepare`, the task, `cleanup`), under the entry's `timeout`. An unmoved main runs none. |
 | `fuzz` | moved, and `fuzztime` is not `off` | Each `Fuzz<Name>` target of each module, alone, for `fuzztime`, on Linux. A failing target's inputs are uploaded as `fuzz-inputs`. Targets the job deadline would cut are named in the summary, not red. |
@@ -174,6 +175,8 @@ There is no time budget: a night has 60 minutes.
 `-run '^$'`, with `-race` for race, then runs `setup-go-lib/save`. Save writes only from main's own
 commit, by schedule or dispatch ([setup-go-lib.md](setup-go-lib.md)), so the canary's call and any
 other event save nothing.
+
+The `parts` job writes one more entry, `go-lib-times-v1-<run>-<attempt>`: each runner's test time a package, summed over its parts, from main's own commit by schedule or dispatch when the unit and os-leg jobs did not fail. It is not setup-go-lib's key, so no test job reads it; the `changes` job of go-lib.yml and of this workflow reads the newest for [split](go-lib.md#split-a-systems-legs-on-a-basis)'s `time` basis. `go-lib/rules.sh` holds every other save to `cache-write`.
 
 ## Failure messages
 

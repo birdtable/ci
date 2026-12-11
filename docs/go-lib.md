@@ -29,6 +29,7 @@ workflow is wrong. What is not built yet is listed [at the end](#not-built-yet).
 - [The cache](#the-cache)
 - [The 10-minute job budget, and how a caller meets it](#the-10-minute-job-budget-and-how-a-caller-meets-it)
 - [parts: a domain in N jobs](#parts-a-domain-in-n-jobs)
+- [split: a system's legs on a basis](#split-a-systems-legs-on-a-basis)
 - [Variables each job hands to the repository's task](#variables-each-job-hands-to-the-repositorys-task)
 - [Failure messages, and what to do about each](#failure-messages-and-what-to-do-about-each)
 - [The workflow's own rules](#the-workflows-own-rules)
@@ -137,6 +138,7 @@ as the first row says. The rest are go-lib.yml's own:
 | `modules` | JSON list of module folders | `["."]` | A library with more than one Go module: each is tested in its own folder. | `modules: '[".", "tools/gate"]'` |
 | `os-pr` | JSON list of runners | `["ubuntu-latest", "windows-latest"]` | A library that adds runners, such as `ubuntu-24.04-arm`, or one with no system-specific code that narrows the list. A default, not a floor: nothing refuses a shorter list. The OS-abstraction libraries (the go-* libraries and hatch) keep the default; see [systems](#which-systems-a-library-runs). | `os-pr: '["ubuntu-latest"]'` |
 | `macos` | `always` · `auto` · `label` · `never` | `always` | A library with no system-specific code that wants macOS only when a pull request is labelled `ci:os` sets `label`. Nothing refuses another value. | `macos: label` |
+| `split` | JSON object, system to basis | `''` | A library whose legs on one system are too slow by domain packs them by test time, size or count, or by folders: [split](#split-a-systems-legs-on-a-basis). | `split: '{"macos": {"by": "time", "parts": 4}}'` |
 | `unit` | `true` · `false` | `true` | `false` runs no unit job: for a caller whose own jobs run its tests on Linux, each of them a need of its `verdict`. The proof then rests on those jobs. With `os-pr: '[]'`, `os-label: '[]'`, `macos: never` and `race: off`, the call runs no test at all. | `unit: false` |
 | `race` | `linux` · `all` · `legs` · `off` | `linux` | `all` runs race on every `os` leg; `legs` runs the unit job and every leg under `-race` and no race job, one job per system; neither asks it of a `windows` arm runner, where Go has no race detector; `off` only for a library whose race run cannot work (say why in a comment). | `race: all` |
 | `lint-scope` | `changed` · `all` | `changed` | `all` lints every package of each reached domain, not only new findings in the changed lines. | `lint-scope: all` |
@@ -269,6 +271,10 @@ first test, and on a small change that step is most of the run.
   ([go-nightly.md](go-nightly.md#the-cache)), on main by schedule or dispatch, so a pull request cannot
   poison what the next one reads, and branches do not fill the repository's cache quota.
 - `cache: off` builds cold, for a library that suspects its cache.
+- **Test times** for [split](#split-a-systems-legs-on-a-basis)'s `time` basis are a separate entry,
+  `go-lib-times-v1-…`: the nightly's `parts` job writes each runner's test time a package from a green run
+  of main by schedule or dispatch, and the `changes` job reads the newest when a system splits by `time`. A
+  stale or missing entry only makes the jobs less even; the `parts` job still checks that every test ran once.
 
 This default is part of the design under review. Until it is confirmed it stays as stated here, and the
 `cache-write` job is built so it can be switched off in this repository without changing any caller: it has
@@ -340,6 +346,44 @@ What to know before splitting:
 - `static` and the other jobs are not split. `leg-script` runs in part 1.
 - Each part is a job of the run. `tree-proof` reads 100 jobs of a run, so a run with more is no proof.
 - The records are artifacts named `go-lib-parts-…`, kept one day.
+
+## split: a system's legs on a basis
+
+`split` sets how one system's test jobs are cut, in place of one job a domain. It is a JSON object from a
+system (`linux`, `macos`, `windows`, or `*` for every system not named) to a basis. A system with no key
+runs as without `split`, and the default `''` changes nothing. On Linux it cuts the unit jobs; on the
+others, the os-leg and os-report jobs. Race keeps `race-parts` and its domains.
+
+```yaml
+split: '{"macos": {"by": "time", "parts": 4}}'
+```
+
+| Basis | Takes | Its jobs |
+|---|---|---|
+| `domains` | `jobs`, optional: an object from a job name to a list of domains | One job a domain, as now; a domain's `parts=N` still splits it. `jobs` puts listed domains in one job, which takes the most parts of its domains; a domain no job lists runs alone. |
+| `time` | `parts`, 1 to 20 | The reached packages packed by test time into `parts` jobs of near-equal weight. The time is each package's on main's last green nightly, kept for a runner whose nightly jobs run split or in parts (see [the cache](#the-cache)), so a caller sets the same `split` on its nightly; a package with none weighs its size, scaled to time by the packages that have both. |
+| `size` | `parts`, 1 to 20 | As `time`, by the bytes of each package's `_test.go` files. |
+| `packages` | `parts`, 1 to 20 | As `time`, each package weighing one. |
+| `folders` | `groups`: an object from a job name to a list of paths, as the domains file writes them (`eng/...` a folder and those under it, `eng` the one package) | One job a group, holding each reached package whose folder the group's paths hold longest (the domains file's rule). A reached package no group holds runs in a job named `rest`. |
+
+What holds for every basis:
+
+- Only reached packages run: a domain's reached packages, or on a whole-tree run every package the domains
+  file gives the run's domains, listed with that system's GOOS.
+- Jobs are named `os-leg <runner> <job>` (`unit <job>` on Linux), with `k/N` when there are N jobs of parts:
+  `os-leg macos-latest time 2/4`.
+- Packing takes the heaviest package first and gives it to the lightest job. A package heavier than a job's
+  share is cut into shares, in jobs of their own, each running the top-level tests that a hash of package
+  and test name gives it, as `parts=N` does. With `task` no package is cut: the task runs a package whole.
+- The `parts` job checks each system's packed jobs as one: every reached package in a job, whole once or in
+  shares that cover it once; each job's record of its own packages; every listed test run once. Its line
+  names the jobs, the reached packages, and the tests listed and run.
+- The `changes` job logs each job's packages, weight and shares, and a bad shape is refused there, with the
+  reason, before any job runs: a key that is not a system, a basis that does not exist, `parts` outside 1
+  to 20, a key a basis does not take, a name that is not `[A-Za-z0-9][A-Za-z0-9._-]*`, a domain in two
+  jobs or that the domains file does not have, or a folder that leaves the repository or is in no module.
+- The cache is read as before. Each job builds only its packages, so a packed job reads the same cache
+  entry as the system's other jobs.
 
 ## Variables each job hands to the repository's task
 

@@ -8,17 +8,27 @@
 # A domain with reached packages runs those. A domain changes names with none (a whole-tree run, or
 # static over every domain when the lint settings changed) runs every package the domains file places
 # in it, read with go list; the domain "all" (no domains file) runs the whole of each module.
+# PLANNED: a job split planned (split.sh) holds its packages already, and runs those.
+# MAP=true is split.sh's: every package of each module, one "<domain> <./path>" line each, the domain
+# the domains file's longest matching path gives it (none when no path matches; "all" with no domains
+# file). go list reads GOOS from the environment, so the planner lists another system's packages.
 # Out: CI_PKGS on stdout.
 set -euo pipefail
 # shellcheck source=go-lib/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-reached=$(jq -r --arg d "${DOMAIN:-}" '.[$d] // ""' <<<"${DOMAIN_PKGS:-{\}}" | tr -d '\r')
+if [ -n "${PLANNED:-}" ]; then
+  printf '%s\n' "$PLANNED"
+  exit 0
+fi
+map=${MAP:-false}
+reached=''
+[ "$map" = true ] || reached=$(jq -r --arg d "${DOMAIN:-}" '.[$d] // ""' <<<"${DOMAIN_PKGS:-{\}}" | tr -d '\r')
 if [ -n "$reached" ]; then
   printf '%s\n' "$reached"
   exit 0
 fi
-if [ "${DOMAIN:-all}" = all ] || [ ! -f "${DOMAINS_FILE:-.github/ci/domains.txt}" ]; then
+if [ "$map" != true ] && { [ "${DOMAIN:-all}" = all ] || [ ! -f "${DOMAINS_FILE:-.github/ci/domains.txt}" ]; }; then
   printf '\n'
   exit 0
 fi
@@ -44,25 +54,11 @@ while IFS= read -r m; do
   )
 done < <(json_lines "${MODULES:-[\".\"]}")
 
-printf '%s' "$all" | awk -v want="$DOMAIN" -v file="${DOMAINS_FILE:-.github/ci/domains.txt}" '
-  BEGIN {
-    n = 0
-    while ((getline line < file) > 0) {
-      sub(/\r$/, "", line)
-      if (line ~ /^[ \t]*(#|$)/) continue
-      split(line, f, /[ \t]+/)
-      name[n] = f[1]; path[n] = f[2]; n++
-    }
-  }
-  {
-    d = $0; best = -1; found = ""
-    for (i = 0; i < n; i++) {
-      p = path[i]; score = -1
-      if (p == "...") score = 0
-      else if (p ~ /\/\.\.\.$/) { p0 = substr(p, 1, length(p) - 4); if (d == p0 || index(d, p0 "/") == 1) score = 2 * length(p0) }
-      else if (d == p) score = 2 * length(p) + 1
-      if (score > best) { best = score; found = name[i] }
-    }
-    if (found == want) printf "%s%s", (out++ ? " " : ""), (d == "." ? "." : "./" d)
-  }
-  END { printf "\n" }'
+if [ "$map" = true ]; then
+  printf '%s' "$all" | longest_match "${DOMAINS_FILE:-.github/ci/domains.txt}" |
+    awk -F '\t' -v none="$([ -f "${DOMAINS_FILE:-.github/ci/domains.txt}" ] || echo all)" \
+      '{ name = $1; if (none != "") name = none; print name "\t" ($2 == "." ? "." : "./" $2) }'
+  exit 0
+fi
+printf '%s' "$all" | longest_match "${DOMAINS_FILE:-.github/ci/domains.txt}" |
+  awk -F '\t' -v want="$DOMAIN" '$1 == want { printf "%s%s", (out++ ? " " : ""), ($2 == "." ? "." : "./" $2) } END { printf "\n" }'

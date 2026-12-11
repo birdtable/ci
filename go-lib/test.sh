@@ -8,6 +8,7 @@
 # JOB_START (the epoch second the job started), CI_PKGS, MODULES (JSON list), RACE (true or false),
 # TAGS, RUN, COUNT, TASK, CI_TEST_JSON (where the events go), POLL (seconds between deadline checks); PART
 # and PARTS, set for a job of a domain split by parts=N, which part.sh runs (its own settings are there).
+# A packed job of split's (PACKED, with its SHARES) runs there too.
 # The CI_* variables of the page are exported for the task.
 # Out: the go test -json events in CI_TEST_JSON, status=<exit status> to $GITHUB_OUTPUT, and exit 1
 # when the job ran out of time or go test hit its -timeout. The counts are actions/test-counts'.
@@ -40,7 +41,7 @@ run_go() {
   [ "${RACE:-false}" = true ] && args+=(-race)
   [ -n "${TAGS:-}" ] && args+=(-tags "$TAGS")
   [ -n "${RUN:-}" ] && args+=(-run "$RUN")
-  if [ "${PARTS:-1}" -gt 1 ]; then
+  if [ "${PARTS:-1}" -gt 1 ] || [ "${PACKED:-false}" = true ]; then
     run_parts "$mods" "${args[@]}"
     return
   fi
@@ -63,7 +64,7 @@ run_go() {
 
 run_task() {
   local mods
-  if [ "${PARTS:-1}" -gt 1 ]; then
+  if [ "${PARTS:-1}" -gt 1 ] || [ "${PACKED:-false}" = true ]; then
     mods=$(json_lines "${MODULES:-[\".\"]}") || {
       echo "::error title=go-lib::$JOB: jq did not read modules ${MODULES:-} as a list of strings, so no test ran"
       return 1

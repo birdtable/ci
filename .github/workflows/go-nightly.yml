@@ -26,6 +26,9 @@ on:
       domains-file:
         type: string
         default: .github/ci/domains.txt
+      split:
+        type: string
+        default: ''
       race-file:
         type: string
         default: ''
@@ -147,6 +150,8 @@ jobs:
       parts-id: ${{ steps.plan.outputs.parts-id }}
       os: ${{ steps.changes.outputs.os }}
       ci-sha: ${{ steps.commit.outputs.sha }}
+      split: ${{ steps.split.outputs.split }}
+      reached: ${{ steps.split.outputs.reached }}
       moved: ${{ steps.moved.outputs.moved }}
       run: ${{ steps.plan.outputs.run }}
       unit: ${{ steps.plan.outputs.unit }}
@@ -212,6 +217,8 @@ jobs:
           ONLY_IF_MOVED: ${{ inputs.only-if-moved }}
           NIGHTLY: 'true'
           EXTRA_CHECKS: ${{ inputs.extra-checks }}
+          SPLIT: ${{ inputs.split }}
+          DOMAINS_FILE: ${{ inputs.domains-file }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/settings.sh"
       - name: has main moved
         id: moved
@@ -254,6 +261,29 @@ jobs:
           labels: '[]'
           base: ''
           head: ${{ steps.caller.outputs.sha }}
+      # split's time basis weighs a package by its test time on main's last green nightly, which this
+      # workflow's parts job saves.
+      - name: main's test times
+        if: inputs.cache != 'off' && contains(inputs.split, 'time')
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/go-lib-times
+          key: go-lib-times-v1-${{ github.run_id }}
+          restore-keys: go-lib-times-v1-
+      - name: split
+        id: split
+        env:
+          SPLIT: ${{ inputs.split }}
+          OS: ${{ steps.changes.outputs.os }}
+          TEST: ${{ steps.changes.outputs.test }}
+          DOMAINS: ${{ steps.changes.outputs.domains }}
+          DOMAIN_PKGS: ${{ steps.changes.outputs.domain-pkgs }}
+          PARTS: ${{ steps.changes.outputs.domain-parts }}
+          DOMAINS_FILE: ${{ inputs.domains-file }}
+          MODULES: ${{ inputs.modules }}
+          TASK: ${{ inputs.task }}
+          TIMES: ${{ runner.temp }}/go-lib-times/times.json
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/split.sh"
       - name: plan
         id: plan
         env:
@@ -274,11 +304,12 @@ jobs:
           COUNT: ${{ inputs.count }}
           TASK: ${{ inputs.task }}
           EXTRA_CHECKS: ${{ inputs.extra-checks }}
+          SPLIT_PLAN: ${{ steps.split.outputs.split }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/plan.sh"
 
   # The reached packages of each domain, on Linux.
   unit:
-    name: unit ${{ matrix.domain }}${{ matrix.part && format(' {0}/{1}', matrix.part, matrix.parts) || '' }}
+    name: unit ${{ matrix.domain }}${{ (matrix.parts > 1) && format(' {0}/{1}', matrix.part, matrix.parts) || '' }}
     needs: changes
     if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).unit
     strategy:
@@ -336,6 +367,7 @@ jobs:
         env:
           DOMAIN: ${{ matrix.domain }}
           DOMAIN_PKGS: ${{ needs.changes.outputs.domain-pkgs }}
+          PLANNED: ${{ matrix.pkgs }}
           DOMAINS_FILE: ${{ inputs.domains-file }}
           MODULES: ${{ inputs.modules }}
         run: |
@@ -349,6 +381,8 @@ jobs:
           JOB: unit ${{ matrix.domain }}
           PART: ${{ matrix.part }}
           PARTS: ${{ matrix.parts }}
+          PACKED: ${{ matrix.packed }}
+          SHARES: ${{ toJSON(matrix.shares) }}
           PART_KIND: unit
           PART_RUNNER: ${{ matrix.runner }}
           CI_PARTS_JSON: ${{ runner.temp }}/go-lib-parts/unit-${{ matrix.runner }}-${{ matrix.domain }}-${{ matrix.part }}.json
@@ -402,7 +436,7 @@ jobs:
 
   # The unit job on each other runner of os, over the same packages.
   os-leg:
-    name: os-leg ${{ matrix.runner }} ${{ matrix.domain }}${{ matrix.part && format(' {0}/{1}', matrix.part, matrix.parts) || '' }}
+    name: os-leg ${{ matrix.runner }} ${{ matrix.domain }}${{ (matrix.parts > 1) && format(' {0}/{1}', matrix.part, matrix.parts) || '' }}
     needs: changes
     if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).os-leg
     strategy:
@@ -460,6 +494,7 @@ jobs:
         env:
           DOMAIN: ${{ matrix.domain }}
           DOMAIN_PKGS: ${{ needs.changes.outputs.domain-pkgs }}
+          PLANNED: ${{ matrix.pkgs }}
           DOMAINS_FILE: ${{ inputs.domains-file }}
           MODULES: ${{ inputs.modules }}
         run: |
@@ -473,6 +508,8 @@ jobs:
           JOB: os-leg ${{ matrix.runner }} ${{ matrix.domain }}
           PART: ${{ matrix.part }}
           PARTS: ${{ matrix.parts }}
+          PACKED: ${{ matrix.packed }}
+          SHARES: ${{ toJSON(matrix.shares) }}
           PART_KIND: os-leg
           PART_RUNNER: ${{ matrix.runner }}
           CI_PARTS_JSON: ${{ runner.temp }}/go-lib-parts/os-leg-${{ matrix.runner }}-${{ matrix.domain }}-${{ matrix.part }}.json
@@ -527,7 +564,7 @@ jobs:
   # An Intel macOS runner's legs: run and printed, never read by gate, which does not need this job,
   # and never failing the call (continue-on-error).
   os-report:
-    name: os-report ${{ matrix.runner }} ${{ matrix.domain }}${{ matrix.part && format(' {0}/{1}', matrix.part, matrix.parts) || '' }}
+    name: os-report ${{ matrix.runner }} ${{ matrix.domain }}${{ (matrix.parts > 1) && format(' {0}/{1}', matrix.part, matrix.parts) || '' }}
     needs: changes
     if: needs.changes.result == 'success' && needs.changes.outputs.report != '[]' && needs.changes.outputs.report != ''
     continue-on-error: true
@@ -588,6 +625,7 @@ jobs:
         env:
           DOMAIN: ${{ matrix.domain }}
           DOMAIN_PKGS: ${{ needs.changes.outputs.domain-pkgs }}
+          PLANNED: ${{ matrix.pkgs }}
           DOMAINS_FILE: ${{ inputs.domains-file }}
           MODULES: ${{ inputs.modules }}
         run: |
@@ -601,6 +639,8 @@ jobs:
           JOB: os-report ${{ matrix.runner }} ${{ matrix.domain }}
           PART: ${{ matrix.part }}
           PARTS: ${{ matrix.parts }}
+          PACKED: ${{ matrix.packed }}
+          SHARES: ${{ toJSON(matrix.shares) }}
           COUNT: ${{ inputs.count }}
           LABEL: ${{ matrix.label }}
           TIMEOUT: ${{ matrix.timeout }}
@@ -689,6 +729,7 @@ jobs:
         env:
           DOMAIN: ${{ matrix.domain }}
           DOMAIN_PKGS: ${{ needs.changes.outputs.domain-pkgs }}
+          PLANNED: ${{ matrix.pkgs }}
           DOMAINS_FILE: ${{ inputs.domains-file }}
           MODULES: ${{ inputs.modules }}
         run: |
@@ -702,6 +743,8 @@ jobs:
           JOB: race ${{ matrix.runner }} ${{ matrix.domain }}
           PART: ${{ matrix.part }}
           PARTS: ${{ matrix.parts }}
+          PACKED: ${{ matrix.packed }}
+          SHARES: ${{ toJSON(matrix.shares) }}
           PART_KIND: race
           PART_RUNNER: ${{ matrix.runner }}
           CI_PARTS_JSON: ${{ runner.temp }}/go-lib-parts/race-${{ matrix.runner }}-${{ matrix.domain }}-${{ matrix.part }}.json
@@ -1176,12 +1219,30 @@ jobs:
           merge-multiple: true
           path: ${{ runner.temp }}/go-lib-parts
       - name: every test ran once
+        id: check
         env:
           UNIT_JOBS: ${{ needs.changes.outputs.unit }}
           LEG_JOBS: ${{ needs.changes.outputs.legs }}
           RACE_JOBS: ${{ needs.changes.outputs.race }}
           RECORDS: ${{ runner.temp }}/go-lib-parts
-        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/parts.sh"
+          REACHED: ${{ needs.changes.outputs.reached }}
+          TIMES_OUT: ${{ runner.temp }}/go-lib-times/times.json
+        run: |
+          mkdir -p "$RUNNER_TEMP/go-lib-times"
+          bash "$RUNNER_TEMP/birdtable-ci/go-lib/parts.sh"
+      # A green nightly of main's own commit, on a schedule or a dispatch, keeps each runner's test time
+      # a package for split's time basis (go-lib and this workflow read it).
+      - name: keep main's test times
+        if: >-
+          steps.check.outcome == 'success' && inputs.cache != 'off' && inputs.target-repository == ''
+          && inputs.target-ref == '' && github.ref == 'refs/heads/main'
+          && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+          && needs.unit.result != 'failure' && needs.os-leg.result != 'failure'
+          && hashFiles(format('{0}/go-lib-times/times.json', runner.temp)) != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/go-lib-times
+          key: go-lib-times-v1-${{ github.run_id }}-${{ github.run_attempt }}
       - name: budget
         if: always()
         env:

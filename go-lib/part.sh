@@ -18,7 +18,10 @@
 # part_plan reads each module's list, <work>/<k>.list, and gives {listed, batches}.
 # shellcheck disable=SC2016 # jq's own variables
 part_plan='
-def part_of: "\(.pkg) \(.test)" | reduce explode[] as $c (0; (. * 31 + $c) % 1000003) | . % $parts + 1;
+def hash: "\(.pkg) \(.test)" | reduce explode[] as $c (0; (. * 31 + $c) % 1000003);
+def part_of: hash % $parts + 1;
+def dir_of($k): $mods[$k] as $mo | ltrimstr($mo.path) | ltrimstr("/") as $rel
+  | (if $mo.m == "." then $rel elif $rel == "" then $mo.m else $mo.m + "/" + $rel end) | if . == "" then "." else "./" + . end;
 def long: (.run | keys_unsorted) + .pkgs | map(length + 1) | add;
 def chunks: reduce .[] as $t ([[]];
   if (.[-1] | length) > 0 and ((.[-1] + [$t]) | join("|") | length) > $max then . + [[$t]] else .[-1] += [$t] end);
@@ -32,7 +35,8 @@ def set: map({key: ., value: true}) | from_entries;
 | (([$events[] | {k, pkg: .Package}] | unique) - ([$tests[] | {k, pkg}] | unique)) as $testless
 | reduce ($tests | group_by([.k, .pkg])[]) as $g ([];
     $g[0].k as $k | $g[0].pkg as $pkg
-    | [$g[] | select(part_of == $part) | .test] as $mine
+    | ($g[0] | {pkg, k} as $p | $shares[$p.pkg | dir_of($p.k)]) as $sh
+    | [$g[] | select(if $sh then hash % $sh.of + 1 == $sh.k else part_of == $part end) | .test] as $mine
     | (($g | map(.test)) - $mine) as $rest
     | if $mine == [] then .
       elif ($mine | join("|") | length) + ($pkg | length) > $max then
@@ -47,8 +51,10 @@ def set: map({key: ., value: true}) | from_entries;
         | if $i == null then . + [{k: $k, pkgs: [$pkg], run: ($mine | set), skip: ($rest | set)}]
           else .[$i] |= (.pkgs += [$pkg] | .run += ($mine | set) | .skip += ($rest | set)) end
       end)
-| . + (if $part == $first then [$testless | group_by(.k)[] | {k: .[0].k, pkgs: map(.pkg), run: {}}] else [] end)
-| {listed: [$tests[] | [.pkg, .test]], batches: .}'
+| . + [$testless | map(select(. as $p | $shares[$p.pkg | dir_of($p.k)] as $sh | if $sh then $sh.k == 1 else $part == $first end))
+    | group_by(.k)[] | {k: .[0].k, pkgs: map(.pkg), run: {}}]
+| {listed: [$tests[] | [.pkg, .test]], batches: .,
+   dirs: ([$events[] | . as $e | {key: .Package, value: (.Package | dir_of($e.k))}] | from_entries)}'
 
 # With a task, a part is a share of packages, not of tests: a task runs the packages it is handed whole,
 # so a test of a package in two parts would run twice. part_pkgs gives {listed, pkgs}: the packages of this
@@ -56,6 +62,8 @@ def set: map({key: ., value: true}) | from_entries;
 # shellcheck disable=SC2016 # jq's own variables
 part_pkgs='
 def part_of: reduce explode[] as $c (0; (. * 31 + $c) % 1000003) | . % $parts + 1;
+def dir_of($k): $mods[$k] as $mo | ltrimstr($mo.path) | ltrimstr("/") as $rel
+  | (if $mo.m == "." then $rel elif $rel == "" then $mo.m else $mo.m + "/" + $rel end) | if . == "" then "." else "./" + . end;
 [inputs as $line | (input_filename | split("/") | last | rtrimstr(".list")) as $k | $line | fromjson?
   | select(type == "object" and .Package != null) | . + {k: $k}] as $events
 | ([$events[] | select(.Action == "output" and .Test == null) | . as $e | .Output // ""
@@ -65,7 +73,30 @@ def part_of: reduce explode[] as $c (0; (. * 31 + $c) % 1000003) | . % $parts + 
 | (([$events[] | {k, pkg: .Package}] | unique) - ([$tests[] | {k, pkg}] | unique)) as $testless
 | {listed: [$tests[] | [.pkg, .test]],
    pkgs: (([$tests[] | select((.pkg | part_of) == $part) | {k, pkg}] | unique)
-     + (if $part == $first then $testless else [] end))}'
+     + (if $part == $first then $testless else [] end)),
+   dirs: ([$events[] | . as $e | {key: .Package, value: (.Package | dir_of($e.k))}] | from_entries)}'
+
+# part_args sets plan_args, jq's arguments for a plan: the part and parts, the modules by number (their folder
+# and module path, so a package's ./dir can be named) and split's shares. A packed job (PACKED) runs every
+# test of its packages, so it plans as part 1 of 1, but for a package split.sh shared (SHARES, [{pkg, k, of}]):
+# of that one it runs the tests whose hash falls to share k of of. $1 the work folder.
+part_args() {
+  local work=$1 f n mods='{}' shares='{}' part=${PART:?} parts=${PARTS:?}
+  for f in "$work"/*.module; do
+    n=$(basename "$f" .module)
+    mods=$(jq -c --arg n "$n" --arg m "$(<"$f")" --arg p "$(tr -d '\r' <"$work/$n.path")" \
+      '. + {($n): {m: $m, path: $p}}' <<<"$mods")
+  done
+  if [ "${PACKED:-false}" = true ]; then
+    part=1
+    parts=1
+    if ! shares=$(jq -c 'if type == "array" then map({key: .pkg, value: {k, of}}) | from_entries else {} end' <<<"${SHARES:-[]}"); then
+      echo "::error title=go-lib::$JOB: the job's shares are not a list split.sh gives: ${SHARES:-}"
+      return 1
+    fi
+  fi
+  plan_args=(--argjson part "$part" --argjson parts "$parts" --argjson mods "$mods" --argjson shares "$shares")
+}
 
 # run_parts runs this part. $1 the modules, one a line; $2... go's arguments for the run.
 run_parts() {
@@ -81,7 +112,7 @@ run_parts() {
     [ -n "$pkgs" ] || continue
     k=$((k + 1))
     printf '%s\n' "$m" >"$work/$k.module"
-    [ -z "${TASK:-}" ] || (cd "$m" && go list -m) >"$work/$k.path"
+    (cd "$m" && go list -m) >"$work/$k.path"
     echo "go-lib: $JOB: module $m: go ${list_args[*]} $pkgs"
     # shellcheck disable=SC2086 # pkgs is a list of ./paths, none with a space
     if ! (cd "$m" && go "${list_args[@]}" $pkgs) >"$work/$k.list"; then
@@ -98,11 +129,13 @@ run_parts() {
     return 1
   fi
   [ "$status" -eq 0 ] || return 1
+  local plan_args
+  part_args "$work" || return 1
   if [ -n "${TASK:-}" ]; then
     part_task "$work"
     return
   fi
-  if ! jq -n -c -R --argjson part "$PART" --argjson parts "$PARTS" --argjson max "${PART_MAX:-20000}" \
+  if ! jq -n -c -R "${plan_args[@]}" --argjson max "${PART_MAX:-20000}" \
     "$part_plan" "$work"/*.list >"$work/plan.json"; then
     echo "::error title=go-lib::$JOB: jq could not split the tests go test -list gave, so no test ran"
     return 1
@@ -129,7 +162,7 @@ run_parts() {
 # repository's root. $1 the work folder, holding each module's list, folder and module path.
 part_task() {
   local work=$1 k pkg m path rel pkgs=''
-  if ! jq -n -c -R --argjson part "$PART" --argjson parts "$PARTS" "$part_pkgs" "$work"/*.list >"$work/plan.json"; then
+  if ! jq -n -c -R "${plan_args[@]}" "$part_pkgs" "$work"/*.list >"$work/plan.json"; then
     echo "::error title=go-lib::$JOB: jq could not split the packages go test -list gave, so no test ran"
     return 1
   fi
@@ -163,10 +196,17 @@ part_record() {
   [ -n "${CI_PARTS_JSON:-}" ] || return 0
   mkdir -p "$(dirname "$CI_PARTS_JSON")"
   jq -n -c -R --slurpfile plan "$1" --arg kind "${PART_KIND:-}" --arg runner "${PART_RUNNER:-}" \
-    --arg domain "${CI_DOMAIN:-}" --argjson part "$PART" --argjson parts "$PARTS" '
+    --arg domain "${CI_DOMAIN:-}" --argjson part "$PART" --argjson parts "$PARTS" \
+    --argjson packed "$([ "${PACKED:-false}" = true ] && echo true || echo false)" '
     def ended($a): map(select(.Action == $a) | [.Package, .Test]) | unique | length;
-    [inputs | fromjson? | select(type == "object" and .Test != null)] as $t
-    | {kind: $kind, runner: $runner, domain: $domain, part: $part, parts: $parts, listed: $plan[0].listed,
+    [inputs | fromjson? | select(type == "object")] as $all
+    | [$all[] | select(.Test != null)] as $t
+    | ($plan[0].dirs // {}) as $dirs
+    | {kind: $kind, runner: $runner, domain: $domain, part: $part, parts: $parts, packed: $packed,
+       pkgs: ([$dirs[]] | unique),
+       times: ([$all[] | select(.Test == null and (.Action == "pass" or .Action == "fail") and .Elapsed != null)
+         | {key: ($dirs[.Package] // .Package), value: .Elapsed}] | group_by(.key) | map({key: .[0].key, value: (map(.value) | add)}) | from_entries),
+       listed: $plan[0].listed,
        ran: ([$t[] | select(.Action == "run" and (.Test | contains("/") | not)) | [.Package, .Test]] | unique),
        passed: ([$t[] | select(.Action == "pass")] | length), failed: ($t | ended("fail")),
        skipped: ($t | ended("skip"))}' "$CI_TEST_JSON" >"$CI_PARTS_JSON"

@@ -1,7 +1,7 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2154
 # The workflow rules of go-nightly.yml: the file as it is keeps them; a copy that saves the cache in
-# another job than cache-write, a cache-write that saves nothing, gate short of fuzz, or a header
-# pointing elsewhere is red, naming the rule.
+# another job than cache-write (but for the parts job's test times, under their own key), a cache-write
+# that saves nothing, gate short of fuzz, or a header pointing elsewhere is red, naming the rule.
 wf=.github/workflows/go-nightly.yml
 mutate() { # $1 text of the file, exactly once, $2 what it becomes, $3 the copy's name in work
   mkdir -p "$work"
@@ -20,6 +20,13 @@ check() {
   rules save.yml
   want_exit 1
   want_says 'a cache save outside cache-write, the one job that writes the cache'
+
+  # The parts job keeps main's test times under their own key; under setup-go-lib's, it would write
+  # what the test jobs read.
+  mutate '          key: go-lib-times-v1-${{ github.run_id }}-${{ github.run_attempt }}' '          key: ${{ env.SETUP_GO_LIB_KEY }}' timeskey.yml
+  rules timeskey.yml
+  want_exit 1
+  want_says 'job parts: a cache save whose key is not go-lib-times-v1-, the test times'
 
   mutate '      - name: write the cache
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib/save' '      - name: write the cache
