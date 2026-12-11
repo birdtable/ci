@@ -48,12 +48,25 @@ domain_pkgs=${DOMAIN_PKGS:-}
 [ -n "$domain_pkgs" ] || domain_pkgs='{}'
 parts=${PARTS:-}
 [ -n "$parts" ] || parts='{}'
+# The times file is data from the cache, never code: it is taken only when it is at most times_cap bytes
+# and a JSON object of runner -> ./folder -> a non-negative finite number of seconds. Anything else is
+# ignored with a line saying why, and time weighs every package by its size.
 times='{}'
+times_cap=1048576
+times_shape='type == "object" and all(.[]; type == "object" and all(to_entries[];
+  (.key | startswith(".") and (test("\\s") | not)) and (.value | type == "number" and . >= 0 and (isinfinite | not))))'
 if [ -n "${TIMES:-}" ] && [ -f "$TIMES" ]; then
-  if jq -e 'type == "object"' >/dev/null 2>&1 <"$TIMES"; then
+  if [ "$(wc -c <"$TIMES" | tr -d ' ')" -gt "$times_cap" ]; then
+    why="is over $times_cap bytes"
+  elif jq -e "$times_shape" >/dev/null 2>&1 <"$TIMES"; then
     times=$(jq -c . <"$TIMES")
+    why=
   else
-    echo "go-lib: split: the times file is not a JSON object, so time weighs by size"
+    why="is not a JSON object of runner to ./folder to seconds"
+  fi
+  if [ -n "$why" ]; then
+    echo "go-lib: split: the times file $why, so it is ignored and time weighs by size"
+    summary "split: the times file $why, so it is ignored and time weighs by size"
   fi
 fi
 work=$(mktemp -d)
