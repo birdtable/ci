@@ -3,7 +3,8 @@
 # The parts job on split's packed jobs: two jobs of macos-latest by size, ./a whole in the first, ./b in
 # both as shares 1/2 and 2/2. Green when every reached package is in a job, each job's record holds its own
 # packages and every listed test ran once; red on a reached package in no job, on shares that miss one,
-# on a test run in no job, and on a job with no record. TIMES_OUT gets each package's time summed.
+# on a test run in no job, and on a job with no record. TIMES_OUT gets each package's time summed,
+# and the output times says whether it holds one (the nightly's save reads it).
 record() { # $1 part, $2 its packages (JSON), $3... tests it ran, as pkg:test
   local i=$1 pkgs=$2
   shift 2
@@ -31,6 +32,7 @@ check() {
   want_summary 'os-leg macos-latest: 2 jobs over 2 reached packages, 3 tests listed, 3 runs: 3 passed, 0 failed, 0 skipped'
   [ "$(jq -c . "$work/times.json")" = '{"macos-latest":{"./a":2,"./b":4}}' ] ||
     fail "TIMES_OUT: want ./a 2 and ./b 4 (its two shares), got '$(cat "$work/times.json")'"
+  want_out times true
   judge '["./a","./b","./c"]'
   want_exit 1
   want_says 'reached and in no job (1): ./c'
@@ -45,6 +47,10 @@ check() {
   judge
   want_exit 1
   want_says 'no record of size 2/2'
+  rm "$work/rec/1.json"
+  judge
+  want_exit 1
+  want_out times false
 }
 break_file=go-lib/parts.sh
 break_from='  | [$reach[] | select(. as $d | ($planned | index([$d])) == null)] as $unplanned'

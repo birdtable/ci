@@ -192,7 +192,7 @@ in the caller is selected the same way as the shared ones, and its own:
 
 | Output | Type | Meaning |
 |---|---|---|
-| `skip`, `full`, `test`, `static`, `docs`, `deps`, `api`, `checks`, `pkgs`, `domain-pkgs`, `domains`, `race-parts`, `os`, `targets`, `live`, `golden`, `e2e`, `reason` | as [`changes`](selection.md#outputs) | `changes`' own output, passed up as it is. |
+| `skip`, `full`, `test`, `static`, `docs`, `deps`, `api`, `checks`, `pkgs`, `domain-pkgs`, `domains`, `race-parts`, `os`, `targets`, `live`, `golden`, `e2e`, `reason` | as [`changes`](selection.md#outputs) | `changes`' own output, passed up as it is; `reason` gets one more line when [split](#split-a-systems-legs-on-a-basis) ignores the test times. |
 | `gate` | `success` · `failure` | The joined result of every job in the call. |
 | `ci-sha` | 40 hex | The commit of this repository the run used. |
 | `proof-tree` | 40 hex, or empty | The tree a green whole-tree run proved: set when `gate` is green, `full` is true, the run is no hunt, and the event is a proof source (a push, the nightly, a dispatch, a merge-queue run, a batch: a pull request from the caller's own repository whose branch matches `batch-branch`, or a `ci:full` pull request with `proof-from-label: true`). The call uploads nothing: the caller's required job uploads `proved-tree-<tree>` through the verdict action's `proof: true` once every job it needs is green ([verdict.md](verdict.md)). Empty in every other run, and always in the canary. |
@@ -275,6 +275,9 @@ first test, and on a small change that step is most of the run.
   `go-lib-times-v1-…`: the nightly's `parts` job writes each runner's test time a package from a green run
   of main by schedule or dispatch, and the `changes` job reads the newest when a system splits by `time`. A
   stale or missing entry only makes the jobs less even; the `parts` job still checks that every test ran once.
+  The entry is data, never code: split takes it only as a JSON object of runner to `./folder` to a
+  non-negative number of seconds, at most 1 MiB. Any other is ignored whole, `time` weighs by size, and a
+  line in the reason output says why.
 
 This default is part of the design under review. Until it is confirmed it stays as stated here, and the
 `cache-write` job is built so it can be switched off in this repository without changing any caller: it has
@@ -381,7 +384,8 @@ What holds for every basis:
 - The `changes` job logs each job's packages, weight and shares, and a bad shape is refused there, with the
   reason, before any job runs: a key that is not a system, a basis that does not exist, `parts` outside 1
   to 20, a key a basis does not take, a name that is not `[A-Za-z0-9][A-Za-z0-9._-]*`, a domain in two
-  jobs or that the domains file does not have, or a folder that leaves the repository or is in no module.
+  jobs or that the domains file does not have, a job named as a domain that no job holds (that domain
+  runs alone under its own name), or a folder that leaves the repository or is in no module.
 - The cache is read as before. Each job builds only its packages, so a packed job reads the same cache
   entry as the system's other jobs.
 

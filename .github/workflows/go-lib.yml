@@ -268,7 +268,7 @@ jobs:
       live: ${{ steps.changes.outputs.live }}
       golden: ${{ steps.changes.outputs.golden }}
       e2e: ${{ steps.changes.outputs.e2e }}
-      reason: ${{ steps.changes.outputs.reason }}
+      reason: ${{ steps.split.outputs.reason || steps.changes.outputs.reason }}
       ci-sha: ${{ steps.commit.outputs.sha }}
       split: ${{ steps.split.outputs.split }}
       reached: ${{ steps.split.outputs.reached }}
@@ -420,6 +420,7 @@ jobs:
           MODULES: ${{ inputs.modules }}
           TASK: ${{ inputs.task }}
           RUN: ${{ inputs.run }}
+          REASON: ${{ steps.changes.outputs.reason }}
           TIMES: ${{ runner.temp }}/go-lib-times/times.json
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/split.sh"
       - name: plan

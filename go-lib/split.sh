@@ -20,22 +20,35 @@
 # every package the domains file gives that domain, listed with that system's GOOS.
 #
 # In (environment): SPLIT (settings.sh checked it), OS (the changes output os), UNIT, TEST, DOMAINS,
-# DOMAIN_PKGS, PARTS (the changes output domain-parts), DOMAINS_FILE, MODULES, TASK, RUN, and TIMES, the
+# DOMAIN_PKGS, PARTS (the changes output domain-parts), DOMAINS_FILE, MODULES, TASK, RUN, REASON (the changes
+# output reason), and TIMES, the
 # times file restored from the cache (go-nightly's parts job writes it; missing is no times): a JSON object
 # of runner -> ./folder -> seconds.
 # Out ($GITHUB_OUTPUT): split, a JSON object of runner -> {by, jobs}, each job {domain (its name), pkgs
 # (./folders, space-separated; none: pkgs.sh's own), parts, shares ([{pkg, k, of}]: pkg's tests whose hash
 # gives k of of), packed (its packages are this plan's, and the parts job checks them)}; and reached,
-# a JSON object of runner -> its reached packages, for each runner with packed jobs.
+# a JSON object of runner -> its reached packages, for each runner with packed jobs; and reason, REASON with
+# split's own line after it when it ignored the times file.
 set -euo pipefail
 here=$(dirname "${BASH_SOURCE[0]}")
 # shellcheck source=go-lib/lib.sh
 . "$here/lib.sh"
 
 linux=ubuntu-latest
+# reason is the changes reason (REASON) with split's own lines after it: the line saying a times file was
+# ignored. The changes job passes it up as its reason output.
+notes=''
+reason_out() {
+  local r=${REASON:-} delim
+  r=${r%"$nl"}
+  [ -z "$notes" ] || r="$r${r:+$nl}${notes%"$nl"}"
+  delim="EOF_$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+  printf 'reason<<%s\n%s\n%s\n' "$delim" "$r" "$delim" >>"${GITHUB_OUTPUT:-/dev/stdout}"
+}
 none() {
   out split '{}'
   out reached '{}'
+  reason_out
   exit 0
 }
 spec_all=${SPLIT:-}
@@ -67,6 +80,7 @@ if [ -n "${TIMES:-}" ] && [ -f "$TIMES" ]; then
   if [ -n "$why" ]; then
     echo "go-lib: split: the times file $why, so it is ignored and time weighs by size"
     summary "split: the times file $why, so it is ignored and time weighs by size"
+    notes="${notes}split: the times file $why, so it is ignored and time weighs by size$nl"
   fi
 fi
 work=$(mktemp -d)
@@ -239,3 +253,4 @@ while IFS= read -r r; do
 done <<<"$runners"
 out split "$plan"
 out reached "$reach"
+reason_out

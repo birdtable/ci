@@ -8,7 +8,8 @@
 # a file for each runner's test time a package.
 # Out: one line a job in the log and the job summary, with its parts' passed, failed and skipped counts
 # summed; exit 1, with an ::error line each, on a part with no record, parts that listed different
-# tests, or a test run no times or more than once.
+# tests, or a test run no times or more than once. With TIMES_OUT, the output times: true when the file
+# holds a time.
 set -euo pipefail
 # shellcheck source=go-lib/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -107,10 +108,13 @@ packed=$(records | jq -r -s --argjson unit "${UNIT_JOBS:-[]}" --argjson legs "${
 }$packed"
 
 # TIMES_OUT: each runner's test time a package, summed over its jobs, for split's time basis on a later run.
+# The output times is true when it holds a time: the save reads it, since hashFiles sees no file outside
+# the workspace, and TIMES_OUT is in the runner's temp folder.
 if [ -n "${TIMES_OUT:-}" ]; then
   records | jq -s -c 'map(select(.kind != "race" and .times != null)) | group_by(.runner)
     | map({key: .[0].runner, value: ([.[].times | to_entries[]] | group_by(.key)
       | map({key: .[0].key, value: (map(.value) | add)}) | from_entries)}) | from_entries' >"$TIMES_OUT"
+  if jq -e 'any(.[]; length > 0)' >/dev/null <"$TIMES_OUT"; then out times true; else out times false; fi
 fi
 
 [ -n "$lines" ] || red "parts: the plan names this job, and no test job of it is in parts"

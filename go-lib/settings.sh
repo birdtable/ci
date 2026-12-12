@@ -235,6 +235,12 @@ if [ -n "${SPLIT:-}" ]; then
       done < <(jq -r '.jobs[][]' <<<"$spec" | tr -d '\r')
       twice=$(jq -r '[.jobs[][]] | group_by(.)[] | select(length > 1) | .[0]' <<<"$spec" | tr -d '\r')
       [ -z "$twice" ] || refuse "split's $sys (domains) puts the domain ${twice%%$'\n'*} in two jobs"
+      # A domain no job holds runs alone under its own name, so no job may take that name.
+      while IFS= read -r j; do
+        [ -n "$j" ] || continue
+        ! grep -qxF -- "$j" <<<"$known" ||
+          refuse "split's $sys (domains) names a job $j, which is also a domain no job holds, so two jobs would be $j"
+      done < <(jq -r '[.jobs[][]] as $g | .jobs | keys[] | select(. as $j | $g | index([$j]) | not)' <<<"$spec" | tr -d '\r')
     fi
     if [ "$by" = folders ]; then
       mods=$(json_lines "${MODULES:-[\".\"]}")

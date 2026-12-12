@@ -1,8 +1,8 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2154
 # split is refused before any job runs, with the reason, for a shape it does not take: a key that is not a
 # system, a basis that does not exist, parts out of 1 to 20, a key the basis does not take, a domain the
-# domains file does not have or in two jobs, a folder path that leaves the repository. Each basis's own
-# shape passes.
+# domains file does not have or in two jobs, a job named as a domain no job holds, a folder path that
+# leaves the repository. Each basis's own shape passes.
 check() {
   put go.mod 'module example.com/x'
   put .github/ci/domains.txt 'engine eng/...' 'cli cli/...' 'rest ...'
@@ -30,6 +30,11 @@ check() {
   run go-lib/settings.sh 'SPLIT={"*":{"by":"domains","jobs":{"a":["engine"],"b":["engine","cli"]}}}'
   want_exit 1
   want_says "split's * (domains) puts the domain engine in two jobs"
+  run go-lib/settings.sh 'SPLIT={"*":{"by":"domains","jobs":{"cli":["engine"]}}}'
+  want_exit 1
+  want_says "split's * (domains) names a job cli, which is also a domain no job holds, so two jobs would be cli"
+  run go-lib/settings.sh 'SPLIT={"*":{"by":"domains","jobs":{"cli":["engine","cli"]}}}'
+  want_exit 0
   run go-lib/settings.sh 'SPLIT={"windows":{"by":"folders","groups":{"e":["eng/../.."]}}}'
   want_exit 1
   want_says "split's windows (folders) holds the path eng/../.., which is not a path from the repository's root"
