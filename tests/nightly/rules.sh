@@ -81,6 +81,12 @@ check() {
   want_exit 1
   want_says "job os-leg-macos: if: is not \${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).os-leg-macos }}"
 
+  # os-report, the last of the chain, has its own if:, which starts with !cancelled() too.
+  mutate "    if: \${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.report" "    if: \${{ needs.changes.result == 'success' && needs.changes.outputs.report" report.yml
+  rules report.yml
+  want_exit 1
+  want_says 'job os-report: its if: does not start with !cancelled(), so a failed or skipped extra-check-macos would skip it'
+
   # A job outside the chain reads only the other rows: extra-check reading its whole list is red.
   mutate '        include: ${{ fromJSON(needs.changes.outputs.extra-by-os).other }}' '        include: ${{ fromJSON(needs.changes.outputs.extra-job) }}' whole.yml
   rules whole.yml

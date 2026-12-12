@@ -347,6 +347,7 @@ if [ "$profile" = go-nightly ]; then
   injobs && insteps && /^      / { body[job] = body[job] $0 "\n" }
   injobs && job != "" && /^    (name|runs-on|timeout-minutes|continue-on-error):/ { keys[job] = keys[job] $0 "\n" }
   injobs && job != "" && /^    needs:/ { needs[job] = $0 }
+  injobs && job != "" && /^    if:/ { ifs[job] = $0 }
   injobs && job != "" && /^      max-parallel:/ { mp[job] = $0 }
   injobs && job != "" && /^        include:/ { inc[job] = $0; incline[job] = NR }
   END {
@@ -357,6 +358,8 @@ if [ "$profile" = go-nightly ]; then
       if (!(j in line)) { bad(1, "no job " j ": the macOS chain is " chainlist); continue }
       want = i == 1 ? "    needs: changes" : "    needs: [changes, " chain[i - 1] "]"
       if (needs[j] != want) bad(line[j], "job " j ": needs is not " substr(want, 12) ", its place in the macOS chain " chainlist)
+      if (i > 1 && index(ifs[j], "    if: ${{ !cancelled() && ") != 1)
+        bad(line[j], "job " j ": its if: does not start with !cancelled(), so a failed or skipped " chain[i - 1] " would skip it")
       if (mp[j] != "      max-parallel: ${{ fromJSON(needs.changes.outputs.max-parallel) }}")
         bad(line[j], "job " j ": strategy.max-parallel is not the plan\047s max-parallel")
     }
