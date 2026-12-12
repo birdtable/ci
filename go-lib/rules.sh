@@ -20,15 +20,17 @@
 #                           go-lib is at job.workflow_sha.
 #   the cache               go-lib.yml reads it only: no cache save, and every setup-go-lib passes
 #                           cache: inputs.cache. go-nightly.yml likewise, but for its cache-write
-#                           job, which saves and must, and its parts job, whose one save keeps the
+#                           job (and cache-write-macos), which saves and must, and its parts job, whose one save keeps the
 #                           test times: under go-lib-times-v1- alone, and only when the check passed,
 #                           on main's own commit by schedule or dispatch, unit, os-leg and os-leg-macos did not
 #                           fail and it wrote a time. go-release-proof.yml passes cache: off.
 #                           go-release.yml gives each setup-go cache: false and each setup-node
 #                           package-manager-cache: false.
-#   the macOS cap           in go-nightly.yml, os-leg-macos and race-macos run os-leg's and race's
-#                           steps word for word, and they, os-report, extra-check and cache-write
-#                           each set strategy.max-parallel to the plan's max-parallel.<their id>.
+#   the macOS chain         in go-nightly.yml, the macOS rows run only in cache-write-macos,
+#                           os-leg-macos, race-macos, extra-check-macos and os-report, in that
+#                           order, one after another (needs the one before, if: !cancelled()), each
+#                           with strategy.max-parallel the plan's max-parallel. The -macos copies run
+#                           their source's steps word for word, and the sources read .other rows.
 #   the deadline            a job that runs test.sh takes its timeout from matrix.minutes. In
 #                           go-flake-hunt.yml, every job's timeout-minutes is matrix.minutes or 10 at
 #                           most.
@@ -248,8 +250,8 @@ injobs && job != "" {
   }
   if (profile == "go-nightly" && job == "parts" && code ~ /uses:[ \t]*actions\/cache\/save@/) timessave = NR
   else if (code ~ /uses:.*\/save([@ ]|$)/ || code ~ /uses:.*cache\/save/) {
-    if (profile == "go-nightly" && job == "cache-write") saves = 1
-    else bad(NR,profile == "go-nightly" ? "a cache save outside cache-write, the one job that writes the cache" : "a cache save; the call reads the cache and never writes it")
+    if (profile == "go-nightly" && (job == "cache-write" || job == "cache-write-macos")) saves = 1
+    else bad(NR,profile == "go-nightly" ? "a cache save outside cache-write and cache-write-macos, the jobs that write the cache" : "a cache save; the call reads the cache and never writes it")
   }
   if (code ~ /uses:[ \t]*actions\/checkout@/) costep = NR
   if (job == "deps" && index(code, "          name: vuln-${{ steps.deps.outputs.vuln-sha }}") == 1) record = 1
@@ -309,6 +311,8 @@ END {
     want = "needs." planner ".result == '\''success'\'' && fromJSON(needs." planner ".outputs.run)." j
     # parts follows the test jobs, and any of them may be skipped.
     if (j == "parts") want = "always() && " want
+    # The macOS chain: a job after the first runs when the one before it failed, unless the night is cancelled.
+    if (profile == "go-nightly" && (j == "os-leg-macos" || j == "race-macos" || j == "extra-check-macos")) want = "${{ !cancelled() && " want " }}"
     if (ifs[j] != want) bad(ifline[j] ? ifline[j] : jobline[j], "job " j ": if: is not " want)
     gatewant = gatewant (gatewant == "" ? "" : ", ") j
   }
@@ -326,9 +330,12 @@ END {
 }' "$f"
 broken=$?
 
-# The macOS caps, in go-nightly.yml: os-leg-macos and race-macos run os-leg's and race's steps word for
-# word, and each job whose rows may be on macOS takes its strategy.max-parallel from the plan's
-# max-parallel, under its own id.
+# The macOS chain, in go-nightly.yml: one night holds at most macos-max-parallel macOS runners at once,
+# across all its jobs. The macOS rows run in the chain's jobs alone, one job after another, each capped:
+# the first needs changes alone, each other [changes, the one before] and runs unless the night is
+# cancelled (the plan rule above holds that if:). os-leg, race, extra-check and cache-write read the
+# other rows; their -macos copies run their steps word for word, with their name (the check name),
+# runs-on, timeout-minutes and continue-on-error. No other job reads a list with macOS rows whole.
 if [ "$profile" = go-nightly ]; then
   awk -v f="$f" '
   function bad(n, msg) { printf "rules: %s:%d: %s\n", f, n, msg; broken = 1 }
@@ -337,20 +344,35 @@ if [ "$profile" = go-nightly ]; then
   injobs && job != "" && /^    steps:/ { insteps = 1; next }
   injobs && job != "" && /^    [a-z]/ { insteps = 0 }
   injobs && insteps && /^      / { body[job] = body[job] $0 "\n" }
+  injobs && job != "" && /^    (name|runs-on|timeout-minutes|continue-on-error):/ { keys[job] = keys[job] $0 "\n" }
+  injobs && job != "" && /^    needs:/ { needs[job] = $0 }
   injobs && job != "" && /^      max-parallel:/ { mp[job] = $0 }
+  injobs && job != "" && /^        include:/ { inc[job] = $0; incline[job] = NR }
   END {
-    split("os-leg race", src, " ")
+    chainlist = "cache-write-macos, os-leg-macos, race-macos, extra-check-macos, os-report"
+    n = split(chainlist, chain, ", ")
+    for (i = 1; i <= n; i++) {
+      j = chain[i]; inchain[j] = 1
+      if (!(j in line)) { bad(1, "no job " j ": the macOS chain is " chainlist); continue }
+      want = i == 1 ? "    needs: changes" : "    needs: [changes, " chain[i - 1] "]"
+      if (needs[j] != want) bad(line[j], "job " j ": needs is not " substr(want, 12) ", its place in the macOS chain " chainlist)
+      if (mp[j] != "      max-parallel: ${{ fromJSON(needs.changes.outputs.max-parallel) }}")
+        bad(line[j], "job " j ": strategy.max-parallel is not the plan\047s max-parallel")
+    }
+    split("os-leg:legs race:race extra-check:extra cache-write:cache", src, " ")
     for (i = 1; i in src; i++) {
-      m = src[i] "-macos"
-      if (!(m in line)) bad(1, "no job " m ": the macOS rows of " src[i] " run there, at most macos-max-parallel at once")
-      else if (body[m] != body[src[i]]) bad(line[m], "job " m ": its steps are not " src[i] "\047s, word for word")
+      s = src[i]; sub(/:.*/, "", s); l = src[i]; sub(/.*:/, "", l); m = s "-macos"
+      if (inc[s] != "        include: ${{ fromJSON(needs.changes.outputs." l "-by-os).other }}")
+        bad(incline[s] ? incline[s] : line[s] + 0, "job " s ": its matrix is not the plan\047s " l "-by-os.other; its macOS rows run in " m)
+      if (!(m in line)) continue
+      if (inc[m] != "        include: ${{ fromJSON(needs.changes.outputs." l "-by-os).macos }}")
+        bad(incline[m] ? incline[m] : line[m], "job " m ": its matrix is not the plan\047s " l "-by-os.macos")
+      if (body[m] != body[s]) bad(line[m], "job " m ": its steps are not " s "\047s, word for word")
+      if (keys[m] != keys[s]) bad(line[m], "job " m ": its name, runs-on, timeout-minutes and continue-on-error are not " s "\047s")
     }
-    split("os-leg-macos race-macos os-report extra-check cache-write", cap, " ")
-    for (i = 1; i in cap; i++) {
-      j = cap[i]
-      if (mp[j] != "      max-parallel: ${{ fromJSON(needs.changes.outputs.max-parallel)." j " }}")
-        bad(line[j] + 0, "job " j ": strategy.max-parallel is not the plan\047s max-parallel." j)
-    }
+    for (j in inc)
+      if (!(j in inchain) && inc[j] ~ /outputs\.(legs|race|extra-job|cache|report)\)/)
+        bad(incline[j], "job " j ": its matrix reads a list whole, macOS rows too, outside the macOS chain")
     exit broken
   }' "$f" || broken=1
 fi

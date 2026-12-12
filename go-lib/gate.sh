@@ -69,7 +69,7 @@ done < <(tr -d '\r' <<<"$unplanned")
 why() {
   case $1 in
   unit | os-leg | os-leg-macos | race | race-macos) echo "test=true" ;;
-  extra-check) echo "test=true, or a change under an entry's paths" ;;
+  extra-check | extra-check-macos) echo "test=true, or a change under an entry's paths" ;;
   workflow-lint) echo "full=true" ;;
   build-matrix) echo "targets=[...]" ;;
   hunt) echo "run=<test>" ;;

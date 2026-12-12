@@ -1,26 +1,32 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2154
-# The nightly's macOS cap: macos-max-parallel reaches each job whose rows may be on macOS, through the
-# plan's max-parallel. The macOS rows of os-leg and race go to os-leg-macos and race-macos, the rest stay,
-# and legs and race stay whole for the parts check. cache-write and extra-check take the cap only when a
-# row of theirs is on macOS, else 256. Unset, the cap is 2; 0 is refused.
+# The nightly's macOS chain: the plan splits the rows of os-leg, race, extra-check and cache-write into
+# macos and other (legs-by-os, race-by-os, extra-by-os, cache-by-os), runs each half only when it has
+# rows, keeps legs and race whole for the parts check, and gives max-parallel, the chain's cap, from
+# macos-max-parallel: 2 when unset, 0 refused.
 check() {
   run go-lib/plan.sh NIGHTLY=true MOVED=true TEST=true FULL=true 'DOMAINS=["core","cli"]' 'RACE_PARTS=["core"]' \
-    'OS=["ubuntu-latest","windows-latest","macos-latest","macos-15-intel"]' RACE=all FUZZTIME=off MACOS_MAX_PARALLEL=3
+    'OS=["ubuntu-latest","windows-latest","macos-latest","macos-15-intel"]' RACE=all FUZZTIME=off MACOS_MAX_PARALLEL=3 \
+    'EXTRA_CHECKS=[{"task":"cross","systems":["windows-latest","macos-latest"]}]'
   want_exit 0
-  want_jq max-parallel '. == {"os-leg-macos": 3, "race-macos": 3, "os-report": 3, "cache-write": 3, "extra-check": 256}' \
-    'the cap of 3 on each job with macOS rows, and 256 on extra-check, which has none'
+  want_out max-parallel 3
   want_jq legs-by-os '([.macos[].runner] | unique) == ["macos-latest"] and (.macos | length) == 2' "os-leg's macOS rows, one a domain"
   want_jq legs-by-os '([.other[].runner] | unique) == ["windows-latest"]' 'the other legs, as before'
   want_jq legs 'length == 4' 'legs whole, for the parts check'
   want_jq race-by-os '([.macos[].runner] | unique) == ["macos-15-intel", "macos-latest"]' "race's macOS rows"
   want_jq race-by-os '([.other[].runner] | unique) == ["ubuntu-latest", "windows-latest"]' "race's other rows"
-  want_jq run '.["os-leg"] and .["os-leg-macos"] and .race and .["race-macos"]' 'both halves of os-leg and race on'
+  want_jq extra-by-os '[.macos[] | "\(.task) \(.runner)"] == ["cross macos-latest"] and [.other[] | "\(.task) \(.runner)"] == ["cross windows-latest"]' \
+    "extra-check's rows by system"
+  want_jq cache-by-os '(.macos | length) > 0 and all(.macos[]; .runner | test("^macos-")) and all(.other[]; .runner | test("^macos-") | not)' \
+    "cache-write's rows by system"
+  want_jq run '[.["os-leg", "os-leg-macos", "race", "race-macos", "extra-check", "extra-check-macos", "cache-write", "cache-write-macos"]] | all' \
+    'both halves of each split job on'
 
   run go-lib/plan.sh NIGHTLY=true MOVED=true TEST=true FULL=true 'DOMAINS=["core"]' 'RACE_PARTS=["core"]' \
     'OS=["ubuntu-latest","windows-latest"]' FUZZTIME=off
   want_exit 0
-  want_jq max-parallel '.["os-leg-macos"] == 2 and .["cache-write"] == 256' 'the cap of 2 when unset, and 256 on a cache-write with no macOS row'
-  want_jq run '.["os-leg"] and (.["os-leg-macos"] | not) and (.["race-macos"] | not)' 'no macOS job without a macOS runner'
+  want_out max-parallel 2
+  want_jq run '.["os-leg"] and .["cache-write"] and ([.["os-leg-macos", "race-macos", "extra-check-macos", "cache-write-macos"]] | any | not)' \
+    'no macOS job without a macOS runner'
 
   run go-lib/plan.sh NIGHTLY=true MOVED=true TEST=true FULL=true 'DOMAINS=["core"]' 'RACE_PARTS=["core"]' \
     'OS=["ubuntu-latest","macos-latest"]' FUZZTIME=off MACOS_MAX_PARALLEL=0
@@ -28,5 +34,5 @@ check() {
   want_says "go-nightly: macos-max-parallel is '0', which is not a whole number of 1 or more"
 }
 break_file=go-lib/plan.sh
-break_from='"os-report": $cap'
-break_to='"os-report": 256'
+break_from='macos: [.[] | select(.runner | test("^macos-"))]'
+break_to='macos: []'
