@@ -250,7 +250,7 @@ injobs && job != "" {
   }
   if (profile == "go-nightly" && job == "parts" && code ~ /uses:[ \t]*actions\/cache\/save@/) timessave = NR
   else if (code ~ /uses:.*\/save([@ ]|$)/ || code ~ /uses:.*cache\/save/) {
-    if (profile == "go-nightly" && (job == "cache-write" || job == "cache-write-macos")) saves = 1
+    if (profile == "go-nightly" && (job == "cache-write" || job == "cache-write-macos")) saves[job] = 1
     else bad(NR,profile == "go-nightly" ? "a cache save outside cache-write and cache-write-macos, the jobs that write the cache" : "a cache save; the call reads the cache and never writes it")
   }
   if (code ~ /uses:[ \t]*actions\/checkout@/) costep = NR
@@ -277,7 +277,8 @@ END {
   if (perms != 1 || !permok) bad(permline + 0, readonly ? "permissions is not contents: read, once, at the top" : "permissions is not contents: read and actions: read, once, at the top")
   if (!readonly && !actionsok) bad(permline + 0, "permissions does not hold actions: read, which the runs lookup needs")
   if (profile == "go-nightly" && !record) bad(jobline["deps"] + 0, "job deps does not upload the artifact vuln-<vuln-sha>, which a release reads")
-  if (profile == "go-nightly" && !saves) bad(jobline["cache-write"] + 0, "job cache-write does not write the cache with setup-go-lib/save")
+  if (profile == "go-nightly" && !saves["cache-write"]) bad(jobline["cache-write"] + 0, "job cache-write does not write the cache with setup-go-lib/save")
+  if (profile == "go-nightly" && ("cache-write-macos" in jobline) && !saves["cache-write-macos"]) bad(jobline["cache-write-macos"], "job cache-write-macos does not write the cache with setup-go-lib/save")
   if (rel) {
     if (!validate) bad(jobline[proofjob] + 0, "job " proofjob " does not run validate-sha")
     if (!treeproof) bad(jobline[proofjob] + 0, "job " proofjob " does not run tree-proof")
