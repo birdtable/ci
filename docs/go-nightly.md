@@ -135,6 +135,7 @@ differ or are the nightly's own:
 | `fetch-depth` | number of commits, `0` for all | `1` | As go-lib.yml's: a library whose tests read history or tags sets `0`, for each checkout of the caller. |
 | `deadline-scale` | number | `1` | As go-lib.yml's. |
 | `count` | `1`, `2` or `3` | `1` | Each test runs this many times in a shuffled order (`go test -shuffle=on -count=N`). `test-timeout` covers all N runs of a package, so raise it with `count`. Not with `task`: a task runs its own tests, so `count` above 1 with a `task` is refused. |
+| `macos-max-parallel` | number, 1 or more | `2` | At most this many of a job's macOS rows run at once, so one night of many domains does not hold every macOS runner the organization has ([macOS runners](#macos-runners)). `0` is refused. |
 | `live-tags` | comma-separated tags | `live` | As go-lib.yml's. |
 
 There is no time budget: a night has 60 minutes.
@@ -159,6 +160,7 @@ There is no time budget: a night has 60 minutes.
 | `changes` | always | Settings, `moved`, the night's runners (`os-pr` and `os-extra`), the changes action over the whole tree, and the plan. |
 | `unit`, `os-leg`, `os-report` | moved | As in go-lib.yml, with every package counted (`every-package`). `os-report` holds an Intel macOS runner's legs and never fails the night. |
 | `race` | moved | Race over every package. |
+| `os-leg-macos`, `race-macos` | moved, and a macOS runner has legs or race | os-leg's and race's macOS rows, with their steps word for word, at most `macos-max-parallel` at once ([macOS runners](#macos-runners)). Check names are os-leg's and race's. |
 | `parts` | moved, and a domain has `parts=N` | As go-lib.yml's: a domain a `domains-file` line gives `parts=N` runs in N jobs on each of its unit, os-leg and race jobs, and this job checks that between them they ran every test once ([go-lib.md](go-lib.md#parts-a-domain-in-n-jobs)). With `count`, a test that ran N times in its part counts once. It checks a system's [split](go-lib.md#split-a-systems-legs-on-a-basis) jobs as one, and on a green night of main by schedule or dispatch keeps each runner's test time a package for split's `time` basis. |
 | `live` | moved, and live tests exist | The live tests. |
 | `extra-check <task> <runner>` | moved, and `extra-checks` names a task | Each task of `extra-checks` on each of its systems, as in go-lib.yml (the checkout, Go and tools, the cache read, `prepare`, the task, `cleanup`), under the entry's `timeout`. An unmoved main runs none. |
@@ -167,6 +169,27 @@ There is no time budget: a night has 60 minutes.
 | `cache-write` | moved | Warms and writes the cache entry each pull request's test job reads ([the cache](#the-cache)). |
 | `gate` | always | `actions/verdict` over every job above (and `extra-check`, which an unmoved night skips); then, when it is green and `allowed-skips` is set, joins the legs' records into `unused-skips`. |
 | `proof` | `gate` is green | Names `proof-tree` when main moved; uploads nothing. |
+
+## macOS runners
+
+An organization has few macOS runners (five on the hosted plan), and a night of many domains has a macOS
+job for each domain on each macOS runner. `macos-max-parallel` (default `2`) is the most of a job's macOS
+rows that run at once; the rest wait their turn.
+
+`strategy.max-parallel` bounds a whole job, and os-leg, race and cache-write mix systems in one job. So:
+
+- **os-leg and race:** their macOS rows run in jobs of their own, `os-leg-macos` and `race-macos`, with the
+  cap; the Linux and Windows rows stay in `os-leg` and `race`, uncapped, as before. The plan splits the
+  rows (its outputs `legs-by-os` and `race-by-os`), and `go-lib/rules.sh` holds each macOS job's steps
+  equal to its source's, word for word.
+- **os-report:** every row is Intel macOS, so the cap bounds the job.
+- **cache-write and extra-check:** one row a runner (and task), not one a domain. When one of the job's
+  rows is on macOS, the cap bounds the whole job, its Linux and Windows rows too; with none, the job is
+  uncapped (256).
+
+The cap is a job's: os-leg-macos, race-macos and os-report can each hold `macos-max-parallel` macOS runners
+at once, and cache-write after them. The plan's `max-parallel` output holds each job's number;
+`go-lib/rules.sh` holds each job to read its own.
 
 ## The cache
 

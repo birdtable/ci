@@ -22,10 +22,13 @@
 #                           cache: inputs.cache. go-nightly.yml likewise, but for its cache-write
 #                           job, which saves and must, and its parts job, whose one save keeps the
 #                           test times: under go-lib-times-v1- alone, and only when the check passed,
-#                           on main's own commit by schedule or dispatch, unit and os-leg did not
+#                           on main's own commit by schedule or dispatch, unit, os-leg and os-leg-macos did not
 #                           fail and it wrote a time. go-release-proof.yml passes cache: off.
 #                           go-release.yml gives each setup-go cache: false and each setup-node
 #                           package-manager-cache: false.
+#   the macOS cap           in go-nightly.yml, os-leg-macos and race-macos run os-leg's and race's
+#                           steps word for word, and they, os-report, extra-check and cache-write
+#                           each set strategy.max-parallel to the plan's max-parallel.<their id>.
 #   the deadline            a job that runs test.sh takes its timeout from matrix.minutes. In
 #                           go-flake-hunt.yml, every job's timeout-minutes is matrix.minutes or 10 at
 #                           most.
@@ -95,11 +98,11 @@ function timesend(  t, need, i, miss, p, pair) {
   if (!timeskey) bad(timessave, "job parts: a cache save whose key is not go-lib-times-v1-, the test times")
   t = stepif; gsub(/[ \t]+/, " ", t)
   pair = "(github.event_name == \047schedule\047 || github.event_name == \047workflow_dispatch\047)"
-  split("steps.check.outcome == \047success\047;inputs.target-repository == \047\047;inputs.target-ref == \047\047;github.ref == \047refs/heads/main\047;" pair ";needs.unit.result != \047failure\047;needs.os-leg.result != \047failure\047;steps.check.outputs.times == \047true\047", need, ";")
+  split("steps.check.outcome == \047success\047;inputs.target-repository == \047\047;inputs.target-ref == \047\047;github.ref == \047refs/heads/main\047;" pair ";needs.unit.result != \047failure\047;needs.os-leg.result != \047failure\047;needs.os-leg-macos.result != \047failure\047;steps.check.outputs.times == \047true\047", need, ";")
   for (i = 1; i in need; i++) if (!index(t, need[i])) miss = 1
   p = index(t, pair)
   if (p) t = substr(t, 1, p - 1) substr(t, p + length(pair))
-  if (miss || t ~ /\|\|/ || t ~ /![^=]/) bad(timessave, "job parts: the test times are saved on another run than a passed check of main\047s own commit by schedule or dispatch, with unit and os-leg not failed and a time written")
+  if (miss || t ~ /\|\|/ || t ~ /![^=]/) bad(timessave, "job parts: the test times are saved on another run than a passed check of main\047s own commit by schedule or dispatch, with unit, os-leg and os-leg-macos not failed and a time written")
   timessave = 0; timeskey = 0
 }
 # A step ends: the test times save is checked; in the release proof and the release, an actions/checkout
@@ -322,6 +325,35 @@ END {
   exit broken
 }' "$f"
 broken=$?
+
+# The macOS caps, in go-nightly.yml: os-leg-macos and race-macos run os-leg's and race's steps word for
+# word, and each job whose rows may be on macOS takes its strategy.max-parallel from the plan's
+# max-parallel, under its own id.
+if [ "$profile" = go-nightly ]; then
+  awk -v f="$f" '
+  function bad(n, msg) { printf "rules: %s:%d: %s\n", f, n, msg; broken = 1 }
+  /^jobs:/ { injobs = 1; next }
+  injobs && /^  [a-z][a-z0-9-]*:[ \t]*$/ { job = $0; sub(/^  /, "", job); sub(/:.*/, "", job); line[job] = NR; insteps = 0; next }
+  injobs && job != "" && /^    steps:/ { insteps = 1; next }
+  injobs && job != "" && /^    [a-z]/ { insteps = 0 }
+  injobs && insteps && /^      / { body[job] = body[job] $0 "\n" }
+  injobs && job != "" && /^      max-parallel:/ { mp[job] = $0 }
+  END {
+    split("os-leg race", src, " ")
+    for (i = 1; i in src; i++) {
+      m = src[i] "-macos"
+      if (!(m in line)) bad(1, "no job " m ": the macOS rows of " src[i] " run there, at most macos-max-parallel at once")
+      else if (body[m] != body[src[i]]) bad(line[m], "job " m ": its steps are not " src[i] "\047s, word for word")
+    }
+    split("os-leg-macos race-macos os-report extra-check cache-write", cap, " ")
+    for (i = 1; i in cap; i++) {
+      j = cap[i]
+      if (mp[j] != "      max-parallel: ${{ fromJSON(needs.changes.outputs.max-parallel)." j " }}")
+        bad(line[j] + 0, "job " j ": strategy.max-parallel is not the plan\047s max-parallel." j)
+    }
+    exit broken
+  }' "$f" || broken=1
+fi
 
 # The checkouts, in every shared workflow: each .yml beside the file, itself included.
 for w in "$(dirname "$f")"/*.yml "$(dirname "$f")"/*.yaml; do
