@@ -68,8 +68,8 @@ done < <(tr -d '\r' <<<"$unplanned")
 # why names the changes output that orders a job.
 why() {
   case $1 in
-  unit | os-leg | race) echo "test=true" ;;
-  extra-check) echo "test=true, or a change under an entry's paths" ;;
+  unit | os-leg | os-leg-macos | race | race-macos) echo "test=true" ;;
+  extra-check | extra-check-macos) echo "test=true, or a change under an entry's paths" ;;
   workflow-lint) echo "full=true" ;;
   build-matrix) echo "targets=[...]" ;;
   hunt) echo "run=<test>" ;;

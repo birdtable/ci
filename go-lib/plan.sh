@@ -15,7 +15,9 @@
 # Out ($GITHUB_OUTPUT): run (JSON object of job -> true/false, the jobs gate reads), and the matrices
 # unit, legs, report (Intel macOS legs, report-only), race, static, targets, hunt and live (JSON lists of
 # objects); with NIGHTLY, also fuzz and cache (cache-write's entries: runner, scope, the reader job
-# whose cache entry it writes, and race), and run names fuzz and cache-write. A test job's entry carries runner, domain, minutes (its timeout-minutes), timeout (go
+# whose cache entry it writes, and race), legs-by-os, race-by-os, extra-by-os and cache-by-os (each list split
+# into macos and other), max-parallel (the macOS chain's cap, MACOS_MAX_PARALLEL, go-nightly's macos-max-parallel),
+# and run names fuzz, cache-write and the macOS chain's os-leg-macos, race-macos, extra-check-macos and cache-write-macos. A test job's entry carries runner, domain, minutes (its timeout-minutes), timeout (go
 # test -timeout, scaled on macOS), label ("<test-timeout> × <scale> on <runner>", the deadline
 # line's) and race; an os leg's entry carries script too, the first of its runner's legs only, when
 # leg-script names that runner. A domain PARTS names has that many unit, os-leg, report and race entries
@@ -247,6 +249,25 @@ if [ "${NIGHTLY:-false}" = true ]; then
     summary "plan: main has not moved since the last night that tested it: the vulnerability scan alone"
     echo "go-lib: plan: main has not moved: deps alone"
   fi
+  # macos-max-parallel: one night holds at most that many macOS runners at once, across all its jobs,
+  # so it leaves the organization's other macOS runners to other work. strategy.max-parallel bounds one
+  # job, so the macOS rows of os-leg, race, extra-check and cache-write run in jobs of their own (their
+  # steps word for word, which rules.sh holds), and the macOS jobs run one after another: cache-write-macos,
+  # os-leg-macos, race-macos, extra-check-macos, os-report, each capped. legs-by-os, race-by-os,
+  # extra-by-os and cache-by-os split the rows; legs and race stay whole for the parts check.
+  [[ ${MACOS_MAX_PARALLEL:-2} =~ ^[1-9][0-9]*$ ]] ||
+    red "go-nightly: macos-max-parallel is '${MACOS_MAX_PARALLEL:-}', which is not a whole number of 1 or more"
+  max_parallel=${MACOS_MAX_PARALLEL:-2}
+  # by_os: a matrix's rows on macOS (is_macos: a macos- label) and the rest.
+  by_os() { jq -s -c '{macos: [.[] | select(.runner | test("^macos-"))], other: [.[] | select(.runner | test("^macos-") | not)]}' <<<"$1"; }
+  legs_by_os=$(by_os "$legs")
+  race_by_os=$(by_os "$race")
+  extra_by_os=$(by_os "$extra")
+  cache_by_os=$(by_os "$cache")
+  # Each job runs when it ran before and has rows of its own.
+  run=$(jq -c --argjson legs "$legs_by_os" --argjson race "$race_by_os" --argjson extra "$extra_by_os" --argjson cache "$cache_by_os" '
+    def half($j; $l): .[$j + "-macos"] = (.[$j] and $l.macos != []) | .[$j] = (.[$j] and $l.other != []);
+    half("os-leg"; $legs) | half("race"; $race) | half("extra-check"; $extra) | half("cache-write"; $cache)' <<<"$run")
 fi
 
 # A hunt runs its one test on its one system and nothing else: its verdict is red whatever happens.
@@ -285,5 +306,10 @@ out gragas "$(list "$gragas")"
 if [ "${NIGHTLY:-false}" = true ]; then
   out fuzz "$(list "$fuzz")"
   out cache "$(list "$cache")"
+  out legs-by-os "$legs_by_os"
+  out race-by-os "$race_by_os"
+  out extra-by-os "$extra_by_os"
+  out cache-by-os "$cache_by_os"
+  out max-parallel "$max_parallel"
 fi
 echo "go-lib: plan: $run"

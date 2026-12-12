@@ -90,6 +90,10 @@ on:
       count:
         type: string
         default: '1'
+      # At most this many macOS runners in one night at once, across all its jobs (docs/go-nightly.md, "macOS runners").
+      macos-max-parallel:
+        type: number
+        default: 2
       live-tags:
         type: string
         default: live
@@ -162,6 +166,11 @@ jobs:
       fuzz: ${{ steps.plan.outputs.fuzz }}
       cache: ${{ steps.plan.outputs.cache }}
       extra-job: ${{ steps.plan.outputs.extra }}
+      legs-by-os: ${{ steps.plan.outputs.legs-by-os }}
+      race-by-os: ${{ steps.plan.outputs.race-by-os }}
+      cache-by-os: ${{ steps.plan.outputs.cache-by-os }}
+      extra-by-os: ${{ steps.plan.outputs.extra-by-os }}
+      max-parallel: ${{ steps.plan.outputs.max-parallel }}
     steps:
       - name: name go-lib's own commit
         id: commit
@@ -289,6 +298,7 @@ jobs:
         env:
           NIGHTLY: 'true'
           MOVED: ${{ steps.moved.outputs.moved }}
+          MACOS_MAX_PARALLEL: ${{ inputs.macos-max-parallel }}
           FUZZTIME: ${{ inputs.fuzztime }}
           FULL: ${{ steps.changes.outputs.full }}
           TEST: ${{ steps.changes.outputs.test }}
@@ -442,7 +452,136 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.changes.outputs.legs) }}
+        include: ${{ fromJSON(needs.changes.outputs.legs-by-os).other }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.minutes }}
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+          echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+      - name: check out the caller
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.target-repository || github.repository }}
+          ref: ${{ inputs.target-ref || github.sha }}
+          fetch-depth: ${{ inputs.fetch-depth }}
+          persist-credentials: false
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: name the caller's commit
+        env:
+          FETCH_DEPTH: ${{ inputs.fetch-depth }}
+        run: |
+          mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+          echo "go-lib: testing $(git rev-parse HEAD)"
+          if [ "$FETCH_DEPTH" = 0 ] && [ "$(git rev-parse --is-shallow-repository)" != false ]; then
+            echo "::error title=go-lib::fetch-depth is 0 and this checkout is shallow"
+            exit 1
+          fi
+      - name: set up Go, the cache (read) and the tools
+        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          cache: ${{ inputs.cache }}
+      - name: prepare
+        if: inputs.prepare != ''
+        env:
+          PREPARE: ${{ inputs.prepare }}
+        run: bash "$PREPARE"
+      - name: the domain's packages
+        env:
+          DOMAIN: ${{ matrix.domain }}
+          DOMAIN_PKGS: ${{ needs.changes.outputs.domain-pkgs }}
+          PLANNED: ${{ matrix.pkgs }}
+          DOMAINS_FILE: ${{ inputs.domains-file }}
+          MODULES: ${{ inputs.modules }}
+        run: |
+          pkgs=$(bash "$RUNNER_TEMP/birdtable-ci/go-lib/pkgs.sh")
+          echo "go-lib: $DOMAIN: ${pkgs:-the whole of each module}"
+          echo "CI_PKGS=$pkgs" >> "$GITHUB_ENV"
+      - name: test
+        id: test
+        env:
+          CI_TEST_JSON: ${{ runner.temp }}/go-lib-test.json
+          JOB: os-leg ${{ matrix.runner }} ${{ matrix.domain }}
+          PART: ${{ matrix.part }}
+          PARTS: ${{ matrix.parts }}
+          PACKED: ${{ matrix.packed }}
+          SHARES: ${{ toJSON(matrix.shares) }}
+          PART_KIND: os-leg
+          PART_RUNNER: ${{ matrix.runner }}
+          CI_PARTS_JSON: ${{ runner.temp }}/go-lib-parts/os-leg-${{ matrix.runner }}-${{ matrix.domain }}-${{ matrix.part }}.json
+          COUNT: ${{ inputs.count }}
+          LABEL: ${{ matrix.label }}
+          TIMEOUT: ${{ matrix.timeout }}
+          MINUTES: ${{ matrix.minutes }}
+          MODULES: ${{ inputs.modules }}
+          RACE: ${{ matrix.race }}
+          TASK: ${{ inputs.task }}
+          CI_DOMAIN: ${{ matrix.domain }}
+          CI_FULL: ${{ needs.changes.outputs.full }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/test.sh"
+      # A part's record of what it listed and ran, for the parts job.
+      - name: keep this part's record
+        if: always() && matrix.parts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-lib-parts-${{ needs.changes.outputs.parts-id }}-os-leg-${{ matrix.runner }}-${{ matrix.domain }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/go-lib-parts/
+          if-no-files-found: ignore
+          retention-days: 1
+          overwrite: true
+      # The counts over the events: red on a failed, skipped or unfinished test, a package with no
+      # passing test (not on a hunt, which runs chosen tests, nor one no-test-packages names), and a
+      # non-zero exit with every package green.
+      - name: test counts
+        if: ${{ !cancelled() && steps.test.outcome != 'skipped' && steps.test.outputs.empty != 'true' }}
+        uses: ./../../_temp/birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          json: ${{ runner.temp }}/go-lib-test.json
+          exit-status: ${{ steps.test.outputs.status }}
+          every-package: true
+          no-test-packages: ${{ inputs.no-test-packages }}
+          allowed-skips: ${{ inputs.allowed-skips }}
+          skips-record: ${{ runner.temp }}/go-lib-skips.json
+      - name: the listed skips this leg saw
+        if: ${{ !cancelled() && inputs.allowed-skips != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: skips-${{ github.job }}-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/go-lib-skips.json
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 1
+      - name: cleanup
+        if: always() && inputs.cleanup != ''
+        env:
+          CLEANUP: ${{ inputs.cleanup }}
+        run: bash "$CLEANUP"
+
+  # os-leg's macOS rows, in the macOS chain (docs/go-nightly.md, "macOS runners"): after cache-write-macos,
+  # at most macos-max-parallel at once. os-leg's steps, word for word.
+  os-leg-macos:
+    name: os-leg ${{ matrix.runner }} ${{ matrix.domain }}${{ (matrix.parts > 1) && format(' {0}/{1}', matrix.part, matrix.parts) || '' }}
+    needs: [changes, cache-write-macos]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).os-leg-macos }}
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(needs.changes.outputs.max-parallel) }}
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.legs-by-os).macos }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.minutes }}
     steps:
@@ -562,14 +701,16 @@ jobs:
         run: bash "$CLEANUP"
 
   # An Intel macOS runner's legs: run and printed, never read by gate, which does not need this job,
-  # and never failing the call (continue-on-error).
+  # and never failing the call (continue-on-error). The last of the macOS chain (docs/go-nightly.md,
+  # "macOS runners"): after extra-check-macos, at most macos-max-parallel at once.
   os-report:
     name: os-report ${{ matrix.runner }} ${{ matrix.domain }}${{ (matrix.parts > 1) && format(' {0}/{1}', matrix.part, matrix.parts) || '' }}
-    needs: changes
-    if: needs.changes.result == 'success' && needs.changes.outputs.report != '[]' && needs.changes.outputs.report != ''
+    needs: [changes, extra-check-macos]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.report != '[]' && needs.changes.outputs.report != '' }}
     continue-on-error: true
     strategy:
       fail-fast: false
+      max-parallel: ${{ fromJSON(needs.changes.outputs.max-parallel) }}
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.report) }}
     runs-on: ${{ matrix.runner }}
@@ -677,7 +818,136 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.changes.outputs.race) }}
+        include: ${{ fromJSON(needs.changes.outputs.race-by-os).other }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.minutes }}
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+          echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+      - name: check out the caller
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.target-repository || github.repository }}
+          ref: ${{ inputs.target-ref || github.sha }}
+          fetch-depth: ${{ inputs.fetch-depth }}
+          persist-credentials: false
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: name the caller's commit
+        env:
+          FETCH_DEPTH: ${{ inputs.fetch-depth }}
+        run: |
+          mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+          echo "go-lib: testing $(git rev-parse HEAD)"
+          if [ "$FETCH_DEPTH" = 0 ] && [ "$(git rev-parse --is-shallow-repository)" != false ]; then
+            echo "::error title=go-lib::fetch-depth is 0 and this checkout is shallow"
+            exit 1
+          fi
+      - name: set up Go, the cache (read) and the tools
+        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          cache: ${{ inputs.cache }}
+      - name: prepare
+        if: inputs.prepare != ''
+        env:
+          PREPARE: ${{ inputs.prepare }}
+        run: bash "$PREPARE"
+      - name: the domain's packages
+        env:
+          DOMAIN: ${{ matrix.domain }}
+          DOMAIN_PKGS: ${{ needs.changes.outputs.domain-pkgs }}
+          PLANNED: ${{ matrix.pkgs }}
+          DOMAINS_FILE: ${{ inputs.domains-file }}
+          MODULES: ${{ inputs.modules }}
+        run: |
+          pkgs=$(bash "$RUNNER_TEMP/birdtable-ci/go-lib/pkgs.sh")
+          echo "go-lib: $DOMAIN: ${pkgs:-the whole of each module}"
+          echo "CI_PKGS=$pkgs" >> "$GITHUB_ENV"
+      - name: test
+        id: test
+        env:
+          CI_TEST_JSON: ${{ runner.temp }}/go-lib-test.json
+          JOB: race ${{ matrix.runner }} ${{ matrix.domain }}
+          PART: ${{ matrix.part }}
+          PARTS: ${{ matrix.parts }}
+          PACKED: ${{ matrix.packed }}
+          SHARES: ${{ toJSON(matrix.shares) }}
+          PART_KIND: race
+          PART_RUNNER: ${{ matrix.runner }}
+          CI_PARTS_JSON: ${{ runner.temp }}/go-lib-parts/race-${{ matrix.runner }}-${{ matrix.domain }}-${{ matrix.part }}.json
+          COUNT: ${{ inputs.count }}
+          LABEL: ${{ matrix.label }}
+          TIMEOUT: ${{ matrix.timeout }}
+          MINUTES: ${{ matrix.minutes }}
+          MODULES: ${{ inputs.modules }}
+          RACE: 'true'
+          TASK: ${{ inputs.task }}
+          CI_DOMAIN: ${{ matrix.domain }}
+          CI_FULL: ${{ needs.changes.outputs.full }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/test.sh"
+      # A part's record of what it listed and ran, for the parts job.
+      - name: keep this part's record
+        if: always() && matrix.parts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-lib-parts-${{ needs.changes.outputs.parts-id }}-race-${{ matrix.runner }}-${{ matrix.domain }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/go-lib-parts/
+          if-no-files-found: ignore
+          retention-days: 1
+          overwrite: true
+      # The counts over the events: red on a failed, skipped or unfinished test, a package with no
+      # passing test (not on a hunt, which runs chosen tests, nor one no-test-packages names), and a
+      # non-zero exit with every package green.
+      - name: test counts
+        if: ${{ !cancelled() && steps.test.outcome != 'skipped' && steps.test.outputs.empty != 'true' }}
+        uses: ./../../_temp/birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          json: ${{ runner.temp }}/go-lib-test.json
+          exit-status: ${{ steps.test.outputs.status }}
+          every-package: true
+          no-test-packages: ${{ inputs.no-test-packages }}
+          allowed-skips: ${{ inputs.allowed-skips }}
+          skips-record: ${{ runner.temp }}/go-lib-skips.json
+      - name: the listed skips this leg saw
+        if: ${{ !cancelled() && inputs.allowed-skips != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: skips-${{ github.job }}-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/go-lib-skips.json
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 1
+      - name: cleanup
+        if: always() && inputs.cleanup != ''
+        env:
+          CLEANUP: ${{ inputs.cleanup }}
+        run: bash "$CLEANUP"
+
+  # race's macOS rows, in the macOS chain (docs/go-nightly.md, "macOS runners"): after os-leg-macos, at
+  # most macos-max-parallel at once. race's steps, word for word.
+  race-macos:
+    name: race ${{ matrix.runner }} ${{ matrix.domain }}${{ matrix.part && format(' {0}/{1}', matrix.part, matrix.parts) || '' }}
+    needs: [changes, os-leg-macos]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).race-macos }}
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(needs.changes.outputs.max-parallel) }}
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.race-by-os).macos }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.minutes }}
     steps:
@@ -902,7 +1172,81 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.changes.outputs.extra-job) }}
+        include: ${{ fromJSON(needs.changes.outputs.extra-by-os).other }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.minutes }}
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+          echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+      - name: check out the caller
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.target-repository || github.repository }}
+          ref: ${{ inputs.target-ref || github.sha }}
+          fetch-depth: ${{ inputs.fetch-depth }}
+          persist-credentials: false
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: name the caller's commit
+        env:
+          FETCH_DEPTH: ${{ inputs.fetch-depth }}
+        run: |
+          mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+          echo "go-lib: testing $(git rev-parse HEAD)"
+          if [ "$FETCH_DEPTH" = 0 ] && [ "$(git rev-parse --is-shallow-repository)" != false ]; then
+            echo "::error title=go-lib::fetch-depth is 0 and this checkout is shallow"
+            exit 1
+          fi
+      - name: set up Go, the cache (read) and the tools
+        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          cache: ${{ inputs.cache }}
+          # The entry cache-write fills for this system's test jobs.
+          scope: ${{ matrix.runner == 'ubuntu-latest' && 'unit' || 'os-leg' }}
+      - name: prepare
+        if: inputs.prepare != ''
+        env:
+          PREPARE: ${{ inputs.prepare }}
+        run: bash "$PREPARE"
+      - name: the check
+        env:
+          JOB: extra-check ${{ matrix.task }} ${{ matrix.runner }}
+          TASK: ${{ matrix.task }}
+          MINUTES: ${{ matrix.minutes }}
+          CI_FULL: ${{ needs.changes.outputs.full }}
+          CI_TEST_TIMEOUT: ${{ matrix.timeout }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/extra-check.sh"
+      - name: cleanup
+        if: always() && inputs.cleanup != ''
+        env:
+          CLEANUP: ${{ inputs.cleanup }}
+        run: bash "$CLEANUP"
+
+  # extra-check's macOS rows, in the macOS chain (docs/go-nightly.md, "macOS runners"): after race-macos,
+  # at most macos-max-parallel at once. extra-check's steps, word for word.
+  extra-check-macos:
+    name: extra-check ${{ matrix.task }} ${{ matrix.runner }}
+    needs: [changes, race-macos]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).extra-check-macos }}
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(needs.changes.outputs.max-parallel) }}
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.extra-by-os).macos }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.minutes }}
     steps:
@@ -1128,7 +1472,74 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.changes.outputs.cache) }}
+        include: ${{ fromJSON(needs.changes.outputs.cache-by-os).other }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+      - name: check out the caller
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.target-repository || github.repository }}
+          ref: ${{ inputs.target-ref || github.sha }}
+          fetch-depth: ${{ inputs.fetch-depth }}
+          persist-credentials: false
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: name the caller's commit
+        env:
+          FETCH_DEPTH: ${{ inputs.fetch-depth }}
+        run: |
+          mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+          echo "go-lib: warming the cache at $(git rev-parse HEAD)"
+          if [ "$FETCH_DEPTH" = 0 ] && [ "$(git rev-parse --is-shallow-repository)" != false ]; then
+            echo "::error title=go-lib::fetch-depth is 0 and this checkout is shallow"
+            exit 1
+          fi
+      - name: set up Go, the cache (read) and the tools
+        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          scope: ${{ matrix.scope }}
+          cache: ${{ inputs.cache }}
+      - name: build every package and its tests
+        env:
+          MODULES: ${{ inputs.modules }}
+          RACE: ${{ matrix.race }}
+        run: |
+          flags=()
+          if [ "$RACE" = true ]; then flags=(-race); fi
+          while IFS= read -r m; do
+            echo "go-lib: cache-write: module $m"
+            (cd "$m" && go build "${flags[@]}" ./... && go test "${flags[@]}" -count=1 -run '^$' ./... >/dev/null)
+          done < <(jq -r '.[]' <<<"$MODULES" | tr -d '\r')
+      - name: write the cache
+        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib/save # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+
+  # cache-write's macOS rows, the first of the macOS chain (docs/go-nightly.md, "macOS runners"), at most
+  # macos-max-parallel at once. cache-write's steps, word for word.
+  cache-write-macos:
+    name: cache-write ${{ matrix.scope }} ${{ matrix.runner }}
+    needs: changes
+    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).cache-write-macos
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(needs.changes.outputs.max-parallel) }}
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.cache-by-os).macos }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
@@ -1187,7 +1598,7 @@ jobs:
 
   # A domain split by parts=N: between them its parts ran every test once.
   parts:
-    needs: [changes, unit, os-leg, race]
+    needs: [changes, unit, os-leg, os-leg-macos, race, race-macos]
     if: always() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).parts
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -1237,7 +1648,7 @@ jobs:
           steps.check.outcome == 'success' && inputs.cache != 'off' && inputs.target-repository == ''
           && inputs.target-ref == '' && github.ref == 'refs/heads/main'
           && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-          && needs.unit.result != 'failure' && needs.os-leg.result != 'failure'
+          && needs.unit.result != 'failure' && needs.os-leg.result != 'failure' && needs.os-leg-macos.result != 'failure'
           && steps.check.outputs.times == 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -1253,7 +1664,7 @@ jobs:
   # it should run. os-report is not among its needs: an Intel macOS leg is report-only.
   gate:
     if: always()
-    needs: [changes, unit, os-leg, race, live, extra-check, fuzz, deps, cache-write, parts]
+    needs: [changes, unit, os-leg, os-leg-macos, race, race-macos, live, extra-check, extra-check-macos, fuzz, deps, cache-write, cache-write-macos, parts]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
