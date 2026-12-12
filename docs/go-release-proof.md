@@ -84,7 +84,7 @@ ref, so that `api` knows the tag.
 | `modules` | JSON list | `["."]` | Module folders, as in go-lib.yml. |
 | `build-targets` | JSON list | linux, darwin and windows, each amd64 and arm64 | GOOS/GOARCH pairs for build-matrix; `[]` builds nothing. |
 | `api` | `true` or `false` | `true` | `false` before a library's first tag. |
-| `extra-checks` | JSON list | `[]` | As go-lib.yml's ([go-lib.md](go-lib.md#extra-checks)): the repository's own tasks, run at the tag's commit. A system an entry names is a runner of `os`; `paths` are ignored, a tag being the whole tree. |
+| `extra-checks` | JSON list | `[]` | As go-lib.yml's ([go-lib.md](go-lib.md#extra-checks)): the repository's own tasks, run at the tag's commit. A system an entry names is a runner of `os`; a `timeout` is up to 60 minutes, as in go-nightly.yml; `paths` are ignored, a tag being the whole tree. |
 | `prepare`, `cleanup` | path | empty | As go-lib.yml's: a script inside the repository that each `extra-check` job runs before its task (`prepare`) and after it, always (`cleanup`): a sysctl, a volume, a database, a second account. A path that leaves the repository is refused; one the tag's commit does not hold fails the job before the task. |
 
 ## os-proof
