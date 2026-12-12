@@ -117,5 +117,7 @@ check() {
   want_says 'the header does not point to docs/go-nightly.md'
 }
 break_file=go-lib/rules.sh
-break_from='if (profile == "go-nightly" && job == "cache-write") saves = 1'
-break_to='if (profile == "go-nightly") saves = 1'
+# The break brings back one flag for both jobs: cache-write-macos's save
+# counts for cache-write, so the nosave case sees no line for it.
+break_from='saves[job] = 1'
+break_to='saves["cache-write"] = saves[job] = 1'
