@@ -34,5 +34,5 @@ check() {
   want_says 'no record of part 2 of 2'
 }
 break_file=go-lib/parts.sh
-break_from='($listed - $ran) as $never'
-break_to='[] as $never'
+break_from='      | ($listed - $ran) as $never'
+break_to='      | [] as $never'

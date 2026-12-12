@@ -20,7 +20,10 @@
 #                           go-lib is at job.workflow_sha.
 #   the cache               go-lib.yml reads it only: no cache save, and every setup-go-lib passes
 #                           cache: inputs.cache. go-nightly.yml likewise, but for its cache-write
-#                           job, which saves and must. go-release-proof.yml passes cache: off.
+#                           job, which saves and must, and its parts job, whose one save keeps the
+#                           test times: under go-lib-times-v1- alone, and only when the check passed,
+#                           on main's own commit by schedule or dispatch, unit and os-leg did not
+#                           fail and it wrote a time. go-release-proof.yml passes cache: off.
 #                           go-release.yml gives each setup-go cache: false and each setup-node
 #                           package-manager-cache: false.
 #   the deadline            a job that runs test.sh takes its timeout from matrix.minutes. In
@@ -86,9 +89,24 @@ function nonapp(s) {
   return 0
 }
 function strip(s) { sub(/[ \t]+#.*$/, "", s); return s }
-# A step ends: in the release proof and the release, an actions/checkout step must have been of
-# go-lib (.birdtable-ci); in the release, setup-go and setup-node must have been given no cache.
+# The test times save ends: its key is go-lib-times-v1-, and its if: holds each condition, joined by && alone.
+function timesend(  t, need, i, miss, p, pair) {
+  if (!timessave) return
+  if (!timeskey) bad(timessave, "job parts: a cache save whose key is not go-lib-times-v1-, the test times")
+  t = stepif; gsub(/[ \t]+/, " ", t)
+  pair = "(github.event_name == \047schedule\047 || github.event_name == \047workflow_dispatch\047)"
+  split("steps.check.outcome == \047success\047;inputs.target-repository == \047\047;inputs.target-ref == \047\047;github.ref == \047refs/heads/main\047;" pair ";needs.unit.result != \047failure\047;needs.os-leg.result != \047failure\047;steps.check.outputs.times == \047true\047", need, ";")
+  for (i = 1; i in need; i++) if (!index(t, need[i])) miss = 1
+  p = index(t, pair)
+  if (p) t = substr(t, 1, p - 1) substr(t, p + length(pair))
+  if (miss || t ~ /\|\|/ || t ~ /![^=]/) bad(timessave, "job parts: the test times are saved on another run than a passed check of main\047s own commit by schedule or dispatch, with unit and os-leg not failed and a time written")
+  timessave = 0; timeskey = 0
+}
+# A step ends: the test times save is checked; in the release proof and the release, an actions/checkout
+# step must have been of go-lib (.birdtable-ci); in the release, setup-go and setup-node must have been
+# given no cache.
 function endstep() {
+  timesend()
   if (rel && costep && !copath) bad(costep, "job " job ": checks out a commit other than through validate-sha")
   if ((profile == "go-lib" || profile == "go-nightly" || profile == "go-flake-hunt") && costep && cocaller && !codepth) bad(costep, "job " job ": checks the caller out without fetch-depth: 0 or the fetch-depth setting")
   if (profile == "go-release" && gostep && !gonocache) bad(gostep, "job " job ": setup-go is not given cache: false")
@@ -214,9 +232,21 @@ injobs && job != "" {
   if (code ~ /uses:[ \t]*\.\/\.\.\/\.\.\/_temp\/birdtable-ci\/actions\/test-counts[ \t]*$/) counts[job] = 1
   if (index(code, "          package-line: ${{ inputs.package-line }}") == 1) lined[job] = 1
   if (index(code, "          runner: ${{ matrix.runner }}") == 1) labelled[job] = 1
-  if (code ~ /uses:.*\/save([@ ]|$)/ || code ~ /uses:.*cache\/save/) {
+  # The one save past cache-write: the parts job of go-nightly keeps the test times of main, for the time basis of split,
+  # under their own key, which setup-go-lib never reads.
+  # The if: of a step, its own line and the lines under it, for that save.
+  if (code ~ /^      - /) { stepif = ""; inif = 0 }
+  else if (inif && code ~ /^        [A-Za-z_-]+:/) inif = 0
+  if (code ~ /^(      - |        )if:/) { inif = 1; stepif = code; sub(/^[ -]*if:[ \t]*/, "", stepif) }
+  else if (inif) stepif = stepif " " code
+  if (timessave && code ~ /^          key:/) {
+    if (code !~ /^          key:[ \t]*go-lib-times-v1-/) bad(NR, "job parts: a cache save whose key is not go-lib-times-v1-, the test times")
+    timeskey = 1
+  }
+  if (profile == "go-nightly" && job == "parts" && code ~ /uses:[ \t]*actions\/cache\/save@/) timessave = NR
+  else if (code ~ /uses:.*\/save([@ ]|$)/ || code ~ /uses:.*cache\/save/) {
     if (profile == "go-nightly" && job == "cache-write") saves = 1
-    else bad(NR, profile == "go-nightly" ? "a cache save outside cache-write, the one job that writes the cache" : "a cache save; the call reads the cache and never writes it")
+    else bad(NR,profile == "go-nightly" ? "a cache save outside cache-write, the one job that writes the cache" : "a cache save; the call reads the cache and never writes it")
   }
   if (code ~ /uses:[ \t]*actions\/checkout@/) costep = NR
   if (job == "deps" && index(code, "          name: vuln-${{ steps.deps.outputs.vuln-sha }}") == 1) record = 1

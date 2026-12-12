@@ -200,3 +200,33 @@ module_pkgs() {
     fi
   done
 }
+
+# longest_match reads repo-relative folders, one a line ("." the root), and prints "<name>\t<folder>"
+# for each: the name of file $1's line whose path holds the folder longest. A line is "<name> <path>":
+# "..." holds every folder, "<p>/..." p and every folder under it, any other path that folder alone,
+# and the longer match wins. The name is empty when no line holds the folder, and for every folder
+# when $1 is missing. The domains file's rule (pkgs.sh), and split's folder groups' (split.sh).
+longest_match() {
+  awk -v file="$1" '
+    BEGIN {
+      n = 0
+      while ((getline line < file) > 0) {
+        sub(/\r$/, "", line)
+        if (line ~ /^[ \t]*(#|$)/) continue
+        split(line, f, /[ \t]+/)
+        name[n] = f[1]; path[n] = f[2]; n++
+      }
+    }
+    {
+      sub(/\r$/, "")
+      d = $0; best = -1; found = ""
+      for (i = 0; i < n; i++) {
+        p = path[i]; score = -1
+        if (p == "...") score = 0
+        else if (p ~ /\/\.\.\.$/) { p0 = substr(p, 1, length(p) - 4); if (d == p0 || index(d, p0 "/") == 1) score = 2 * length(p0) }
+        else if (d == p) score = 2 * length(p) + 1
+        if (score > best) { best = score; found = name[i] }
+      }
+      print found "\t" d
+    }'
+}
