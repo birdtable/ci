@@ -1,0 +1,9 @@
+{
+  "why": "drain-needs-label not set: a push to a ready drain whose call was skipped is judged as before",
+  "needs": {"ci": {"result": "skipped", "outputs": {}}},
+  "call-skipped": true,
+  "event": {"action": "synchronize", "head_ref": "drain-0412", "draft": "false", "labels": []},
+  "expect": "green",
+  "rules": {"says": "verdict: the caller skipped the whole call", "allowed-skips": ["ci"], "whole-call-skipped": true},
+  "break": {"from": "drain_label=${DRAIN_NEEDS_LABEL:-}", "to": "drain_label=ci:full"}
+}
