@@ -1,0 +1,8 @@
+{
+  "why": "drain-needs-label set on a run that is not a push to a ready drain (in CI, this repository's own event, whose branches are never drain-*): the ordinary rules judge it",
+  "needs": {"test": {"result": "success", "outputs": {}}},
+  "drain-needs-label": "ci:full",
+  "event": {"action": "synchronize", "head_ref": "verdict-drain-label", "draft": "false", "labels": []},
+  "expect": "green",
+  "rules": {"allowed-skips": []}
+}

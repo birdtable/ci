@@ -4,7 +4,10 @@
 # Each tests/verdict/<name>.json is run through actions/verdict/run.sh. Its "rules" say what run.sh
 # must do: exit 1 and print "says", or exit 0 with "allowed-skips" (and print "says" when given).
 # The whole action, alls-green included, runs on every fixture in standard-test.yml's
-# verdict-fixtures job, which checks "expect". Checks of that file follow: verdict-fixtures and
+# verdict-fixtures job, which checks "expect". tests/verdict/drain/<name>.json give drain-needs-label
+# and an "event" (action, head_ref, draft, labels) and run through run.sh alone: the action reads the
+# event from the run, which a job cannot fake. drain-label-not-a-drain runs the input through the
+# whole action on this repository's own event, which is no drain. Checks of that file follow: verdict-fixtures and
 # test-counts-fixtures name every fixture, verdict needs every job, and every copy of a pin agrees.
 set -euo pipefail
 shopt -s nullglob
@@ -27,6 +30,11 @@ judge() {
     HUNT=$(jq -r '.hunt // ""' "$f") \
     CALL_SKIPPED=$(jq -r '.["call-skipped"] // false' "$f") \
     PROOF=$(jq -r '.proof // false' "$f") \
+    DRAIN_NEEDS_LABEL=$(jq -r '.["drain-needs-label"] // ""' "$f") \
+    EVENT_ACTION=$(jq -r '.event.action // ""' "$f") \
+    HEAD_REF=$(jq -r '.event.head_ref // ""' "$f") \
+    DRAFT=$(jq -r '.event.draft // ""' "$f") \
+    LABELS=$(jq -c '.event.labels' "$f") \
     GITHUB_OUTPUT=/dev/stdout \
     bash "$run" >"$out" 2>&1
   status=$?
@@ -65,7 +73,7 @@ broken_run() { # $1 fixture -> prints the broken copy's path, or fails saying wh
   printf '%s' "$dst"
 }
 
-for f in tests/verdict/*.json tests/proof/*.json; do
+for f in tests/verdict/*.json tests/verdict/drain/*.json tests/proof/*.json; do
   name=$(basename "$(dirname "$f")")/$(basename "$f" .json)
   why=$(judge "$f" actions/verdict/run.sh)
   if [ -n "$why" ]; then
@@ -97,8 +105,11 @@ matrix() {
   awk -v job="  $1:" '$0 == job {j = 1; next} j && /^  [A-Za-z_]/ {exit} j && /^ +fixture: \[/ {print; exit}' "$wf" |
     sed -E 's/.*\[(.*)\].*/\1/' | tr -d ' ' | tr ',' '\n' | sort | tr '\n' ' '
 }
-for pair in verdict-fixtures:tests/verdict/*.json test-counts-fixtures:tests/test-counts/*.jsonl; do
+# The pairs are quoted and globbed only in the inner loop: with nullglob a word such as
+# verdict-fixtures:tests/verdict/*.json names no file, so unquoted it vanished and nothing was checked.
+for pair in 'verdict-fixtures:tests/verdict/*.json' 'test-counts-fixtures:tests/test-counts/*.jsonl'; do
   job=${pair%%:*}
+  # shellcheck disable=SC2086 # the glob is meant to expand
   files=$(for f in ${pair#*:}; do f=$(basename "$f"); echo "${f%.*}"; done | sort | tr '\n' ' ')
   if [ "$files" = "$(matrix "$job")" ]; then
     pass "$job runs every fixture"

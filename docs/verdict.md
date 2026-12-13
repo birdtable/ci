@@ -19,13 +19,14 @@ It is red on:
   changes did not order skipped;
 - an empty `needs` object (a verdict job that needs nothing proves nothing);
 - a hunt dispatch, whatever its jobs end as;
+- with `drain-needs-label`, a push to a ready drain without that label;
 - an input it cannot read.
 
 It is green otherwise.
 
 Step 2 is [re-actors/alls-green](https://github.com/re-actors/alls-green) v1.3.0, pinned by commit.
 It judges the results; step 1 is this repository's `run.sh` and adds the rules alls-green does not
-have: the hunt rule, and skips allowed only where the caller and changes agree. `allowed-failures`
+have: the hunt rule, the drain-label guard, and skips allowed only where the caller and changes agree. `allowed-failures`
 is never passed, so no failure is ever allowed.
 
 ## Use
@@ -60,6 +61,7 @@ required check counts as passed. `needs` names every other job of the workflow.
 | `skip` | JSON list of job ids, or empty | empty | the changes job's `skip` output as it is | nobody: it is the changes job's output | `${{ needs.changes.outputs.skip }}` |
 | `hunt` | string | empty | empty, or anything non-empty on a hunt dispatch | the repository, if it has a hunt dispatch | `${{ inputs.run }}` |
 | `call-skipped` | `true` · `false` | `false` | the caller's `if:` on its call, negated | the repository, when its call job has an `if:` | `${{ github.event.pull_request.draft == true }}` |
+| `drain-needs-label` | string | empty | empty, or the label a push to a ready drain needs to run the call | the repository, when its call skips a push to a ready drain without a label | `ci:full` |
 | `proof` | `true` · `false` | `false` | `true` in a caller whose run can prove a tree | the repository: its test workflow's required job | `true` |
 | `own-ci` | `true` · `false` | `false` | `true` once every workflow of the repository is a call of birdtable/ci | the repository: its test workflow's required job | `true` |
 
@@ -75,6 +77,14 @@ required check counts as passed. `needs` names every other job of the workflow.
   condition, negated, so a run that skips the whole call is green. It is green only when at least
   one need exists and every need was skipped; when any need ran, the rules above apply, so it never
   turns a red or a cancelled job green.
+- `drain-needs-label`: for a caller whose call runs on a drain when it is marked ready or labelled,
+  and on a later push only when the pull request has this label. A push to a ready drain without it
+  skips the call, which `call-skipped` would pass as green, though nothing proved the new head. With
+  the input set, the verdict is red on exactly that run: a pull request event whose action is
+  `synchronize`, whose branch begins `drain-`, which is not a draft, and whose labels lack this one.
+  Marking the drain ready, labelling it, a draft, any other branch, and a run with no pull request
+  are unaffected. It is read before `call-skipped`. The branch name and the labels are never
+  printed; the label must be one line of printable text.
 - `proof`: the tree a need's `proof-tree` output names (go-lib.yml's, [go-lib.md](go-lib.md#outputs))
   is uploaded as the artifact `proved-tree-<tree>`, a `proof.json` naming the tree, the repository,
   the commit, the run and the workflow, only when every need succeeded and the verdict is green. So
@@ -103,7 +113,8 @@ in a few seconds.
 ## What it needs from the caller
 
 The needs context, and, unless `own-ci` is set, nothing else: no secret, no token, no
-permission. It reads no file of the caller's checkout. With `own-ci` it reads the repository's
+permission. With `drain-needs-label` it reads the run's own event (its action, branch, draft state
+and labels), which needs nothing either. It reads no file of the caller's checkout. With `own-ci` it reads the repository's
 workflow files from GitHub with the run's token, which needs `contents: read`.
 
 alls-green runs `python -m` in the job's working directory, which Python
@@ -129,6 +140,9 @@ run's own.
 | ``❌ Invalid input jobs matrix, please provide a non-empty `needs` context`` (alls-green) | `needs` is `{}` | Give the verdict job a `needs:` list of every other job. |
 | `Unknown option: -P` (the `Python 3.11 or later` step) | the runner's `python` is older than 3.11, which would ignore `PYTHONSAFEPATH` | Run the verdict job on `ubuntu-latest`, or set up Python 3.11 or later before it. |
 | `call-skipped is not true or false` · `proof is not true or false` | the input holds something else | Pass a boolean expression. |
+| `a push to a ready drain without <label> runs no proof of its head: set it to draft and ready again, or give it a label` | `drain-needs-label` is set, and this run is a push to a ready drain that lacks the label, so its call was skipped | Set the drain to draft and mark it ready again, or give it a label (any label event runs the call); to prove each later push too, give it `<label>`. |
+| `drain-needs-label is not one line of printable text` | the input holds a newline or a control character | Pass the label's name alone. |
+| `the pull request's labels are not a JSON list of names` | the event's labels could not be read | Report it: the action reads them from the event itself. |
 | `proof: the needs' proof-tree outputs are not one 40-hex tree id` | two needs name different trees, or a value is not a tree id | Only the go-lib call sets `proof-tree`; a job of the caller's own must not output one. |
 | `proof: nothing is uploaded: not every need succeeded (<jobs>)` | Not a failure by itself: the verdict's own rules judge those jobs. | Read the named jobs. |
 
@@ -138,6 +152,13 @@ run's own.
 (`tests/verdict/lib.sh`) runs each through `run.sh`, and standard-test.yml's `verdict-fixtures`
 job runs each through the whole action. A fixture that should be red is a planted break: the
 action must end red on it.
+
+`tests/verdict/drain/*.json` are the `drain-needs-label` fixtures: a push to a ready drain without
+the label (red), with it (green), a branch that is not a drain, a draft, a drain marked ready, the
+input unset, a run with no pull request, and a label of two lines. Each gives the event it stands
+for, so they run through `run.sh` alone: the action reads the event of the run, which a job
+cannot fake. `drain-label-not-a-drain` runs the input through the whole action on this
+repository's own event, whose branches are never `drain-*`, and must stay green.
 
 `verdict-planted` puts a `normalize_needed_jobs_status.py` in the working directory. Bare
 alls-green must run it, which shows the plant is real. The verdict action must not run it: it

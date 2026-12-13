@@ -4,7 +4,10 @@
 # In (environment): NEEDS, the needs object (toJSON(needs)); MAY_SKIP, a JSON list of the job ids
 # the caller lets be skipped; SKIP, the JSON list of job ids the changes job ordered skipped, or
 # empty when no changes job ran; HUNT, non-empty on a hunt dispatch; CALL_SKIPPED, true when the
-# caller's if: skipped its whole call; PROOF, true when this required job uploads the proof.
+# caller's if: skipped its whole call; PROOF, true when this required job uploads the proof;
+# DRAIN_NEEDS_LABEL, empty or the label a push to a ready drain needs; and the run's event:
+# EVENT_ACTION, HEAD_REF, DRAFT (true, false or empty) and LABELS (a JSON list of the pull request's
+# label names, or null).
 # Out: to $GITHUB_OUTPUT (stdout when unset) allowed-skips=<JSON list>, whole-call-skipped=true or
 # false, and proof-tree=<tree> or proof-tree=; one line per skipped job with why; and exit 1 with a
 # ::error line when a rule here makes the run red.
@@ -40,6 +43,23 @@ for flag in call-skipped:CALL_SKIPPED proof:PROOF; do
   var=${flag#*:}
   case ${!var:-false} in true | false) ;; *) red "${flag%%:*} is not true or false" ;; esac
 done
+
+# A push to a ready drain (a drain-* branch, not a draft) runs the call only when the pull request
+# has drain-needs-label: without it the call is skipped, and call-skipped would pass that as green
+# though nothing proved the new head. So it is red. Marking the drain ready, or labelling it, is no
+# push and runs the call. Neither the branch name nor the labels are printed: they are the event's.
+drain_label=${DRAIN_NEEDS_LABEL:-}
+if [ -n "$drain_label" ]; then
+  [[ $drain_label =~ ^[[:print:]]+$ ]] || red "drain-needs-label is not one line of printable text"
+  labels=${LABELS:-null}
+  [ "$labels" != null ] || labels='[]'
+  jq -e 'type == "array" and all(.[]; type == "string")' >/dev/null 2>&1 <<<"$labels" ||
+    red "the pull request's labels are not a JSON list of names"
+  if [ "${EVENT_ACTION:-}" = synchronize ] && [[ ${HEAD_REF:-} == drain-* ]] && [ "${DRAFT:-}" != true ] &&
+    ! jq -e --arg l "$drain_label" 'index($l) != null' >/dev/null <<<"$labels"; then
+    red "a push to a ready drain without $drain_label runs no proof of its head: set it to draft and ready again, or give it a label"
+  fi
+fi
 
 # A caller that skips its whole call (an if: on its ci job) passes the same condition, negated, as
 # call-skipped. Only when it is true, and at least one need exists, and every need was skipped, is the

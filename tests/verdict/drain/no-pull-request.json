@@ -1,0 +1,9 @@
+{
+  "why": "a run with no pull request (a merge queue): no labels, the event's null, and nothing to guard",
+  "needs": {"ci": {"result": "success", "outputs": {}}},
+  "drain-needs-label": "ci:full",
+  "event": {"action": "checks_requested", "head_ref": "", "draft": "", "labels": null},
+  "expect": "green",
+  "rules": {"allowed-skips": []},
+  "break": {"from": "[ \"$labels\" != null ] || labels='[]'", "to": ":"}
+}

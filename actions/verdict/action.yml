@@ -3,7 +3,8 @@
 name: verdict
 description: >-
   Red on any failed or cancelled job, a skipped job the caller did not allow (or changes did not
-  order), an empty needs object or a hunt dispatch; green otherwise. One line per job and why.
+  order), an empty needs object, a hunt dispatch or a push to a ready drain without
+  drain-needs-label; green otherwise. One line per job and why.
 
 inputs:
   needs:
@@ -36,6 +37,14 @@ inputs:
     required: false
     default: 'false'
 
+  drain-needs-label:
+    description: >-
+      Empty, or a label such as ci:full that a push to a ready drain (a drain-* pull request that
+      is not a draft) needs: on that push without it the verdict is red, since the caller's call
+      is skipped and would pass as green. Not a drain, a draft, or no push: unaffected.
+    required: false
+    default: ''
+
   own-ci:
     description: >-
       true to also be red when a workflow of the repository is more than a call of birdtable/ci
@@ -61,6 +70,11 @@ runs:
         HUNT: ${{ inputs.hunt }}
         CALL_SKIPPED: ${{ inputs.call-skipped }}
         PROOF: ${{ inputs.proof }}
+        DRAIN_NEEDS_LABEL: ${{ inputs.drain-needs-label }}
+        EVENT_ACTION: ${{ github.event.action }}
+        HEAD_REF: ${{ github.head_ref }}
+        DRAFT: ${{ github.event.pull_request.draft }}
+        LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
       run: bash "$GITHUB_ACTION_PATH/run.sh"
     # alls-green runs `python -m normalize_needed_jobs_status` in the caller's working directory,
     # which python -m puts first on sys.path: a module of that name, or of any it imports, in the
