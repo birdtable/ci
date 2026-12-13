@@ -37,6 +37,8 @@
 #   the deadline            a job that runs test.sh takes its timeout from matrix.minutes. In
 #                           go-flake-hunt.yml, every job's timeout-minutes is matrix.minutes or 10 at
 #                           most.
+#                           An extra-check job (and extra-check-macos) takes it from matrix.minutes
+#                           too: the settings cap an entry's timeout, 10 in go-lib.yml, 60 in go-nightly.yml.
 #   the counts              a job that runs test.sh runs go-lib's own actions/test-counts too.
 #   the package line        in go-lib.yml, such a job, but hunt, gives test-counts
 #                           package-line: inputs.package-line and runner: matrix.runner.
@@ -301,6 +303,7 @@ END {
     if (!first[j]) bad(jobline[j], "job " j ": its first step does not print birdtable/ci at its commit")
     if (!refuses[j] || !exits[j]) bad(jobline[j], "job " j ": its first step does not refuse a commit it cannot name")
     if (tests[j] && tmo[j] != "${{ matrix.minutes }}") bad(jobline[j], "job " j ": runs test.sh, and its timeout is not matrix.minutes")
+    if ((j == "extra-check" || j == "extra-check-macos") && tmo[j] != "${{ matrix.minutes }}") bad(jobline[j], "job " j ": its timeout is not matrix.minutes, which the settings hold to the entry timeout")
     if (tests[j] && !counts[j]) bad(jobline[j], "job " j ": runs test.sh, and not actions/test-counts")
     if (profile == "go-flake-hunt" && tmo[j] != "${{ matrix.minutes }}" && !(tmo[j] ~ /^([1-9]|10)$/)) bad(jobline[j], "job " j ": its timeout-minutes is not 10 at most")
     if (profile == "go-lib" && tests[j] && j != "hunt" && (!lined[j] || !labelled[j])) bad(jobline[j], "job " j ": runs test.sh, and does not give test-counts package-line and runner")
