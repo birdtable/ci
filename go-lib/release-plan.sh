@@ -5,8 +5,10 @@
 # In (environment): OS_PROOF (require, report or off), OS (JSON list of runners), OS_PROOF_PATHS (JSON
 # list of workflow files), BUILD_TARGETS (JSON list of GOOS/GOARCH), API (true or false), MODULES
 # (JSON list of module folders), EXTRA_CHECKS (the extra-checks list; a system an entry names is one of OS),
-# PREPARE and CLEANUP (paths of scripts the extra-check jobs run before and after, inside the repository).
-# Out: run={"build-matrix": <any target>, "api": <api>, "extra-check": <any entry>}, targets=[{"target": ...}]
+# PREPARE and CLEANUP (paths of scripts the extra-check jobs run before and after, inside the repository),
+# EXTRA_CHECKS_HISTORY (true or false: the extra-check jobs take the whole history and its tags).
+# Out: run={"build-matrix": <any target>, "api": <api>, "extra-check": <any entry>}, targets=[{"target": ...}],
+# depth (0 when EXTRA_CHECKS_HISTORY is true, else 1: the extra-check jobs' fetch-depth)
 # and extra=[{task, runner, minutes}] to
 # $GITHUB_OUTPUT, one line saying what runs, and exit 1 on a setting it refuses.
 set -uo pipefail
@@ -17,6 +19,7 @@ refuse() { red "go-release-proof: refused: $*"; }
 
 case ${OS_PROOF:-report} in require | report | off) ;; *) refuse "os-proof is not one of require report off" ;; esac
 case ${API:-true} in true | false) ;; *) refuse "api is not true or false" ;; esac
+case ${EXTRA_CHECKS_HISTORY:-false} in true | false) ;; *) refuse "extra-checks-history is not true or false" ;; esac
 jq -e 'type == "array" and length > 0 and all(.[]; type == "string" and test("^[A-Za-z0-9_.-]+$"))' >/dev/null 2>&1 <<<"${OS:-}" ||
   refuse "os is not a JSON list of runner labels"
 jq -e 'type == "array" and length > 0 and all(.[]; type == "string" and test("^\\.github/workflows/[A-Za-z0-9_.-]+\\.ya?ml$"))' >/dev/null 2>&1 <<<"${OS_PROOF_PATHS:-}" ||
@@ -42,4 +45,5 @@ run=$(jq -n -c --argjson t "$targets" --argjson api "${API:-true}" --argjson ext
 out run "$run"
 out targets "$targets"
 out extra "$extra"
+out depth "$([ "${EXTRA_CHECKS_HISTORY:-false}" = true ] && echo 0 || echo 1)"
 echo "release-plan: os-proof ${OS_PROOF:-report}; build-matrix $(jq -r '[.[].target] | if length > 0 then join(" ") else "off" end' <<<"$targets"); api ${API:-true}; extra-check $(jq -r '[.[] | .task + " on " + .runner] | if length > 0 then join(", ") else "off" end' <<<"$extra")"

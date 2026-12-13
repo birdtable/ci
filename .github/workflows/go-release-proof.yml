@@ -56,6 +56,9 @@ on:
       extra-checks:
         type: string
         default: '[]'
+      extra-checks-history:
+        type: string
+        default: 'false'
       prepare:
         type: string
         default: ''
@@ -105,6 +108,7 @@ jobs:
       run: ${{ steps.plan.outputs.run }}
       targets: ${{ steps.plan.outputs.targets }}
       extra: ${{ steps.plan.outputs.extra }}
+      depth: ${{ steps.plan.outputs.depth }}
       proved: ${{ steps.tree.outputs.proved }}
       proved-tree: ${{ steps.tree.outputs.proved-tree }}
       proof-run: ${{ steps.tree.outputs.proof-run }}
@@ -143,6 +147,7 @@ jobs:
           API: ${{ inputs.api }}
           MODULES: ${{ inputs.modules }}
           EXTRA_CHECKS: ${{ inputs.extra-checks }}
+          EXTRA_CHECKS_HISTORY: ${{ inputs.extra-checks-history }}
           PREPARE: ${{ inputs.prepare }}
           CLEANUP: ${{ inputs.cleanup }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-plan.sh"
@@ -316,7 +321,7 @@ jobs:
         with:
           sha: ${{ inputs.tag-sha || github.sha }}
           on-main: 'true'
-          fetch-depth: '1'
+          fetch-depth: ${{ needs.proof.outputs.depth }}
       - name: name the tag's commit
         run: |
           echo "go-release-proof: $(git rev-parse HEAD), tree $(git rev-parse 'HEAD^{tree}')"
