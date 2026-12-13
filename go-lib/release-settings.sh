@@ -47,15 +47,22 @@ inside "${GO_VERSION_FILE:-}" || refuse "go-version-file is not a file inside th
   refuse "node-version is not empty or a Node version such as 24"
 [ -n "${BUILD_COMMAND//[[:space:]]/}" ] || refuse "build-command is empty: name the command that builds the release into dist"
 
-jq -e --arg l "$label" 'type == "array" and all(.[]; type == "object" and (keys == ["os", "target"])
+jq -e --arg l "$label" 'type == "array" and all(.[]; type == "object" and ((keys - ["cgo"]) == ["os", "target"])
+  and ((has("cgo") | not) or (.cgo | type == "boolean"))
   and (.target | type == "string" and test("^[a-z0-9_]+$")) and (.os | type == "string" and test($l)))
   and ([.[].target] | length == (unique | length))' >/dev/null 2>&1 <<<"${ENGINE_TARGETS:-}" ||
-  refuse "engine-targets is not a JSON list of {\"target\": \"<os>_<arch>\", \"os\": \"<runner>\"}, each target once"
+  refuse "engine-targets is not a JSON list of {\"target\": \"<os>_<arch>\", \"os\": \"<runner>\", \"cgo\": <true or false, optional>}, each target once"
 engines=$(jq length <<<"$ENGINE_TARGETS")
 if [ "$engines" -gt 0 ]; then
   [ -n "${ENGINE_COMMAND//[[:space:]]/}" ] || refuse "engine-targets names targets but engine-command is empty"
   inside "${ENGINE_PATH:-}" || refuse "engine-path is not a folder inside the repository"
 fi
+
+# The cgo-* settings reach $GITHUB_ENV: one line each.
+for v in CGO_GOFLAGS CGO_CFLAGS CGO_LDFLAGS CGO_LDFLAGS_DARWIN CGO_LDFLAGS_WINDOWS; do
+  [[ ${!v:-} != *$'\n'* ]] || refuse "$(tr 'A-Z_' 'a-z-' <<<"$v") holds a newline: it is one line of flags"
+done
+[[ ${SOURCE_DATE_EPOCH_IN:-} =~ ^([0-9]{1,12})?$ ]] || refuse "source-date-epoch is not empty or seconds since 1970"
 
 inside "${DIST:-}" || refuse "dist is not a folder inside the repository"
 [[ ${CHECKSUMS:-} =~ ^[A-Za-z0-9_.-]+$ ]] || refuse "checksums is not a file name inside dist"
@@ -102,7 +109,7 @@ modules=$(jq length <<<"$PRIVATE_MODULES")
 [ "$modules" -eq 0 ] || [ "${VISIBILITY:-}" = private ] ||
   refuse "private-modules is set, but the repository is '${VISIBILITY:-}', not private: the modules' copy is a run artifact, and a public repository's run serves its artifacts to anyone"
 
-engine=$(jq -c '[.[] as $t | ("build", "rebuild") | {pass: ., target: $t.target, os: $t.os}]' <<<"$ENGINE_TARGETS")
+engine=$(jq -c '[.[] as $t | ("build", "rebuild") | {pass: ., target: $t.target, os: $t.os, cgo: ($t.cgo // false)}]' <<<"$ENGINE_TARGETS")
 # {version} is the tag without its v, as GoReleaser's .Version names it in an archive's name.
 install=$(jq -c --arg v "$version" --argjson d "$INSTALL_DIGEST" \
   '[.[] | {os, archive: (.archive | gsub("\\{version\\}"; $v)), digest: (.os as $o | $d | index($o) != null)}]' <<<"$INSTALL")

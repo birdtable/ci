@@ -20,7 +20,7 @@ check() {
   settings
   want_exit 0
   want_out run '{"modules":false,"engine":true,"install":true,"os":true,"digest":false}'
-  want_out engine '[{"pass":"build","target":"linux_amd64","os":"ubuntu-latest"},{"pass":"rebuild","target":"linux_amd64","os":"ubuntu-latest"},{"pass":"build","target":"darwin_arm64","os":"macos-15"},{"pass":"rebuild","target":"darwin_arm64","os":"macos-15"}]'
+  want_out engine '[{"pass":"build","target":"linux_amd64","os":"ubuntu-latest","cgo":false},{"pass":"rebuild","target":"linux_amd64","os":"ubuntu-latest","cgo":false},{"pass":"build","target":"darwin_arm64","os":"macos-15","cgo":false},{"pass":"rebuild","target":"darwin_arm64","os":"macos-15","cgo":false}]'
   want_out install '[{"os":"ubuntu-latest","archive":"skein_linux_amd64.tar.gz","digest":false},{"os":"macos-latest","archive":"skein_darwin_arm64.tar.gz","digest":false}]'
   want_out os '[{"os":"macos-latest"}]'
   want_says 'release-settings: v1.4.0; private modules none; engine linux_amd64 darwin_arm64; install ubuntu-latest macos-latest; install digest off; os macos-latest; assets *.tar.gz *.deb *.rpm and checksums.txt in dist'
@@ -153,6 +153,25 @@ check() {
   settings OS_TIMEOUT_MINUTES=0
   want_exit 1
   want_says 'refused: os-timeout-minutes is not a number of minutes from 1 to 999'
+
+  # A cgo row: the windows_amd64 row first, each row's cgo carried into its two passes; cgo is a boolean.
+  settings 'ENGINE_TARGETS=[{"target":"windows_amd64","os":"windows-latest","cgo":true},{"target":"linux_amd64","os":"ubuntu-22.04"}]'
+  want_exit 0
+  want_out engine '[{"pass":"build","target":"windows_amd64","os":"windows-latest","cgo":true},{"pass":"rebuild","target":"windows_amd64","os":"windows-latest","cgo":true},{"pass":"build","target":"linux_amd64","os":"ubuntu-22.04","cgo":false},{"pass":"rebuild","target":"linux_amd64","os":"ubuntu-22.04","cgo":false}]'
+  settings 'ENGINE_TARGETS=[{"target":"windows_amd64","os":"windows-latest","cgo":"yes"}]'
+  want_exit 1
+  want_says 'refused: engine-targets is not a JSON list'
+  settings 'ENGINE_TARGETS=[{"target":"windows_amd64","os":"windows-latest","cgo":true,"cc":"gcc"}]'
+  want_exit 1
+  want_says 'refused: engine-targets is not a JSON list'
+  settings "CGO_CFLAGS=-O2"$'\n'"-g"
+  want_exit 1
+  want_says 'refused: cgo-cflags holds a newline'
+  settings SOURCE_DATE_EPOCH_IN=yesterday
+  want_exit 1
+  want_says 'refused: source-date-epoch is not empty or seconds since 1970'
+  settings SOURCE_DATE_EPOCH_IN=1765000000
+  want_exit 0
 }
 break_file=go-lib/release-settings.sh
 break_from='engine=$(jq -c '\''[.[] as $t | ("build", "rebuild") |'

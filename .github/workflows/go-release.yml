@@ -76,6 +76,27 @@ on:
       engine-path:
         type: string
         default: .tools/engine
+      # A cgo row of engine-targets ("cgo": true) builds with CGO_ENABLED=1 and these flags in the
+      # environment of engine-command: docs/go-release.md, "cgo rows". ${WORKSPACE} in cgo-cflags is
+      # the checkout's path; an empty source-date-epoch is the commit's time.
+      cgo-goflags:
+        type: string
+        default: -trimpath -ldflags=-buildid=
+      cgo-cflags:
+        type: string
+        default: -ffile-prefix-map=${WORKSPACE}=.
+      cgo-ldflags:
+        type: string
+        default: ''
+      cgo-ldflags-darwin:
+        type: string
+        default: -Wl,-no_uuid
+      cgo-ldflags-windows:
+        type: string
+        default: -Wl,--no-insert-timestamp
+      source-date-epoch:
+        type: string
+        default: ''
       prebuild-command:
         type: string
         default: ''
@@ -226,6 +247,12 @@ jobs:
           ENGINE_TARGETS: ${{ inputs.engine-targets }}
           ENGINE_COMMAND: ${{ inputs.engine-command }}
           ENGINE_PATH: ${{ inputs.engine-path }}
+          CGO_GOFLAGS: ${{ inputs.cgo-goflags }}
+          CGO_CFLAGS: ${{ inputs.cgo-cflags }}
+          CGO_LDFLAGS: ${{ inputs.cgo-ldflags }}
+          CGO_LDFLAGS_DARWIN: ${{ inputs.cgo-ldflags-darwin }}
+          CGO_LDFLAGS_WINDOWS: ${{ inputs.cgo-ldflags-windows }}
+          SOURCE_DATE_EPOCH_IN: ${{ inputs.source-date-epoch }}
           BUILD_COMMAND: ${{ inputs.build-command }}
           DIST: ${{ inputs.dist }}
           ASSETS: ${{ inputs.assets }}
@@ -488,6 +515,18 @@ jobs:
           OWNER: ${{ github.repository_owner }}
           MODULES: ${{ runner.temp }}/private-modules
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-modules.sh"
+      - name: the cgo row's C compiler, flags and SOURCE_DATE_EPOCH
+        if: matrix.cgo
+        env:
+          TARGET: ${{ matrix.target }}
+          WORKSPACE: ${{ github.workspace }}
+          GOFLAGS_IN: ${{ inputs.cgo-goflags }}
+          CFLAGS_IN: ${{ inputs.cgo-cflags }}
+          LDFLAGS_IN: ${{ inputs.cgo-ldflags }}
+          LDFLAGS_DARWIN: ${{ inputs.cgo-ldflags-darwin }}
+          LDFLAGS_WINDOWS: ${{ inputs.cgo-ldflags-windows }}
+          EPOCH_IN: ${{ inputs.source-date-epoch }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-cgo.sh"
       - name: the caller's engine-command
         env:
           TARGET: ${{ matrix.target }}
@@ -895,6 +934,12 @@ jobs:
         with:
           name: release-rebuild
           path: ${{ runner.temp }}/rebuilt
+      - name: each engine's two passes, to compare target by target
+        if: fromJSON(needs.guard.outputs.run).engine
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: engine-*
+          path: ${{ runner.temp }}/engines
       - if: fromJSON(needs.guard.outputs.run).digest
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -917,6 +962,7 @@ jobs:
         env:
           BUILT: ${{ runner.temp }}/built
           REBUILT: ${{ runner.temp }}/rebuilt
+          ENGINES: ${{ fromJSON(needs.guard.outputs.run).engine && format('{0}/engines', runner.temp) || '' }}
           CHECKSUMS: ${{ inputs.checksums }}
           ASSETS: ${{ inputs.assets }}
           NOTES_DIR: ${{ inputs.notes-dir }}

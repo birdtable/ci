@@ -59,6 +59,7 @@ commit, never `@main`.
 - [A caller](#a-caller)
 - [Inputs](#inputs)
 - [A dry run](#a-dry-run)
+- [cgo rows](#cgo-rows)
 - [Private modules](#private-modules)
 - [nightly-vuln](#nightly-vuln)
 - [Install digests](#install-digests)
@@ -150,9 +151,15 @@ from a branch builds, checks and proves the release, and `publish` is skipped. A
 | `nightly-vuln` | file name | empty | The caller's go-nightly caller, such as `long-runs.yml`: `verdict` is red unless its newest run on main passed `nightly / deps` at the tag's Go files and module files ([nightly-vuln](#nightly-vuln)). Empty reads none. |
 | `go-version-file` | file | `go.mod` | setup-go's. |
 | `node-version` | string | empty | Sets up Node for `build` and `rebuild`, with no cache; empty sets up none. |
-| `engine-targets` | JSON list | `[]` | `{"target": "<os>_<arch>", "os": "<runner>"}` for each part built on its own system; `[]` runs no `engine`. |
+| `engine-targets` | JSON list | `[]` | `{"target": "<os>_<arch>", "os": "<runner>"}` for each part built on its own system, with `"cgo": true` for a [cgo row](#cgo-rows); `[]` runs no `engine`. |
 | `engine-command` | command | empty | Builds one target into `engine-path`. |
 | `engine-path` | folder | `.tools/engine` | What `engine` uploads, and where `build` and `rebuild` put their pass's engines. |
+| `cgo-goflags` | flags | `-trimpath -ldflags=-buildid=` | A cgo row's `GOFLAGS`. |
+| `cgo-cflags` | flags | `-ffile-prefix-map=${WORKSPACE}=.` | A cgo row's `CGO_CFLAGS`; `${WORKSPACE}` is the checkout's path. |
+| `cgo-ldflags` | flags | empty | A cgo row's `CGO_LDFLAGS` on every system. |
+| `cgo-ldflags-darwin` | flags | `-Wl,-no_uuid` | Added to `CGO_LDFLAGS` on a darwin row. |
+| `cgo-ldflags-windows` | flags | `-Wl,--no-insert-timestamp` | Added to `CGO_LDFLAGS` on a windows row. |
+| `source-date-epoch` | seconds | empty | A cgo row's `SOURCE_DATE_EPOCH`; empty is the commit's time, which on a dry run is main's head, since a dry run has no tag. |
 | `prebuild-command` | command | empty | Runs before `build-command`. |
 | `build-command` | command | required | Builds the release into `dist`, with `checksums` among the files. |
 | `check-command` | command | empty | Checks what `build` made, before it is uploaded. |
@@ -184,6 +191,41 @@ What differs from a tag run:
   passes `--snapshot` when `DRY_RUN` is set, and sets its snapshot version template from `VERSION`: GoReleaser names a snapshot from its own template, and **install**'s archive names (`{version}`) match only when the two agree. **install** and **os** run as asked, with `{version}` the snapshot version.
 - **check** compares the two builds' checksums files as for a tag, stages no notes, and uploads `release-dry-run` for 3 days.
 - **publish** is skipped: guard's `publish` is `false`.
+
+## cgo rows
+
+A row of `engine-targets` with `"cgo": true` builds with `CGO_ENABLED=1` on its own runner: cgo does
+not cross-compile here, so the row's `os` must be the target's system, or `engine` is red before
+`engine-command` runs. Put the Windows row first when it is the one that has never built:
+
+    engine-targets: >-
+      [{"target": "windows_amd64", "os": "windows-latest", "cgo": true},
+       {"target": "linux_amd64", "os": "ubuntu-22.04", "cgo": true},
+       {"target": "linux_arm64", "os": "ubuntu-22.04-arm", "cgo": true},
+       {"target": "darwin_arm64", "os": "macos-15", "cgo": true}]
+
+Before `engine-command` the row has:
+
+- **a C compiler.** On a Windows row, MinGW's gcc, which the workflow installs when the image lacks one,
+  at the pinned Chocolatey version 14.2.0 (`mingw_version` in `go-lib/release-cgo.sh`), with choco's
+  output in the log; `engine-command` runs under `bash -euo pipefail` with gcc on its `PATH`.
+- **its own system and architecture.** The runner's OS and `RUNNER_ARCH` (`X64` for `amd64`, `ARM64`
+  for `arm64`) must be the target's, or `engine` is red before `engine-command` runs.
+- **the reproducible flags**, from the `cgo-*` inputs, in the environment `engine-command` reads:
+  `GOFLAGS` (`cgo-goflags`), `CGO_CFLAGS` (`cgo-cflags`), `CGO_LDFLAGS` (`cgo-ldflags`, and on darwin
+  `cgo-ldflags-darwin`, on windows `cgo-ldflags-windows`), `SOURCE_DATE_EPOCH` and `CGO_ENABLED=1`. A
+  caller overrides an input by passing its own value; `''` drops a default. A row without `cgo` has none
+  of these.
+- **an `-ldflags` of `engine-command`'s own replaces `GOFLAGS`' one**, it is not added to it: go keeps the
+  last `-ldflags` on its command line, so a command that passes `-ldflags` loses the default's
+  `-buildid=`. Such a command puts `-buildid=` in its own `-ldflags`.
+- **the glibc floor, printed.** A Linux row prints the glibc version it links against in its log and
+  summary (`cgo: linux_amd64 links against glibc 2.35`). A binary needs a glibc as new as the one it was
+  linked against, so the caller picks its floor through its runner rows: `ubuntu-22.04` and
+  `ubuntu-22.04-arm` give 2.35. The workflow chooses no runner.
+
+`check` compares each target's two passes before the checksums files, and names the target that differs:
+`the two builds of v1.4.0 differ in engine windows_amd64`.
 
 ## Private modules
 
@@ -292,7 +334,7 @@ an input as code. These are the settings, and the names each one's script is giv
 |---|---|---|
 | `notes-command` | `guard` | `VERSION`, `NOTES_DIR`; the script as `NOTES_COMMAND` |
 | `guard-command` | `guard` | `TAG`, `VERSION`, `MODE`; the script as `GUARD_COMMAND` |
-| `engine-command` | `engine` | `TAG`, `VERSION`, `TARGET`; the script as `ENGINE_COMMAND` |
+| `engine-command` | `engine` | `TAG`, `VERSION`, `TARGET`; the script as `ENGINE_COMMAND`; on a [cgo row](#cgo-rows) also `CGO_ENABLED`, `GOFLAGS`, `CGO_CFLAGS`, `CGO_LDFLAGS`, `SOURCE_DATE_EPOCH` |
 | `prebuild-command` | `build`, `rebuild` | `TAG`, `VERSION`; the script as `PREBUILD_COMMAND` |
 | `build-command` | `build`, `rebuild` | `TAG`, `VERSION`, `GORELEASER_CURRENT_TAG` (the tag); the script as `BUILD_COMMAND` |
 | `check-command` | `build` | `TAG`, `VERSION`, `DIST`; the script as `CHECK_COMMAND` |
@@ -345,7 +387,7 @@ caller's code only through validate-sha at the tag's commit, with `on-main: true
 | `guard` | always | `go-lib/release-settings.sh` (the settings, and the plan), `go-lib/release-guard.sh tag` (a dry run: `dry-run`; from GitHub, so a private repository needs no credential in git), validate-sha with every commit and tag, `go-lib/release-guard.sh notes-command` when `notes-command` is set, `go-lib/release-guard.sh notes`, then `guard-command`. |
 | `verdict` | `guard` is green, and the run is not a dry run | validate-sha, then tree-proof with `sha` and `tag-sha` the tag's commit, then, with `nightly-vuln` set, `go-lib/release-nightly.sh`. |
 | `modules` | `verdict` is green and `private-modules` is not empty | validate-sha, setup-go with no cache, the two secrets checked passed, the app token minted (`contents: read` on `private-modules`), then `go-lib/release-modules.sh fetch`; uploads `release-modules`. |
-| `engine <pass> <target>` | `verdict` is green and `engine-targets` is not empty | setup-go with no cache, `engine-command`, and uploads `engine-path` as `engine-<pass>-<target>`. |
+| `engine <pass> <target>` | `verdict` is green and `engine-targets` is not empty | setup-go with no cache, on a cgo row `go-lib/release-cgo.sh`, `engine-command`, and uploads `engine-path` as `engine-<pass>-<target>`. |
 | `build` | `verdict` and every `engine` are green | validate-sha with every commit and tag, setup-go (and setup-node) with no cache, the `engine-build-*` artifacts into `engine-path`, `prebuild-command`, `build-command`, `check-command`; uploads the assets and the checksums file as `release-build`. |
 | `rebuild` | as `build` | the same on a runner of its own, with the `engine-rebuild-*` artifacts and no `check-command`; uploads the checksums file as `release-rebuild`. |
 | `install <os>` | `build` is green and `install` is not empty | `release-build` into `dist`, then `install-command` with the matrix's `ARCHIVE`; on a runner of `install-digest`, `go-lib/release-digest.sh record` and the digest uploaded as `install-digest-<os>`. |
@@ -437,7 +479,9 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 
 ## Tests
 
-`tests/release` holds `settings` (skein's settings give each engine target twice and the install
+`tests/release` holds `cgo` (a cgo row's environment per system, the runner it must run on, and a real
+program built in two folders to the same bytes, which loses `-buildid=` when its build passes its own
+`-ldflags`), `settings` (skein's settings give each engine target twice and the install
 and os matrices; `{version}` is filled in; each bad setting is refused, `install-digest` naming one
 runner or one not in `install` among them), `digest` (`record` holds a leg to one line in form and
 names its runner when it is not; `compare` passes the same digests, and is red on two that differ,

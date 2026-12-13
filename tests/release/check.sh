@@ -90,6 +90,25 @@ check() {
   stage VERSION=v1.5.0
   want_exit 1
   want_says 'check: no change notes for v1.5.0: .changes/v1.5.0.md'
+
+  # Each engine target's two passes are compared by target: the same pass is green, and the one
+  # that differs is named, whatever the checksums file says.
+  builds
+  for t in windows_amd64 linux_amd64; do
+    put "engines/engine-build-$t/engine" "$t engine"
+    put "engines/engine-rebuild-$t/engine" "$t engine"
+  done
+  stage ENGINES=engines
+  want_exit 0
+  put engines/engine-rebuild-windows_amd64/engine 'windows_amd64 engine, with a timestamp'
+  stage ENGINES=engines
+  want_exit 1
+  want_says 'the two builds of v1.4.0 differ in engine windows_amd64: that target'"'"'s engine-command does not build to the same bytes'
+  want_not_says 'linux_amd64: that'
+  rm -rf "$work/engines/engine-rebuild-windows_amd64"
+  stage ENGINES=engines
+  want_exit 1
+  want_says 'engine windows_amd64: rebuild left no files'
 }
 break_file=go-lib/release-check.sh
 break_from='if ! cmp -s "$BUILT/$CHECKSUMS" "$REBUILT/$CHECKSUMS"; then'

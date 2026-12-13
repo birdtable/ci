@@ -1,0 +1,113 @@
+# shellcheck shell=bash disable=SC2016,SC2034,SC2154
+# release-cgo.sh: a cgo row's environment (CGO_ENABLED=1, GOFLAGS, CGO_CFLAGS with the checkout's path,
+# CGO_LDFLAGS with its OS's flags, SOURCE_DATE_EPOCH) is written to GITHUB_ENV, and a tiny cgo program
+# built with it in two folders is the same bytes twice. A row's engine-command that passes its own
+# -ldflags loses GOFLAGS' -buildid= (go replaces the flag, never adds to it). The runner a row names
+# is the one it must run on, and a target that is not an OS is refused.
+cgo_env() { # $@ NAME=value -> the file GITHUB_ENV names, written
+  rm -f "$work/env"
+  run go-lib/release-cgo.sh TARGET=linux_amd64 RUNNER_OS=Linux RUNNER_ARCH=X64 WORKSPACE="$work/a" \
+    'GOFLAGS_IN=-trimpath -ldflags=-buildid=' 'CFLAGS_IN=-ffile-prefix-map=${WORKSPACE}=.' LDFLAGS_IN= \
+    LDFLAGS_DARWIN=-Wl,-no_uuid LDFLAGS_WINDOWS=-Wl,--no-insert-timestamp EPOCH_IN=1765000000 \
+    GITHUB_ENV="$work/env" "$@"
+}
+env_of() { grep "^$1=" "$work/env" | head -n 1 | cut -d= -f2-; }
+cgo_build() { # $1 folder, $2... extra go build flags -> the binary's sha256, with the env of cgo_env
+  local d=$1 e
+  shift
+  e=$(env_of CGO_CFLAGS)
+  (cd "$work/$d" && env -i PATH="$PATH" HOME="${HOME:-/tmp}" GOCACHE="$work/gocache" GOFLAGS="$(env_of GOFLAGS)" \
+    CGO_ENABLED=1 CGO_CFLAGS="${e//"$work/a"/$work/$d}" CGO_LDFLAGS="$(env_of CGO_LDFLAGS)" \
+    SOURCE_DATE_EPOCH="$(env_of SOURCE_DATE_EPOCH)" go build "$@" -o bin . >/dev/null 2>&1 && cat bin) | cksum
+}
+check() {
+  stub_cmd getconf 'echo "glibc 2.35"'
+  cgo_env
+  want_exit 0
+  want_says 'cgo: linux_amd64 links against glibc 2.35'
+  want_summary 'cgo: linux_amd64 links against glibc 2.35'
+  [ "$(env_of CGO_ENABLED)" = 1 ] || fail "CGO_ENABLED: got '$(env_of CGO_ENABLED)'"
+  [ "$(env_of GOFLAGS)" = '-trimpath -ldflags=-buildid=' ] || fail "GOFLAGS: got '$(env_of GOFLAGS)'"
+  [ "$(env_of CGO_CFLAGS)" = "-ffile-prefix-map=$work/a=." ] || fail "CGO_CFLAGS: got '$(env_of CGO_CFLAGS)'"
+  [ -z "$(env_of CGO_LDFLAGS)" ] || fail "CGO_LDFLAGS on linux: got '$(env_of CGO_LDFLAGS)'"
+  [ "$(env_of SOURCE_DATE_EPOCH)" = 1765000000 ] || fail "SOURCE_DATE_EPOCH: got '$(env_of SOURCE_DATE_EPOCH)'"
+
+  # Each OS's own linker flag, after the caller's.
+  cgo_env TARGET=darwin_arm64 RUNNER_OS=macOS RUNNER_ARCH=ARM64 LDFLAGS_IN=-v
+  want_exit 0
+  [ "$(env_of CGO_LDFLAGS)" = '-v -Wl,-no_uuid' ] || fail "darwin CGO_LDFLAGS: got '$(env_of CGO_LDFLAGS)'"
+  want_not_says 'glibc'
+  cgo_env TARGET=windows_amd64 RUNNER_OS=Windows
+  want_exit 0
+  [ "$(env_of CGO_LDFLAGS)" = '-Wl,--no-insert-timestamp' ] || fail "windows CGO_LDFLAGS: got '$(env_of CGO_LDFLAGS)'"
+
+  # With no source-date-epoch, the checkout's commit time: the tag's, or a dry run's main head.
+  put a/f.txt x
+  mkdir -p "$work/a"
+  in_work git -C a init -q
+  in_work git -C a add -A
+  in_work env GIT_AUTHOR_NAME=ci GIT_AUTHOR_EMAIL=ci@example.com GIT_AUTHOR_DATE='1700000000 +0000' GIT_COMMITTER_NAME=ci \
+    GIT_COMMITTER_EMAIL=ci@example.com GIT_COMMITTER_DATE='1700000000 +0000' git -C a commit -q -m c
+  cgo_env EPOCH_IN=
+  want_exit 0
+  [ "$(env_of SOURCE_DATE_EPOCH)" = 1700000000 ] || fail "the commit's time: got '$(env_of SOURCE_DATE_EPOCH)'"
+
+  # Refused: a runner that is not the target's, a target that is no OS, a newline in a flag.
+  cgo_env TARGET=windows_amd64
+  want_exit 1
+  want_says 'go-release: cgo: windows_amd64: its runner is Linux, not Windows: a cgo row builds on the target'
+  cgo_env TARGET=linux_arm64
+  want_exit 1
+  want_says 'its runner is X64, not ARM64: a cgo row builds on the target'"'"'s own architecture'
+  cgo_env TARGET=linux_386
+  want_exit 1
+  want_says "the target's arch is not amd64 or arm64"
+  # The MinGW a Windows runner lacks is installed at a pinned version, with its output in the log.
+  grep -q 'choco install mingw --version="\$mingw_version" --no-progress -y 2>&1' "$CI/go-lib/release-cgo.sh" ||
+    fail "release-cgo.sh does not install MinGW at a pinned version with its output kept"
+  cgo_env TARGET=plan9_amd64
+  want_exit 1
+  want_says "the target's os is not linux, darwin or windows"
+  cgo_env "CFLAGS_IN=-O2"$'\n'"-g"
+  want_exit 1
+  want_says 'CGO_CFLAGS holds a newline'
+  cgo_env EPOCH_IN=soon
+  want_exit 1
+  want_says "SOURCE_DATE_EPOCH 'soon' is not seconds"
+
+  # A real program, built in two folders: the same bytes. Skipped where go or a C compiler is absent.
+  if ! { command -v go >/dev/null 2>&1 && command -v cc >/dev/null 2>&1; }; then
+    echo "cgo: real build skipped: no go or no cc on this runner"
+  else
+    local d
+    for d in a b; do
+      put "$d/go.mod" 'module cgofix' 'go 1.21'
+      put "$d/main.go" 'package main' '/*' 'static int add(int a, int b) { return a + b; }' '*/' 'import "C"' \
+        'import "fmt"' 'var v = "x"' 'func main() { fmt.Println(C.add(2, 3), v) }'
+    done
+    in_work rm -rf a/.git
+    stub_cmd getconf 'echo "glibc 2.35"'
+    cgo_env TARGET=linux_amd64 RUNNER_OS=Linux LDFLAGS_IN= EPOCH_IN=1765000000
+    [ "$(uname -s)" = Linux ] || { cgo_env TARGET=darwin_arm64 RUNNER_OS=macOS RUNNER_ARCH=ARM64; }
+    want_exit 0
+    local one two
+    one=$(cgo_build a)
+    two=$(cgo_build b)
+    [ "$one" = "$two" ] || fail "the program built in two folders: $one, then $two"
+    [ -n "$one" ] && [ "$one" != "4294967295 0" ] || fail "the program did not build"
+    # engine-command's own -ldflags replaces GOFLAGS' one, so -buildid= is gone: a build id is back.
+    # A Go build id is four 20-character parts of [A-Za-z0-9_-] joined by slashes. On Linux the external
+    # linker's GNU note is read back by go tool buildid as raw bytes, which may hold a slash (0x2f) but never
+    # this whole shape, so the test matches the whole shape and never a lone slash.
+    local goid='^[A-Za-z0-9_-]{20}/[A-Za-z0-9_-]{20}/[A-Za-z0-9_-]{20}/[A-Za-z0-9_-]{20}$' id
+    id=$(cd "$work/a" && LC_ALL=C GOCACHE="$work/gocache" go tool buildid bin 2>/dev/null | LC_ALL=C tr -d '\0\n')
+    ! [[ $id =~ $goid ]] || fail "built with GOFLAGS alone, the binary has a build id"
+    cgo_build a -ldflags=-s >/dev/null
+    id=$(cd "$work/a" && LC_ALL=C GOCACHE="$work/gocache" go tool buildid bin 2>/dev/null | LC_ALL=C tr -d '\0\n')
+    [[ $id =~ $goid ]] ||
+      fail "built with its own -ldflags, the binary has no build id: go no longer replaces GOFLAGS' -ldflags"
+  fi
+}
+break_file=go-lib/release-cgo.sh
+break_from='[ "${RUNNER_OS:-}" = "$want_runner" ] ||'
+break_to='[ "${RUNNER_OS:-}" != "" ] ||'
