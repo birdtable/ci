@@ -38,27 +38,31 @@ because a draft runs nothing here:
 name: test
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-# birdtable/ci's standard concurrency block: a pull request or a dispatch cancels this file's older run
-# on the same ref, and no other run is ever cancelled. What it reads: birdtable/ci docs/own-ci.md
+    types: [labeled, ready_for_review, synchronize]
+  merge_group:
+  push:
+    branches: [main]
+# birdtable/ci's standard concurrency block, skein's: a newer run of a drain's ready pull request, or of
+# a pull request labelled ci:full, cancels the older one; no other run is ever cancelled, and each
+# group starts with this file's name. What it reads: birdtable/ci docs/own-ci.md
 concurrency:
   group: >-
-    ${{ (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
-    && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/drain-')
-    && !startsWith(github.head_ref, 'drain-') && !startsWith(github.ref, 'refs/tags/')
-    && !(github.event.action == 'synchronize' && github.event.pull_request.draft)
-    && github.workflow_ref || github.run_id }}
-  cancel-in-progress: true
+    ${{ github.event_name != 'pull_request' && format('test-{0}', github.run_id)
+    || startsWith(github.head_ref, 'drain-') && (github.event.pull_request.draft != true && github.event.action != 'synchronize' || contains(github.event.pull_request.labels.*.name, 'ci:full')) && format('test-{0}', github.ref)
+    || !startsWith(github.head_ref, 'drain-') && contains(github.event.pull_request.labels.*.name, 'ci:full') && format('test-ci-full-{0}', github.ref)
+    || format('test-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && (startsWith(github.head_ref, 'drain-') || contains(github.event.pull_request.labels.*.name, 'ci:full')) }}
 permissions:
   contents: read
 jobs:
   ci:
+    if: ${{ !github.event.repository.private && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && (contains(github.event.pull_request.labels.*.name, 'ci:full') || startsWith(github.head_ref, 'drain-') && github.event.pull_request.draft != true && github.event.action != 'synchronize')) }}
     uses: birdtable/ci/.github/workflows/content.yml@main
     with:
       validate: gragas validate && gragas check
       prepare: .github/ci/prepare.sh
   verdict:
-    if: always()
+    if: ${{ !github.event.repository.private && always() && github.event_name != 'push' }}
     needs: [ci]
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -95,6 +99,7 @@ and the caller's `verdict` then needs `[ci, checkers]`, with `may-skip: '["check
 | `links` | boolean | `true` | Check the relative links and anchors of every tracked Markdown file. A repository that tracks none sets `false`. |
 | `secrets-range` | boolean | `true` | Scan the commits the run brings for secrets. |
 | `extra-checks` | JSON list | `[]` | The repository's own tasks, each its own job ([extra-checks](#extra-checks)). |
+| `tools-file` | path | empty | A YAML file whose top-level `go` and `node` keys give the versions every extra-check installs ([tools-file](#tools-file)). Not with an entry's `go-version-file` or `node-version-file`. |
 | `select` | string | `paths` | How `changes` selects: `paths`, or `off` to run everything always ([selection.md](selection.md#the-grains)). |
 | `domains-file` | string | `.github/ci/domains.txt` | The domains file `changes` reads at the base commit: `<domain> <glob>` lines. Without one, any change to a non-code file runs everything. |
 
@@ -170,6 +175,14 @@ regular file git tracks at the commit under test. go-lib.yml refuses both fields
  {"task": "checkers-node", "node-version-file": ".node-version"}]
 ```
 
+## run and tools-file
+
+An entry names a script in place of a task: `{"run": "bin/check.sh", "paths": [...], "timeout": 5}`. `run` and `task` are exclusive. The path is written from the repository's root, as the toolchain files are (no `.` or `..` part, no leading `/` or `-`, no space, so no arguments and no inline shell), and the file must be tracked with the executable bit; the job runs it as `./<path>` and the task runner is not installed for it. The job is named by the path.
+
+### tools-file
+
+`tools-file: tools.yaml` reads the versions from the repository's own YAML file: its top-level `go:` and `node:` keys, each a plain version (`1.27.4`, `24.23.0`, quoted or not). Every extra-check then installs both, Go with `GOTOOLCHAIN=local`, so a repository keeps each tool version in one file. A key the file lacks, or one that holds no version, is red, with no default. It is refused with an entry's `go-version-file` or `node-version-file`.
+
 ## Failure messages
 
 | Message | Job | What to do |
@@ -181,6 +194,9 @@ regular file git tracks at the commit under test. go-lib.yml refuses both fields
 | `tools.lock:<n>: task for linux/amd64 is sha256 <got>, and the lock says <want>` | `extra-check` | The download is not the pin: take the sha256 from the release's checksums. |
 | `content: go-version-file, <path>, is not a regular file git tracks in the repository` (also `node-version-file`; `... in the checkout`; `... has no go line naming a version`; `... holds no version on its first line`) | `extra-check` | Commit the file, or fix the path; a go.mod needs a `go` line, a node file a version first. |
 | `content: refused: extra-checks holds a go-version-file or node-version-file that is not a path ...` | `changes` | Write it from the repository's root, with no `.` or `..` part. |
+| `content: refused: extra-checks holds an entry with both task and run` · `... holds a run that is not a path ...` · `extra-checks holds run, which only content.yml takes` | `changes` | Name the check one way; write run as a path from the root; go-lib.yml takes tasks alone. |
+| `content: refused: tools-file, <path>, is not a path ...` · `tools-file is set, and extra-checks holds go-version-file or node-version-file` | `changes` | Write the path from the root; name the versions one way. |
+| `content: run, <path>, is not an executable file` · `content: tools-file, <path>, has no top-level go key holding a version` (also `node`) | `extra-check` | Track the script with the executable bit; give the file both keys. |
 | `extra-checks holds go-version-file or node-version-file, which only content.yml takes` | `changes` | go-lib.yml pins its Go: drop the field. |
 | `extra-check <task> ubuntu-latest: task <task> failed: its output is above` | `extra-check` | The task failed: read its output. |
 | any `changes` message ([selection.md](selection.md#failure-messages)) | `changes` | A setting or the domains file is wrong: read the message. |

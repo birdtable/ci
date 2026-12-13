@@ -6,7 +6,7 @@
 # rest of the job: the version the file names is the one that runs, and no other toolchain is fetched.
 # Its page: docs/content.md, "extra-checks".
 #
-# In (environment): GO_FILE, NODE_FILE (the entry's fields, empty for none), run from the repository's
+# In (environment): GO_FILE, NODE_FILE, RUN_FILE (the entry's fields, empty for none), TOOLS_FILE (the tools-file setting), run from the repository's
 # root. Out: $GITHUB_ENV (GOTOOLCHAIN=local when GO_FILE is set). Red on a file it refuses.
 set -euo pipefail
 # shellcheck source=go-lib/lib.sh
@@ -33,4 +33,27 @@ if [ -n "${NODE_FILE:-}" ]; then
   [[ $first =~ ^v?[0-9]+(\.[0-9]+){0,2}$ ]] ||
     red "content: node-version-file, $NODE_FILE, holds no version on its first line"
   echo "content: Node from $NODE_FILE"
+fi
+# run: a script of the repository in place of a task, a tracked regular file with the executable bit.
+if [ -n "${RUN_FILE:-}" ]; then
+  tracked_file run "$RUN_FILE"
+  mode=$(git ls-files -s -- ":(literal)$RUN_FILE" | awk '{ print $1; exit }')
+  { [ "$mode" = 100755 ] && [ -x "$RUN_FILE" ]; } || red "content: run, $RUN_FILE, is not an executable file: git must track it with the executable bit"
+  echo "content: run $RUN_FILE"
+fi
+# tools-file: a YAML file of the repository whose top-level go and node keys give the versions, a plain
+# scalar each (1.27.4, 24.23.0, quoted or not, a comment after it allowed). A key it lacks, or one that
+# holds no version, is red: there is no default. Go's toolchain is local, as for go-version-file.
+if [ -n "${TOOLS_FILE:-}" ]; then
+  tracked_file tools-file "$TOOLS_FILE"
+  for key in go node; do
+    v=$(tr -d '\r' <"$TOOLS_FILE" | awk -v k="$key" '
+      $0 ~ "^" k ":[ \t]" { s = $0; sub("^" k ":[ \t]*", "", s); sub("[ \t]+#.*$", "", s); gsub(/^["\047]|["\047]$/, "", s); print s; exit }')
+    [[ $v =~ ^v?[0-9]+(\.[0-9]+){0,2}$ ]] ||
+      red "content: tools-file, $TOOLS_FILE, has no top-level $key key holding a version"
+    v=${v#v}
+    [ "$key" = node ] || echo "GOTOOLCHAIN=local" >>"${GITHUB_ENV:-/dev/stdout}"
+    echo "$key=$v" >>"${GITHUB_OUTPUT:-/dev/stdout}"
+    echo "content: $key $v from $TOOLS_FILE"
+  done
 fi

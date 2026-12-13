@@ -2,9 +2,10 @@
 # so a change that would turn a caller red is red here first. Its page: docs/canary.md.
 #
 # The callers' units are public-text, setup-go-lib, go-lib.yml, go-nightly.yml, go-flake-hunt.yml,
-# go-release-proof.yml, go-golden-update.yml and content.yml, and the callers are go-run and, for content.yml and the
-# release proof, this repository itself. go-release.yml is called by canary-release.yml, on main and
-# by hand: its call grants contents: write, and no pull_request run holds a write.
+# go-release-proof.yml, go-golden-update.yml, content.yml and make-lib.yml, and the callers are go-run
+# and, for content.yml, make-lib.yml and the release proof, this repository itself. go-release.yml is
+# called by canary-release.yml, on main and by hand: its call grants contents: write, and no
+# pull_request run holds a write.
 #
 #   public-text   this head's public-text.yml, run on this pull request as a caller runs it; and
 #                 this head's check.mjs and patterns.json over the last change go-run's main took
@@ -24,6 +25,8 @@
 #                 refuses (refs/heads/x): red at its inputs step, with no artifact and no sha
 #   content-workflow  this head's content.yml, called on this pull request as a content
 #                 repository calls it, with a pinned gragas as its validate
+#   make-lib-workflow  this head's make-lib.yml, called on this pull request with the root
+#                 Makefile's targets: its own suite on Linux, two targets in order on macOS
 #   canary        the one check a ruleset requires: actions/verdict over the jobs above
 #
 # It runs nothing from a caller's pull request: go-run is checked out at its main, which its own
@@ -182,6 +185,19 @@ jobs:
       prepare: tests/content/prepare.sh
       secrets-range: false
 
+  # This head's make-lib.yml, as a repository built with make calls it, on this pull request, with
+  # the root Makefile's targets: make-lib's own suite on Linux, run as well when docs/make-lib.md alone
+  # changes (its paths), and two targets in order as one row on macOS, under a cap of one; OSV-Scanner
+  # reads one lockfile, a Package.resolved with one pin.
+  make-lib-workflow:
+    uses: ./.github/workflows/make-lib.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+    with:
+      targets: >-
+        [{"target": "make-lib-suite", "timeout": 5, "paths": ["docs/make-lib.md"]},
+         {"target": ["canary-first", "canary-second"], "timeout": 5, "runner": "macos-latest"}]
+      osv-lockfiles: tests/make-lib/canary/Package.resolved
+      macos-max-parallel: 1
+
   # This head's go-nightly.yml, as a library's nightly.yml calls it, over go-run's main. target-repository
   # makes it a dispatch: moved answers true and changes reads the whole tree. One runner of os-extra
   # (Linux on Arm) and fuzz for 10s keep it short; the proof tree is empty, as for another repository's.
@@ -308,7 +324,7 @@ jobs:
   # The check a ruleset requires, by this name: red unless every job above is green.
   canary:
     if: ${{ always() }}
-    needs: [public-text-workflow, public-text-go-run, go-run, go-lib, go-lib-lint-task, go-nightly, go-flake-hunt, release-proof, golden-update, content-workflow]
+    needs: [public-text-workflow, public-text-go-run, go-run, go-lib, go-lib-lint-task, go-nightly, go-flake-hunt, release-proof, golden-update, content-workflow, make-lib-workflow]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

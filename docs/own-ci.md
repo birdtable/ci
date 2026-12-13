@@ -53,40 +53,59 @@ No permission asks to write, at the top or on a job, with two exceptions:
 
 ## The concurrency block
 
-Every caller has one `concurrency:`, the same in every repository: a superseded run is
-cancelled, and nothing else is. `actions/verdict/concurrency.yml` holds it; `tools/callers` writes it
-into every caller it writes, in place of whatever block the file had (its notes name each block
-replaced), and own-ci is red on a file whose `concurrency:` is missing or is any other value. The
-value is compared as parsed, so a caller may fold or quote it as it likes:
+Every caller has one `concurrency:`, skein's (birdtable/skein#637), with each group named for its
+file: a newer run of a drain's ready pull request, or of a pull request labelled `ci:full`, cancels
+the older one, and nothing else is ever cancelled. `actions/verdict/concurrency.yml` holds it, with
+`@FILE@` for the file's name without `.yml` or `.yaml`; `tools/callers` writes it into every caller it
+writes, in place of whatever block the file had (its notes name each block replaced), and own-ci is
+red on a file whose `concurrency:` is missing or is any other value. The value is compared as parsed,
+with `@FILE@` read as the file's own name, so a caller may fold or quote it as it likes, and no two
+files of a repository share a group. A `test.yml`'s:
 
 ```yaml
 concurrency:
   group: >-
-    ${{ (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
-    && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/drain-')
-    && !startsWith(github.head_ref, 'drain-') && !startsWith(github.ref, 'refs/tags/')
-    && !(github.event.action == 'synchronize' && github.event.pull_request.draft)
-    && github.workflow_ref || github.run_id }}
-  cancel-in-progress: true
+    ${{ github.event_name != 'pull_request' && format('test-{0}', github.run_id)
+    || startsWith(github.head_ref, 'drain-') && (github.event.pull_request.draft != true && github.event.action != 'synchronize' || contains(github.event.pull_request.labels.*.name, 'ci:full')) && format('test-{0}', github.ref)
+    || !startsWith(github.head_ref, 'drain-') && contains(github.event.pull_request.labels.*.name, 'ci:full') && format('test-ci-full-{0}', github.ref)
+    || format('test-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && (startsWith(github.head_ref, 'drain-') || contains(github.event.pull_request.labels.*.name, 'ci:full')) }}
 ```
 
 | The run | Its group | So |
 |---|---|---|
-| a pull request, any type but a push to a draft | the file and the pull request's ref (`github.workflow_ref`) | a newer run of the same file on the same pull request cancels it |
-| a dispatch on a branch other than main or `drain-*` | the file and the branch | a newer dispatch of the same file on the same branch cancels it |
-| a push (main or any branch), a schedule, the merge queue, a tag | the run's own id | never cancelled, and a run waiting behind it is never dropped |
-| a dispatch on main, on a `drain-*` branch or on a tag | the run's own id | never cancelled |
-| a pull request from a `drain-*` branch (a batch) | the run's own id | never cancelled |
-| a push to a draft, whose tests the caller skips | the run's own id | a run that reads nothing never cancels one that reads (`docs/public-text.md`) |
+| a `drain-*` pull request marked ready, or labelled `ci:full` | `<file>-<ref>` | a newer run of the same file on the same drain cancels it |
+| a builder's pull request labelled `ci:full` | `<file>-ci-full-<ref>` | a newer run of the same file for the same pull request cancels it; a fork's pull request of the same branch name has its own group |
+| any other pull request run: unlabelled, a push to a drain not labelled, a draft | `<file>-<run id>` | never cancelled, and it cancels nothing |
+| a push (main or any branch), a tag, a schedule, the merge queue, a dispatch | `<file>-<run id>` | never cancelled, and a run waiting behind it is never dropped |
 
-`cancel-in-progress` is `true` throughout: a group no other run shares has nothing to cancel. A
-re-run keeps its run's id, so the re-run of a run that is never cancelled is never cancelled either. `tests/callers/standard.sh` evaluates
-the group for each row of this table, and is red under a planted break of the `drain-*` rule.
+A re-run keeps its run's id, so the re-run of a run that is never cancelled is never cancelled either.
+`tests/callers/standard.sh` evaluates the group, `cancel-in-progress` and the test caller's two `if:`s
+for each row, and is red under a planted break of the drain rule.
 
 The block is the caller's only one: own-ci is red on a job of the caller that sets its own
 `concurrency:`, since a job group cancels a call whatever the top-level group says, a run on main,
 a `drain-*` batch or a tag among them. A called workflow of birdtable/ci declares none of its
 own but `public-text.yml`, whose group names `public-text` and so is never the caller's.
+
+## The test caller
+
+The file whose job calls `go-lib.yml` or `content.yml` is skein's `test.yml` in shape:
+`actions/verdict/test-caller.yml` holds its `on:`, the call's `if:` (`ci-if`) and the verdict job's
+`if:` (`verdict-if`). `tools/callers` writes them, and own-ci is red on a test caller of a public
+repository with any other:
+
+- `on:` is a pull request labelled, marked ready or pushed to, the merge queue and a push to main;
+  a caller with a job named `tag` also runs on a push of a `v*` tag (`on-tags`). Any other trigger the
+  file had is not carried, and the notes name it.
+- The call runs on the merge queue, on a pull request labelled `ci:full`, and on a `drain-*` pull
+  request once it is marked ready; never on a push, so a push to main runs nothing.
+- The verdict job runs on every run but a push's.
+
+A private repository's test caller runs by `workflow_dispatch` alone, where the `if:` would run
+nothing, so it has none, and own-ci does not read its shape: the verdict action passes the
+repository's visibility as `PRIVATE`. A long run (`go-nightly.yml`, `go-flake-hunt.yml`) starts on its
+schedule or by `workflow_dispatch`, never on a pull request, a label or a push.
 
 ## Use
 
@@ -130,15 +149,18 @@ REPO=<owner>/<name> REF= bash actions/verdict/own-ci.sh
 | `<file>: <job>: calls a workflow that is not birdtable/ci's` | a job-level `uses:` of another reusable workflow | Call birdtable/ci's. |
 | `<file>: <job>: calls birdtable/ci at a ref that is neither main nor a 40-hex commit` | a branch or tag, which no review stands behind | Call `@main` or a commit of main. |
 | `<file>: <job>: calls go-release.yml at a ref that is not a 40-hex commit` | `@main`, a tag or a branch, on the one call that may write | Call `go-release.yml` at a full commit of main. |
-| `<file>: <job>: passes secrets:, and only go-release.yml takes them: modules-app-id and modules-app-key` | `secrets: inherit`, another name, or secrets on another call | Take it out, or name only those two on the `go-release.yml` call. |
+| `<file>: <job>: passes secrets:, and only go-release.yml and go-lib.yml at a 40-hex commit take them: modules-app-id and modules-app-key` | `secrets: inherit`, another name, secrets on another call, or on `go-lib.yml@main` | Take it out, or name only those two on the `go-release.yml` or `go-lib.yml` call, at a full commit of main. |
 | `<file>: <job>: sets <keys>, which … does not take` · `<file>: sets <keys> at the top, which a caller does not take` | a key outside the lists above | Take it out. |
 | `<file>: <job>: runs on something other than ubuntu-latest` · `has a step with no with:` | the standard's job is changed | Copy it from the page of the workflow it follows. |
 | `<file>: runs on pull_request_target or workflow_run, …` | the file would run a fork's change with the repository's token | Run on `pull_request`. |
 | `birdtable/ci@<sha> is not a commit of birdtable/ci's main (compare says …)` | a pin of a commit that exists only in a fork, or that main does not hold | Pin a commit of main. The check asks GitHub to compare it with main, so the verdict job needs `contents: read`. |
 | `<file>: has no top-level permissions:, …` | the token would have the repository's default | State them, `contents: read` first. |
-| `<file>: has no concurrency:, …` · `<file>: its concurrency: is not birdtable/ci's standard block …` | a superseded run would never be cancelled, or a run that must finish could be | Write the block of "The concurrency block", or run `tools/callers/generate.mjs` again. |
+| `<file>: has no concurrency:, …` · `<file>: its concurrency: is not birdtable/ci's standard block … with @FILE@ read as <name>` | a superseded run would never be cancelled, or a run that must finish could be, or two files share a group | Write the block of "The concurrency block", or run `tools/callers/generate.mjs` again. |
+| `<file>: its on: is not birdtable/ci's test caller's …` · `<file>: <job>: its if: is not the test caller's ci-if …` · `… verdict-if …` | the test caller runs where skein's does not, or not where it does | Write the shape of "The test caller", or run `tools/callers/generate.mjs` again. |
+| `<file>: calls a long run and runs on <events>: …` | a nightly or flake hunt would start on a pull request, a label or a push | Run it on `schedule` and `workflow_dispatch` alone. |
+| `cannot read the test caller's shape, …` · `the test caller's shape, …, lacks …` · `PRIVATE is …` | `test-caller.yml` is missing beside `own-ci.sh`, or broken | Run the verdict action at a commit of main that has it. |
 | `<file>: <job>: sets a job-level concurrency:, …` | a run on main, a `drain-*` batch or a tag could be cancelled | Delete the job's `concurrency:`; the file's top-level block is its only one. |
-| `cannot read the standard concurrency block, …` · `the standard concurrency block, …, has no group` | `concurrency.yml` is missing beside `own-ci.sh`, or broken | Run the verdict action at a commit of main that has it. |
+| `cannot read the standard concurrency block, …` · `the standard concurrency block, …, has no group named for its file` | `concurrency.yml` is missing beside `own-ci.sh`, or broken | Run the verdict action at a commit of main that has it. |
 | `<file>: <job>: asks to write: <scopes>` · `<file>: the top-level permissions ask to write: <scopes>` | a permission beyond the two above | Take it out; for a release, call `go-release.yml` at a commit. |
 | `cannot read the workflows of <repository>: the job needs contents: read` | the token cannot read the files | Give the verdict job `contents: read`. |
 | `yq is not on PATH: run the verdict job on ubuntu-latest` | the runner has no `yq` | Run the verdict job on `ubuntu-latest`. |
@@ -146,7 +168,8 @@ REPO=<owner>/<name> REF= bash actions/verdict/own-ci.sh
 
 ## Tests
 
-`tests/own-ci/<case>/` holds one case per rule (`concurrency-missing`, `concurrency-other` and
-`concurrency-one-line` and `concurrency-on-call` for the concurrency block), each a folder of workflow files, most with a planted
+`tests/own-ci/<case>/` holds one case per rule (`concurrency-missing`, `concurrency-other`,
+`concurrency-other-file`, `concurrency-one-line` and `concurrency-on-call` for the concurrency block,
+`shape-*` for the test caller and `long-run-on-pr` for a long run), each a folder of workflow files, most with a planted
 break of `own-ci.sh`. `bash tests/run.sh own-ci` runs them; it needs `yq`. standard-test.yml's
 `script-tests` job also reads this repository's own workflows from GitHub with it.

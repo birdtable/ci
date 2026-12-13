@@ -38,7 +38,7 @@ for s in prepare:PREPARE cleanup:CLEANUP; do
   case $p in /* | ../* | */../* | *\\*) refuse "${s%%:*} script $p is not a path inside the repository" ;; esac
 done
 
-why=$(extra_checks_refusal "${EXTRA_CHECKS:-[]}" "$OS" os) || refuse "$why"
+why=$(extra_checks_refusal "${EXTRA_CHECKS:-[]}" "$OS" os "" 60) || refuse "$why"
 # A tag is the whole tree, so an entry's paths do not narrow it.
 extra=$(extra_checks "${EXTRA_CHECKS:-[]}" | jq -c '[.[] | {task, runner, minutes}]')
 

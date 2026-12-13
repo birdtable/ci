@@ -1,7 +1,8 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2154
 # release-settings.sh: skein's settings (four engine targets, install on two runners, os on macOS)
 # give the plan: each engine target twice, once for build and once for rebuild, the install and os
-# matrices, and the paths build uploads; the defaults (no engine, no install, no os) run none of
+# matrices (an archive's {version} filled, and the runners install-digest names marked), and the
+# paths build uploads; the defaults (no engine, no install, no os, no install digest) run none of
 # those. Each setting it cannot use is refused, naming it, before anything runs.
 settings() { # $@ NAME=value over skein's settings
   run go-lib/release-settings.sh TAG=v1.4.0 NOTES_DIR=.changes GO_VERSION_FILE=go.mod NODE_VERSION=24 \
@@ -12,25 +13,53 @@ settings() { # $@ NAME=value over skein's settings
 *.deb
   *.rpm  " CHECKSUMS=checksums.txt \
     'INSTALL=[{"os":"ubuntu-latest","archive":"skein_linux_amd64.tar.gz"},{"os":"macos-latest","archive":"skein_darwin_arm64.tar.gz"}]' \
-    'INSTALL_COMMAND=go test -run TestTheReleaseArchiveRunsInAFreshHome ./internal/smoke' \
+    'INSTALL_COMMAND=go test -run TestTheReleaseArchiveRunsInAFreshHome ./internal/smoke' 'INSTALL_DIGEST=[]' \
     'OS=["macos-latest"]' 'OS_COMMAND=go test -count=1 ./...' OS_TIMEOUT_MINUTES=60 'PRIVATE_MODULES=[]' VISIBILITY=private "$@"
 }
 check() {
   settings
   want_exit 0
-  want_out run '{"modules":false,"engine":true,"install":true,"os":true}'
+  want_out run '{"modules":false,"engine":true,"install":true,"os":true,"digest":false}'
   want_out engine '[{"pass":"build","target":"linux_amd64","os":"ubuntu-latest"},{"pass":"rebuild","target":"linux_amd64","os":"ubuntu-latest"},{"pass":"build","target":"darwin_arm64","os":"macos-15"},{"pass":"rebuild","target":"darwin_arm64","os":"macos-15"}]'
-  want_out install '[{"os":"ubuntu-latest","archive":"skein_linux_amd64.tar.gz"},{"os":"macos-latest","archive":"skein_darwin_arm64.tar.gz"}]'
+  want_out install '[{"os":"ubuntu-latest","archive":"skein_linux_amd64.tar.gz","digest":false},{"os":"macos-latest","archive":"skein_darwin_arm64.tar.gz","digest":false}]'
   want_out os '[{"os":"macos-latest"}]'
-  want_says 'release-settings: v1.4.0; private modules none; engine linux_amd64 darwin_arm64; install ubuntu-latest macos-latest; os macos-latest; assets *.tar.gz *.deb *.rpm and checksums.txt in dist'
+  want_says 'release-settings: v1.4.0; private modules none; engine linux_amd64 darwin_arm64; install ubuntu-latest macos-latest; install digest off; os macos-latest; assets *.tar.gz *.deb *.rpm and checksums.txt in dist'
   [ "$(sed -n '/^upload<</,/^RELEASE_UPLOAD_EOF$/p' "$out_dir/output" | tr '\n' '|')" = 'upload<<RELEASE_UPLOAD_EOF|dist/*.tar.gz|dist/*.deb|dist/*.rpm|dist/checksums.txt|RELEASE_UPLOAD_EOF|' ] ||
     fail "upload: got '$(tr '\n' '|' <"$out_dir/output")'"
 
   settings ENGINE_TARGETS='[]' INSTALL='[]' OS='[]' ENGINE_COMMAND= INSTALL_COMMAND= OS_COMMAND= NODE_VERSION=
   want_exit 0
-  want_out run '{"modules":false,"engine":false,"install":false,"os":false}'
+  want_out run '{"modules":false,"engine":false,"install":false,"os":false,"digest":false}'
   want_out engine '[]'
-  want_says 'release-settings: v1.4.0; private modules none; engine off; install off; os off;'
+  want_says 'release-settings: v1.4.0; private modules none; engine off; install off; install digest off; os off;'
+
+  # {version} in an archive is the tag without its v, as GoReleaser names it, a test tag's too;
+  # install-digest marks each row of the runners it names, for check to compare.
+  settings TAG=v1.4.0-rc.2-ci-test.3 'INSTALL=[{"os":"ubuntu-latest","archive":"skein_{version}_linux_amd64.tar.gz"},{"os":"macos-latest","archive":"skein_{version}_darwin_arm64.tar.gz"},{"os":"windows-latest","archive":"skein_{version}_windows_amd64.zip"}]' \
+    'INSTALL_DIGEST=["ubuntu-latest","macos-latest"]'
+  want_exit 0
+  want_jq run '.digest == true' 'digest: true'
+  want_out install '[{"os":"ubuntu-latest","archive":"skein_1.4.0-rc.2-ci-test.3_linux_amd64.tar.gz","digest":true},{"os":"macos-latest","archive":"skein_1.4.0-rc.2-ci-test.3_darwin_arm64.tar.gz","digest":true},{"os":"windows-latest","archive":"skein_1.4.0-rc.2-ci-test.3_windows_amd64.zip","digest":false}]'
+  want_says 'install ubuntu-latest macos-latest windows-latest; install digest ubuntu-latest macos-latest;'
+  for bad in '[{"os":"ubuntu-latest","archive":"skein_{Version}.tar.gz"}]' '[{"os":"ubuntu-latest","archive":"skein_{version.tar.gz"}]' '[{"os":"ubuntu-latest","archive":"../skein.tar.gz"}]'; do
+    settings "INSTALL=$bad"
+    want_exit 1
+    want_says 'refused: install is not a JSON list of {"os": "<runner>", "archive": "<name>"}, a name of [A-Za-z0-9_.-] and {version}'
+  done
+  for bad in '["ubuntu-latest", "ubuntu-latest"]' '"ubuntu-latest"' '["ubuntu latest"]' ''; do
+    settings "INSTALL_DIGEST=$bad"
+    want_exit 1
+    want_says 'refused: install-digest is not a JSON list of runner labels, each once'
+  done
+  settings 'INSTALL_DIGEST=["ubuntu-latest"]'
+  want_exit 1
+  want_says 'refused: install-digest names one runner: name two or more'
+  settings 'INSTALL_DIGEST=["ubuntu-latest","windows-latest"]'
+  want_exit 1
+  want_says 'refused: install-digest names windows-latest, which is not the os of exactly one row of install'
+  settings 'INSTALL=[{"os":"ubuntu-latest","archive":"a.tar.gz"},{"os":"ubuntu-latest","archive":"b.tar.gz"},{"os":"macos-latest","archive":"c.tar.gz"}]' 'INSTALL_DIGEST=["ubuntu-latest","macos-latest"]'
+  want_exit 1
+  want_says 'refused: install-digest names ubuntu-latest, which is not the os of exactly one row of install'
 
   # The private modules: a list of repository names, each once, turns on job modules.
   settings 'PRIVATE_MODULES=["corelib", "Nest.ui_2"]'
