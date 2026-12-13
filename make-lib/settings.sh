@@ -15,6 +15,7 @@ why=$(make_rows_refusal "${TARGETS:-[]}") || red "refused: $why"
 
 # toolchain: nothing is installed, and the record step names what the runner has. A setup kind
 # (swift-version-file, the first named) is not taken yet: docs/make-lib.md, "toolchain".
+TOOLCHAIN=${TOOLCHAIN:-} OSV_LOCKFILES=${OSV_LOCKFILES:-}
 [ -z "${TOOLCHAIN//[[:space:]]/}" ] ||
   red "refused: toolchain is '$TOOLCHAIN', and make-lib installs no toolchain yet: leave it empty, and the runner's own toolchain is recorded and used"
 
