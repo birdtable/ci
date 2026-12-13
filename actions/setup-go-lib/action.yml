@@ -49,6 +49,11 @@ inputs:
       those files, so a change to one of them misses the entry and the nightly writes a new one. A
       file that is not there is red. Empty: tools-lock alone.
     default: ''
+  cgo:
+    description: >-
+      true sets CGO_ENABLED=1 for the job's later steps and, on a Windows runner whose image has no
+      gcc, installs MinGW and puts it on PATH. false changes nothing.
+    default: 'false'
 
 outputs:
   go-version:
@@ -79,6 +84,13 @@ runs:
         DIR: ${{ inputs.working-directory }}
         FILE: ${{ inputs.go-version-file }}
       run: bash "$GITHUB_ACTION_PATH/version-file.sh"
+
+    - name: the C toolchain
+      shell: bash
+      env:
+        CGO: ${{ inputs.cgo }}
+        RUNNER_OS_NAME: ${{ runner.os }}
+      run: bash "$GITHUB_ACTION_PATH/cgo.sh"
 
     # cache: false: the cache is this action's, keyed and written as below.
     - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
