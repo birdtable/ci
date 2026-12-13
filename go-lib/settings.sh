@@ -82,16 +82,16 @@ if [ -n "${LINT_TASK:-}" ]; then
 fi
 
 # extra-checks: the repository's own tasks, each its own job. A name is one task's, never a flag or a
-# variable of the task runner; a system an entry names is one of checks-os; a timeout is the job's minutes, at most 10.
+# variable of the task runner; a system an entry names is one of checks-os; a timeout is the job's minutes, at most 10 (60 in go-nightly, the night's budget).
 # paths are the globs of an entry a pull request runs only when it changes one of them: they go to the
 # changes action as the whole-tree check "extra-check:<task>" (the extra-paths output).
 if [ -n "${EXTRA_CHECKS:-}" ]; then
   if [ "${NIGHTLY:-false}" = true ]; then
-    allowed=$(jq -n -c --argjson a "${OS_PR:-[]}" --argjson b "${OS_EXTRA:-[]}" '$a + $b') what='os-pr and os-extra'
+    allowed=$(jq -n -c --argjson a "${OS_PR:-[]}" --argjson b "${OS_EXTRA:-[]}" '$a + $b') what='os-pr and os-extra' max=60
   else
-    allowed=${CHECKS_OS:-'["ubuntu-latest"]'} what=checks-os
+    allowed=${CHECKS_OS:-'["ubuntu-latest"]'} what=checks-os max=10
   fi
-  why=$(extra_checks_refusal "$EXTRA_CHECKS" "$allowed" "$what") || refuse "$why"
+  why=$(extra_checks_refusal "$EXTRA_CHECKS" "$allowed" "$what" "" "$max") || refuse "$why"
   extra=$(extra_checks "$EXTRA_CHECKS")
   lines=$(jq -r '[.[] | .task as $t | .paths[] | "extra-check:\($t) \(.)"] | unique | .[]' <<<"$extra" | tr -d '\r')
   [ -z "$lines" ] || printf 'extra-paths<<EXTRA_PATHS\n%s\nEXTRA_PATHS\n' "$lines" >>"${GITHUB_OUTPUT:-/dev/stdout}"

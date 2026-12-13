@@ -535,11 +535,17 @@ const TEST_ON = (() => {
   return text.slice(text.search(/^on:$/m), text.search(/^on-tags:$/m));
 })();
 
-function verdictJob(pins, needs, proof, test = false) {
+// Whether a workflow's verdict step has `key: true`, so a caller written again keeps what the file had.
+// The commit a workflow's verdict step is already at, which is kept: a pin is never moved.
+const verdictPin = (wf, dflt) => Object.values(wf?.jobs ?? {}).flatMap((j) => j.steps ?? []).map((s) => /^birdtable\/ci\/actions\/verdict@([0-9a-f]{40})$/.exec(s.uses ?? "")?.[1]).find(Boolean) ?? dflt;
+const verdictHas = (wf, key) => Object.values(wf?.jobs ?? {}).some((j) => (j.steps ?? []).some((s) => /actions\/verdict@/.test(s.uses ?? "") && String(s.with?.[key]) === "true"));
+
+function verdictJob(pins, needs, proof, ownCi, test = false) {
   return `  verdict:\n    if: ${test ? TEST_CALLER('verdict-if') : 'always()'}\n    needs: [${needs.join(', ')}]\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n` +
     `      # A commit of birdtable/ci's main, which Dependabot moves on.\n` +
     `      - uses: birdtable/ci/actions/verdict@${pins.verdict} # main\n        with:\n          needs: \${{ toJSON(needs) }}\n` +
-    (proof ? '          proof: true\n' : '');
+    (proof ? '          proof: true\n' : '') +
+    (ownCi ? '          own-ci: true\n' : '');
 }
 
 // Each workflow's text as its file holds it, so what a move keeps is written back as it was written:
@@ -619,7 +625,7 @@ function goLibCaller(file, preset, wf, call, settings, pins, proof, on, priv) {
     'permissions:\n  contents: read\n' + (wf.permissions?.actions === 'read' ? '  actions: read\n' : '') +
     'jobs:\n  ci:\n' + (priv ? '' : '    if: ' + TEST_CALLER('ci-if') + '\n') +
     `    uses: ${usesOf(preset, call.ref)}\n` + withBlock(settings, writtenWith(wf, preset)) +
-    verdictJob(pins, ['ci'], proof, !priv);
+    verdictJob({ ...pins, verdict: verdictPin(wf, pins.verdict) }, ['ci'], proof, verdictHas(wf, "own-ci"), !priv);
 }
 
 function nightlyCaller(file, wf, on, call, settings, pins) {
@@ -628,7 +634,7 @@ function nightlyCaller(file, wf, on, call, settings, pins) {
     'permissions:\n  contents: read\n  actions: read\n' +
     `jobs:\n  nightly:\n    uses: ${usesOf('go-nightly', call.ref)}\n` + withBlock(settings, writtenWith(wf, 'go-nightly')) +
     `  verdict:\n    if: always()\n    needs: nightly\n    runs-on: ubuntu-latest\n    steps:\n` +
-    `      - uses: birdtable/ci/actions/verdict@${pins.verdict} # main\n        with:\n          needs: \${{ toJSON(needs) }}\n          proof: true\n` +
+    `      - uses: birdtable/ci/actions/verdict@${verdictPin(wf, pins.verdict)} # main\n        with:\n          needs: \${{ toJSON(needs) }}\n          proof: true\n` + (verdictHas(wf, "own-ci") ? "          own-ci: true\n" : "") +
     `  report:\n    if: always()\n    needs: nightly\n    runs-on: ubuntu-latest\n    permissions:\n      issues: write\n      actions: write\n    steps:\n` +
     `      # The report writes, so it runs at a full commit, passed again as ref.\n` +
     `      - uses: birdtable/ci/actions/nightly-report@${pins.report} # main\n        with:\n          ref: ${pins.report}\n` +
@@ -978,7 +984,7 @@ export function generate(dir, { leave = [], pending = [], private: priv = false,
     if (kind === 'go-lib' || kind === 'content') {
       const call = prCall ?? { preset: kind, ref: 'main', with: {} };
       const settings = { ...call.with };
-      if (call.preset === 'go-lib' && !('build-targets' in settings)) {
+      if (call.preset === 'go-lib' && !/written by birdtable\/ci tools\/callers/.test(SOURCE.get(wf) ?? "") && !('build-targets' in settings)) {
         const tf = existsSync(join(dir, 'Taskfile.yml')) ? yamlToJSON(join(dir, 'Taskfile.yml')) : null;
         const found = buildTargetsOf(tf, wf);
         if (found.size) {
