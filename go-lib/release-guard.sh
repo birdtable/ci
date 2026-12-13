@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# release-guard: go-release.yml's guard, in two steps, named by $1 or STEP. Its page:
+# release-guard: go-release.yml's guard, in three steps, named by $1 or STEP. Its page:
 # docs/go-release.md.
 #
 #   tag    asks GitHub for the tag, so a private repository needs no credential in git: refuses a
@@ -12,6 +12,13 @@
 #          <notes-dir>/<version>.md, with notes that are only a heading, or that is not the latest
 #          version the notes folder holds.
 #          In: VERSION, NOTES_DIR. Out: nothing.
+#   notes-command
+#          before notes, at the tag's commit: runs the caller's NOTES_COMMAND (with VERSION and
+#          NOTES_DIR), which may write <notes-dir>/<version>.md and nothing else. Refuses a checkout
+#          that is not clean before it, a non-zero exit, a HEAD it moved, any change to go-lib's own
+#          checkout at CI_DIR, any other file of the tag's checkout it wrote, changed or removed
+#          (ignored files too), and notes left a symbolic link.
+#          In: VERSION, NOTES_DIR, NOTES_COMMAND, CI_DIR. Out: nothing.
 #
 # Each refusal names its reason, and the job stops before anything is built.
 set -uo pipefail
@@ -19,6 +26,29 @@ set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 refuse() { red "go-release: guard: refused: $*"; }
+
+# shown prints a path as printable ASCII, cut at 200 characters.
+shown() { printf '%s' "$1" | LC_ALL=C tr -c ' -~' '?' | cut -c1-200; }
+
+# tidy prints a path inside the repository as git status names it: no ./ and no doubled /.
+tidy() {
+  local p=$1
+  while [[ $p == ./* ]]; do p=${p#./}; done
+  while [[ $p == *//* ]]; do p=${p//\/\//\/}; done
+  while [[ $p == */./* ]]; do p=${p//\/.\//\/}; done
+  printf '%s' "$p"
+}
+
+# tree_state prints what a checkout holds: its HEAD; every name in it but .git's; each file's
+# content hash; and each symbolic link's target. Two prints differ when anything in it changed.
+tree_state() { # $1 a checkout
+  local names
+  names=$(cd "$1" && find . -path ./.git -prune -o -print | LC_ALL=C sort)
+  git -C "$1" rev-parse HEAD 2>/dev/null
+  printf '%s\n' "$names"
+  (cd "$1" && find . -path ./.git -prune -o -type f -print | LC_ALL=C sort | git hash-object --stdin-paths)
+  (cd "$1" && find . -path ./.git -prune -o -type l -print | LC_ALL=C sort | while IFS= read -r l; do readlink "$l"; done)
+}
 
 # semkey prints a sort key of vX.Y.Z or vX.Y.Z-rc.N, where a release sorts after its candidates;
 # nothing for any other name.
@@ -83,7 +113,38 @@ notes)
   [ "$latest" = "$VERSION" ] || refuse "$latest is later than $VERSION in $NOTES_DIR: release the latest version's notes"
   echo "guard: $f holds $VERSION's notes, the latest in $NOTES_DIR"
   ;;
+notes-command)
+  # Run in the tag's checkout, before notes. Its one write is <notes-dir>/<version>.md: the tree
+  # (tracked, untracked and ignored files), its HEAD and go-lib's own checkout are read before and
+  # after, and any other change is red, since notes and every job after it lean on them.
+  want=$(tidy "$NOTES_DIR/$VERSION.md")
+  [ -d "${CI_DIR:-}" ] || red "go-release: guard: go-lib's own checkout is not at '${CI_DIR:-}'"
+  head=$(git rev-parse HEAD 2>/dev/null) || refuse "notes-command runs in the tag's checkout, and $PWD is no git checkout"
+  ci_before=$(tree_state "$CI_DIR")
+  before=$(git status --porcelain=v1 -z --untracked-files=all --ignored | tr '\0' '\n')
+  [ -z "$before" ] || refuse "the tag's checkout is not clean before notes-command: $(printf '%s' "$before" | head -3 | tr '\n' ' ')"
+  rc=0
+  env VERSION="$VERSION" NOTES_DIR="$NOTES_DIR" bash -euo pipefail -c "$NOTES_COMMAND" || rc=$?
+  [ "$rc" = 0 ] || refuse "notes-command exited $rc: it writes $want, or the release stops"
+  [ "$(git rev-parse HEAD 2>/dev/null)" = "$head" ] || refuse "notes-command moved HEAD off the tag's commit $head"
+  [ "$(tree_state "$CI_DIR")" = "$ci_before" ] || refuse "notes-command changed go-lib's own checkout at $CI_DIR"
+  wrote=false
+  while IFS= read -r -d '' entry; do
+    xy=${entry:0:2} path=${entry:3}
+    if [ "$path" = "$want" ] && { [ "$xy" = '??' ] || [ "$xy" = ' M' ]; }; then
+      wrote=true
+      continue
+    fi
+    refuse "notes-command wrote $(shown "$path") ($xy): it may write $want alone"
+  done < <(git status --porcelain=v1 -z --untracked-files=all --ignored)
+  [ ! -L "$want" ] || refuse "notes-command left $want a symbolic link: the notes are a file"
+  if [ "$wrote" = true ]; then
+    echo "guard: notes-command wrote $want and nothing else"
+  else
+    echo "guard: notes-command left $want as the tag's commit holds it, and wrote nothing else"
+  fi
+  ;;
 *)
-  red "go-release: guard: no step '$step': tag or notes"
+  red "go-release: guard: no step '$step': tag, notes-command or notes"
   ;;
 esac

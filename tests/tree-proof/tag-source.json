@@ -9,7 +9,7 @@
   "pages": "10",
   "answers": {},
   "exit": 1,
-  "says": "::error title=tree-proof::proof-sources holds 'tag': it takes batch, push, nightly, merge_group and label",
+  "says": "::error title=tree-proof::proof-sources holds 'tag': it takes batch, push, nightly, merge_group, label and dispatch",
   "outputs": {
     "proved": "false",
     "proved-tree": "",
