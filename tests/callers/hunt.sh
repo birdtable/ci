@@ -19,7 +19,9 @@ check() {
   gen r
   local w=$work/r/.github/workflows f
   for f in flake-hunt test; do
-    grep -qF -- "github.workflow_ref || github.run_id" "$w/$f.yml" || fail "$f.yml: want the standard concurrency block"
+    got=$("${YQ:-yq}" -o=json -I=0 '.concurrency' "$w/$f.yml")
+    std=$(STEM=$f "${YQ:-yq}" -o=json -I=0 '.concurrency | .group |= sub("@FILE@"; strenv(STEM))' "$CI/actions/verdict/concurrency.yml")
+    [ "$got" = "$std" ] || fail "$f.yml: want the standard concurrency block, got $got"
     grep -q 'group: hunt\|group: test-' "$w/$f.yml" && fail "$f.yml: its own group is still there"
     grep -qF -- "uses: $hunt" "$w/$f.yml" || fail "$f.yml: the hunt call changed"
   done

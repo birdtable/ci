@@ -566,6 +566,8 @@ const concurrency = (file) =>
   "# group starts with this file's name. What it reads: birdtable/ci docs/own-ci.md\n" +
   STANDARD_TEXT.slice(STANDARD_TEXT.search(/^concurrency:/m)).split('@FILE@').join(stemOf(file));
 
+const standardFor = (file) => { const c = yamlToJSON(STANDARD_FILE).concurrency; return { ...c, group: c.group.split('@FILE@').join(stemOf(file)) }; };
+
 // The note for a file whose own concurrency block the standard one replaces, or null.
 function concurrencyNote(file, wf) {
   const own = wf?.concurrency;
@@ -753,7 +755,7 @@ function buildTargetsOf(taskfile, prWf) {
 function standardBlockOnly(file, wf) {
   const jobs = Object.values(wf?.jobs ?? {});
   const thin = jobs.length > 0 && jobs.every((j) => presetCall(j)?.repo === 'ci' || (j.steps ?? []).some((st) => /^birdtable\/ci\/actions\/(verdict|nightly-report)@/.test(st.uses ?? '')));
-  if (!thin || JSON.stringify(wf.concurrency) === JSON.stringify(yamlToJSON(STANDARD_FILE).concurrency)) return null;
+  if (!thin || JSON.stringify(wf.concurrency) === JSON.stringify(standardFor(file))) return null;
   const lines = (SOURCE.get(wf) ?? '').split('\n');
   const at = lines.findIndex((l) => /^concurrency:/.test(l));
   if (at >= 0) {
@@ -768,7 +770,7 @@ function standardBlockOnly(file, wf) {
     put = lines.findIndex((l) => /^(permissions|jobs):/.test(l));
     if (put < 0) return null;
   }
-  lines.splice(put, 0, ...CONCURRENCY.trimEnd().split('\n'));
+  lines.splice(put, 0, ...concurrency(file).trimEnd().split('\n'));
   return lines.join('\n');
 }
 
