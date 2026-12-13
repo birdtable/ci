@@ -1,6 +1,6 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2154
-# shellcheck source=tests/tagpush/common.bash
-. "$(dirname "${BASH_SOURCE[0]}")/common.bash"
+# shellcheck source=tests/tagpush/common.sh
+. "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 # Plant: a digest mismatch. The digest make named is another, the bundle is changed after it was made, or
 # a second file sits beside it: each is red in hold, before anything is unbundled or pushed.
 check() {

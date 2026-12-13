@@ -1,6 +1,6 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2154
-# shellcheck source=tests/tagpush/common.bash
-. "$(dirname "${BASH_SOURCE[0]}")/common.bash"
+# shellcheck source=tests/tagpush/common.sh
+. "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 # Plant: no tag made. The tasks left the tags as they were (a commit and no tag, and a tag the remote
 # already has, made again at the same object): red.
 check() {

@@ -1,6 +1,6 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2154
-# shellcheck source=tests/tagpush/common.bash
-. "$(dirname "${BASH_SOURCE[0]}")/common.bash"
+# shellcheck source=tests/tagpush/common.sh
+. "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 # Plant: a tag that already exists. Between make and push someone put v1 on the remote: hold passes (the
 # clone was made before), and push finds it with git ls-remote, refuses before it pushes, and the
 # remote's v1 is left as it was.

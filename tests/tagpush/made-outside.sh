@@ -1,6 +1,6 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2154
-# shellcheck source=tests/tagpush/common.bash
-. "$(dirname "${BASH_SOURCE[0]}")/common.bash"
+# shellcheck source=tests/tagpush/common.sh
+. "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 # Plant: a tag outside source's history. A task made a tag on a commit with no parent, and another on
 # a commit before source: neither is source or past it, and each is red, naming the tag and source.
 check() {

@@ -1,6 +1,6 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2154
-# shellcheck source=tests/tagpush/common.bash
-. "$(dirname "${BASH_SOURCE[0]}")/common.bash"
+# shellcheck source=tests/tagpush/common.sh
+. "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 # Plant: a tag that already exists. A task moved v0, a tag the remote has, to a new commit: red, naming
 # the tag, though the new commit descends from source.
 check() {

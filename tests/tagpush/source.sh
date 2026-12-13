@@ -1,6 +1,6 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2154
-# shellcheck source=tests/tagpush/common.bash
-. "$(dirname "${BASH_SOURCE[0]}")/common.bash"
+# shellcheck source=tests/tagpush/common.sh
+. "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 # tag-push-source.sh: the checkout is at source and a branch or tag of the remote holds source, and the
 # tags before the tasks are written down; a source no remote ref holds (a commit made here alone) and a
 # checkout at another commit are refused.

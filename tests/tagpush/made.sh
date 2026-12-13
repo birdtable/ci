@@ -1,6 +1,6 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2154
-# shellcheck source=tests/tagpush/common.bash
-. "$(dirname "${BASH_SOURCE[0]}")/common.bash"
+# shellcheck source=tests/tagpush/common.sh
+. "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 # tag-push-made.sh, the green run: a task made an annotated tag on a commit past source, and the
 # records file it wrote. The tag is listed, the bundle holds that tag alone and verifies, the records are
 # copied at their paths, and each artifact's digest is the one the folder has.

@@ -1,6 +1,6 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2154
-# shellcheck source=tests/tagpush/common.bash
-. "$(dirname "${BASH_SOURCE[0]}")/common.bash"
+# shellcheck source=tests/tagpush/common.sh
+. "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 # tag-push-records.sh: hold takes the records artifact whose digest is make's and whose files are the
 # ones named; pr puts them on release-records/<first tag> as one commit, pushes that branch alone, and
 # asks gh for a pull request to the default branch with the caller's title. Main never moves. A folder

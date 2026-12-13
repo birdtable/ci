@@ -1,6 +1,6 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2154
-# shellcheck source=tests/tagpush/common.bash
-. "$(dirname "${BASH_SOURCE[0]}")/common.bash"
+# shellcheck source=tests/tagpush/common.sh
+. "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 # Plant: a records path that escapes the repository. A path with .., an absolute one, a file that is a
 # link to a file outside, and a file under a folder that is a link out, are each red, and a path the
 # tasks never wrote is red; nothing is copied for them.

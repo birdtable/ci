@@ -1,6 +1,6 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2154
-# shellcheck source=tests/tagpush/common.bash
-. "$(dirname "${BASH_SOURCE[0]}")/common.bash"
+# shellcheck source=tests/tagpush/common.sh
+. "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 # tag-push-push.sh, the green run: the bundle's digest is make's, the tag unbundles at a commit past
 # source, git ls-remote finds none, and the push writes refs/tags/v1 alone at that object: no branch
 # moves, and the other tags stay. A tag twice in TAGS, a name that is not plain and a step that is not
