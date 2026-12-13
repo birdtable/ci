@@ -142,58 +142,20 @@ jobs:
           echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum -c -
           tar -xzf gitleaks.tar.gz gitleaks
           ./gitleaks version
-      # The private names list, from the caller's secret, decoded into a file of mode 600 that only the
-      # check step reads and its trap deletes. It reaches no other step's env, and makes no output, artifact
-      # or summary. This step holds the secret in its own env, which the runner prints in the step's header,
-      # so the runner's masking of that one line is relied on; a secret of more than one line is refused,
-      # since the runner masks each line of one separately (a bare name would then mask every log line, and
-      # a pull request could test a guess against it). No shell tracing is on. A run with no list is red
-      # when the caller requires one (a fork's or Dependabot's pull request has no secrets, and says so
-      # here), and otherwise says it read no names.
-      - name: the private names list
-        env:
-          NAMES: ${{ secrets.names }}
-          NAMES_REQUIRED: ${{ inputs.names-required }}
-        run: |
-          set +x
-          if [ -z "$NAMES" ]; then
-            if [ "$NAMES_REQUIRED" = true ]; then
-              echo "::error title=public-text::this run has no private names list, which this repository requires, so the names were not read (a pull request from a fork or from Dependabot has no secrets)"
-              exit 1
-            fi
-            echo "public-text: no private names list on this run, so the names are not read"
-            exit 0
-          fi
-          case "$NAMES" in
-            *$'\n'*) echo "::error title=public-text::the private names list secret is more than one line: it must be the plain list as one line of base64"; exit 1 ;;
-          esac
-          mkdir -m 700 "$RUNNER_TEMP/names"
-          if ! (umask 077; printf '%s' "$NAMES" | base64 -d > "$RUNNER_TEMP/names/list") 2>/dev/null; then
-            rm -rf "$RUNNER_TEMP/names"
-            echo "::error title=public-text::the private names list secret is not base64, so the names were not read"
-            exit 1
-          fi
-          echo "public-text: the private names list is on this run"
-      # With a list, the pull request's head is checked out (no hook runs, and no LFS fetch), so its files
-      # are read whole. No step has an if: a run with no list does nothing here, and a failed step leaves
-      # no list behind.
-      - name: check out the pull request's files for the names
-        env:
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          GIT_LFS_SKIP_SMUDGE: "1"
-        run: |
-          [ -e "$RUNNER_TEMP/names/list" ] || exit 0
-          trap 'rc=$?; [ "$rc" = 0 ] || rm -rf "$RUNNER_TEMP/names"' EXIT
-          git -C pr -c core.hooksPath=/dev/null -c core.fsmonitor=false checkout --quiet --detach "$HEAD_SHA"
-      # check.mjs reads the title, body and shas from the event's file, GITHUB_EVENT_PATH. They are not
-      # passed in env, because the runner prints a step's env in the log. The token is: the runner
-      # masks it, and check.mjs sends it only to GITHUB_GRAPHQL_URL, over https. The list is deleted when
-      # this step ends, red or green.
+      # One step holds the private names list: public-text/run.sh decodes the caller's secret into a file of
+      # mode 600, checks out the pull request's head so its files are read whole (no hook runs, no LFS
+      # fetch), runs check.mjs, and an EXIT trap deletes the list, red, green or killed. The list reaches no
+      # other step: no output, artifact, summary or GITHUB_ENV, and no shell tracing. The secret is one line
+      # of base64 (the runner masks each line of a longer secret separately, so a bare name would mask every
+      # log line and a pull request could test a guess); a longer one is refused. A run with no list is red
+      # when the caller requires one (a fork's or Dependabot's pull request has no secrets), and otherwise
+      # says it read no names. check.mjs reads the title, body and shas from the event's file, not from env,
+      # because the runner prints a step's env in the log. The token is masked, and check.mjs sends it only
+      # to GITHUB_GRAPHQL_URL, over https.
       - name: check
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          trap 'rm -rf "$RUNNER_TEMP/names"' EXIT
-          names=()
-          if [ -e "$RUNNER_TEMP/names/list" ]; then names=(--names-list "$RUNNER_TEMP/names/list"); fi
-          node check/public-text/check.mjs --patterns check/public-text/patterns.json --repo pr --gitleaks "$RUNNER_TEMP/gitleaks/gitleaks" --exceptions check/public-text/exceptions.json "${names[@]}"
+          NAMES: ${{ secrets.names }}
+          NAMES_REQUIRED: ${{ inputs.names-required }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bash check/public-text/run.sh

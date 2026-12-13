@@ -401,20 +401,22 @@ function gitleaks(bin, input, config = gitleaksConfig) {
   return findings;
 }
 
-// plainNames reads the plain list (one regular expression a line, # comments and blanks ignored, matched
-// without case, as the fleet's names helper reads it) and returns the places it found, each a {place, line}
-// (a path is line 0, a file is read to its byte offset, text to its line). With --tree it reads every tracked file of the clone whole, as bytes,
-// and every path; with --stdin it reads the text. Nothing it throws holds a line of the list or of the text:
-// a line that is not an expression is named by its number alone.
-export function plainNames(list, argv, input) {
-  const dir = argv[argv.indexOf("--dir") + 1];
-  const text = readFileSync(list, "utf8");
-  const res = [];
+// parsePlain reads the plain list (one regular expression a line, # comments and blanks ignored, matched
+// without case, as the fleet's names helper reads it) and returns its expressions. Every message is a fixed
+// line: a line of the list is named by its number alone, and the list's own path is never printed.
+export function parsePlain(list) {
+  let text;
+  try {
+    text = readFileSync(list, "utf8");
+  } catch {
+    throw new Error("the names list cannot be read, so nothing was checked");
+  }
   const lines = text.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
   // A hashed list read as a plain one would match nothing and pass everything, so it is told apart and refused.
   if (lines.length > 0 && lines.every((l) => /^[0-9a-f]{64}(\s|$)/.test(l))) {
     throw new Error("the names list is a hashed list, not a plain one (one regular expression a line), so nothing was checked");
   }
+  const res = [];
   text.split("\n").forEach((raw, i) => {
     const l = raw.trim();
     if (!l || l.startsWith("#")) return;
@@ -424,37 +426,62 @@ export function plainNames(list, argv, input) {
     } catch {
       throw new Error(`names list line ${i + 1} is not a regular expression, so nothing was checked`);
     }
-    // An entry that matches nothing at all would hit every line, and one that is only a flag-less empty group
-    // would say nothing: neither is a name.
-    if (re.test("")) throw new Error(`names list line ${i + 1} matches the empty text`);
+    // An entry that matches nothing at all would hit every line.
+    if (re.test("")) throw new Error(`names list line ${i + 1} matches the empty text, so nothing was checked`);
     res.push(re);
   });
   if (res.length === 0) throw new Error("the names list holds no entry, so nothing was checked");
-  // lineHits is each matching line's number and the byte offset of its start.
-  const lineHits = (s) => {
+  return res;
+}
+
+// redactNames puts <name> where an expression of the list matches in text.
+export const redactNames = (res, text) => res.reduce((s, re) => s.replace(new RegExp(re.source, "gi"), "<name>"), text);
+
+// plainNames returns the places the expressions res match, each a {place, line, byte}: a path is line 0, a file
+// is read whole as bytes and a hit is the byte offset of its line's start, and text (--stdin) is a line number.
+// A line is decoded to match it, and the offset is taken from the bytes, so a high byte before it moves
+// nothing. Every error is a fixed line: a path that is a name never reaches one.
+export function plainNames(res, argv, input) {
+  const dir = argv[argv.indexOf("--dir") + 1];
+  const lineHits = (buf) => {
     const out = [];
     let at = 0;
-    s.split("\n").forEach((line, i) => {
-      if (res.some((re) => re.test(line))) out.push({ line: i + 1, byte: Buffer.byteLength(s.slice(0, at)) });
-      at += line.length + 1;
-    });
+    let n = 0;
+    while (at <= buf.length) {
+      let end = buf.indexOf(10, at);
+      if (end < 0) end = buf.length;
+      n++;
+      const line = buf.toString("utf8", at, end);
+      if (res.some((re) => re.test(line))) out.push({ line: n, byte: at });
+      at = end + 1;
+    }
     return out;
   };
-  if (argv.includes("--stdin")) return lineHits(input ?? "").map((h) => ({ place: "stdin", line: h.line }));
+  if (argv.includes("--stdin")) return lineHits(Buffer.from(input ?? "", "utf8")).map((h) => ({ place: "stdin", line: h.line }));
   const out = [];
-  const paths = execFileSync("git", ["ls-files", "-z"], { cwd: dir, maxBuffer: 1 << 28 }).toString("utf8").split("\0").filter(Boolean);
+  let paths;
+  try {
+    paths = execFileSync("git", ["ls-files", "-z"], { cwd: dir, maxBuffer: 1 << 28 }).toString("utf8").split("\0").filter(Boolean);
+  } catch {
+    throw new Error("the tracked files of the head could not be listed, so nothing was checked");
+  }
   for (const p of paths) {
-    // A path that is itself a name is printed with the name left out, with `<name>` in its place.
+    // A path that is itself a name is printed with the name left out.
     const named = res.some((re) => re.test(p));
     if (named) {
-      const cut = res.reduce((s, re) => s.replace(new RegExp(re.source, "gi"), "<name>"), p);
+      const cut = redactNames(res, p);
       out.push({ place: cut === p ? "a path whose own name is on the list" : cut, line: 0 });
     }
-    const full = join(dir, p);
-    // A link is read as its target text, never followed out of the clone; a folder (a submodule) holds no file.
-    const st = lstatSync(full);
-    if (st.isDirectory()) continue;
-    const body = st.isSymbolicLink() ? readlinkSync(full) : readFileSync(full, "utf8");
+    let body;
+    try {
+      const full = join(dir, p);
+      const st = lstatSync(full);
+      // A link is read as its target text, never followed out of the clone; a folder (a submodule) holds no file.
+      if (st.isDirectory()) continue;
+      body = st.isSymbolicLink() ? Buffer.from(readlinkSync(full), "utf8") : readFileSync(full);
+    } catch {
+      throw new Error("a tracked file of the head could not be read, so nothing was checked");
+    }
     for (const h of lineHits(body)) out.push({ place: named ? "a place whose own name is on the list" : p, line: h.line, byte: h.byte });
   }
   return out;
@@ -483,7 +510,11 @@ export function pullRequest(env) {
 // run is the check: it prints each hit and a summary, and returns the exit status. revisions is the
 // pull request's earlier titles and body revisions, as fetchRevisions reads them; in Actions a run
 // without them is 2, and anywhere else there are none unless given.
-export function run(argv, env, out = console.log, revisions = undefined) {
+export function run(argv, env, out0 = console.log, revisions = undefined) {
+  // With a names list, everything this prints, a path, a notice or an annotation of any class, goes through
+  // the list first, so a name in a path never reaches the log by a route that is not the names class's.
+  let secretRes = [];
+  const out = (s) => out0(secretRes.length ? redactNames(secretRes, s) : s);
   const args = {};
   for (let i = 0; i < argv.length; i += 2) {
     if (!["--patterns", "--repo", "--gitleaks", "--exceptions", "--names-list"].includes(argv[i]) || argv[i + 1] === undefined) {
@@ -495,7 +526,15 @@ export function run(argv, env, out = console.log, revisions = undefined) {
   // gitleaks runs in a folder of its own, so a path to it is made absolute here; a bare name is
   // still looked up on PATH.
   if (args.gitleaks && args.gitleaks.includes("/")) args.gitleaks = resolve(args.gitleaks);
-  if (args["names-list"]) args["names-list"] = resolve(args["names-list"]);
+  if (args["names-list"]) {
+    args["names-list"] = resolve(args["names-list"]);
+    try {
+      secretRes = parsePlain(args["names-list"]);
+    } catch (e) {
+      out(`::error title=public-text::${escape(e.message)}`);
+      return 2;
+    }
+  }
   if (!args.patterns || !args.repo) {
     out(`::error title=public-text::usage: check.mjs --patterns <file> --repo <clone> [--gitleaks <binary>] [--exceptions <file>]`);
     return 2;
@@ -635,7 +674,7 @@ export function run(argv, env, out = console.log, revisions = undefined) {
     // out at the head: a tracked file gone from disk is an error, never a file read as empty.
     if (args["names-list"]) {
       if (git("rev-parse", "HEAD").trim() !== pr.head) throw new Error("the names read wants the clone checked out at the pull request's head");
-      const names = (a, text) => (a.includes("--stdin") && !(text ?? "").trim() ? [] : plainNames(args["names-list"], [...a, "--dir", args.repo], text));
+      const names = (a, text) => (a.includes("--stdin") && !(text ?? "").trim() ? [] : plainNames(secretRes, [...a, "--dir", args.repo], text));
       const found = (place) => hits.push({ place, cls: "names", what: namesWhat });
       // --tree and not --base: --base reads each commit's patch through a capped pipe and refuses (exit 2) a
       // commit that adds a large binary, which would make a pull request that adds one unreadable. The

@@ -3,9 +3,9 @@
 // Every text that a class hits is built by joining its parts at run time, so this file holds none of
 // them as written. The tests that run gitleaks itself take its path from GITLEAKS, and fail rather
 // than pass quietly when CI is set and GITLEAKS is not.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
@@ -1372,5 +1372,71 @@ test("names: a list that is no plain list is 2 with one line, and the log holds 
     assert.equal(out.split("\n").filter((l) => l.startsWith("::error")).length, 1, out);
     assert.ok(!/ok\[a-z\]|broken|a hashed entry/.test(out), "a line of the list is printed");
     noName(out);
+  }
+});
+
+test("names: another class's hit, its annotation, its place and the exception notice never print a path that holds a name", () => {
+  // a file whose path is a fake name and whose content is a home path: the patterns class names the path
+  const home = j("/Use", "rs/fixture/x");
+  const r = repo({ [`dir/${fakeName}.txt`]: `see ${home}\n` }, "m");
+  const { code, out } = withNames(r);
+  assert.equal(code, 1, out);
+  assert.match(out, /title=public-text home::/);
+  assert.match(out, /file=dir\/<name>\.txt,/);
+  noName(out);
+  // a path that is excepted prints its notice with the name left out too
+  const ex = join(mkdtempSync(join(tmpdir(), "public-text-ex-")), "exceptions.json");
+  const sha = createHash("sha256").update(`see ${home}\n`).digest("hex");
+  writeFileSync(ex, JSON.stringify({ version: 1, exceptions: [{ repo: "o/r", path: `dir/${fakeName}.txt`, sha256: sha, reason: "a fixture" }] }));
+  const withEx = check(r, { GITHUB_REPOSITORY: "o/r" }, ["--names-list", namesList(), "--exceptions", ex]);
+  // only the names class is left: the path is a name, and the home hit is excepted
+  assert.equal(withEx.code, 1, withEx.out);
+  assert.ok(!/public-text home/.test(withEx.out), withEx.out);
+  assert.match(withEx.out, /exception::dir\/<name>\.txt is read as an exception/);
+  noName(withEx.out);
+});
+
+test("names: a tracked file that cannot be read is 2 with a fixed line, and the path's name is never printed", () => {
+  const r = repo({ [`${fakeName}.txt`]: "x\n", "b.txt": "y\n" }, "m");
+  rmSync(join(r.dir, `${fakeName}.txt`));
+  const { code, out } = withNames(r);
+  assert.equal(code, 2, out);
+  assert.match(out, /a tracked file of the head could not be read, so nothing was checked/);
+  noName(out);
+});
+
+test("names: a byte offset counts the file's bytes, high bytes before the entry included", () => {
+  const body = Buffer.concat([Buffer.alloc(1000, 0xff), Buffer.from("\n"), Buffer.from(`${fakeName}\n`)]);
+  const { code, out } = withNames(repo({ "h.wasm": body }, "m"));
+  assert.equal(code, 1, out);
+  assert.match(out, /h\.wasm, byte 1001: a name on the private names list/);
+  noName(out);
+});
+
+// The workflow's one step: public-text/run.sh, run on a folder of its own with a fake list as base64.
+const runSh = (names, extra = {}) => {
+  const tmp = mkdtempSync(join(tmpdir(), "public-text-runsh-"));
+  const r = spawnSync("bash", [join(here, "run.sh")], {
+    cwd: tmp,
+    encoding: "utf8",
+    env: { PATH: process.env.PATH, RUNNER_TEMP: tmp, NAMES: names, NAMES_REQUIRED: "false", HEAD_SHA: "0".repeat(40), ...extra },
+  });
+  return { code: r.status, out: `${r.stdout}${r.stderr}`, tmp };
+};
+test("run.sh: no list is 0, or 1 when required; a longer or a non-base64 secret is 1, and no line of the list is printed", () => {
+  const list = Buffer.from(`${j("ZZFAKE", "[a-z]*ZZ")}\nzzother[0-9]+zz\n`).toString("base64");
+  const none = runSh("");
+  assert.match(none.out, /no private names list on this run/);
+  const req = runSh("", { NAMES_REQUIRED: "true" });
+  assert.equal(req.code, 1, req.out);
+  assert.match(req.out, /requires/);
+  // GNU base64 (the runner's) refuses text that is no base64; some others, macOS's, decode anything.
+  const strict = spawnSync("base64", ["-d"], { input: "a" }).status !== 0;
+  for (const bad of [`${list}\n${list}`, `${list}\r${list}`, ...(strict ? ["not base64 !!"] : [])]) {
+    const { code, out, tmp } = runSh(bad);
+    assert.equal(code, 1, out);
+    assert.match(out, /more than one line|is not base64/);
+    assert.ok(!/ZZFAKE|zzother/i.test(out) && !out.includes(list), `a line of the list is printed: ${out}`);
+    assert.ok(!existsSync(join(tmp, "names")), "the list's folder is left behind");
   }
 });
