@@ -106,8 +106,7 @@ extra_checks() {
         | if type == "object" and (keys - ["go-version-file", "node-version-file", "paths", "repeat", "systems", "task", "timeout"]) == [] and (.task | str)
             and (if has("systems") then (.systems | type == "array" and length > 0 and all(.[]; str)) else true end)
             and ((.["go-version-file"] // "") | str) and ((.["node-version-file"] // "") | str)
-            and (if has("repeat") then (.repeat | type == "number") else true end)
-          then . as $e | (.systems // ["ubuntu-latest"])[] as $r | (if ($e.repeat // 0) >= 1 then range(1; ($e.repeat | floor) + 1) else 0 end) as $k | {task: $e.task, runner: $r, rep: $k, repeat: ($e.repeat // 0), minutes: ($e.timeout // 10 | if type == "number" then floor else . end), paths: ($e.paths // []), go: ($e["go-version-file"] // ""), node: ($e["node-version-file"] // "")}
+          then . as $e | (.systems // ["ubuntu-latest"])[] as $r | (if (($e.repeat // 0) | type) == "number" and ($e.repeat // 0) >= 1 then range(1; ($e.repeat | floor) + 1) else 0 end) as $k | {task: $e.task, runner: $r, rep: $k, repeat: ($e.repeat // 0), minutes: ($e.timeout // 10 | if type == "number" then floor else . end), paths: ($e.paths // []), go: ($e["go-version-file"] // ""), node: ($e["node-version-file"] // "")}
           else error("shape") end)' <<<"$1" 2>/dev/null
 }
 
