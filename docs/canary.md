@@ -70,7 +70,9 @@ from any repository but birdtable/ci.
 
 `.github/workflows/canary-release.yml` calls this repository's `go-release.yml` as
 `release-no-tag`, with `tag: v0.0.0-ci-test.0`, which this repository never has. GitHub reads the
-whole called file when the run starts, so a file it refuses is red; and guard must refuse the tag,
+whole called file when the run starts, so a file it refuses is red, as is an input the call passes
+and the file lacks (the call passes `install`, with `{version}`, `install-command` and
+`install-digest`, as a program does); and guard must refuse the tag,
 since GitHub names no commit for it: the `release` job is red unless the call is red with no `sha`
 and no `artifact`. Nothing is built, and `publish` never runs: the run is on a branch, not the tag,
 and guard is red.
