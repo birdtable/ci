@@ -1,13 +1,28 @@
 {
-  "why": "a push to a ready drain without the label: the call was skipped, and call-skipped alone would pass it as green",
-  "needs": {"ci": {"result": "skipped", "outputs": {}}},
+  "why": "a push to a ready drain (Drain-0412: startsWith() ignores case) without the label: the call was skipped, and call-skipped alone would pass it as green",
+  "needs": {
+    "ci": {
+      "result": "skipped",
+      "outputs": {}
+    }
+  },
   "call-skipped": true,
   "drain-needs-label": "ci:full",
-  "event": {"action": "synchronize", "head_ref": "drain-0412", "draft": "false", "labels": ["ci:os"]},
+  "event": {
+    "action": "synchronize",
+    "head_ref": "Drain-0412",
+    "draft": "false",
+    "labels": [
+      "ci:os"
+    ]
+  },
   "expect": "red",
   "rules": {
     "exit": 1,
     "says": "a push to a ready drain without ci:full runs no proof of its head: set it to draft and ready again, or give it a label"
   },
-  "break": {"from": "if [ -n \"$drain_label\" ]; then", "to": "if false; then"}
+  "break": {
+    "from": "if [ -n \"$drain_label\" ]; then",
+    "to": "if false; then"
+  }
 }

@@ -82,6 +82,7 @@ required check counts as passed. `needs` names every other job of the workflow.
   skips the call, which `call-skipped` would pass as green, though nothing proved the new head. With
   the input set, the verdict is red on exactly that run: a pull request event whose action is
   `synchronize`, whose branch begins `drain-`, which is not a draft, and whose labels lack this one.
+  Both ignore case, as the caller's `startsWith()` and `contains()` do.
   Marking the drain ready, labelling it, a draft, any other branch, and a run with no pull request
   are unaffected. It is read before `call-skipped`. The branch name and the labels are never
   printed; the label must be one line of printable text.

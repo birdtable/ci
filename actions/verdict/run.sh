@@ -55,8 +55,10 @@ if [ -n "$drain_label" ]; then
   [ "$labels" != null ] || labels='[]'
   jq -e 'type == "array" and all(.[]; type == "string")' >/dev/null 2>&1 <<<"$labels" ||
     red "the pull request's labels are not a JSON list of names"
-  if [ "${EVENT_ACTION:-}" = synchronize ] && [[ ${HEAD_REF:-} == drain-* ]] && [ "${DRAFT:-}" != true ] &&
-    ! jq -e --arg l "$drain_label" 'index($l) != null' >/dev/null <<<"$labels"; then
+  # Both ignore case, as the caller's startsWith() and contains() do.
+  head_ref=$(printf '%s' "${HEAD_REF:-}" | tr '[:upper:]' '[:lower:]')
+  if [ "${EVENT_ACTION:-}" = synchronize ] && [[ $head_ref == drain-* ]] && [ "${DRAFT:-}" != true ] &&
+    ! jq -e --arg l "$drain_label" 'any(.[]; ascii_downcase == ($l | ascii_downcase))' >/dev/null <<<"$labels"; then
     red "a push to a ready drain without $drain_label runs no proof of its head: set it to draft and ready again, or give it a label"
   fi
 fi
