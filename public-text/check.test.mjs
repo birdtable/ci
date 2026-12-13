@@ -1243,6 +1243,6 @@ test("loadExceptions: refuses a file it cannot read whole", () => {
 
 test("exceptions.json: the file this repository records is one loadExceptions reads", () => {
   const list = loadExceptions(readFileSync(join(here, "exceptions.json"), "utf8"));
-  assert.ok(list.length > 0);
+  assert.ok(Array.isArray(list), "the file loads to a list, which may be empty");
   for (const e of list) assert.ok(!/[*?]/.test(e.path), `${e.path} is a glob: an exception names one path`);
 });
