@@ -290,6 +290,8 @@ task runs with the task runner on PATH, else `tools/task.mod`, and reads the [va
 `CI_TEST_TIMEOUT` and `CI_JOB_DEADLINE`. Its exit status is the job's. test-counts does not read it: tests
 belong in the `unit`, `race` and `live` jobs.
 
+Before the task, a job fetches the commit that the repository's `.golangci.yml` (or `.golangci.yaml`) names as `new-from-rev` (40 hex), at depth 1, when the checkout lacks it: a shallow checkout, as the release proof takes, has no such commit, and golangci-lint then drops its diff and reports every finding from before it. Where origin cannot give it, the job is red and says so.
+
 Each job has at most 10 minutes: its `timeout-minutes` is the entry's `timeout`, else 10, and neither
 `test-timeout` nor `deadline-scale` moves it. A check that does not fit is split into more tasks.
 
