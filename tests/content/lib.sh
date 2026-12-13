@@ -315,7 +315,8 @@ expect run-ok 0 "content: run ok.sh" -- bash -c 'cd "$1" && env RUN_FILE=ok.sh b
 expect run-not-executable red "plain.sh, is not an executable file" -- bash -c 'cd "$1" && env RUN_FILE=plain.sh bash "$2"' _ "$r" "$tcs"
 expect run-untracked red "nowhere.sh, is not a regular file git tracks" -- bash -c 'cd "$1" && env RUN_FILE=nowhere.sh bash "$2"' _ "$r" "$tcs"
 expect tools-file-versions 0 "content: node 24.23.0 from tools.yaml" -- bash -c 'cd "$1" && env -u GITHUB_ENV -u GITHUB_OUTPUT TOOLS_FILE=tools.yaml bash "$2"' _ "$r" "$tcs"
-expect tools-file-outputs 0 "go=1.27.4" -- bash -c 'cd "$1" && env -u GITHUB_ENV -u GITHUB_OUTPUT TOOLS_FILE=tools.yaml bash "$2"' _ "$r" "$tcs"
+expect tools-file-outputs 0 "go=1.27.4" -- bash -c 'cd "$1" && : >"$3" && env -u GITHUB_ENV GITHUB_OUTPUT="$3" TOOLS_FILE=tools.yaml bash "$2" >/dev/null && cat "$3"' _ "$r" "$tcs" "$scratch/gh-output"
+expect tools-file-outputs-node 0 "node=24.23.0" -- cat "$scratch/gh-output"
 expect tools-file-no-key red "has no top-level node key holding a version" -- bash -c 'cd "$1" && env TOOLS_FILE=nonode.yaml bash "$2"' _ "$r" "$tcs"
 expect tools-file-no-version red "has no top-level go key holding a version" -- bash -c 'cd "$1" && env TOOLS_FILE=badgo.yaml bash "$2"' _ "$r" "$tcs"
 
