@@ -3,24 +3,26 @@
 # docs/tag-push.md.
 #
 #   tasks     one or more lines, each a task name: a letter or digit, then letters, digits and . _ : -
+#   verify-tasks  none, or lines, each a task name as in tasks
+#   task-vars none, or at most 16 lines NAME=value: NAME a capital letter, then capitals, digits and _, none
+#             twice; value A-Z a-z 0-9 . _ / @ + , ~ - (no dash first), or empty; nothing else
 #   records   lines, each a path inside the repository, written relative (no leading slash, no ..,
 #             no .git, only A-Z a-z 0-9 . _ + @ = , ~ - and /), none twice
 #   source    SOURCE_INPUT, else DEFAULT_SOURCE (github.sha): a full lowercase commit sha
 #   pr-title  with records: one line of at most 200 characters, with no control character
 #
-# In (environment): TASKS, RECORDS, SOURCE_INPUT, DEFAULT_SOURCE, PR_TITLE. Out: source,
+# In (environment): TASKS, VERIFY_TASKS, TASK_VARS, RECORDS, SOURCE_INPUT, DEFAULT_SOURCE, PR_TITLE. Out: source,
 # records-count.
 set -uo pipefail
 # shellcheck source=go-lib/tag-push-lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/tag-push-lib.sh"
 JOB='make'
 
-n=0
-while IFS= read -r t; do
-  [[ $t =~ ^[A-Za-z0-9][A-Za-z0-9:._-]*$ ]] || refuse "the task '$t' is not a task name: a letter or digit, then letters, digits and . _ : -"
-  n=$((n + 1))
-done < <(lines "${TASKS:-}")
+n=$(lines "${TASKS:-}" | wc -l | tr -d " ")
 [ "$n" -gt 0 ] || refuse "tasks names no task"
+check_task_names tasks "${TASKS:-}"
+check_task_names verify-tasks "${VERIFY_TASKS:-}"
+check_task_vars "${TASK_VARS:-}"
 
 seen=$nl
 count=0

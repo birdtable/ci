@@ -3,6 +3,11 @@
 name: release-tags
 on:
   workflow_dispatch:
+    inputs:
+      plugin:
+        description: a re-run's one plugin; empty releases every unreleased folder
+        default: ''
+        type: string
 # birdtable/ci's standard concurrency block, skein's: a newer run of a drain's ready pull request, or of
 # a pull request labelled ci:full, cancels the older one; no other run is ever cancelled, and each
 # group starts with this file's name. A run that pushes is never cancelled by it. What it reads:
@@ -31,3 +36,8 @@ jobs:
       records: |
         records/release.json
       pr-title: Record the release's sources
+      # A re-run names one plugin: task release-tags PLUGIN=<name>. Empty is every unreleased folder.
+      task-vars: PLUGIN=${{ inputs.plugin }}
+      # After the tags are pushed, with contents: read and no token; a red task cannot undo the push.
+      verify-tasks: |
+        verify-tags

@@ -59,3 +59,29 @@ gitauth() {
     git "$@"
   fi
 }
+
+# check_task_vars refuses unless $1 is a good task-vars input: lines NAME=value, at most 16, a NAME
+# of A-Z 0-9 _ that starts with a letter and is not named twice, a value of A-Z a-z 0-9 . _ / @ + , ~
+# and - that does not start with a dash, or no value. Nothing else: no space, quote, $, backtick or ;.
+check_task_vars() {
+  local l name val n=0 seen=$nl
+  while IFS= read -r l; do
+    [[ $l == *=* ]] || refuse "the task-vars line '$l' is not NAME=value"
+    name=${l%%=*}
+    val=${l#*=}
+    [[ $name =~ ^[A-Z][A-Z0-9_]*$ ]] || refuse "the task-vars name '$name' is not a name: a capital letter, then capitals, digits and _"
+    [[ $val =~ ^([A-Za-z0-9._/@+,~][A-Za-z0-9._/@+,~-]*)?$ ]] || refuse "the task-vars value of $name is not plain: A-Z a-z 0-9 . _ / @ + , ~ and - (not first), no space, quote, \$, backtick or ;"
+    case $seen in *"$nl$name$nl"*) refuse "the task-vars name $name is named twice" ;; esac
+    seen+="$name$nl"
+    n=$((n + 1))
+    [ "$n" -le 16 ] || refuse "task-vars names more than 16 variables"
+  done < <(lines "${1:-}")
+}
+
+# check_task_names refuses unless each of $2's lines is a task name; $1 names the input, for the message.
+check_task_names() {
+  local t
+  while IFS= read -r t; do
+    [[ $t =~ ^[A-Za-z0-9][A-Za-z0-9:._-]*$ ]] || refuse "the task '$t' of $1 is not a task name: a letter or digit, then letters, digits and . _ : -"
+  done < <(lines "${2:-}")
+}
