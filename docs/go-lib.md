@@ -290,6 +290,8 @@ task runs with the task runner on PATH, else `tools/task.mod`, and reads the [va
 `CI_TEST_TIMEOUT` and `CI_JOB_DEADLINE`. Its exit status is the job's. test-counts does not read it: tests
 belong in the `unit`, `race` and `live` jobs.
 
+Before the task, a job fetches the commit that the repository's `.golangci.yml` (or `.golangci.yaml`) names as `new-from-rev` (40 hex), at depth 1, when the checkout lacks it: a shallow checkout, as the release proof takes, has no such commit, and golangci-lint then drops its diff and reports every finding from before it. Where origin cannot give it, the job is red and says so.
+
 Each job has at most 10 minutes: its `timeout-minutes` is the entry's `timeout`, else 10, and neither
 `test-timeout` nor `deadline-scale` moves it. A check that does not fit is split into more tasks.
 
@@ -518,12 +520,13 @@ Every message starts with the job's name, so a search of the log finds it.
 
 `go-lib/rules.sh` reads a workflow's text and is red when it breaks one of these, so a change to the
 workflow that breaks one is red in this repository before any caller runs it. It reads `go-lib.yml`
-by the rules below, and `go-nightly.yml`, `go-release-proof.yml`, `go-release.yml` and
-`go-flake-hunt.yml` by the same rules with the differences their pages list
+by the rules below, and `go-nightly.yml`, `go-release-proof.yml`, `go-release.yml`,
+`go-flake-hunt.yml` and `go-golden-update.yml` by the same rules with the differences their pages list
 ([go-nightly.md](go-nightly.md#the-workflows-own-rules),
 [go-release-proof.md](go-release-proof.md#the-workflows-own-rules),
 [go-release.md](go-release.md#the-workflows-own-rules),
-[go-flake-hunt.md](go-flake-hunt.md#the-workflows-own-rules)); the profile is the file's name.
+[go-flake-hunt.md](go-flake-hunt.md#the-workflows-own-rules),
+[go-golden-update.md](go-golden-update.md#the-workflows-own-rules)); the profile is the file's name.
 For `go-lib.yml`:
 
 - no `concurrency:` (a group set in a called workflow can cancel its caller);
