@@ -52,6 +52,9 @@ on:
       guard-command:
         type: string
         default: ''
+      nightly-vuln:
+        type: string
+        default: ''
       go-version-file:
         type: string
         default: go.mod
@@ -324,6 +327,16 @@ jobs:
           proof-sources: ${{ inputs.proof-sources }}
           batch-branch: ${{ inputs.batch-branch }}
           pages: ${{ inputs.pages }}
+      # nightly-vuln names the caller's go-nightly caller: its newest run on main, a schedule's or a
+      # dispatch's, read govulncheck over the tag's module files and passed, within two days.
+      - name: the nightly's vulnerability scan passed at the tag's module graph
+        if: inputs.nightly-vuln != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ needs.guard.outputs.sha }}
+          NIGHTLY: ${{ inputs.nightly-vuln }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-nightly.sh"
 
   # The private modules, when private-modules names any, in a private repository alone: an app token
   # with contents: read on those repositories alone, go mod download with it, the token revoked (on any
