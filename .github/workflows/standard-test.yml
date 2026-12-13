@@ -11,6 +11,8 @@
 #                     on main writes the cache and the next one reads it whole: the summary gives each
 #                     phase's seconds, cold and warm. On any other run, a pull request's above all,
 #                     the save must write nothing.
+#   shared-tools      a run with no entry installs the release binaries into the shared folder and a pull
+#                     request saves nothing; a run with the entry takes the folder whole from the cache.
 #   wrong-sha         the same lock with one digit of one sha256 changed is red, for that reason.
 #   other-sha         the save's gate, given main's ref and a dispatch, saves nothing when the
 #                     workspace's checkout is another commit than the run's, and saves when it is the
@@ -193,6 +195,76 @@ jobs:
             exit 1
           fi
           echo "$EVENT on $REF read the cache and wrote nothing"
+
+  # The shared tools folder: a run that has no entry installs the release binaries into it and a pull
+  # request saves nothing (a miss), and a run that has the entry takes the folder whole from the cache
+  # (an exact hit). The hit is made here: the key is this run's own (a comment of its id in the lock), the
+  # folder is saved under it once, removed, and set up again.
+  shared-tools:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: a lock of this run's own
+        env:
+          RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          mkdir -p lib
+          { cat actions/setup-go-lib/testdata/go-proc.tools.lock; echo "# run $RUN_ID"; } > lib/tools.lock
+          echo "module example.com/lib" > lib/go.mod
+          echo "go 1.26" >> lib/go.mod
+      - id: miss
+        uses: ./actions/setup-go-lib # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+        with:
+          working-directory: lib
+          shared-tools: .tools/bin
+      - name: a miss installs the release binaries, and no build line
+        env:
+          HIT: ${{ steps.miss.outputs.shared-tools-hit }}
+        run: |
+          [ "$HIT" = miss ] || { echo "::error title=shared-tools-test::the first setup is $HIT, not a miss"; exit 1; }
+          for t in golangci-lint gotestsum; do
+            [ -x "lib/.tools/bin/$t" ] || { echo "::error title=shared-tools-test::$t is not in the shared folder"; exit 1; }
+          done
+          for t in govulncheck apidiff; do
+            [ ! -e "lib/.tools/bin/$t" ] || { echo "::error title=shared-tools-test::$t, a build line, is in the shared folder"; exit 1; }
+          done
+          lib/.tools/bin/gotestsum --version
+          case "$SETUP_GO_LIB_TOOLS_KEY" in
+            setup-go-lib-tools-v1-"$RUNNER_OS"-*) ;;
+            *) echo "::error title=shared-tools-test::the tools key is $SETUP_GO_LIB_TOOLS_KEY"; exit 1 ;;
+          esac
+      - id: save-miss
+        uses: ./actions/setup-go-lib/save # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+      - name: a pull request saves nothing; the entry is made here, once, for the hit
+        env:
+          SAVED: ${{ steps.save-miss.outputs.saved }}
+        run: |
+          [ "$SAVED" = false ] || { echo "::error title=shared-tools-test::a run that is not main's night saved (saved=$SAVED)"; exit 1; }
+      - name: the entry, made for the test
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.SETUP_GO_LIB_TOOLS_PATH }}
+          key: ${{ env.SETUP_GO_LIB_TOOLS_KEY }}
+      - name: the folder is gone
+        run: rm -rf lib/.tools
+      - id: hit
+        uses: ./actions/setup-go-lib # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+        with:
+          working-directory: lib
+          shared-tools: .tools/bin
+      - name: a hit takes the folder whole from the cache
+        env:
+          HIT: ${{ steps.hit.outputs.shared-tools-hit }}
+        run: |
+          [ "$HIT" = exact ] || { echo "::error title=shared-tools-test::the second setup is $HIT, not an exact hit"; exit 1; }
+          [ -x lib/.tools/bin/gotestsum ] || { echo "::error title=shared-tools-test::gotestsum is not in the restored folder"; exit 1; }
+          lib/.tools/bin/gotestsum --version
 
   wrong-sha:
     runs-on: ubuntu-latest
@@ -888,7 +960,7 @@ jobs:
   # may be skipped. tests/verdict/lib.sh checks that needs names every job.
   verdict:
     if: ${{ always() }}
-    needs: [public-text-test, go-proc, wrong-sha, other-sha, actionlint, shellcheck, zizmor, writes, changes, script-tests, content, docs, verdict-fixtures, verdict-planted, test-counts-fixtures, validate-sha, tree-proof, go-lib-scripts]
+    needs: [public-text-test, go-proc, shared-tools, wrong-sha, other-sha, actionlint, shellcheck, zizmor, writes, changes, script-tests, content, docs, verdict-fixtures, verdict-planted, test-counts-fixtures, validate-sha, tree-proof, go-lib-scripts]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

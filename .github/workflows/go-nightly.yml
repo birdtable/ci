@@ -84,6 +84,9 @@ on:
       cache:
         type: string
         default: read
+      tools-bin:
+        type: string
+        default: ''
       test-timeout:
         type: string
         default: 30m
@@ -260,6 +263,7 @@ jobs:
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
+          shared-tools: ${{ inputs.tools-bin }}
       - name: changes
         id: changes
         uses: ./../../_temp/birdtable-ci/actions/changes # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
@@ -373,6 +377,7 @@ jobs:
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
+          shared-tools: ${{ inputs.tools-bin }}
       - name: prepare
         if: inputs.prepare != ''
         env:
@@ -500,6 +505,7 @@ jobs:
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
+          shared-tools: ${{ inputs.tools-bin }}
       - name: prepare
         if: inputs.prepare != ''
         env:
@@ -636,6 +642,7 @@ jobs:
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
+          shared-tools: ${{ inputs.tools-bin }}
       - name: prepare
         if: inputs.prepare != ''
         env:
@@ -776,6 +783,7 @@ jobs:
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
+          shared-tools: ${{ inputs.tools-bin }}
       - name: prepare
         if: inputs.prepare != ''
         env:
@@ -880,6 +888,7 @@ jobs:
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
+          shared-tools: ${{ inputs.tools-bin }}
       - name: prepare
         if: inputs.prepare != ''
         env:
@@ -1009,6 +1018,7 @@ jobs:
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
+          shared-tools: ${{ inputs.tools-bin }}
       - name: prepare
         if: inputs.prepare != ''
         env:
@@ -1134,6 +1144,7 @@ jobs:
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
+          shared-tools: ${{ inputs.tools-bin }}
       - name: prepare
         if: inputs.prepare != ''
         env:
@@ -1234,6 +1245,7 @@ jobs:
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
+          shared-tools: ${{ inputs.tools-bin }}
           # The entry cache-write fills for this system's test jobs.
           scope: ${{ matrix.runner == 'ubuntu-latest' && 'unit' || 'os-leg' }}
       - name: prepare
@@ -1308,6 +1320,7 @@ jobs:
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
+          shared-tools: ${{ inputs.tools-bin }}
           # The entry cache-write fills for this system's test jobs.
           scope: ${{ matrix.runner == 'ubuntu-latest' && 'unit' || 'os-leg' }}
       - name: prepare
@@ -1378,6 +1391,7 @@ jobs:
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
+          shared-tools: ${{ inputs.tools-bin }}
       - name: prepare
         if: inputs.prepare != ''
         env:
@@ -1453,6 +1467,7 @@ jobs:
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
+          shared-tools: ${{ inputs.tools-bin }}
       - name: go mod verify, go mod tidy and govulncheck
         id: deps
         env:
@@ -1534,6 +1549,7 @@ jobs:
         with:
           scope: ${{ matrix.scope }}
           cache: ${{ inputs.cache }}
+          shared-tools: ${{ inputs.tools-bin }}
       - name: build every package and its tests
         env:
           MODULES: ${{ inputs.modules }}
@@ -1601,6 +1617,7 @@ jobs:
         with:
           scope: ${{ matrix.scope }}
           cache: ${{ inputs.cache }}
+          shared-tools: ${{ inputs.tools-bin }}
       - name: build every package and its tests
         env:
           MODULES: ${{ inputs.modules }}

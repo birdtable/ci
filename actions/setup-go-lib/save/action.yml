@@ -37,8 +37,18 @@ runs:
         path: ${{ env.SETUP_GO_LIB_PATHS }}
         key: ${{ env.SETUP_GO_LIB_KEY }}
 
+    # The shared tools' entry, on the same terms and under the key of its own that setup-go-lib read;
+    # the gate says no for an exact hit, so an entry is never written twice.
+    - name: save the shared tools
+      id: save-tools
+      if: steps.gate.outputs.save-tools == 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ env.SETUP_GO_LIB_TOOLS_PATH }}
+        key: ${{ env.SETUP_GO_LIB_TOOLS_KEY }}
+
     - name: the save's seconds
-      if: steps.gate.outputs.save == 'true'
+      if: steps.gate.outputs.save == 'true' || steps.gate.outputs.save-tools == 'true'
       shell: bash
       env:
         T0: ${{ steps.gate.outputs.at }}

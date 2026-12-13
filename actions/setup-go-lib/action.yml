@@ -32,6 +32,15 @@ inputs:
       workflow that wants a run free of any earlier run's builds). Neither writes: only
       setup-go-lib/save does.
     default: read
+  shared-tools:
+    description: >-
+      A folder in working-directory (such as .tools/bin) that gets each tool of tools-lock that has
+      a release-binary line, one the repository's tasks find there: checked against its sha256, put
+      on PATH, and kept in a cache entry of its own, keyed by the system, the architecture and
+      tools-lock alone, so every job of a run shares it. A miss installs the tools and a pull
+      request never saves them; setup-go-lib/save writes the entry from main's schedule or
+      dispatch. Empty: no such folder.
+    default: ''
 
 outputs:
   go-version:
@@ -43,6 +52,9 @@ outputs:
   tools-dir:
     description: The folder that holds each tool, on PATH.
     value: ${{ steps.paths.outputs.bin }}
+  shared-tools-hit:
+    description: exact (the shared tools came from the cache), miss (they were installed), or off (shared-tools is empty, or cache is off and they were installed).
+    value: ${{ steps.shared.outputs.hit }}
 
 runs:
   using: composite
@@ -161,6 +173,77 @@ runs:
           echo "SETUP_GO_LIB_PATHS<<SETUP_GO_LIB_PATHS"
           printf '%s\n' "$PATHS"
           echo "SETUP_GO_LIB_PATHS"
+        } >> "$GITHUB_ENV"
+
+    # The shared tools: release binaries only, in the repository's own folder, under a key of their
+    # own (the system, the architecture and the lock's hash, no scope), so the nightly's one write
+    # serves every job of a pull request. An exact hit installs nothing.
+    - name: the shared tools' key
+      id: shared-key
+      if: inputs.shared-tools != ''
+      shell: bash
+      env:
+        DIR: ${{ inputs.working-directory }}
+        FOLDER: ${{ inputs.shared-tools }}
+        RUNNER_OS_NAME: ${{ runner.os }}
+        RUNNER_ARCH_NAME: ${{ runner.arch }}
+        KEY: setup-go-lib-tools-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(steps.paths.outputs.lock) }}
+      run: |
+        case $FOLDER in
+        /* | *..* | *\\* | *:*)
+          echo "::error title=setup-go-lib::shared-tools $FOLDER is not a folder inside working-directory"
+          exit 1
+          ;;
+        esac
+        {
+          echo "key=$KEY"
+          echo "path=$DIR/$FOLDER"
+        } >> "$GITHUB_OUTPUT"
+
+    - name: restore the shared tools
+      id: shared-restore
+      if: inputs.shared-tools != '' && inputs.cache != 'off'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.shared-key.outputs.path }}
+        key: ${{ steps.shared-key.outputs.key }}
+
+    - name: the shared tools
+      id: shared
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        FOLDER: ${{ inputs.shared-tools }}
+        EXACT: ${{ steps.shared-restore.outputs.cache-hit }}
+        CACHE: ${{ inputs.cache }}
+        KEY: ${{ steps.shared-key.outputs.key }}
+        LOCK: ${{ inputs.tools-lock }}
+        BUILT: ${{ steps.paths.outputs.built }}
+        TOOLS_SH: ${{ github.action_path }}/tools.sh
+        RED_FILE: ${{ runner.temp }}/setup-go-lib/red-shared
+        TOOLS_PATH: ${{ steps.shared-key.outputs.path }}
+      run: |
+        hit=off
+        if [ -z "$FOLDER" ]; then
+          echo "hit=off" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        mkdir -p "$RUNNER_TEMP/setup-go-lib"
+        if [ "$CACHE" != off ]; then hit=miss; fi
+        if [ "$EXACT" = true ]; then
+          hit=exact
+          echo "setup-go-lib: the shared tools in $FOLDER, from the cache"
+          PATH_ONLY=1 BIN="$PWD/$FOLDER" bash "$TOOLS_SH"
+        else
+          echo "setup-go-lib: the shared tools in $FOLDER, installed ($hit)"
+          RELEASE_ONLY=1 BIN="$PWD/$FOLDER" bash "$TOOLS_SH"
+        fi
+        echo "hit=$hit" >> "$GITHUB_OUTPUT"
+        # What setup-go-lib/save reads: the key, the folder, and whether the entry restored is the key's own.
+        {
+          echo "SETUP_GO_LIB_TOOLS_KEY=$KEY"
+          echo "SETUP_GO_LIB_TOOLS_HIT=$hit"
+          echo "SETUP_GO_LIB_TOOLS_PATH=$TOOLS_PATH"
         } >> "$GITHUB_ENV"
 
     - name: tools
