@@ -68,7 +68,10 @@ files of a repository share a group. A `test.yml`'s:
 ```yaml
 concurrency:
   group: >-
-    ${{ github.event_name != 'pull_request' && format('test-{0}', github.run_id)
+    ${{ github.event_name != 'pull_request' && github.ref_type == 'tag' && format('test-release-{0}', github.ref_name)
+    || github.event_name != 'pull_request' && format('test-{0}', github.run_id)
+    || github.event.action == 'labeled' && !contains(fromJSON('["ci:full","ci:os","ci:race-all"]'), github.event.label.name) && format('test-label-{0}', github.run_id)
+    || github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.body && format('test-unread-{0}', github.run_id)
     || startsWith(github.head_ref, 'drain-') && (github.event.pull_request.draft != true && github.event.action != 'synchronize' || contains(github.event.pull_request.labels.*.name, 'ci:full')) && format('test-{0}', github.ref)
     || !startsWith(github.head_ref, 'drain-') && contains(github.event.pull_request.labels.*.name, 'ci:full') && format('test-ci-full-{0}', github.ref)
     || format('test-{0}', github.run_id) }}
@@ -81,7 +84,9 @@ concurrency:
 | a `labeled` event for a label other than `ci:full`, `ci:os` and `ci:race-all` (a milestone or triage label, say), on any pull request | `<file>-label-<run id>` | never cancelled, and it cancels no running proof |
 | a builder's pull request labelled `ci:full` | `<file>-ci-full-<ref>` | a newer run of the same file for the same pull request cancels it; a fork's pull request of the same branch name has its own group |
 | any other pull request run: unlabelled, a push to a drain not labelled, a draft | `<file>-<run id>` | never cancelled, and it cancels nothing |
-| a push (main or any branch), a tag, a schedule, the merge queue, a dispatch | `<file>-<run id>` | never cancelled, and a run waiting behind it is never dropped |
+| an `edited` event that changes neither the title nor the body (a base-branch change, say), a ready `drain-*` pull request included | `<file>-unread-<run id>` | never cancelled, and it cancels nothing: a drain's running scan of its head is not swapped for a skipped run |
+| a run on a tag: a tag push, or a dispatch on the tag's ref | `<file>-release-<tag>` | never cancelled; a second run of the same file for the same tag waits for the first, so two publishes of one tag never race, and a different tag has its own group |
+| a push (main or any branch), a schedule, the merge queue, a dispatch on a branch (a dry run among them) | `<file>-<run id>` | never cancelled, and a run waiting behind it is never dropped |
 
 A re-run keeps its run's id, so the re-run of a run that is never cancelled is never cancelled either.
 `tests/callers/standard.sh` evaluates the group, `cancel-in-progress` and the test caller's two `if:`s
