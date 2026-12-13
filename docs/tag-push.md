@@ -194,11 +194,11 @@ Both jobs that run tasks (`make`, `verify`) install the task runner with `conten
 | Line | Accepted |
 |---|---|
 | `task linux amd64 <sha256> <https url>` | Yes. The download is checked against its sha256 before it is opened. Lines of other tools, of any form, and lines for other systems are ignored. |
-| `task build github.com/go-task/task/v3/cmd/task@<version>` | No. `setup-go-lib` reads this form, but it needs Go, which these jobs do not set up: the run is red at `make` with `tools.lock builds task from source, which needs Go: pin a release binary`, whatever other `task` lines the file holds. |
+| `task build github.com/go-task/task/v3/cmd/task@<version>` | Not on its own: `setup-go-lib` reads this form, but it needs Go, which these jobs do not set up, so a file whose only `task` line builds is red at `make` with `tools.lock builds task from source, which needs Go: pin a release binary`. Beside a `task linux amd64` line it is ignored, so a repository may keep it for the places that have Go. |
 | a file with no `task` line, none for `linux amd64`, no file, a sha256 the download does not have, a url that is not `https` | No, each named in the log. |
 
 A caller whose `tools.lock` builds task from source (as a repository that pins it that way for its own Go
-checks does) must pin the release binary instead: `task.sh` is not changed to build it. `bash tests/run.sh
+checks does) adds the release-binary line beside it: `task.sh` never builds task. `bash tests/run.sh
 tagpush toolslock` plants each form.
 
 ## Tests
