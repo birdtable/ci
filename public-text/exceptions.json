@@ -1,12 +1,5 @@
 {
   "version": 1,
   "about": "The recorded exceptions of the public-text check (check.mjs --exceptions). Each is a file of one repository at one content: the repo as GITHUB_REPOSITORY names it, the path, the sha256 of the file's bytes, and why the check's patterns read it wrongly. The content lines of that file are not read where it is that repository's file at that sha256, and nowhere else; its path is still read, and a change of any byte voids the exception. docs/public-text.md, Exceptions.",
-  "exceptions": [
-    {
-      "repo": "birdtable/gragas-plugins",
-      "path": "plugins/eslint/1.1.0/plugin.wasm",
-      "sha256": "2ef19ac23972fe72f6e564c626790a04bd3aea108773521254d8c1333a131b38",
-      "reason": "a compiled Go program whose string table has three adjacent strings that read as an address; its sha256 is the one the plugin's manifest pins"
-    }
-  ]
+  "exceptions": []
 }
