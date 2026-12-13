@@ -109,7 +109,8 @@ repository with any other:
   file had is not carried, and the notes name it.
 - The call runs on the merge queue, on a pull request labelled `ci:full`, and on a `drain-*` pull
   request once it is marked ready; never on a push, so a push to main runs nothing.
-- The verdict job runs on every run but a push's.
+- The verdict job runs on every run but a push's. A green verdict on a pull request means the suite ran
+  at that head: a pull request whose call is skipped is red ([verdict.md](verdict.md#inputs)).
 
 A private repository's test caller runs by `workflow_dispatch` alone, where the `if:` would run
 nothing, so it has none, and own-ci does not read its shape: the verdict action passes the

@@ -1,0 +1,16 @@
+{
+  "why": "a push run (not a pull request) whose caller skipped its whole call: judged as before, green",
+  "needs": {"ci": {"result": "skipped", "outputs": {}}},
+  "call-skipped": true,
+  "event": {"name": "push", "action": "", "head_ref": "", "draft": "", "labels": null},
+  "expect": "green",
+  "rules": {
+    "says": "verdict: the caller skipped the whole call",
+    "allowed-skips": ["ci"],
+    "whole-call-skipped": true
+  },
+  "break": {
+    "from": "[ \"${EVENT_NAME:-}\" = pull_request ]",
+    "to": "[ \"${EVENT_NAME:-}\" != \"\" ]"
+  }
+}

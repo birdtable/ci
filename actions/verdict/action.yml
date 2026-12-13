@@ -71,6 +71,7 @@ runs:
         CALL_SKIPPED: ${{ inputs.call-skipped }}
         PROOF: ${{ inputs.proof }}
         DRAIN_NEEDS_LABEL: ${{ inputs.drain-needs-label }}
+        EVENT_NAME: ${{ github.event_name }}
         EVENT_ACTION: ${{ github.event.action }}
         HEAD_REF: ${{ github.head_ref }}
         DRAFT: ${{ github.event.pull_request.draft }}

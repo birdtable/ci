@@ -6,7 +6,7 @@
 # empty when no changes job ran; HUNT, non-empty on a hunt dispatch; CALL_SKIPPED, true when the
 # caller's if: skipped its whole call; PROOF, true when this required job uploads the proof;
 # DRAIN_NEEDS_LABEL, empty or the label a push to a ready drain needs; and the run's event:
-# EVENT_ACTION, HEAD_REF, DRAFT (true, false or empty) and LABELS (a JSON list of the pull request's
+# EVENT_NAME (pull_request, merge_group, push), EVENT_ACTION, HEAD_REF, DRAFT (true, false or empty) and LABELS (a JSON list of the pull request's
 # label names, or null).
 # Out: to $GITHUB_OUTPUT (stdout when unset) allowed-skips=<JSON list>, whole-call-skipped=true or
 # false, and proof-tree=<tree> or proof-tree=; one line per skipped job with why; and exit 1 with a
@@ -61,6 +61,14 @@ if [ -n "$drain_label" ]; then
     ! jq -e --arg l "$drain_label" 'any(.[]; ascii_downcase == ($l | ascii_downcase))' >/dev/null <<<"$labels"; then
     red "a push to a ready drain without $drain_label runs no proof of its head: set it to draft and ready again, or give it a label"
   fi
+fi
+
+# A pull request whose caller skipped the call ran no suite, and a ruleset requires this verdict, so a
+# green here would land it unproved: it is red, whatever the needs ended as. A merge_group run never
+# skips, and a skip on any other event (a push) is judged below as before. EVENT_NAME is the run's own
+# event, never printed.
+if [ "${CALL_SKIPPED:-false}" = true ] && [ "${EVENT_NAME:-}" = pull_request ]; then
+  red "no suite ran on this pull request: label it ci:full, or land it through a drain or the merge queue"
 fi
 
 # A caller that skips its whole call (an if: on its ci job) passes the same condition, negated, as
