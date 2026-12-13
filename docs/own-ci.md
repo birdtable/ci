@@ -22,8 +22,9 @@ key is red, with one exception: a job that calls `go-release.yml` at a 40-hex co
 `modules-app-id` and `modules-app-key`, by those names, which let it read private modules.
 `secrets: inherit` and any other name are red.
 
-A file holds only `name`, `run-name`, `on`, `permissions`, `concurrency` and `jobs` at the top, and
-states its `permissions:`, so its token never has the repository's default.
+A file holds only `name`, `run-name`, `on`, `permissions`, `concurrency` and `jobs` at the top,
+states its `permissions:`, so its token never has the repository's default, and has the standard
+concurrency block below as its `concurrency:`.
 
 Anything else is red: a `run:` step anywhere, a job with another action's step (an
 `actions/checkout` too), and a call of any other reusable workflow, a local `./` one included.
@@ -49,6 +50,43 @@ No permission asks to write, at the top or on a job, with two exceptions:
 - a call of `go-release.yml` at a full 40-hex commit may ask for `contents: write`, and nothing more
   (at `@main`, a tag or any other ref the call itself is red, whatever it asks for);
 - the nightly report's job may ask for `issues: write` and `actions: write`.
+
+## The concurrency block
+
+Every caller has one `concurrency:`, the same in every repository: a superseded run is
+cancelled, and nothing else is. `actions/verdict/concurrency.yml` holds it; `tools/callers` writes it
+into every caller it writes, in place of whatever block the file had (its notes name each block
+replaced), and own-ci is red on a file whose `concurrency:` is missing or is any other value. The
+value is compared as parsed, so a caller may fold or quote it as it likes:
+
+```yaml
+concurrency:
+  group: >-
+    ${{ (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
+    && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/drain-')
+    && !startsWith(github.head_ref, 'drain-') && !startsWith(github.ref, 'refs/tags/')
+    && !(github.event.action == 'synchronize' && github.event.pull_request.draft)
+    && github.workflow_ref || github.run_id }}
+  cancel-in-progress: true
+```
+
+| The run | Its group | So |
+|---|---|---|
+| a pull request, any type but a push to a draft | the file and the pull request's ref (`github.workflow_ref`) | a newer run of the same file on the same pull request cancels it |
+| a dispatch on a branch other than main or `drain-*` | the file and the branch | a newer dispatch of the same file on the same branch cancels it |
+| a push (main or any branch), a schedule, the merge queue, a tag | the run's own id | never cancelled, and a run waiting behind it is never dropped |
+| a dispatch on main, on a `drain-*` branch or on a tag | the run's own id | never cancelled |
+| a pull request from a `drain-*` branch (a batch) | the run's own id | never cancelled |
+| a push to a draft, whose tests the caller skips | the run's own id | a run that reads nothing never cancels one that reads (`docs/public-text.md`) |
+
+`cancel-in-progress` is `true` throughout: a group no other run shares has nothing to cancel. A
+re-run keeps its run's id, so the re-run of a run that is never cancelled is never cancelled either. `tests/callers/standard.sh` evaluates
+the group for each row of this table, and is red under a planted break of the `drain-*` rule.
+
+The block is the caller's only one: own-ci is red on a job of the caller that sets its own
+`concurrency:`, since a job group cancels a call whatever the top-level group says, a run on main,
+a `drain-*` batch or a tag among them. A called workflow of birdtable/ci declares none of its
+own but `public-text.yml`, whose group names `public-text` and so is never the caller's.
 
 ## Use
 
@@ -98,6 +136,9 @@ REPO=<owner>/<name> REF= bash actions/verdict/own-ci.sh
 | `<file>: runs on pull_request_target or workflow_run, …` | the file would run a fork's change with the repository's token | Run on `pull_request`. |
 | `birdtable/ci@<sha> is not a commit of birdtable/ci's main (compare says …)` | a pin of a commit that exists only in a fork, or that main does not hold | Pin a commit of main. The check asks GitHub to compare it with main, so the verdict job needs `contents: read`. |
 | `<file>: has no top-level permissions:, …` | the token would have the repository's default | State them, `contents: read` first. |
+| `<file>: has no concurrency:, …` · `<file>: its concurrency: is not birdtable/ci's standard block …` | a superseded run would never be cancelled, or a run that must finish could be | Write the block of "The concurrency block", or run `tools/callers/generate.mjs` again. |
+| `<file>: <job>: sets a job-level concurrency:, …` | a run on main, a `drain-*` batch or a tag could be cancelled | Delete the job's `concurrency:`; the file's top-level block is its only one. |
+| `cannot read the standard concurrency block, …` · `the standard concurrency block, …, has no group` | `concurrency.yml` is missing beside `own-ci.sh`, or broken | Run the verdict action at a commit of main that has it. |
 | `<file>: <job>: asks to write: <scopes>` · `<file>: the top-level permissions ask to write: <scopes>` | a permission beyond the two above | Take it out; for a release, call `go-release.yml` at a commit. |
 | `cannot read the workflows of <repository>: the job needs contents: read` | the token cannot read the files | Give the verdict job `contents: read`. |
 | `yq is not on PATH: run the verdict job on ubuntu-latest` | the runner has no `yq` | Run the verdict job on `ubuntu-latest`. |
@@ -105,6 +146,7 @@ REPO=<owner>/<name> REF= bash actions/verdict/own-ci.sh
 
 ## Tests
 
-`tests/own-ci/<case>/` holds one case per rule, each a folder of workflow files, most with a planted
+`tests/own-ci/<case>/` holds one case per rule (`concurrency-missing`, `concurrency-other` and
+`concurrency-one-line` and `concurrency-on-call` for the concurrency block), each a folder of workflow files, most with a planted
 break of `own-ci.sh`. `bash tests/run.sh own-ci` runs them; it needs `yq`. standard-test.yml's
 `script-tests` job also reads this repository's own workflows from GitHub with it.

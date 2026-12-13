@@ -1,0 +1,2 @@
+{"exit": 1, "says": "test.yml: ci: sets a job-level concurrency:, which can cancel a run on main",
+ "break": {"from": "(select(has(\"concurrency\")) |", "to": "(select(false) |"}}
