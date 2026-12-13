@@ -174,10 +174,11 @@ What differs from a tag run:
 
 - **guard** names the run's own commit and the version `0.0.0-dry.<its first 7 characters>` (`release-guard.sh dry-run`),
   asks GitHub for no tag, and runs no notes, notes-command or guard-command. validate-sha still holds the commit to main.
+- Outputs: `sha` is main's head, checked on main and not proved; `mode` is `dry-run`; `publish` is `false`.
 - **verdict** is not asked: no whole-tree proof, no `nightly-vuln`. A dry run proves how the release builds, not that its tree is released.
 - **engine**, **build** and **rebuild** run as for a tag, with `DRY_RUN=1` in the environment of every caller command
   and `VERSION` the snapshot version. `GORELEASER_CURRENT_TAG` is empty, so a command that runs GoReleaser
-  passes `--snapshot` when `DRY_RUN` is set. **install** and **os** run as asked, with `{version}` the snapshot version.
+  passes `--snapshot` when `DRY_RUN` is set, and sets its snapshot version template from `VERSION`: GoReleaser names a snapshot from its own template, and **install**'s archive names (`{version}`) match only when the two agree. **install** and **os** run as asked, with `{version}` the snapshot version.
 - **check** compares the two builds' checksums files as for a tag, stages no notes, and uploads `release-dry-run` for 3 days.
 - **publish** is skipped: guard's `publish` is `false`.
 
