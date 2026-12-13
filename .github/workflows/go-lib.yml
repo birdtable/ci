@@ -282,6 +282,12 @@ jobs:
             exit 1
           fi
           echo "birdtable/ci at $WORKFLOW_SHA"
+      # Before the token is minted: a public repository's run never holds the modules token.
+      - name: the repository is private
+        env:
+          VISIBILITY: ${{ github.event.repository.visibility }}
+        run: |
+          [ "$VISIBILITY" = private ] || { echo "::error title=go-lib::modules: private-modules is set, but the repository is '$VISIBILITY', not private: the modules' copy is a run artifact, and a public repository's run serves its artifacts to anyone"; exit 1; }
       - name: check out the caller
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
