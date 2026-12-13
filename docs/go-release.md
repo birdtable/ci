@@ -7,7 +7,8 @@ release. The tag is released on proof, not on a new test run of the whole tree:
 
 1. `guard` refuses a tag that is not a release: not `vX.Y.Z` or `vX.Y.Z-rc.N` (a test tag adds
    `-ci-test` or `-ci-test.N`), lightweight, off main ([validate-sha](validate-sha.md)), with no
-   `<notes-dir>/<version>.md`, or not the latest version there.
+   `<notes-dir>/<version>.md`, or not the latest version there. A caller whose notes are made, not
+   committed, sets `notes-command`, which writes that file alone before the notes are read.
 2. `verdict` asks [tree-proof](tree-proof.md) for the green whole-tree run of the tag's tree among
    the caller's own runs. No test runs here. With `nightly-vuln` set, it also holds the caller's
    nightly vulnerability scan to the tag's code and module graph ([nightly-vuln](#nightly-vuln)).
@@ -33,7 +34,7 @@ commit, never `@main`.
 
 ```
   v* tag ──► caller's release.yml ──► go-release.yml (contents: read, actions: read)
-     guard:   settings ─► the tag (annotated) ─► validate-sha (on main) ─► notes ─► guard-command
+     guard:   settings ─► the tag (annotated) ─► validate-sha (on main) ─► notes-command ─► notes ─► guard-command
      verdict: validate-sha ─► tree-proof (the tag's tree) ─► nightly-vuln (when set)
                 │ red: a refused setting or tag, a commit not on main, no notes, no proof,
                 │      no passing nightly scan of the tag's code and module graph
@@ -139,6 +140,7 @@ from a branch builds, checks and proves the release, and `publish` is skipped. A
 | `batch-branch` | string | empty | As tree-proof's. |
 | `pages` | string | `10` | As tree-proof's. |
 | `notes-dir` | folder | `.changes` | Holds `<version>.md`, the version's notes under a `## ` heading. |
+| `notes-command` | command | empty | Writes `<notes-dir>/<version>.md` at the tag's commit, before the notes are read, for a repository whose notes are made by a tool of its own. It may write that file alone. |
 | `guard-command` | command | empty | More checks of the tag, at its commit, before anything is built. |
 | `nightly-vuln` | file name | empty | The caller's go-nightly caller, such as `long-runs.yml`: `verdict` is red unless its newest run on main passed `nightly / deps` at the tag's Go files and module files ([nightly-vuln](#nightly-vuln)). Empty reads none. |
 | `go-version-file` | file | `go.mod` | setup-go's. |
@@ -265,6 +267,7 @@ an input as code. These are the settings, and the names each one's script is giv
 
 | Setting | Job | Its environment |
 |---|---|---|
+| `notes-command` | `guard` | `VERSION`, `NOTES_DIR`; the script as `NOTES_COMMAND` |
 | `guard-command` | `guard` | `TAG`, `VERSION`, `MODE`; the script as `GUARD_COMMAND` |
 | `engine-command` | `engine` | `TAG`, `VERSION`, `TARGET`; the script as `ENGINE_COMMAND` |
 | `prebuild-command` | `build`, `rebuild` | `TAG`, `VERSION`; the script as `PREBUILD_COMMAND` |
@@ -275,6 +278,22 @@ an input as code. These are the settings, and the names each one's script is giv
 
 `GORELEASER_CURRENT_TAG` names the tag the run builds: without it GoReleaser asks git which tag is
 on the commit, and a test tag and its release on one commit take each other's name.
+
+### notes-command
+
+`go-lib/release-guard.sh notes-command` runs it in the tag's checkout, before the notes check,
+and holds it to one write: `<notes-dir>/<version>.md`, made or rewritten. It is red when:
+
+- the checkout is not clean before it (ignored files included);
+- it exits non-zero;
+- it moves `HEAD`;
+- it changes go-lib's own checkout in any way;
+- it writes, changes or removes any other file of the checkout, ignored ones included;
+- it leaves the notes a symbolic link.
+
+The notes check then reads the file as it reads a committed one. `guard` uploads it as
+`release-notes`, and `check` stages that copy, so the notes published are the ones `guard` checked.
+`publish hold` asks GitHub for no notes file at the commit then, since none was committed.
 
 ## Outputs
 
@@ -300,7 +319,7 @@ caller's code only through validate-sha at the tag's commit, with `on-main: true
 
 | Job | Runs when | What it does |
 |---|---|---|
-| `guard` | always | `go-lib/release-settings.sh` (the settings, and the plan), `go-lib/release-guard.sh tag` (from GitHub, so a private repository needs no credential in git), validate-sha with every commit and tag, `go-lib/release-guard.sh notes`, then `guard-command`. |
+| `guard` | always | `go-lib/release-settings.sh` (the settings, and the plan), `go-lib/release-guard.sh tag` (from GitHub, so a private repository needs no credential in git), validate-sha with every commit and tag, `go-lib/release-guard.sh notes-command` when `notes-command` is set, `go-lib/release-guard.sh notes`, then `guard-command`. |
 | `verdict` | `guard` is green | validate-sha, then tree-proof with `sha` and `tag-sha` the tag's commit, then, with `nightly-vuln` set, `go-lib/release-nightly.sh`. |
 | `modules` | `verdict` is green and `private-modules` is not empty | validate-sha, setup-go with no cache, the two secrets checked passed, the app token minted (`contents: read` on `private-modules`), then `go-lib/release-modules.sh fetch`; uploads `release-modules`. |
 | `engine <pass> <target>` | `verdict` is green and `engine-targets` is not empty | setup-go with no cache, `engine-command`, and uploads `engine-path` as `engine-<pass>-<target>`. |
@@ -309,7 +328,7 @@ caller's code only through validate-sha at the tag's commit, with `on-main: true
 | `install <os>` | `build` is green and `install` is not empty | `release-build` into `dist`, then `install-command` with the matrix's `ARCHIVE`; on a runner of `install-digest`, `go-lib/release-digest.sh record` and the digest uploaded as `install-digest-<os>`. |
 | `os <os>` | `verdict` is green and `os` is not empty | setup-go with no cache, then `os-command`, within `os-timeout-minutes`. |
 | `check` | `build` and `rebuild` are green, and `install` and `os` are green or not asked for | with `install-digest` set, `go-lib/release-digest.sh compare` first; then `go-lib/release-check.sh`: the two checksums files the same, build's files held to it, each asset named in it; then `assets/` and `notes.md` (the notes without their heading) uploaded as `release-<tag>`. |
-| `publish` | the run is on the tag itself, and `guard`, `verdict` and `check` are green | with `contents: write` alone: `release-<tag>` downloaded, then `go-lib/release-publish.sh hold` (the proved commit on main, by validate-sha's check run again, and `<notes-dir>/<version>.md` a file at it; the tag still at that commit; no release of it yet, the files `check` staged, each held to the checksums file), `create` (`gh release create --verify-tag --draft`, a pre-release for a candidate), `read` (GitHub's draft read back) and `public` (a release tag's draft read back again and the tag checked, made public by its id, and read back not a draft; a test tag's stays a draft). |
+| `publish` | the run is on the tag itself, and `guard`, `verdict` and `check` are green | with `contents: write` alone: `release-<tag>` downloaded, then `go-lib/release-publish.sh hold` (the proved commit on main, by validate-sha's check run again, and `<notes-dir>/<version>.md` a file at it, unless `notes-command` wrote it; the tag still at that commit; no release of it yet, the files `check` staged, each held to the checksums file), `create` (`gh release create --verify-tag --draft`, a pre-release for a candidate), `read` (GitHub's draft read back) and `public` (a release tag's draft read back again and the tag checked, made public by its id, and read back not a draft; a test tag's stays a draft). |
 
 `engine`, `build`, `rebuild`, `install` and `os` each need `modules` green, or skipped with
 `private-modules` empty, and after setup-go take `release-modules` through
@@ -331,6 +350,10 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 | `go-release: guard: refused: no change notes for <version>` | no `<notes-dir>/<version>.md` at the tag's commit | Land the notes, then tag the commit that has them. |
 | `go-release: guard: refused: <file> holds no notes under its heading` | the notes file is a heading alone | As above. |
 | `go-release: guard: refused: <v> is later than <version> in <notes-dir>` | a later version's notes are already at the commit | Release the latest version, or tag an earlier commit. |
+| `go-release: guard: refused: notes-command wrote <path> (<status>): it may write <notes-dir>/<version>.md alone` | the command wrote, changed or removed another file (`??` new, ` M` changed, ` D` removed, `!!` ignored) | Have it write the version's notes file alone, and anything else outside the checkout. |
+| `go-release: guard: refused: notes-command exited <n>: ...` | the command failed | Read its output above. |
+| `go-release: guard: refused: notes-command moved HEAD off the tag's commit <sha>` · `changed go-lib's own checkout at <dir>` · `left <file> a symbolic link: the notes are a file` | the command checked out another commit, wrote into go-lib's checkout, or linked the notes | Have it write the notes file alone, as a file. |
+| `go-release: guard: refused: the tag's checkout is not clean before notes-command: ...` | an earlier step left a file in the checkout | Report it: guard's steps before it write nothing there. |
 | `go-release: refused: private-modules is set, but the repository is '<visibility>', not private` · `go-lib: modules: private-modules is set, but the repository is ...` | the caller is public or internal, so the modules' copy would be readable beyond the repository | Make the repository private, or require no private module. |
 | `go-lib: modules: private-modules is set but the secret modules-app-id is not passed` · `modules-app-key` | the caller sets `private-modules` and does not pass the secret | Pass both secrets by name in the call's `secrets:`. |
 | `go-lib: modules: go mod download failed, so the modules could not be fetched ...` | the app is not installed on a listed repository, lacks `contents: read`, or `go.mod` names a module that is not there | Install the app on each repository of `private-modules` with `contents: read`; read `go`'s error, with the token masked. |
@@ -401,7 +424,7 @@ with its header on curl's stdin whether the download passed or not, on a refusal
 no output, and is red on an unrevoked token, a failed download, a copy holding the token, a listed
 repository not required and an empty token; `use` puts the copy into the module cache, with `GOPRIVATE`, `GONOPROXY` and `GONOSUMDB` and no `GOPROXY`), `offline` (a real `go`, offline: the copy's version builds from the module cache, and a version the copy lacks fails on git and never asks the proxy or the checksum database), `guard` (GitHub's answers recorded: an annotated
 tag, a test tag and a candidate pass; a lightweight tag, a missing tag and a bad name are refused;
-the latest notes pass, by version order; a run on the tag says `publish` runs, a run on a branch,
+the latest notes pass, by version order; `notes-command` passes writing or keeping the version's notes, and is refused for another file made, changed, removed or ignored, a failed exit, a moved HEAD, a change to go-lib's checkout, a linked notes file and an unclean checkout; a run on the tag says `publish` runs, a run on a branch,
 another tag or no ref says it is skipped), `nightly` (a fake `gh` answering from fixtures: the newer of a schedule and a dispatch is read, and passes with its scanned files the tag's, a test's `.go` file and a file that is not Go aside; refused: no completed run, one over two days old, a module file or a `.go` file that differs, a module file missing, a truncated tree, a tag with no `go.mod`, a deps job failed, skipped or absent, an API error, and a name that is not a workflow file, which asks GitHub nothing), `check` (two same builds stage their assets and notes;
 builds that differ, a changed file and an unnamed asset are red), `publish` (GitHub's answers
 recorded: `hold` passes the commit on main with its notes file, the tag at it, no release and the
