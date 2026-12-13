@@ -76,6 +76,7 @@ be public, never before the tag is pushed.
 | `tag` | release tag | required | `vX.Y.Z` or `vX.Y.Z-rc.N`. Any other tag is refused. |
 | `packages` | JSON list | `[]` | The packages to install: the module or packages below it, each one package (no `...`, no `@`), each once. Empty: no `install` job. |
 | `runners` | JSON list | `["ubuntu-latest", "macos-latest"]` | The runners `install` runs on, one or more, each once. |
+| `version-args` | words | empty | Arguments (words, one space apart) to run each installed program with, such as `version --json`. Its output must name the tag. Empty runs nothing. |
 
 ## Outputs
 
@@ -99,6 +100,7 @@ input reaches it through `env:`.
 | `module: '<m>' is not a module path such as github.com/birdtable/skein` · `tag: '<t>' is not a release tag, vX.Y.Z or vX.Y.Z-rc.N` | the setting | Pass the module's path, and the tag's name. |
 | `packages: … is not a JSON list of package paths` · `'<p>' is not <module> or a package below it` · `'<p>' is not one package path (no '...', no '@', no empty element)` · `a package is listed twice` | the packages | Name each program's package once, in full. |
 | `runners: … is not a JSON list of runner labels, one or more` · `'<r>' is not a runner label` · `a runner is listed twice` | the runners | Name each runner once. |
+| `version-args: '…' is not words` · `install: <program> <args> failed` · `says '…', which does not name <tag>` | the program | Give plain words; make the program print the tag it was installed at. |
 | `install: go install <p>@<tag> from an empty home through https://proxy.golang.org failed` | a stranger cannot install the tag: a private dependency, a `replace`, a missing tag, or the proxy cannot reach the repository | Read the step's log above. A tag is fixed by a new tag, never by moving it. |
 | `install: go install <p>@<tag> left no program <name>` | the package is not a `main` package | Name a program's package. |
 | `fetch: go mod download <module>@<tag> through https://proxy.golang.org: <error>` · `said nothing` · `gave <module> at '<v>', not <tag>` · `gave no zip` | the proxy does not serve the tag | Check that the tag is pushed and public, and that the module path is the one `go.mod` names. |

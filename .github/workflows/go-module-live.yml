@@ -31,6 +31,9 @@ on:
       runners:
         type: string
         default: '["ubuntu-latest", "macos-latest"]'
+      version-args:
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -78,6 +81,7 @@ jobs:
         env:
           PACKAGES: ${{ inputs.packages }}
           RUNNERS: ${{ inputs.runners }}
+          VERSION_ARGS: ${{ inputs.version-args }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/module-live.sh" settings
 
   # Each package, go installed at the tag from an empty home on each runner.
@@ -117,6 +121,7 @@ jobs:
       - name: go install each package at the tag, from an empty home
         env:
           PACKAGES: ${{ needs.settings.outputs.packages }}
+          VERSION_ARGS: ${{ inputs.version-args }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/module-live.sh" install
 
   # The module at the tag, through the public proxy and the checksum database, then pkg.go.dev.

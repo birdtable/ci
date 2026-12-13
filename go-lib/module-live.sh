@@ -6,7 +6,8 @@
 #             writes to GITHUB_OUTPUT packages and runners (compact JSON) and install (true when
 #             PACKAGES names one package or more).
 #   install   from an empty home, with no token, no GOPRIVATE and the public proxy alone, go installs
-#             each package of PACKAGES at TAG, and is red unless each one's program is there.
+#             each package of PACKAGES at TAG, and is red unless each one's program is there, and,
+#             when VERSION_ARGS (words, one space apart) is set, says the TAG when run with them.
 #   fetch     from an empty folder, through the public proxy alone and the checksum database, downloads
 #             MODULE at TAG and holds what it got to TAG; then requests MODULE@TAG of pkg.go.dev, which
 #             is what makes pkg.go.dev list it, retrying while it fetches.
@@ -65,6 +66,8 @@ settings)
     [[ $r =~ ^[A-Za-z0-9_.-]+$ ]] || err "runners: '$r' is not a runner label"
   done < <(jq -r '.[]' <<<"$runners")
   [ "$(jq 'length' <<<"$runners")" = "$(jq 'unique | length' <<<"$runners")" ] || err "runners: a runner is listed twice"
+  [[ -z ${VERSION_ARGS:-} || ${VERSION_ARGS} =~ ^[A-Za-z0-9._=-]+( [A-Za-z0-9._=-]+)*$ ]] ||
+    err "version-args: '${VERSION_ARGS}' is not words of letters, digits, dot, underscore, equals and dash, one space apart"
   install=false
   [ "$(jq 'length' <<<"$packages")" -gt 0 ] && install=true
   {
@@ -87,6 +90,12 @@ install)
       name=${rest##*/}
     fi
     [ -f "$home/bin/$name$exe" ] || err "install: go install $p@$TAG left no program $name$exe"
+    if [ -n "${VERSION_ARGS:-}" ]; then # the program says the tag it was installed at
+      # shellcheck disable=SC2086
+      said=$(env -i HOME="$home" "$home/bin/$name$exe" $VERSION_ARGS 2>&1) || err "install: $name $VERSION_ARGS failed: $said"
+      [[ $said == *"$TAG"* ]] || err "install: $name $VERSION_ARGS says '$said', which does not name $TAG"
+      echo "$name $VERSION_ARGS names $TAG" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+    fi
     echo "installed $p@$TAG from an empty home, with no token" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
   done < <(jq -r '.[]' <<<"${PACKAGES:?}")
   ;;

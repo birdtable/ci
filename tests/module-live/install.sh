@@ -8,7 +8,8 @@ fixture() { # the proxy folder and its module, in $work/proxy
   local v=$work/proxy/example.com/livefix/@v src=$work/src/example.com/livefix@v1.0.0
   rm -rf "$work/proxy" "$work/src" && mkdir -p "$v" "$src/cmd/livefix" "$src/cmd/tool/v2"
   printf 'module example.com/livefix\n\ngo 1.21\n' | tee "$src/go.mod" >"$v/v1.0.0.mod"
-  printf 'package main\n\nfunc main() {}\n' | tee "$src/cmd/livefix/main.go" >"$src/cmd/tool/v2/main.go"
+  printf 'package main\n\nfunc main() {}\n' >"$src/cmd/tool/v2/main.go"
+  printf 'package main\n\nimport "fmt"\n\nfunc main() { fmt.Println("livefix v1.0.0") }\n' >"$src/cmd/livefix/main.go"
   (cd "$work/src" && zip -qrD "$v/v1.0.0.zip" example.com)
   printf '{"Version":"v1.0.0","Time":"2026-01-01T00:00:00Z"}\n' >"$v/v1.0.0.info"
   echo v1.0.0 >"$v/list"
@@ -29,6 +30,13 @@ check() {
   install TAG=v1.0.1
   want_exit 1
   want_says 'install: go install example.com/livefix/cmd/livefix@v1.0.1 from an empty home'
+
+  # VERSION_ARGS: a program that names the tag passes, and the tag it does not name is red
+  install 'PACKAGES=["example.com/livefix/cmd/livefix"]' VERSION_ARGS=version
+  want_exit 0
+  want_summary 'livefix version names v1.0.0'
+  install 'PACKAGES=["example.com/livefix/cmd/livefix"]' VERSION_ARGS=version TAG=v1.0.1
+  want_exit 1
 }
 break_file=go-lib/module-live.sh
 break_from='      name=${rest##*/}'

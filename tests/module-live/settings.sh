@@ -35,6 +35,7 @@ check() {
   refused "tag: 'v1.2' is not a release tag" TAG=v1.2
   refused "tag: 'v1.2.3-beta' is not a release tag" TAG=v1.2.3-beta
   refused "tag: 'main' is not a release tag" TAG=main
+  refused "version-args: 'a;b' is not words" 'VERSION_ARGS=a;b'
   refused "packages: '{}' is not a JSON list" 'PACKAGES={}'
   refused "packages: '[1]' is not a JSON list" 'PACKAGES=[1]'
   refused "packages: 'github.com/birdtable/other/cmd/x' is not github.com/birdtable/skein or a package below it" 'PACKAGES=["github.com/birdtable/other/cmd/x"]'
