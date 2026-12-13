@@ -113,7 +113,7 @@ extra_checks() {
 
 # extra_checks_refusal checks extra-checks, $1, and prints why not, returning 1, or prints nothing. $2 is
 # the JSON list of runners an entry may name as a system, $3 what that list is called in the message,
-# $5 the most minutes an entry's timeout may be (10 when absent; go-nightly passes 60), $6 "repeat" when an entry may name repeat (go-nightly).
+# $5 the most minutes an entry's timeout may be (10 when absent; go-nightly passes 60).
 extra_checks_refusal() {
   local extra
   extra=$(extra_checks "$1") || {
