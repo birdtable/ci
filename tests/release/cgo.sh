@@ -6,7 +6,7 @@
 # is the one it must run on, and a target that is not an OS is refused.
 cgo_env() { # $@ NAME=value -> the file GITHUB_ENV names, written
   rm -f "$work/env"
-  run go-lib/release-cgo.sh TARGET=linux_amd64 RUNNER_OS=Linux WORKSPACE="$work/a" \
+  run go-lib/release-cgo.sh TARGET=linux_amd64 RUNNER_OS=Linux RUNNER_ARCH=X64 WORKSPACE="$work/a" \
     'GOFLAGS_IN=-trimpath -ldflags=-buildid=' 'CFLAGS_IN=-ffile-prefix-map=${WORKSPACE}=.' LDFLAGS_IN= \
     LDFLAGS_DARWIN=-Wl,-no_uuid LDFLAGS_WINDOWS=-Wl,--no-insert-timestamp EPOCH_IN=1765000000 \
     GITHUB_ENV="$work/env" "$@"
@@ -33,7 +33,7 @@ check() {
   [ "$(env_of SOURCE_DATE_EPOCH)" = 1765000000 ] || fail "SOURCE_DATE_EPOCH: got '$(env_of SOURCE_DATE_EPOCH)'"
 
   # Each OS's own linker flag, after the caller's.
-  cgo_env TARGET=darwin_arm64 RUNNER_OS=macOS LDFLAGS_IN=-v
+  cgo_env TARGET=darwin_arm64 RUNNER_OS=macOS RUNNER_ARCH=ARM64 LDFLAGS_IN=-v
   want_exit 0
   [ "$(env_of CGO_LDFLAGS)" = '-v -Wl,-no_uuid' ] || fail "darwin CGO_LDFLAGS: got '$(env_of CGO_LDFLAGS)'"
   want_not_says 'glibc'
@@ -56,6 +56,15 @@ check() {
   cgo_env TARGET=windows_amd64
   want_exit 1
   want_says 'go-release: cgo: windows_amd64: its runner is Linux, not Windows: a cgo row builds on the target'
+  cgo_env TARGET=linux_arm64
+  want_exit 1
+  want_says 'its runner is X64, not ARM64: a cgo row builds on the target'"'"'s own architecture'
+  cgo_env TARGET=linux_386
+  want_exit 1
+  want_says "the target's arch is not amd64 or arm64"
+  # The MinGW a Windows runner lacks is installed at a pinned version, with its output in the log.
+  grep -q 'choco install mingw --version="\$mingw_version" --no-progress -y 2>&1' "$CI/go-lib/release-cgo.sh" ||
+    fail "release-cgo.sh does not install MinGW at a pinned version with its output kept"
   cgo_env TARGET=plan9_amd64
   want_exit 1
   want_says "the target's os is not linux, darwin or windows"
@@ -67,7 +76,9 @@ check() {
   want_says "SOURCE_DATE_EPOCH 'soon' is not seconds"
 
   # A real program, built in two folders: the same bytes. Skipped where go or a C compiler is absent.
-  if command -v go >/dev/null 2>&1 && command -v cc >/dev/null 2>&1; then
+  if ! { command -v go >/dev/null 2>&1 && command -v cc >/dev/null 2>&1; }; then
+    echo "cgo: real build skipped: no go or no cc on this runner"
+  else
     local d
     for d in a b; do
       put "$d/go.mod" 'module cgofix' 'go 1.21'
@@ -77,7 +88,7 @@ check() {
     in_work rm -rf a/.git
     stub_cmd getconf 'echo "glibc 2.35"'
     cgo_env TARGET=linux_amd64 RUNNER_OS=Linux LDFLAGS_IN= EPOCH_IN=1765000000
-    [ "$(uname -s)" = Linux ] || { cgo_env TARGET=darwin_arm64 RUNNER_OS=macOS; }
+    [ "$(uname -s)" = Linux ] || { cgo_env TARGET=darwin_arm64 RUNNER_OS=macOS RUNNER_ARCH=ARM64; }
     want_exit 0
     local one two
     one=$(cgo_build a)

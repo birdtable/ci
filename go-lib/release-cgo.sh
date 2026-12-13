@@ -9,7 +9,8 @@
 #   gcc, which is installed when the image lacks one, so the row's engine-command runs under
 #   bash -euo pipefail with gcc on its PATH.
 #
-# In (environment): TARGET (<os>_<arch>), RUNNER_OS (Linux, macOS or Windows), WORKSPACE (the checkout
+# In (environment): TARGET (<os>_<arch>), RUNNER_OS (Linux, macOS or Windows), RUNNER_ARCH (X64 or
+# ARM64: the target's arch, amd64 or arm64), WORKSPACE (the checkout
 # of the tag's commit), the inputs GOFLAGS_IN (cgo-goflags), CFLAGS_IN (cgo-cflags, with ${WORKSPACE}
 # replaced by the checkout's path), LDFLAGS_IN (cgo-ldflags), LDFLAGS_DARWIN, LDFLAGS_WINDOWS, EPOCH_IN
 # (source-date-epoch, empty for the commit's time: the tag's, and on a dry run the run's, main's head),
@@ -29,11 +30,21 @@ windows_*) os=windows want_runner=Windows ;;
 esac
 [ "${RUNNER_OS:-}" = "$want_runner" ] ||
   refuse "its runner is ${RUNNER_OS:-unknown}, not $want_runner: a cgo row builds on the target's own system"
+case ${TARGET#*_} in
+amd64) want_arch=X64 ;;
+arm64) want_arch=ARM64 ;;
+*) refuse "the target's arch is not amd64 or arm64" ;;
+esac
+[ "${RUNNER_ARCH:-}" = "$want_arch" ] ||
+  refuse "its runner is ${RUNNER_ARCH:-unknown}, not $want_arch: a cgo row builds on the target's own architecture"
 
+# The MinGW a Windows runner lacks is installed at one pinned version, so a pass and its rebuild
+# never take a newer package than the release was proved with.
+mingw_version=14.2.0
 if [ "$os" = windows ] && ! command -v gcc >/dev/null 2>&1; then
-  echo "cgo: no gcc on this Windows runner: installing MinGW"
+  echo "cgo: no gcc on this Windows runner: installing MinGW $mingw_version"
   command -v choco >/dev/null 2>&1 || refuse "no gcc, and no choco to install MinGW with"
-  choco install mingw --no-progress -y >/dev/null 2>&1 || refuse "choco could not install MinGW"
+  choco install mingw --version="$mingw_version" --no-progress -y 2>&1 || refuse "choco could not install MinGW $mingw_version"
   for d in /c/ProgramData/mingw64/mingw64/bin /c/ProgramData/chocolatey/bin; do
     [ ! -x "$d/gcc.exe" ] || { export PATH="$d:$PATH"; [ -z "${GITHUB_PATH:-}" ] || cygpath -w "$d" >>"$GITHUB_PATH"; break; }
   done
@@ -56,6 +67,11 @@ ws=${WORKSPACE:-}
 if [ "$os" = windows ] && command -v cygpath >/dev/null 2>&1; then ws=$(cygpath -m "$ws"); fi
 # shellcheck disable=SC2016
 cflags=${CFLAGS_IN//'${WORKSPACE}'/$ws}
+# go hands gcc native Windows paths (D:\a\...), so the map is given in both forms.
+if [ "$os" = windows ] && command -v cygpath >/dev/null 2>&1; then
+  # shellcheck disable=SC2016
+  cflags="$cflags ${CFLAGS_IN//'${WORKSPACE}'/$(cygpath -w "${WORKSPACE:-}")}"
+fi
 case $os in darwin) extra=${LDFLAGS_DARWIN:-} ;; windows) extra=${LDFLAGS_WINDOWS:-} ;; *) extra= ;; esac
 ldflags="${LDFLAGS_IN:-} $extra"
 ldflags=$(printf '%s' "$ldflags" | tr -s ' ' | sed 's/^ //; s/ $//') # single-spaced and trimmed

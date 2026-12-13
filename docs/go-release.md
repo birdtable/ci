@@ -206,8 +206,11 @@ not cross-compile here, so the row's `os` must be the target's system, or `engin
 
 Before `engine-command` the row has:
 
-- **a C compiler.** On a Windows row, MinGW's gcc, which the workflow installs when the image lacks one;
-  `engine-command` runs under `bash -euo pipefail` with gcc on its `PATH`.
+- **a C compiler.** On a Windows row, MinGW's gcc, which the workflow installs when the image lacks one,
+  at the pinned Chocolatey version 14.2.0 (`mingw_version` in `go-lib/release-cgo.sh`), with choco's
+  output in the log; `engine-command` runs under `bash -euo pipefail` with gcc on its `PATH`.
+- **its own system and architecture.** The runner's OS and `RUNNER_ARCH` (`X64` for `amd64`, `ARM64`
+  for `arm64`) must be the target's, or `engine` is red before `engine-command` runs.
 - **the reproducible flags**, from the `cgo-*` inputs, in the environment `engine-command` reads:
   `GOFLAGS` (`cgo-goflags`), `CGO_CFLAGS` (`cgo-cflags`), `CGO_LDFLAGS` (`cgo-ldflags`, and on darwin
   `cgo-ldflags-darwin`, on windows `cgo-ldflags-windows`), `SOURCE_DATE_EPOCH` and `CGO_ENABLED=1`. A
