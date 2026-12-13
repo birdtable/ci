@@ -22,6 +22,7 @@ case $FOLDER in
   ;;
 esac
 sha256() { if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 256; fi; }
+# shellcheck disable=SC2086 # the key files split on whitespace on purpose; set -f keeps a pattern from expanding
 files=$(printf '%s\n' "$LOCK" ${KEY_FILES:-} | LC_ALL=C sort -u)
 sum=""
 while IFS= read -r f; do
