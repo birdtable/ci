@@ -60,6 +60,7 @@ release lines needs one for every system and architecture it runs on.
 | `scope` | string | empty (the job's id) | letters, digits, dot, dash, underscore | the caller, when two jobs should share an entry | `test` |
 | `cache` | string | `read` | `read` (restore the cache), `off` (restore nothing: a cold build). Neither writes; only `setup-go-lib/save` does | the caller; go-lib.yml passes its own `cache` input | `off` |
 | `shared-tools` | path | empty: none | a folder inside `working-directory`, no `..`, no drive letter | a caller whose tasks look for their tools in the repository (go-lib.yml passes its `tools-bin`) | `.tools/bin` |
+| `shared-tools-key-files` | list of paths | empty: `tools-lock` alone | plain files of `working-directory`, one per line or separated by spaces: no pattern, no `..`, no drive letter; a file that is not there is red | a caller whose lock holds release binaries that other files vouch for, such as a pin file or a module's sums (go-lib.yml passes its `tools-key-files`) | `tools.yaml tools/go.sum` |
 
 `scope` keeps each job's builds apart: without it, a library's jobs on one system would share one
 entry, and whichever saved first would leave the others its builds alone.

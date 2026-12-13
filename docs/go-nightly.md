@@ -132,7 +132,8 @@ differ or are the nightly's own:
 | `race` | `linux` and the rest | `linux` | Race runs over every package, not the race parts. |
 | `test-timeout` | Go duration | `30m` | Per test binary. |
 | `cache` | `read` or `off` | `read` | The test jobs' cache; cache-write writes regardless. |
-| `tools-bin` | a folder of the repository, or empty | empty: none | As go-lib.yml's. cache-write writes the shared tools' entry that a pull request's jobs read. |
+| `tools-bin` | a folder of the repository, or empty | empty: none | As go-lib.yml's. cache-write runs the caller's `prepare` and then writes the folder, as `prepare` leaves it, as the shared tools' entry that a pull request's jobs read. |
+| `tools-key-files` | plain files of the repository, or empty | empty: the lock alone | As go-lib.yml's: the files whose content joins the lock in the entry's key. |
 | `target-repository`, `target-ref` | string | empty | The canary's: another repository's tree, run as a dispatch. |
 | `domains-file` | path | `.github/ci/domains.txt` | As go-lib.yml's. |
 | `race-file`, `live-paths` | path, JSON list | empty | As go-lib.yml's. |

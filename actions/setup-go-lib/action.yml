@@ -41,6 +41,14 @@ inputs:
       request never saves them; setup-go-lib/save writes the entry from main's schedule or
       dispatch. Empty: no such folder.
     default: ''
+  shared-tools-key-files:
+    description: >-
+      Files of working-directory, one per line or separated by spaces, plain paths with no pattern,
+      whose contents join tools-lock in the shared tools' cache key. A repository whose tools-lock
+      holds a release binary that something else vouches for (a pin file, a module's sums) names
+      those files, so a change to one of them misses the entry and the nightly writes a new one. A
+      file that is not there is red. Empty: tools-lock alone.
+    default: ''
 
 outputs:
   go-version:
@@ -187,18 +195,10 @@ runs:
         FOLDER: ${{ inputs.shared-tools }}
         RUNNER_OS_NAME: ${{ runner.os }}
         RUNNER_ARCH_NAME: ${{ runner.arch }}
-        KEY: setup-go-lib-tools-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(steps.paths.outputs.lock) }}
-      run: |
-        case $FOLDER in
-        /* | *..* | *\\* | *:*)
-          echo "::error title=setup-go-lib::shared-tools $FOLDER is not a folder inside working-directory"
-          exit 1
-          ;;
-        esac
-        {
-          echo "key=$KEY"
-          echo "path=$DIR/$FOLDER"
-        } >> "$GITHUB_OUTPUT"
+        KEY_FILES: ${{ inputs.shared-tools-key-files }}
+        LOCK: ${{ inputs.tools-lock }}
+        KEY_SH: ${{ github.action_path }}/shared-key.sh
+      run: bash "$KEY_SH"
 
     - name: restore the shared tools
       id: shared-restore

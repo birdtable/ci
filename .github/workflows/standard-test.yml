@@ -265,6 +265,54 @@ jobs:
           [ "$HIT" = exact ] || { echo "::error title=shared-tools-test::the second setup is $HIT, not an exact hit"; exit 1; }
           [ -x lib/.tools/bin/gotestsum ] || { echo "::error title=shared-tools-test::gotestsum is not in the restored folder"; exit 1; }
           lib/.tools/bin/gotestsum --version
+          echo "$SETUP_GO_LIB_TOOLS_KEY" > "$RUNNER_TEMP/hit-key"
+      # A key file that the lock does not hold: its content joins the key, so the entry made above, under the
+      # key of the lock alone, is not this run's, and the setup misses; a change to the file is a miss again.
+      - name: a key file of the caller's
+        run: echo "pin 1" > lib/pin.txt
+      - id: keyed-miss
+        uses: ./actions/setup-go-lib # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+        with:
+          working-directory: lib
+          shared-tools: .tools/bin
+          shared-tools-key-files: pin.txt
+      - name: a key file's change misses
+        env:
+          HIT: ${{ steps.keyed-miss.outputs.shared-tools-hit }}
+        run: |
+          [ "$HIT" = miss ] || { echo "::error title=shared-tools-test::a setup with a key file is $HIT, not a miss"; exit 1; }
+          [ "$SETUP_GO_LIB_TOOLS_KEY" != "$(cat "$RUNNER_TEMP/hit-key")" ] || { echo "::error title=shared-tools-test::a key file did not change the key"; exit 1; }
+          echo "$SETUP_GO_LIB_TOOLS_KEY" > "$RUNNER_TEMP/keyed-key"
+      - name: the entry for the key file, made for the test
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.SETUP_GO_LIB_TOOLS_PATH }}
+          key: ${{ env.SETUP_GO_LIB_TOOLS_KEY }}
+      - id: keyed-hit
+        uses: ./actions/setup-go-lib # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+        with:
+          working-directory: lib
+          shared-tools: .tools/bin
+          shared-tools-key-files: pin.txt
+      - name: the same key file hits
+        env:
+          HIT: ${{ steps.keyed-hit.outputs.shared-tools-hit }}
+        run: |
+          [ "$HIT" = exact ] || { echo "::error title=shared-tools-test::a setup with the same key file is $HIT, not an exact hit"; exit 1; }
+          [ "$SETUP_GO_LIB_TOOLS_KEY" = "$(cat "$RUNNER_TEMP/keyed-key")" ] || { echo "::error title=shared-tools-test::the same key file gave another key"; exit 1; }
+          echo "pin 2" > lib/pin.txt
+      - id: keyed-changed
+        uses: ./actions/setup-go-lib # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+        with:
+          working-directory: lib
+          shared-tools: .tools/bin
+          shared-tools-key-files: pin.txt
+      - name: a changed key file misses
+        env:
+          HIT: ${{ steps.keyed-changed.outputs.shared-tools-hit }}
+        run: |
+          [ "$HIT" = miss ] || { echo "::error title=shared-tools-test::a setup with a changed key file is $HIT, not a miss"; exit 1; }
+          [ "$SETUP_GO_LIB_TOOLS_KEY" != "$(cat "$RUNNER_TEMP/keyed-key")" ] || { echo "::error title=shared-tools-test::a changed key file kept the key"; exit 1; }
 
   wrong-sha:
     runs-on: ubuntu-latest
