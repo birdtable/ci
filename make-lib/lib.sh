@@ -18,7 +18,7 @@ red() {
 
 # make_rows <setting>: the rows, each {name, target, check, runner, minutes, paths, macos}, on stdout, in
 # the setting's order; status 1 on a setting that is not a list of rows. check is the name of the row's
-# whole-tree check (target:<n>, n its place from 1), name the job's ("make <target> ..."), targets the
+# whole-tree check (target-<n>, n its place from 1), name the job's ("make <target> ..."), targets the
 # list as written and target the same joined by spaces, for make.sh.
 make_rows() {
   jq -c 'def str: type == "string";
@@ -29,7 +29,7 @@ make_rows() {
             and (.target | str or (type == "array" and length > 0 and all(.[]; str)))
             and ((.runner // "ubuntu-latest") | str)
           then {target: (if (.target | str) then [.target] else .target end), runner: (.runner // "ubuntu-latest"),
-                minutes: (.timeout // 10), paths: (.paths // []), check: "target:\($i + 1)"}
+                minutes: (.timeout // 10), paths: (.paths // []), check: "target-\($i + 1)"}
             | .name = "make " + (.target | join(" ")) | .macos = (.runner | startswith("macos-"))
             | .targets = .target | .target = (.target | join(" "))
           else error("shape") end)' <<<"$1" 2>/dev/null

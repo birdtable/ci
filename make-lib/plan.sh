@@ -2,7 +2,7 @@
 # make-lib/plan.sh: make-lib.yml's plan, the target rows that run, split by system, and the list of jobs
 # changes ordered skipped, which gate's verdict reads. A row runs on any change to code (changes' skip
 # false, which every push and every run changes cannot narrow is), and when a changed file matches one
-# of its paths (its whole-tree check, target:<n>), code or not.
+# of its paths (its whole-tree check, target-<n>), code or not.
 #
 # macos-max-parallel: a run holds at most that many macOS runners at once. strategy.max-parallel bounds
 # one job, so the macOS rows run in target-macos alone (target's steps word for word, which

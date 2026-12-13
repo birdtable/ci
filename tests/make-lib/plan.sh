@@ -14,7 +14,7 @@ check() {
   want_jq targets-by-os '.other == [{"name":"make docs","target":"docs","runner":"ubuntu-latest","minutes":10}]' "the other row"
 
   # Only README.md changed: the docs row alone, by its paths.
-  run make-lib/plan.sh SKIP=true 'CHECKS={"target:3":true}' "TARGETS=$targets"
+  run make-lib/plan.sh SKIP=true 'CHECKS={"target-3":true}' "TARGETS=$targets"
   want_exit 0
   want_out max-parallel 2
   want_out target true

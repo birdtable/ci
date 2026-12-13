@@ -92,7 +92,7 @@ macOS rows run at once.
 |---|---|
 | `skip` | `true` when `changes` found nothing but non-code files in the change. A row whose `paths` a changed file matches runs all the same. |
 | `full` | `true` when `changes` ran everything. |
-| `reason` | One line per job, runs or left out, and why. A row's `paths` are its whole-tree check, `target:<n>`, `n` its place in `targets` from 1. |
+| `reason` | One line per job, runs or left out, and why. A row's `paths` are its whole-tree check, `target-<n>`, `n` its place in `targets` from 1. |
 
 ## targets
 
@@ -102,7 +102,7 @@ A JSON list of rows, each `{"target", "timeout", "paths", "runner"}`:
 |---|---|
 | `target` | A make target, or an ordered list of them, run one after another on one runner, so what one leaves (coverage's export, say) is there for the next. The first that fails ends the row. Each is a name, `[A-Za-z0-9_][A-Za-z0-9_.-]*`: no leading `-`, no `=`, no space, so make reads it as a target and never as an option or a variable. Required. |
 | `timeout` | The job's minutes, a whole number from 1 to 10. 10 when left out. A target that needs longer is split into rows, or belongs in a nightly. |
-| `paths` | Globs. The row runs when a changed file matches one, as well as on any change to code: its whole-tree check, `target:<n>` ([selection.md](selection.md#inputs), `whole-tree-checks`). No glob holds a space. |
+| `paths` | Globs. The row runs when a changed file matches one, as well as on any change to code: its whole-tree check, `target-<n>` ([selection.md](selection.md#inputs), `whole-tree-checks`). No glob holds a space. |
 | `runner` | A GitHub-hosted runner label: `ubuntu-*`, `macos-*` or `windows-*`. `ubuntu-latest` when left out. A self-hosted label is refused: a pull request's code never runs on a machine of the organization's. |
 
 No other field is taken, and the same targets twice on one runner are refused. Each row is one job,

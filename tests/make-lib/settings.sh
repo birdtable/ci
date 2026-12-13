@@ -16,8 +16,13 @@ check() {
     'TARGETS=[{"target":"tsan","runner":"macos-26"},{"target":["test","coverage","lint"],"timeout":9,"paths":["README.md","docs/images/**"]}]' \
     $'OSV_LOCKFILES=Package.resolved\nsub/go.sum'
   want_exit 0
-  want_heredoc target-paths $'target:2 README.md\ntarget:2 docs/images/**'
+  want_heredoc target-paths $'target-2 README.md\ntarget-2 docs/images/**'
   want_heredoc osv-args $'--lockfile=Package.resolved\n--lockfile=sub/go.sum'
+  # Each check's name is one the changes action takes, by the action's own pattern.
+  local re
+  re=$(grep -m1 "^check_name_re=" "$root/actions/changes/run.sh" | cut -d"'" -f2)
+  [ -n "$re" ] || fail "actions/changes/run.sh holds no check_name_re"
+  [[ target-2 =~ $re ]] || fail "the changes action refuses the check name target-2 ($re)"
 
   run make-lib/settings.sh
   want_exit 0

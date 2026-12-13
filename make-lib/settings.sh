@@ -4,7 +4,7 @@
 #
 # In (environment): TARGETS (the targets setting), TOOLCHAIN (the toolchain setting; empty for none),
 # OSV_LOCKFILES (newline-separated paths; empty to scan the whole tree), MACOS_MAX_PARALLEL.
-# Out ($GITHUB_OUTPUT, stdout when unset): target-paths, the lines "target:<n> <glob>" that the changes
+# Out ($GITHUB_OUTPUT, stdout when unset): target-paths, the lines "target-<n> <glob>" that the changes
 # action reads as whole-tree checks, and osv-args, OSV-Scanner's arguments one a line. Red on a setting
 # it refuses, naming it.
 set -euo pipefail
