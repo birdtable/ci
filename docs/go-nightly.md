@@ -51,6 +51,7 @@ on:
 concurrency:
   group: >-
     ${{ github.event_name != 'pull_request' && format('nightly-{0}', github.run_id)
+    || github.event.action == 'labeled' && !contains(fromJSON('["ci:full","ci:os","ci:race-all"]'), github.event.label.name) && format('nightly-label-{0}', github.run_id)
     || startsWith(github.head_ref, 'drain-') && (github.event.pull_request.draft != true && github.event.action != 'synchronize' || contains(github.event.pull_request.labels.*.name, 'ci:full')) && format('nightly-{0}', github.ref)
     || !startsWith(github.head_ref, 'drain-') && contains(github.event.pull_request.labels.*.name, 'ci:full') && format('nightly-ci-full-{0}', github.ref)
     || format('nightly-{0}', github.run_id) }}

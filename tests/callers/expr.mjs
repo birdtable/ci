@@ -1,7 +1,7 @@
 // tests/callers/expr.mjs: evaluates one GitHub Actions expression, `${{ ... }}`, against a github context,
 // for tests/callers/standard.sh. It reads the subset the standard concurrency block and the test caller's
 // if:s are written in: literals ('...', true, false, null, numbers), context paths (github.a.b, and
-// github.a.*.b, an object filter), ( ), !, ==, !=, &&, ||, startsWith, contains, format and always.
+// github.a.*.b, an object filter), ( ), !, ==, !=, &&, ||, startsWith, contains, format, fromJSON and always.
 // Anything else is refused, so a block that leaves the subset is red, not guessed at.
 //
 //   node tests/callers/expr.mjs '<expression>' '<github context as JSON>'   prints the value as JSON
@@ -66,6 +66,7 @@ function atom() {
     take('('); const a = or(); take(','); const b = or(); take(')');
     return str(a).toLowerCase().startsWith(str(b).toLowerCase());
   }
+  if (t.word === 'fromJSON') { take('('); const a = or(); take(')'); return JSON.parse(str(a)); }
   if (t.word === 'always') { take('('); take(')'); return true; }
   // contains: an array holds an item equal to the value (case ignored); a string holds the value.
   if (t.word === 'contains') {

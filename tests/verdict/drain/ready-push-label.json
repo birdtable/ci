@@ -1,0 +1,28 @@
+{
+  "why": "a push to a ready drain with the label, in other case (contains() ignores case): the call ran, and the ordinary rules judge it",
+  "needs": {
+    "ci": {
+      "result": "success",
+      "outputs": {}
+    }
+  },
+  "call-skipped": false,
+  "drain-needs-label": "ci:full",
+  "event": {
+    "action": "synchronize",
+    "head_ref": "drain-0412",
+    "draft": "false",
+    "labels": [
+      "ci:os",
+      "CI:Full"
+    ]
+  },
+  "expect": "green",
+  "rules": {
+    "allowed-skips": []
+  },
+  "break": {
+    "from": "! jq -e --arg l \"$drain_label\"",
+    "to": "jq -e --arg l \"$drain_label\""
+  }
+}

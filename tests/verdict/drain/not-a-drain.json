@@ -1,0 +1,29 @@
+{
+  "why": "a push to a ready pull request that is not a drain, without the label: its skipped call is green",
+  "needs": {
+    "ci": {
+      "result": "skipped",
+      "outputs": {}
+    }
+  },
+  "call-skipped": true,
+  "drain-needs-label": "ci:full",
+  "event": {
+    "action": "synchronize",
+    "head_ref": "fix-drain-0412",
+    "draft": "false",
+    "labels": []
+  },
+  "expect": "green",
+  "rules": {
+    "says": "verdict: the caller skipped the whole call",
+    "allowed-skips": [
+      "ci"
+    ],
+    "whole-call-skipped": true
+  },
+  "break": {
+    "from": "[[ $head_ref == drain-* ]]",
+    "to": "true"
+  }
+}

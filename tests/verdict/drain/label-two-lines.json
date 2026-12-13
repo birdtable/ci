@@ -1,0 +1,8 @@
+{
+  "why": "drain-needs-label holding a newline, which could carry a workflow command into the log",
+  "needs": {"ci": {"result": "success", "outputs": {}}},
+  "drain-needs-label": "ci:full\n::warning::x",
+  "event": {"action": "ready_for_review", "head_ref": "drain-0412", "draft": "false", "labels": []},
+  "expect": "red",
+  "rules": {"exit": 1, "says": "drain-needs-label is not one line of printable text"}
+}
