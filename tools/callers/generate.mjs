@@ -1024,6 +1024,9 @@ export function generate(dir, { leave = [], pending = [], private: priv = false,
           acc.lines.push(`build-targets: ${found.size} GOOS/GOARCH ${found.size === 1 ? 'pair' : 'pairs'}, read from the vet and build loops of ${where}, now go-lib's build-matrix; once this lands, those loops may go.`);
         } else acc.lines.push('build-targets: no GOOS/GOARCH list found in the Taskfile or the pull-request jobs, so go-lib builds for no other system: name one if the code has per-system files.');
       }
+      // A run labelled ci:full is a proof source (release-tier's proof-sources names label), so a release
+      // after a change to workflows alone, which the push run skips, is still proved by its pull request's run.
+      if (call.preset === 'go-lib') settings['proof-from-label'] = true;
       const entries = sortJobs(file, call.preset, 'check', acc, settings);
       applyVuln(file, settings, acc);
       if (entries.length) {
@@ -1066,6 +1069,12 @@ export function generate(dir, { leave = [], pending = [], private: priv = false,
         const paths = [prFile, ...nightlyFiles].filter(Boolean).map((f) => `.github/workflows/${f}`);
         if (paths.length) settings['workflow-paths'] = JSON.stringify(paths).replace(/","/g, '", "');
         if (nightlyFiles.length && nightlyFiles[0] !== 'nightly.yml') settings['os-proof-paths'] = JSON.stringify([`.github/workflows/${nightlyFiles[0]}`]);
+      }
+      // label is a proof source of every repository: test.yml's proof-from-label is what makes such a run one.
+      {
+        const src = String(settings['proof-sources'] ?? 'batch,push,nightly,merge_group').split(',').map((x) => x.trim()).filter(Boolean);
+        if (!src.includes('label')) src.push('label');
+        settings['proof-sources'] = src.join(',');
       }
       for (const [name, job] of Object.entries(wf.jobs ?? {})) {
         if (presetCall(job)) continue;

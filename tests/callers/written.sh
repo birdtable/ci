@@ -35,6 +35,7 @@ check() {
     '      # The whole history: the lint reads issues.new-from-rev, and is red on a shallow clone.'
     '      fetch-depth: 0'
     "      build-targets: '[\"darwin/arm64\", \"windows/amd64\"]'"
+    '      proof-from-label: true'
     '  verdict:'
     "    if: \${{ !github.event.repository.private && always() && github.event_name != 'push' }}"
     '    needs: [ci]'
