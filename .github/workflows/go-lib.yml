@@ -126,6 +126,9 @@ on:
       api:
         type: boolean
         default: true
+      api-next:
+        type: string
+        default: ''
       task:
         type: string
         default: ''
@@ -454,6 +457,7 @@ jobs:
           CACHE: ${{ inputs.cache }}
           DRAFT: ${{ inputs.draft }}
           API: ${{ inputs.api }}
+          API_NEXT: ${{ inputs.api-next }}
           PROOF_FROM_LABEL: ${{ inputs.proof-from-label }}
           TEST_TIMEOUT: ${{ inputs.test-timeout }}
           DEADLINE_SCALE: ${{ inputs.deadline-scale }}
@@ -1545,6 +1549,7 @@ jobs:
       - name: apidiff against the newest tag
         env:
           MODULES: ${{ inputs.modules }}
+          API_NEXT: ${{ inputs.api-next }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/api.sh"
       - name: budget
         if: always()

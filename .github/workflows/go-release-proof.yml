@@ -53,6 +53,9 @@ on:
       api:
         type: string
         default: 'true'
+      api-next:
+        type: string
+        default: ''
       extra-checks:
         type: string
         default: '[]'
@@ -149,6 +152,7 @@ jobs:
           OS_PROOF_PATHS: ${{ inputs.os-proof-paths }}
           BUILD_TARGETS: ${{ inputs.build-targets }}
           API: ${{ inputs.api }}
+          API_NEXT: ${{ inputs.api-next }}
           MODULES: ${{ inputs.modules }}
           EXTRA_CHECKS: ${{ inputs.extra-checks }}
           EXTRA_CHECKS_HISTORY: ${{ inputs.extra-checks-history }}
@@ -292,6 +296,7 @@ jobs:
       - name: apidiff against the tag before
         env:
           MODULES: ${{ inputs.modules }}
+          API_NEXT: ${{ inputs.api-next }}
           RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/api.sh"
 

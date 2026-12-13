@@ -9,6 +9,14 @@ check() {
   run go-lib/settings.sh CACHE=write
   want_exit 1
   want_says 'go-lib: refused: cache is not one of read off'
+  run go-lib/settings.sh API_NEXT=0.8.0
+  want_exit 1
+  want_says 'go-lib: refused: api-next is not empty or a tag such as v0.8.0 or tools/v0.8.0'
+  run go-lib/settings.sh API_NEXT=v0.8
+  want_exit 1
+  want_says 'go-lib: refused: api-next is not empty or a tag such as v0.8.0 or tools/v0.8.0'
+  run go-lib/settings.sh API_NEXT=tools/gate/v0.8.0
+  want_exit 0
   run go-lib/settings.sh DEADLINE_SCALE=0.5
   want_exit 1
   want_says 'deadline-scale is not a number of 1 or more'

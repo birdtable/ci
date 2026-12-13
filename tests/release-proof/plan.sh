@@ -25,6 +25,9 @@ check() {
   plan API=yes
   want_exit 1
   want_says 'go-release-proof: refused: api is not true or false'
+  plan API_NEXT=v0.8
+  want_exit 1
+  want_says 'go-release-proof: refused: api-next is not empty or a tag such as v0.8.0 or tools/v0.8.0'
   plan 'OS=[]'
   want_exit 1
   want_says 'go-release-proof: refused: os is not a JSON list of runner labels'

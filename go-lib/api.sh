@@ -4,10 +4,14 @@
 # the tag being released. A module with no earlier tag has nothing to compare and passes, saying so.
 # go-release-proof.yml passes RELEASE_TAG, the tag being released: a module whose tag it is, with a
 # major version above the earlier tag's, has a new API by design, and passes, saying so.
+# API_NEXT, the tag the next release will carry, is the same for a change not yet released: a module
+# whose tag it is, with a major version above the earlier tag's, or, in a v0 module, a minor version
+# above it, has a new API by design. A release of that module with any other tag is red.
 # The root module's tags are v*, a module in a folder's are <folder>/v*. Its page: docs/go-lib.md,
 # "Jobs" and "Failure messages".
 #
-# In (environment): MODULES (JSON list), RELEASE_TAG (empty but on a release), RUNNER_TEMP. Run from
+# In (environment): MODULES (JSON list), RELEASE_TAG (empty but on a release), API_NEXT (empty, or a
+# tag such as v0.8.0 or <folder>/v0.8.0), RUNNER_TEMP. Run from
 # the caller's checkout, with its tags.
 # Out: "api: <change>" per incompatible change, and exit 1 on any.
 set -uo pipefail
@@ -17,6 +21,22 @@ set -uo pipefail
 # major prints a v<major>.<minor>.<patch> tag's major version, 0 when it is not one.
 major() {
   if [[ $1 =~ ^v([0-9]+)\. ]]; then echo "${BASH_REMATCH[1]}"; else echo 0; fi
+}
+
+# minor prints a v<major>.<minor>.<patch> tag's minor version, 0 when it is not one.
+minor() {
+  if [[ $1 =~ ^v[0-9]+\.([0-9]+)\. ]]; then echo "${BASH_REMATCH[1]}"; else echo 0; fi
+}
+
+# breaks_allowed says what a release tag $2 (without its folder) may change in the API of the earlier
+# tag $1 (the same): "major" for a higher major version, "minor" for a higher minor version of a v0
+# module, nothing for any other.
+breaks_allowed() {
+  if [ "$(major "$2")" -gt "$(major "$1")" ]; then
+    echo major
+  elif [ "$(major "$1")" -eq 0 ] && [ "$(major "$2")" -eq 0 ] && [ "$(minor "$2")" -gt "$(minor "$1")" ]; then
+    echo minor
+  fi
 }
 
 apidiff=$(tool apidiff golang.org/x/exp/cmd/apidiff@v0.0.0-20261113113407-e3970619a1a4)
@@ -34,9 +54,35 @@ while IFS= read -r m; do
     continue
   fi
   rel=${RELEASE_TAG:-}
-  if [[ $rel == "${prefix}v"* ]] && [ "$(major "${rel#"$prefix"}")" -gt "$(major "${tag#"$prefix"}")" ]; then
-    echo "api: module $m: $rel is a new major version after $tag, so its API is new by design"
-    continue
+  next=
+  [[ ${API_NEXT:-} == "${prefix}v"* ]] && next=$API_NEXT
+  if [[ $rel == "${prefix}v"* ]]; then
+    if [ -n "$next" ] && [ "$rel" != "$next" ]; then
+      bad "api: module $m: $rel is released, but api-next is $next"
+      continue
+    fi
+    if [ "$(breaks_allowed "${tag#"$prefix"}" "${rel#"$prefix"}")" = major ]; then
+      echo "api: module $m: $rel is a new major version after $tag, so its API is new by design"
+      continue
+    fi
+    kind=
+    [ -z "$next" ] || kind=$(breaks_allowed "${tag#"$prefix"}" "${rel#"$prefix"}")
+    if [ -n "$kind" ]; then
+      echo "api: module $m: $rel is a new minor version of a v0 module after $tag, so its API is new by design"
+      continue
+    fi
+  elif [ -n "$next" ]; then
+    case $(breaks_allowed "${tag#"$prefix"}" "${next#"$prefix"}") in
+      major)
+        echo "api: module $m: api-next $next is a new major version after $tag, so its API is new by design"
+        continue
+        ;;
+      minor)
+        echo "api: module $m: api-next $next is a new minor version of a v0 module after $tag, so its API is new by design"
+        continue
+        ;;
+    esac
+    echo "api: module $m: api-next $next is neither a new major version nor a new minor version of a v0 module after $tag, so it allows no change"
   fi
   path=$(cd "$m" && go list -m) || {
     bad "api: module $m: go list -m failed"
