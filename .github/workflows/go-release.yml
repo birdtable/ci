@@ -593,6 +593,7 @@ jobs:
         env:
           VERSION: ${{ needs.guard.outputs.version }}
           DIST: ${{ inputs.dist }}
+          DRY_RUN: ${{ inputs.dry-run && '1' || '' }}
           CHECK_COMMAND: ${{ inputs.check-command }}
         run: bash -euo pipefail -c "$CHECK_COMMAND"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -758,6 +759,7 @@ jobs:
           DIST: ${{ inputs.dist }}
           ARCHIVE: ${{ matrix.archive }}
           DIGEST_FILE: ${{ runner.temp }}/install-digest.txt
+          DRY_RUN: ${{ inputs.dry-run && '1' || '' }}
           INSTALL_COMMAND: ${{ inputs.install-command }}
         run: bash -euo pipefail -c "$INSTALL_COMMAND"
       # On a runner install-digest names: the one line install-command wrote, held to its form,
@@ -838,6 +840,7 @@ jobs:
       - name: the caller's os-command
         env:
           VERSION: ${{ needs.guard.outputs.version }}
+          DRY_RUN: ${{ inputs.dry-run && '1' || '' }}
           OS_COMMAND: ${{ inputs.os-command }}
         run: bash -euo pipefail -c "$OS_COMMAND"
 
