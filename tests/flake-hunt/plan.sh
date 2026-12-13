@@ -5,12 +5,27 @@
 check() {
   run go-lib/flake-hunt.sh 'TEST=^TestFlaky$' COUNT=50 SHARDS=2 'SYSTEMS=["ubuntu-latest", "windows-11-arm"]' RACE=true MINUTES=8
   want_exit 0
-  want_out run '{"hunt":true}'
+  want_jq run '.hunt == true' 'a hunt'
   want_out tests '^TestFlaky$'
   want_jq hunt 'length == 4 and all(.[]; .minutes == 8 and .timeout == "300s")' 'four jobs of 8 minutes, each go test -timeout 300s'
   want_jq hunt '[.[] | select(.runner == "ubuntu-latest") | .shard] == [1, 2]' 'shards 1 and 2 on ubuntu-latest'
   want_jq hunt 'all(.[]; .race == (.runner != "windows-11-arm"))' 'race on, but off on windows-11-arm'
   want_says 'go-flake-hunt: race is off on windows-11-arm'
+
+  run go-lib/flake-hunt.sh 'TEST=^TestFlaky$' SHARDS=5 'SYSTEMS=["ubuntu-latest", "macos-latest"]' MACOS_MAX_PARALLEL=3
+  want_exit 0
+  want_out max-parallel 3
+  want_jq hunt-by-os '(.macos | length) == 5 and (.other | length) == 5 and all(.macos[]; .runner == "macos-latest")' "the macOS shards apart from the others"
+  want_jq run '.hunt and .["hunt-macos"]' "both halves on"
+
+  run go-lib/flake-hunt.sh 'TEST=^TestFlaky$' 'SYSTEMS=["ubuntu-latest"]'
+  want_exit 0
+  want_out max-parallel 2
+  want_jq run '.hunt and (.["hunt-macos"] | not)' "no macOS job without a macOS system"
+
+  run go-lib/flake-hunt.sh 'TEST=^TestFlaky$' 'SYSTEMS=["macos-latest"]' MACOS_MAX_PARALLEL=0
+  want_exit 1
+  want_says "go-flake-hunt: refused: macos-max-parallel is '0', which is not a whole number of 1 or more"
 
   run go-lib/flake-hunt.sh 'TEST=^TestFlaky$' 'SYSTEMS=["macos-13"]'
   want_exit 1
