@@ -6,12 +6,16 @@
 # pull request labelled ci:full has <file>-ci-full-<ref>: a newer run in either cancels the older. Both
 # key on github.ref (refs/pull/<n>/merge), so a fork's pull request of the same branch name cancels only
 # its own runs.
+# A `labeled` event whose label is not ci:full, ci:os or ci:race-all, a milestone or a triage label
+# say, has the group <file>-label-<run id>, so adding it cancels no running proof. Those three labels
+# fall through to the rules above, since each changes what runs.
 # Every other run (a push, main, a tag, a schedule, the merge queue, a dispatch, a pull request that
 # runs nothing) has a group of its own run, so it cancels nothing and nothing cancels it. Each group
 # starts with the file's name, so no two files of a repository share one.
 concurrency:
   group: >-
     ${{ github.event_name != 'pull_request' && format('@FILE@-{0}', github.run_id)
+    || github.event.action == 'labeled' && !contains(fromJSON('["ci:full","ci:os","ci:race-all"]'), github.event.label.name) && format('@FILE@-label-{0}', github.run_id)
     || startsWith(github.head_ref, 'drain-') && (github.event.pull_request.draft != true && github.event.action != 'synchronize' || contains(github.event.pull_request.labels.*.name, 'ci:full')) && format('@FILE@-{0}', github.ref)
     || !startsWith(github.head_ref, 'drain-') && contains(github.event.pull_request.labels.*.name, 'ci:full') && format('@FILE@-ci-full-{0}', github.ref)
     || format('@FILE@-{0}', github.run_id) }}

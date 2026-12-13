@@ -57,7 +57,8 @@ No permission asks to write, at the top or on a job, with three exceptions:
 
 Every caller has one `concurrency:`, skein's (birdtable/skein#637), with each group named for its
 file: a newer run of a drain's ready pull request, or of a pull request labelled `ci:full`, cancels
-the older one, and nothing else is ever cancelled. `actions/verdict/concurrency.yml` holds it, with
+the older one, and nothing else is ever cancelled. A label that is not one of `ci:full`, `ci:os` and
+`ci:race-all` is no cause to cancel anything either: its `labeled` event has a group of its own. `actions/verdict/concurrency.yml` holds it, with
 `@FILE@` for the file's name without `.yml` or `.yaml`; `tools/callers` writes it into every caller it
 writes, in place of whatever block the file had (its notes name each block replaced), and own-ci is
 red on a file whose `concurrency:` is missing or is any other value. The value is compared as parsed,
@@ -77,6 +78,7 @@ concurrency:
 | The run | Its group | So |
 |---|---|---|
 | a `drain-*` pull request marked ready, or labelled `ci:full` | `<file>-<ref>` | a newer run of the same file on the same drain cancels it |
+| a `labeled` event for a label other than `ci:full`, `ci:os` and `ci:race-all` (a milestone or triage label, say), on any pull request | `<file>-label-<run id>` | never cancelled, and it cancels no running proof |
 | a builder's pull request labelled `ci:full` | `<file>-ci-full-<ref>` | a newer run of the same file for the same pull request cancels it; a fork's pull request of the same branch name has its own group |
 | any other pull request run: unlabelled, a push to a drain not labelled, a draft | `<file>-<run id>` | never cancelled, and it cancels nothing |
 | a push (main or any branch), a tag, a schedule, the merge queue, a dispatch | `<file>-<run id>` | never cancelled, and a run waiting behind it is never dropped |

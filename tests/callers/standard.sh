@@ -6,27 +6,34 @@
 # - a drain's pull request marked ready runs, in the group test-<ref>;
 # - a second push to a drain's pull request labelled ci:full has that group too, so it cancels the first;
 # - a push to main runs nothing, verdict included, and takes a group of its own run;
+# - a label that is not ci:full, ci:os or ci:race-all, added to any pull request, drain or builder, takes
+#   the group test-label-<run id>, so it cancels no running proof; those three labels fall through;
 # and the rest of skein's table: a labelled builder runs in test-ci-full-<ref> (another pull request of the same branch
 # name, as a fork's, in its own), the merge queue
 # runs in a group of its own, a tag, a schedule and a dispatch run nothing, a private repository
 # nothing at all.
 check() {
   local std=$CI/actions/verdict/concurrency.yml shape=$CI/actions/verdict/test-caller.yml group cancel ciif vif
-  local row want_ci want_verdict want_group want_cancel event ref head action draft labels private ctx got
+  local row want_ci want_verdict want_group want_cancel event ref head action draft labels private lbl ctx got
   group=$("${YQ:-yq}" '.concurrency.group | sub("@FILE@"; "test")' "$std") || { fail "concurrency.yml: no group"; return; }
   cancel=$("${YQ:-yq}" '.concurrency["cancel-in-progress"]' "$std")
   ciif=$("${YQ:-yq}" '.["ci-if"]' "$shape") || { fail "test-caller.yml: no ci-if"; return; }
   vif=$("${YQ:-yq}" '.["verdict-if"]' "$shape")
-  # ci|verdict|group|cancel|event_name|ref|head_ref|action|draft|labels (comma-separated)|private
-  # group: run is the run's own id, ref is test-<ref>, full is test-ci-full-<ref>. A drain's
+  # ci|verdict|group|cancel|event_name|ref|head_ref|action|draft|labels (comma-separated)|private|label (the event's)
+  # group: run is the run's own id, ref is test-<ref>, full is test-ci-full-<ref>, label is test-label-<run id>. A drain's
   # cancel-in-progress is true even in a group of its own run, where there is nothing to cancel.
   for row in \
     'false|true|run|false|pull_request|refs/pull/7/merge|fix-1|synchronize|false||false' \
     'false|true|run|false|pull_request|refs/pull/7/merge|fix-1|ready_for_review|false||false' \
-    'false|true|run|false|pull_request|refs/pull/7/merge|fix-1|labeled|false|wip|false' \
-    'true|true|full|true|pull_request|refs/pull/7/merge|fix-1|labeled|false|ci:full|false' \
+    'false|true|label|false|pull_request|refs/pull/7/merge|fix-1|labeled|false|wip|false|wip' \
+    'true|true|label|true|pull_request|refs/pull/7/merge|fix-1|labeled|false|ci:full,wip|false|wip' \
+    'false|true|run|false|pull_request|refs/pull/7/merge|fix-1|labeled|false|ci:os|false|ci:os' \
+    'false|true|run|false|pull_request|refs/pull/7/merge|fix-1|labeled|false|ci:race-all|false|ci:race-all' \
+    'true|true|label|true|pull_request|refs/pull/8/merge|drain-0412|labeled|false|ci:full,wip|false|wip' \
+    'true|true|ref|true|pull_request|refs/pull/8/merge|drain-0412|labeled|false|ci:full,ci:os|false|ci:os' \
+    'true|true|full|true|pull_request|refs/pull/7/merge|fix-1|labeled|false|ci:full|false|ci:full' \
     'true|true|full|true|pull_request|refs/pull/7/merge|fix-1|synchronize|true|ci:full|false' \
-    'true|true|full|true|pull_request|refs/pull/9/merge|fix-1|labeled|false|ci:full|false' \
+    'true|true|full|true|pull_request|refs/pull/9/merge|fix-1|labeled|false|ci:full|false|ci:full' \
     'true|true|ref|true|pull_request|refs/pull/8/merge|drain-0412|ready_for_review|false||false' \
     'true|true|ref|true|pull_request|refs/pull/8/merge|drain-0412|synchronize|false|ci:full|false' \
     'false|true|run|true|pull_request|refs/pull/8/merge|drain-0412|synchronize|false||false' \
@@ -38,18 +45,20 @@ check() {
     'false|true|run|false|workflow_dispatch|refs/heads/fix-1|||||false' \
     'false|false|ref|true|pull_request|refs/pull/8/merge|drain-0412|ready_for_review|false||true' \
     'false|false|run|false|merge_group|refs/heads/gh-readonly-queue/main/pr-7-abc|||||true'; do
-    IFS='|' read -r want_ci want_verdict want_group want_cancel event ref head action draft labels private <<<"$row"
+    IFS='|' read -r want_ci want_verdict want_group want_cancel event ref head action draft labels private lbl <<<"$row"
     ctx=$(jq -cn --arg e "$event" --arg r "$ref" --arg h "$head" --arg a "$action" --arg d "$draft" \
-      --arg l "$labels" --arg p "$private" '{
+      --arg l "$labels" --arg p "$private" --arg n "$lbl" '{
       event_name: $e, ref: $r, head_ref: $h, run_id: "9001",
       event: ((if $a == "" then {} else {action: $a} end)
         + {repository: {private: ($p == "true")}}
+        + (if $n == "" then {} else {label: {name: $n}} end)
         + (if $d == "" then {} else {pull_request: {draft: ($d == "true"),
             labels: [$l | split(",")[] | select(. != "") | {name: .}]}} end))}')
     case $want_group in
     run) want_group='"test-9001"' ;;
     ref) want_group="\"test-$ref\"" ;;
     full) want_group="\"test-ci-full-$ref\"" ;;
+    label) want_group='"test-label-9001"' ;;
     esac
     got=$(node "$root/tests/callers/expr.mjs" "$group" "$ctx" 2>&1) || { fail "$row: $got"; continue; }
     [ "$got" = "$want_group" ] || fail "$event on $ref ($head $action draft=$draft labels=$labels): want the group $want_group, got $got"
