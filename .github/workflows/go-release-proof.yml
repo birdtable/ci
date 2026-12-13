@@ -59,6 +59,9 @@ on:
       extra-checks-history:
         type: string
         default: 'false'
+      tag:
+        type: string
+        default: ''
       prepare:
         type: string
         default: ''
@@ -109,6 +112,7 @@ jobs:
       targets: ${{ steps.plan.outputs.targets }}
       extra: ${{ steps.plan.outputs.extra }}
       depth: ${{ steps.plan.outputs.depth }}
+      version: ${{ steps.plan.outputs.version }}
       proved: ${{ steps.tree.outputs.proved }}
       proved-tree: ${{ steps.tree.outputs.proved-tree }}
       proof-run: ${{ steps.tree.outputs.proof-run }}
@@ -148,6 +152,7 @@ jobs:
           MODULES: ${{ inputs.modules }}
           EXTRA_CHECKS: ${{ inputs.extra-checks }}
           EXTRA_CHECKS_HISTORY: ${{ inputs.extra-checks-history }}
+          TAG: ${{ inputs.tag }}
           PREPARE: ${{ inputs.prepare }}
           CLEANUP: ${{ inputs.cleanup }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-plan.sh"
@@ -161,6 +166,14 @@ jobs:
       - name: name the tag's commit
         run: |
           echo "go-release-proof: $(git rev-parse HEAD), tree $(git rev-parse 'HEAD^{tree}')"
+      - name: the tag input names this commit
+        if: inputs.tag != ''
+        env:
+          TAG: ${{ inputs.tag }}
+          SHA: ${{ inputs.tag-sha || github.sha }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-tag.sh"
       - name: a green whole-tree run proves the tag's tree
         id: tree
         uses: ./../../_temp/birdtable-ci/actions/tree-proof # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
@@ -346,6 +359,7 @@ jobs:
           TASK: ${{ matrix.task }}
           MINUTES: ${{ matrix.minutes }}
           CI_FULL: 'true'
+          VERSION: ${{ needs.proof.outputs.version }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/extra-check.sh"
       - name: cleanup
         if: always() && inputs.cleanup != ''
