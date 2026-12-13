@@ -96,16 +96,16 @@ check() {
     [ "$one" = "$two" ] || fail "the program built in two folders: $one, then $two"
     [ -n "$one" ] && [ "$one" != "4294967295 0" ] || fail "the program did not build"
     # engine-command's own -ldflags replaces GOFLAGS' one, so -buildid= is gone: a build id is back.
-    # A Go build id is hash parts joined by slashes. On Linux the external linker's GNU note is read back by
-    # go tool buildid as raw bytes: a content hash, no slash, not path-dependent. So test for the slash.
-    case "$(cd "$work/a" && GOCACHE="$work/gocache" go tool buildid bin 2>/dev/null)" in
-    */*) fail "built with GOFLAGS alone, the binary has a build id" ;;
-    esac
+    # A Go build id is four 20-character parts of [A-Za-z0-9_-] joined by slashes. On Linux the external
+    # linker's GNU note is read back by go tool buildid as raw bytes, which may hold a slash (0x2f) but never
+    # this whole shape, so the test matches the whole shape and never a lone slash.
+    local goid='^[A-Za-z0-9_-]{20}/[A-Za-z0-9_-]{20}/[A-Za-z0-9_-]{20}/[A-Za-z0-9_-]{20}$' id
+    id=$(cd "$work/a" && LC_ALL=C GOCACHE="$work/gocache" go tool buildid bin 2>/dev/null | LC_ALL=C tr -d '\0\n')
+    ! [[ $id =~ $goid ]] || fail "built with GOFLAGS alone, the binary has a build id"
     cgo_build a -ldflags=-s >/dev/null
-    case "$(cd "$work/a" && GOCACHE="$work/gocache" go tool buildid bin 2>/dev/null)" in
-    */*) ;;
-    *) fail "built with its own -ldflags, the binary has no build id: go no longer replaces GOFLAGS' -ldflags" ;;
-    esac
+    id=$(cd "$work/a" && LC_ALL=C GOCACHE="$work/gocache" go tool buildid bin 2>/dev/null | LC_ALL=C tr -d '\0\n')
+    [[ $id =~ $goid ]] ||
+      fail "built with its own -ldflags, the binary has no build id: go no longer replaces GOFLAGS' -ldflags"
   fi
 }
 break_file=go-lib/release-cgo.sh
