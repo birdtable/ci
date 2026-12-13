@@ -11,6 +11,7 @@
 #                 this head's check.mjs and patterns.json over the last change go-run's main took
 #   go-run        this head's setup-go-lib, set up on go-run's main on each system go-run tests on,
 #                 then go-run's build, vet and tests there
+#   cgo           this head's setup-go-lib with cgo: true, then tests/cgo-fixture tested on each system
 #   go-lib        this head's go-lib.yml, called on go-run's main, the whole tree, both modules
 #   go-lib-lint-task  the same, with lint-task and extra-checks naming go-run's own lint task
 #   go-nightly    this head's go-nightly.yml, called on go-run's main: every runner of os-pr and one
@@ -321,10 +322,38 @@ jobs:
             exit 1
           fi
 
+  # This head's setup-go-lib with cgo: true on each system, then a tiny cgo package (tests/cgo-fixture)
+  # tested there: on Windows the image's MinGW gcc, or an installed one, must be on PATH, and CGO_ENABLED
+  # must be 1 in the steps after the setup.
+  cgo:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./actions/setup-go-lib # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+        with:
+          working-directory: tests/cgo-fixture
+          cgo: true
+          cache: off
+      - name: test the cgo package
+        working-directory: tests/cgo-fixture
+        run: |
+          test "$(go env CGO_ENABLED)" = 1
+          go test -count=1 -v ./...
+
   # The check a ruleset requires, by this name: red unless every job above is green.
   canary:
     if: ${{ always() }}
-    needs: [public-text-workflow, public-text-go-run, go-run, go-lib, go-lib-lint-task, go-nightly, go-flake-hunt, release-proof, golden-update, content-workflow, make-lib-workflow]
+    needs: [public-text-workflow, public-text-go-run, cgo, go-run, go-lib, go-lib-lint-task, go-nightly, go-flake-hunt, release-proof, golden-update, content-workflow, make-lib-workflow]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

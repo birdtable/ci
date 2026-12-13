@@ -84,6 +84,9 @@ on:
       cache:
         type: string
         default: read
+      cgo:
+        type: boolean
+        default: false
       tools-bin:
         type: string
         default: ''
@@ -266,6 +269,7 @@ jobs:
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
+          cgo: ${{ inputs.cgo }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       - name: changes
@@ -381,6 +385,7 @@ jobs:
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
+          cgo: ${{ inputs.cgo }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       - name: prepare
@@ -510,6 +515,7 @@ jobs:
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
+          cgo: ${{ inputs.cgo }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       - name: prepare
@@ -648,6 +654,7 @@ jobs:
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
+          cgo: ${{ inputs.cgo }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       - name: prepare
@@ -790,6 +797,7 @@ jobs:
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
+          cgo: ${{ inputs.cgo }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       - name: prepare
@@ -896,6 +904,7 @@ jobs:
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
+          cgo: ${{ inputs.cgo }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       - name: prepare
@@ -1027,6 +1036,7 @@ jobs:
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
+          cgo: ${{ inputs.cgo }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       - name: prepare
@@ -1154,6 +1164,7 @@ jobs:
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
+          cgo: ${{ inputs.cgo }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       - name: prepare
@@ -1256,6 +1267,7 @@ jobs:
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
+          cgo: ${{ inputs.cgo }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
           # The entry cache-write fills for this system's test jobs.
@@ -1332,6 +1344,7 @@ jobs:
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
+          cgo: ${{ inputs.cgo }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
           # The entry cache-write fills for this system's test jobs.
@@ -1404,6 +1417,7 @@ jobs:
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
+          cgo: ${{ inputs.cgo }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       - name: prepare
@@ -1481,6 +1495,7 @@ jobs:
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
+          cgo: ${{ inputs.cgo }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       - name: go mod verify, go mod tidy and govulncheck
@@ -1564,6 +1579,7 @@ jobs:
         with:
           scope: ${{ matrix.scope }}
           cache: ${{ inputs.cache }}
+          cgo: ${{ inputs.cgo }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       # With tools-bin, the folder is saved as prepare leaves it (the tools the caller's prepare builds beside the
@@ -1641,6 +1657,7 @@ jobs:
         with:
           scope: ${{ matrix.scope }}
           cache: ${{ inputs.cache }}
+          cgo: ${{ inputs.cgo }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       # With tools-bin, the folder is saved as prepare leaves it (the tools the caller's prepare builds beside the
