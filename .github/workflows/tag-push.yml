@@ -1,0 +1,282 @@
+# tag-push: tags a caller's tasks made, pushed without the tasks ever holding a write token. Its page:
+# docs/tag-push.md, with every input, output, job, refusal and a caller's file.
+#
+# Three jobs. make runs the caller's Taskfile tasks in a full clone at `source` with a token that
+# reads contents, keeps no credential, and then bundles the tags the tasks made (git bundle, those
+# tags and their objects alone) and the records files the caller names, as two artifacts, with each
+# one's sha256 as an output. push holds contents: write on its own job: it checks the bundle's
+# digest, unbundles, checks each tag's target is source or a descendant of it, refuses a tag the
+# remote has (git ls-remote), and pushes refs/tags/<tag> and nothing else, no force. records-pr holds
+# contents: write and pull-requests: write on its own job: it puts the records on a new branch
+# release-records/<first tag> and opens a pull request to the default branch; it never pushes the
+# default branch.
+#
+# It runs only as a called workflow, and refuses a pull_request or pull_request_target run in every
+# job. It sets no concurrency: a called workflow's would cancel its caller, and a cancelled push is
+# a half-made release, so the caller carries the block, the standard one (docs/own-ci.md) which
+# never cancels a push or a tag run (docs/tag-push.md, "The caller's concurrency block").
+#
+# As in go-release.yml: each job checks this repository out at job.workflow_sha into .birdtable-ci,
+# prints that commit first, and moves it under $RUNNER_TEMP before the caller's code is checked out.
+# Every input reaches a script through env:, and no third-party action holds a token: git and gh in
+# scripts do the writing, and a token reaches a step only as env: GH_TOKEN.
+name: tag-push
+
+on:
+  workflow_call:
+    inputs:
+      tasks:
+        description: the Taskfile tasks to run, in order, one name a line
+        required: true
+        type: string
+      records:
+        description: the files of the source records the tasks wrote, relative paths, one a line; empty opens no pull request
+        type: string
+        default: ''
+      source:
+        description: the commit the tags must descend from, a full sha on the remote; empty is github.sha
+        type: string
+        default: ''
+      pr-title:
+        description: the records pull request's title; required when records is not empty
+        type: string
+        default: ''
+    outputs:
+      source:
+        description: the commit the tags descend from, and the tasks ran at
+        value: ${{ jobs.make.outputs.source }}
+      tags:
+        description: the tags pushed, a JSON list, once push read them back from the remote
+        value: ${{ jobs.push.outputs.tags }}
+      pr-url:
+        description: the records pull request's page; empty when records is empty
+        value: ${{ jobs.records-pr.outputs.url }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # The caller's tasks run here, at source, with a read token and no credential kept. What they made
+  # is read back as two artifacts and their digests; nothing here pushes.
+  make:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      source: ${{ steps.inputs.outputs.source }}
+      tags: ${{ steps.made.outputs.tags }}
+      first-tag: ${{ steps.made.outputs.first-tag }}
+      bundle-digest: ${{ steps.made.outputs.bundle-digest }}
+      records-digest: ${{ steps.made.outputs.records-digest }}
+      records-count: ${{ steps.inputs.outputs.records-count }}
+      bundle-artifact: ${{ steps.made.outputs.bundle-artifact }}
+      records-artifact: ${{ steps.made.outputs.records-artifact }}
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: move go-lib out of the caller's tree
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: not a pull request
+        env:
+          JOB: make
+          EVENT_NAME: ${{ github.event_name }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/tag-push-event.sh"
+      - name: the inputs
+        id: inputs
+        env:
+          TASKS: ${{ inputs.tasks }}
+          RECORDS: ${{ inputs.records }}
+          SOURCE_INPUT: ${{ inputs.source }}
+          DEFAULT_SOURCE: ${{ github.sha }}
+          PR_TITLE: ${{ inputs.pr-title }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/tag-push-inputs.sh"
+      - name: check out the caller at source, in full
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.inputs.outputs.source }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: source is on the remote, and the tags before the tasks
+        env:
+          SOURCE: ${{ steps.inputs.outputs.source }}
+          STATE: ${{ runner.temp }}/tag-push-state
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/tag-push-source.sh"
+      - name: the task runner, from tools.lock
+        env:
+          LOCK: tools.lock
+          BIN: ${{ runner.temp }}/tag-push-tools
+        run: bash "$RUNNER_TEMP/birdtable-ci/content/task.sh"
+      - name: the caller's tasks
+        env:
+          TASKS: ${{ inputs.tasks }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/tag-push-tasks.sh"
+      - name: the tags the tasks made, bundled, and the records
+        id: made
+        env:
+          SOURCE: ${{ steps.inputs.outputs.source }}
+          RECORDS: ${{ inputs.records }}
+          STATE: ${{ runner.temp }}/tag-push-state
+          OUT: ${{ runner.temp }}/tag-push-out
+          RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/tag-push-made.sh"
+      - name: upload the bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.made.outputs.bundle-artifact }}
+          path: ${{ runner.temp }}/tag-push-out/bundle
+          if-no-files-found: error
+          retention-days: 1
+      - name: upload the records
+        if: steps.inputs.outputs.records-count != '0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.made.outputs.records-artifact }}
+          path: ${{ runner.temp }}/tag-push-out/records
+          if-no-files-found: error
+          retention-days: 1
+
+  # The one job that pushes: contents: write, on this job alone. It runs none of the caller's code:
+  # the tasks ran in make, and what they made arrives as a bundle whose digest make named.
+  push:
+    needs: [make]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      tags: ${{ steps.push.outputs.tags }}
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: move go-lib out of the caller's tree
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: not a pull request
+        env:
+          JOB: push
+          EVENT_NAME: ${{ github.event_name }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/tag-push-event.sh"
+      - name: check out the caller at source, in full
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.make.outputs.source }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.make.outputs.bundle-artifact }}
+          path: ${{ runner.temp }}/tag-push-bundle
+      - name: the bundle is the one make made, and its tags descend from source
+        env:
+          SOURCE: ${{ needs.make.outputs.source }}
+          TAGS: ${{ needs.make.outputs.tags }}
+          BUNDLE_DIR: ${{ runner.temp }}/tag-push-bundle
+          BUNDLE_DIGEST: ${{ needs.make.outputs.bundle-digest }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/tag-push-push.sh" hold
+      - name: push the tags, and read them back
+        id: push
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ needs.make.outputs.source }}
+          TAGS: ${{ needs.make.outputs.tags }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/tag-push-push.sh" push
+
+  # The records on a branch of their own, and a pull request for them: contents: write and
+  # pull-requests: write, on this job alone. It runs when the tags are pushed and there are records.
+  records-pr:
+    needs: [make, push]
+    if: needs.make.result == 'success' && needs.push.result == 'success' && needs.make.outputs.records-count != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      url: ${{ steps.pr.outputs.url }}
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: move go-lib out of the caller's tree
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: not a pull request
+        env:
+          JOB: records-pr
+          EVENT_NAME: ${{ github.event_name }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/tag-push-event.sh"
+      - name: check out the default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.make.outputs.records-artifact }}
+          path: ${{ runner.temp }}/tag-push-records
+      - name: the records are the ones make made
+        env:
+          RECORDS: ${{ inputs.records }}
+          RECORDS_DIR: ${{ runner.temp }}/tag-push-records
+          RECORDS_DIGEST: ${{ needs.make.outputs.records-digest }}
+          TAGS: ${{ needs.push.outputs.tags }}
+          FIRST_TAG: ${{ needs.make.outputs.first-tag }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/tag-push-records.sh" hold
+      - name: a branch for the records, and a pull request
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RECORDS: ${{ inputs.records }}
+          RECORDS_DIR: ${{ runner.temp }}/tag-push-records
+          FIRST_TAG: ${{ needs.make.outputs.first-tag }}
+          SOURCE: ${{ needs.make.outputs.source }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          PR_TITLE: ${{ inputs.pr-title }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/tag-push-records.sh" pr

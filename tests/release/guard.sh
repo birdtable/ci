@@ -96,6 +96,81 @@ check() {
   want_exit 1
   want_says 'refused: .changes/v1.11.0.md holds no notes under its heading'
 
+  # notes-command, at the tag's commit: it may write <notes-dir>/<version>.md and nothing else.
+  put .gitignore 'build/'
+  base=$(commit_work 'the tag')
+  ci_dir=$work.ci
+  restore() {
+    in_work git update-ref HEAD "$base"
+    in_work git reset -q --hard
+    in_work git clean -q -f -d -x
+    mkdir -p "$ci_dir/go-lib"
+    printf '%s\n' 'echo guard' >"$ci_dir/go-lib/release-guard.sh"
+  }
+  nc() { # $1 the command, $2 the version (v1.12.0)
+    run go-lib/release-guard.sh STEP=notes-command "VERSION=${2:-v1.12.0}" NOTES_DIR=./.changes/ "CI_DIR=$ci_dir" "NOTES_COMMAND=$1"
+  }
+  writes='printf "## %s\n\n- made\n" "$VERSION" >"$NOTES_DIR/$VERSION.md"'
+  restore
+  nc "$writes"
+  want_exit 0
+  want_says 'guard: notes-command wrote .changes/v1.12.0.md and nothing else'
+  notes v1.12.0
+  want_exit 0
+  want_says 'guard: .changes/v1.12.0.md holds v1.12.0'
+  restore
+  nc "$writes" v1.11.0
+  want_exit 0
+  want_says 'guard: notes-command wrote .changes/v1.11.0.md and nothing else'
+  restore
+  nc true v1.11.0
+  want_exit 0
+  want_says 'guard: notes-command left .changes/v1.11.0.md as the tag'"'"'s commit holds it, and wrote nothing else'
+
+  # Each write it may not make, each red.
+  restore
+  nc "$writes; echo x >other.md"
+  want_exit 1
+  want_says 'refused: notes-command wrote other.md (??): it may write .changes/v1.12.0.md alone'
+  restore
+  nc "$writes; echo x >>.changes/v1.9.0.md"
+  want_exit 1
+  want_says 'refused: notes-command wrote .changes/v1.9.0.md ( M): it may write .changes/v1.12.0.md alone'
+  restore
+  nc "rm .changes/v1.9.0.md"
+  want_exit 1
+  want_says 'refused: notes-command wrote .changes/v1.9.0.md ( D)'
+  restore
+  nc "$writes; mkdir -p build; echo x >build/tool"
+  want_exit 1
+  want_says 'refused: notes-command wrote build/'
+  restore
+  nc "$writes; exit 3"
+  want_exit 1
+  want_says 'refused: notes-command exited 3: it writes .changes/v1.12.0.md, or the release stops'
+  restore
+  nc 'git update-ref HEAD "$(GIT_AUTHOR_NAME=a GIT_AUTHOR_EMAIL=a@example.com GIT_COMMITTER_NAME=a GIT_COMMITTER_EMAIL=a@example.com git commit-tree "HEAD^{tree}" -p HEAD -m moved)"'
+  want_exit 1
+  want_says "refused: notes-command moved HEAD off the tag's commit $base"
+  restore
+  nc "$writes; echo 'exit 0' >\"\$CI_DIR/go-lib/release-guard.sh\""
+  want_exit 1
+  want_says "refused: notes-command changed go-lib's own checkout at $ci_dir"
+  restore
+  nc "$writes; touch \"\$CI_DIR/go-lib/planted.sh\""
+  want_exit 1
+  want_says "refused: notes-command changed go-lib's own checkout at $ci_dir"
+  restore
+  nc 'ln -s ../README.md "$NOTES_DIR/$VERSION.md"'
+  want_exit 1
+  want_says 'refused: notes-command left .changes/v1.12.0.md a symbolic link: the notes are a file'
+  restore
+  put stray.txt x
+  nc "$writes"
+  want_exit 1
+  want_says "refused: the tag's checkout is not clean before notes-command: ?? stray.txt"
+  restore
+
   run go-lib/release-guard.sh STEP=publish
   want_exit 1
   want_says "go-release: guard: no step 'publish'"

@@ -93,6 +93,14 @@ pull request, go-release.yml is held by actionlint, zizmor, `go-lib/rules.sh` an
 |---|---|---|
 | `canary-release::go-release on a missing tag: want refused by guard (failure, no sha, no artifact)` | `release` | go-release.yml ran past guard on a tag with no commit, or GitHub refused the file: read `release-no-tag`'s log. |
 
+## canary-release: tag-push
+
+The same file calls this repository's `tag-push.yml` as `tag-push-no-source`, with `source` the all-zero sha, which no repository has, and `records` named, so the call grants `contents: write` and `pull-requests: write`. `make` must be red at its checkout, before any task: the `tag-push` job is red unless the call is red with no `tags` and no `pr-url`. `push` and `records-pr` never run, so nothing is tagged, pushed or opened. It runs with the rest of canary-release, on a push to main and by hand, never on a pull request.
+
+| Message | Job | What to do |
+|---|---|---|
+| `canary-release::tag-push on a missing source: want refused by make (failure, no tags, no pull request)` | `tag-push` | tag-push.yml ran past make on a source that does not exist, or GitHub refused the file: read `tag-push-no-source`'s log. |
+
 ## The private canary
 
 Callers that are not public are checked by a canary of their own, outside this repository, which

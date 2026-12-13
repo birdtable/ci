@@ -1,0 +1,2 @@
+{"exit": 1, "says": "test.yml: calls tag-push.yml and runs on pull_request",
+ "break": {"from": "select(events | any(. == \"pull_request\"))", "to": "select(false)"}}

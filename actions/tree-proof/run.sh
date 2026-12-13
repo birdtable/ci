@@ -3,7 +3,7 @@
 #
 # In (environment): SHA, the full commit sha; TAG_SHA, the tag's full commit sha, whose tree SHA's
 # must be; WORKFLOW_PATHS, a JSON list of the caller's workflow files whose runs count; SOURCES, any
-# of batch, push, nightly, merge_group and label, separated by spaces, lines or commas;
+# of batch, push, nightly, merge_group, label and dispatch (a private repository's alone), separated by spaces, lines or commas;
 # BATCH_BRANCH, the glob a batch pull request's branch matches (may be empty); PAGES, how many pages
 # of 100 green runs to read for each file, 1 to 10; REPO, owner/name; GH_TOKEN, a token that reads
 # the repository's contents and actions.
@@ -100,11 +100,11 @@ sources=" "
 read -r -a asked_sources <<<"$(printf "%s" "${SOURCES:-}" | tr ",\n\t" "   ")"
 for s in ${asked_sources[@]+"${asked_sources[@]}"}; do
   case "$s" in
-  batch | push | nightly | merge_group | label) [[ $sources == *" $s "* ]] || sources+="$s " ;;
-  *) red "proof-sources holds '$(shown "$s")': it takes batch, push, nightly, merge_group and label" ;;
+  batch | push | nightly | merge_group | label | dispatch) [[ $sources == *" $s "* ]] || sources+="$s " ;;
+  *) red "proof-sources holds '$(shown "$s")': it takes batch, push, nightly, merge_group, label and dispatch" ;;
   esac
 done
-[ "$sources" != " " ] || red "proof-sources is empty: it takes batch, push, nightly, merge_group and label"
+[ "$sources" != " " ] || red "proof-sources is empty: it takes batch, push, nightly, merge_group, label and dispatch"
 sources_list=${sources# }
 sources_list=${sources_list% }
 sources_list=${sources_list// /,}
@@ -115,6 +115,22 @@ batch=${BATCH_BRANCH:-}
 
 [[ ${PAGES:-} =~ ^([1-9]|10)$ ]] ||
   red "pages is '$(shown "${PAGES:-}")', not 1 to 10: GitHub lists no more than 1,000 green runs"
+
+# dispatch is a private repository's alone, and GitHub says whether it is private, never an input:
+# a run someone with write access started by hand proves only where no one else can read the code.
+if [[ $sources == *" dispatch "* ]]; then
+  if ! body=$(ask "repos/$REPO"); then
+    red "could not ask GitHub whether $REPO is private, which proof-sources dispatch needs: $(asked)"
+  fi
+  private=$(jq -r --arg repo "$REPO" \
+    'if (.full_name | ascii_downcase) == ($repo | ascii_downcase) then .private else "unknown" end' \
+    <<<"$body" 2>/dev/null || echo unknown)
+  case $private in
+  true) echo "tree-proof: $REPO is private, so a dispatched run may prove the tree" ;;
+  false) red "proof-sources names dispatch, and $REPO is public: a dispatched run proves only a private repository's tree" ;;
+  *) red "GitHub's answer for $REPO does not say whether it is private, which proof-sources dispatch needs" ;;
+  esac
+fi
 
 # The tree, from GitHub: no checkout is needed, and the tree is the commit's, not a merge's.
 if ! body=$(ask "repos/$REPO/git/commits/$sha"); then
@@ -178,8 +194,9 @@ for wf in "${workflows[@]}"; do
     # Each run of the tree, newest first, judged by everything its listing says. The first line is
     # its id, then "take <source>" or "refuse <why>"; every word from GitHub is shown as printable ASCII.
     while IFS= read -r run; do
-      verdict=$(jq -r --arg repo "$REPO" --arg wf "$wf" --arg paths "$paths_list" --arg batch "$batch" --arg sources "$sources" '
+      verdict=$(jq -r --arg repo "$REPO" --arg wf "$wf" --arg paths "$paths_list" --arg batch "$batch" --arg sources "$sources" --arg tag_sha "$tag_sha" '
         def shown: tostring | gsub("[^ -~]"; "?") | .[0:100];
+        def person($a): ($a.type // "") == "User" and ($a.login // "" | tostring | test("^[A-Za-z0-9-]{1,39}$"));
         (if $batch == "" then null
          else "^" + ($batch | gsub("\\."; "\\.") | gsub("\\*"; ".*")) + "$" end) as $re
         | (.head_branch // "") as $branch
@@ -188,6 +205,7 @@ for wf in "${workflows[@]}"; do
            elif .event == "push" and $branch == "main" then "push"
            elif .event == "schedule" and $branch == "main" then "nightly"
            elif .event == "merge_group" and ($branch | startswith("gh-readonly-queue/main/")) then "merge_group"
+           elif .event == "workflow_dispatch" then "dispatch"
            else null end) as $source
         | "\(.id | shown)\t\(.head_sha | shown | .[0:12]) (\(.event | shown) on \($branch | shown))",
           (if (.id | tostring | test("^[0-9]+$") | not) then "refuse its id is not a number"
@@ -206,14 +224,43 @@ for wf in "${workflows[@]}"; do
              "refuse a \(.event | shown) run on \($branch | shown) is no proof source"
            elif ($sources | contains(" " + $source + " ") | not) then
              "refuse it is a \($source) run, and proof-sources leaves \($source) out"
+           elif $source == "dispatch" and .head_sha != $tag_sha then
+             "refuse a dispatch run proves only the tag'"'"'s own commit \($tag_sha[0:12]), and it ran \(.head_sha | shown | .[0:12])"
+           elif $source == "dispatch" and ((person(.actor) and person(.triggering_actor)) | not) then
+             "refuse a dispatch run proves only when a person started it, and its actor is \(.actor.login | shown) (\(.actor.type | shown)), started by \(.triggering_actor.login | shown) (\(.triggering_actor.type | shown))"
+           elif $source == "dispatch" then "take \($source) \(.id) \(.html_url) \(.actor.login) \(.triggering_actor.login)"
            else "take \($source) \(.id) \(.html_url)" end)
       ' <<<"$run")
       { IFS=$'\t' read -r id about; IFS= read -r judged; } <<<"$verdict"
       [[ $seen == *" $id "* ]] && continue
       seen+="$id "
 
+      if [[ $judged == take\ dispatch\ * ]]; then
+        # A dispatched run proves only when the person who started it, and the actor it ran as, can
+        # write to the repository: GitHub's answer, asked for each of them now.
+        read -r _ _ _ _ actor starter <<<"$judged"
+        logins=("$actor")
+        [ "$starter" = "$actor" ] || logins+=("$starter")
+        for login in "${logins[@]}"; do
+          [[ $judged == take\ * ]] || break
+          if ! answer=$(ask "repos/$REPO/collaborators/$login/permission"); then
+            if grep -q 'HTTP 404' "$err"; then
+              judged="refuse a dispatch run proves only when a person with write access started it, and $login is no collaborator of $REPO"
+              continue
+            fi
+            red "could not ask GitHub for $login's access to $REPO: $(asked)"
+          fi
+          access=$(jq -r --arg login "$login" \
+            'if (.user.login // "" | ascii_downcase) == ($login | ascii_downcase) then .permission // "none" else "unknown" end' \
+            <<<"$answer" 2>/dev/null || echo unknown)
+          case $access in
+          admin | write) echo "tree-proof: $login has $access access to $REPO" ;;
+          *) judged="refuse a dispatch run proves only when a person with write access started it, and $login has $(shown "$access") access" ;;
+          esac
+        done
+      fi
       if [[ $judged == take\ * ]]; then
-        read -r _ source id url <<<"$judged"
+        read -r _ source id url _ <<<"$judged"
         if ! arts=$(ask "repos/$REPO/actions/runs/$id/artifacts?name=proved-tree-$tree&per_page=100"); then
           red "could not ask GitHub for run $id's artifacts: $(asked)"
         fi

@@ -17,8 +17,10 @@ alone: nothing is checked out, and nothing is written.
             │  green run out for good, so sha's own runs are asked for by their head first)
             ▼  each run whose head commit has the tree:
                this repository's run, of its own code (no fork), of a workflow-paths file, green?
-               a batch, a push to main, a schedule on main, a merge queue's run for main or a
-               pull request's (label), and in proof-sources?
+               a batch, a push to main, a schedule on main, a merge queue's run for main, a
+               pull request's (label) or a dispatch (dispatch), and in proof-sources?
+               a dispatch: the repository private, the run of the tag's own commit, started by a
+               person with write access?   (GitHub, the repository; each person's access)
                holds proved-tree-<tree>?            (GitHub, the run's artifacts)
                every job green or skipped?          (GitHub, the run's jobs)
                                        │
@@ -49,9 +51,10 @@ It is red on:
 
 - a `sha` or `tag-sha` that is not 40 lower-case hex digits, a `workflow-paths` that is not a JSON
   list of files under `.github/workflows/`, a `proof-sources` value other than `batch`, `push`,
-  `nightly`, `merge_group` and `label`, a `batch-branch` with characters a branch glob here does
+  `nightly`, `merge_group`, `label` and `dispatch`, a `batch-branch` with characters a branch glob here does
   not take, and `pages` outside 1 to 10;
 - a `sha` whose tree is not `tag-sha`'s;
+- `proof-sources` naming `dispatch` in a public repository, or in one GitHub does not say is private;
 - a commit the repository does not have, a workflow file it does not have, and any error from
   GitHub's API: a refused question is red, never green;
 - no run that proves the tree among the runs read. Each run of the tree that was not taken is named
@@ -102,11 +105,34 @@ reads `proved=false`, never an empty value.
 | `sha` | string | `${{ github.sha }}` | 40 lower-case hex digits, as git prints a commit sha | nobody, at a tag: it is the tag's commit | `${{ github.sha }}` |
 | `tag-sha` | string | `${{ github.sha }}` | 40 lower-case hex digits; `sha`'s tree must be this commit's tree | nobody, at a tag. A release run by dispatch passes the tag's commit. | `${{ github.sha }}` |
 | `workflow-paths` | JSON list, required | none | files under `.github/workflows/`, named from the repository's root; a run of any other file is refused | the repository: its standard caller, and its nightly when that is a file of its own | `[".github/workflows/test.yml", ".github/workflows/nightly.yml"]` |
-| `proof-sources` | string | `batch,push,nightly,merge_group` | any of `batch`, `push`, `nightly`, `merge_group` and `label`, separated by commas, spaces or lines | the repository, to narrow where a release looks (e.g. one that lands only by batch), or to add `label` | `batch` |
+| `proof-sources` | string | `batch,push,nightly,merge_group` | any of `batch`, `push`, `nightly`, `merge_group`, `label` and `dispatch`, separated by commas, spaces or lines | the repository, to narrow where a release looks (e.g. one that lands only by batch), or to add `label`, or `dispatch` in a private repository | `batch` |
 | `batch-branch` | string | empty | a branch glob of letters, digits, `.`, `_`, `/`, `-` and `*` (`*` matches any text) | the repository that lands by batch: the same glob its caller passes to go-lib.yml | `drain-*` |
 | `pages` | number | `10` | `1` to `10`: pages of 100 green runs of each file, newest first. GitHub lists no more than 1,000. | the repository, to read less | `3` |
 
 `workflow-paths` is required because the release runs from another file than the run it reads.
+
+### A dispatch as proof
+
+A private repository runs no CI of its own on a pull request or a push, so its whole tree is tested by
+a run someone starts by hand. `dispatch` lets that run prove the tree, and only when all of these hold:
+
+- **The repository is private**, as GitHub says (`repos/<repo>`), never as an input: a public
+  repository naming `dispatch` is red before any run is read.
+- **The caller names it**: `dispatch` is never a default, so `proof-sources` must list it.
+- **The run is of the tag's own commit**: its `head_sha` is `tag-sha`, not merely a commit of the
+  same tree.
+- **A person started it**: the run's `actor` and `triggering_actor` are each a `User`, not a bot or
+  an app, and each has `write` or `admin` access to the repository, as GitHub says now
+  (`repos/<repo>/collaborators/<login>/permission`).
+
+The person who starts the run is the proof, so whoever can write to the repository vouches for the
+tree when they start it. The run must still pass everything else here: green, of a `workflow-paths`
+file, holding `proved-tree-<tree>`, every job green or skipped.
+
+```yaml
+    with:
+      proof-sources: dispatch
+```
 
 The sources are:
 
@@ -167,8 +193,11 @@ cut to 100 characters, and the sha only once it is known to be 40 hex digits.
 | `workflow-paths is empty: pass a JSON list of the caller's workflow files, as [".github/workflows/test.yml"]` | no `workflow-paths` | Name the files. |
 | `workflow-paths is not a JSON list of file names: pass it as [".github/workflows/test.yml"]` | words, an empty list, a list holding other than text | Pass a JSON list. |
 | `workflow-paths holds '<text>', not a file in .github/workflows: name it from the repository's root` | a bare name, another folder, another extension | Pass `.github/workflows/<file>.yml`. |
-| `proof-sources holds '<text>': it takes batch, push, nightly, merge_group and label` | another source, such as `tag` | Pass only those five. |
-| `proof-sources is empty: it takes batch, push, nightly, merge_group and label` | no source | Leave the default, or name one. |
+| `proof-sources holds '<text>': it takes batch, push, nightly, merge_group, label and dispatch` | another source, such as `tag` | Pass only those six. |
+| `proof-sources is empty: it takes batch, push, nightly, merge_group, label and dispatch` | no source | Leave the default, or name one. |
+| `proof-sources names dispatch, and <repo> is public: a dispatched run proves only a private repository's tree` | `dispatch` in a public repository | Leave `dispatch` out: a public repository's tree is proven by its batch, push, nightly or merge queue. |
+| `GitHub's answer for <repo> does not say whether it is private, which proof-sources dispatch needs` | GitHub answered for another repository, or without `private` | Re-run the job; if it stays red, read the answer GitHub gave. |
+| `could not ask GitHub whether <repo> is private, ...` / `could not ask GitHub for <login>'s access to <repo>: ...` | GitHub's API refused | Re-run the job when GitHub answers. |
 | `batch-branch '<text>' is not a branch glob: letters, digits, . _ / - and * alone` | a class, `?`, a space | Write the glob with `*` alone. |
 | `pages is '<text>', not 1 to 10: GitHub lists no more than 1,000 green runs` | `pages` out of range | Pass 1 to 10. |
 | `<repo> has no commit <sha>` | GitHub answered 404 | Check the sha is this repository's, and pushed. |
@@ -194,8 +223,12 @@ The log line for each run of the tree that was not taken is
 | `it is a run of <file>, not <file>: workflow-paths is <list>` | another workflow file's run |
 | `it is not green: <status>, <conclusion>` | not completed, or not a success |
 | `its page is not one of <repo>'s runs` | the run's URL is not this repository's run |
-| `a <event> run on <branch> is no proof source` | a dispatch, a tag's push, a merge queue's run for another branch than main |
-| `it is a <source> run, and proof-sources leaves <source> out` | the source is narrowed out: `label` for a pull request run from a branch that does not match `batch-branch`, unless it is listed |
+| `a <event> run on <branch> is no proof source` | a tag's push, a merge queue's run for another branch than main |
+| `it is a <source> run, and proof-sources leaves <source> out` | the source is narrowed out: `label` for a pull request run from a branch that does not match `batch-branch`, unless it is listed; `dispatch` unless it is listed |
+| `a dispatch run proves only the tag's own commit <sha>, and it ran <sha>` | a dispatch of another commit, even of the same tree |
+| `a dispatch run proves only when a person started it, and its actor is <login> (<type>), started by <login> (<type>)` | a bot or an app ran it or started it |
+| `a dispatch run proves only when a person with write access started it, and <login> has <access> access` | a person with `read` or `triage` access, or none |
+| `a dispatch run proves only when a person with write access started it, and <login> is no collaborator of <repo>` | GitHub does not know the person as a collaborator |
 | `it holds no proved-tree-<tree>: its required job uploaded none, so the run did not prove the whole tree green` | a selection, a push with only the cache write, a `ci:full` run whose caller did not set `proof-from-label`, or a red job, the caller's own included |
 | `job <name> is <conclusion>, ...` | a job GitHub lists now is not green or skipped, as after a re-run |
 | `it has N jobs, and tree-proof reads 100` / `it lists no job` | the jobs could not all be read |
@@ -249,6 +282,12 @@ The other cases each cover one more rule:
   leaves `merge_group` out (`merge-group-left-out`); a pull request run from a branch that is not a
   batch proves the tree with `proof-sources: label` (`label`), and is passed over without it
   (`label-left-out`);
+- a dispatch: passed over when `proof-sources` leaves it out (`dispatch`); proves the tree in a private
+  repository when a person with write access started a run of the tag's own commit
+  (`dispatch-proved`); red in a public repository (`dispatch-public`); passed over for a run of another
+  commit of the same tree (`dispatch-other-sha`), a bot's run (`dispatch-bot`), a person's run an app
+  started (`dispatch-started-by-bot`), a starter with read access, both people being asked
+  (`dispatch-read`), and a person GitHub knows as no collaborator (`dispatch-no-collaborator`);
 - GitHub's errors and every refused input.
 
 standard-test.yml's `tree-proof` job runs the whole action against this repository, with the token

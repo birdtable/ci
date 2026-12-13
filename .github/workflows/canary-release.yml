@@ -10,6 +10,7 @@
 # canary-release.yml), never on a pull request. publish runs on the tag alone, after a green guard,
 # and this run is on a branch with a tag guard refuses, so nothing is written. It holds no secret,
 # and no checkout keeps a credential.
+# It also calls this head's tag-push.yml on a source no repository has: red at make, nothing pushed.
 name: canary-release
 
 on:
@@ -62,5 +63,39 @@ jobs:
           echo "canary-release: go-release on a missing tag: $RESULT, sha '$SHA', artifact '$ARTIFACT'"
           if [ "$RESULT" != failure ] || [ -n "$SHA" ] || [ -n "$ARTIFACT" ]; then
             echo "::error title=canary-release::go-release on a missing tag: want refused by guard (failure, no sha, no artifact)"
+            exit 1
+          fi
+
+  # This head's tag-push.yml, red by design: its source is no commit of this repository, so make fails at
+  # its checkout, before any task, and push and records-pr never run. It grants what push and records-pr
+  # ask for, since GitHub refuses a call whose job asks for more than its caller grants.
+  tag-push-no-source:
+    name: tag-push-no-source, red by design
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: ./.github/workflows/tag-push.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+    with:
+      tasks: release-tags
+      records: records/release.json
+      source: '0000000000000000000000000000000000000000'
+      pr-title: Record the release's sources
+
+  # tag-push red at make, for its reason: nothing was tagged, pushed or opened.
+  tag-push:
+    if: ${{ always() }}
+    needs: [tag-push-no-source]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: red at make, with no tag and no pull request
+        env:
+          RESULT: ${{ needs.tag-push-no-source.result }}
+          TAGS: ${{ needs.tag-push-no-source.outputs.tags }}
+          PR_URL: ${{ needs.tag-push-no-source.outputs.pr-url }}
+        run: |
+          echo "canary-release: tag-push on a missing source: $RESULT, tags '$TAGS', pull request '$PR_URL'"
+          if [ "$RESULT" != failure ] || [ -n "$TAGS" ] || [ -n "$PR_URL" ]; then
+            echo "::error title=canary-release::tag-push on a missing source: want refused by make (failure, no tags, no pull request)"
             exit 1
           fi

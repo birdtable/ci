@@ -2,4 +2,3 @@
 # line, "<owner>/<repository> <file> <sha256 of the file's bytes>". A deferred file that differs from its
 # pin is judged as a caller, so a change to one comes through a change here. Each entry leaves this list
 # when its workflow becomes a call of birdtable/ci. A caller has no input to add to it.
-birdtable/gragas golden-update.yml 85d003f7166978c61030cbe1fa9710cfab2544792f54def071f24e28e95d7e94

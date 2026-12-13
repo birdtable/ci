@@ -170,7 +170,7 @@ done
 # leg-script: runner -> a script in the repository, run in that runner's first os leg. Only a runner
 # with a gating leg: not the Linux runner (the unit job is not a leg) nor an Intel macOS one (report-only).
 # And only a runner some run of this call can give an os leg, as the changes action builds os: os-pr,
-# os-label (a ci:os pull request), and macos-latest unless macos is never. A key no run reaches (a typo,
+# os-label (a ci:os pull request), os-extra of a night, and macos-latest unless macos is never. A key no run reaches (a typo,
 # macos-latest beside macos: never with no os-label runner of that name) would never run its script.
 if [ -n "${LEG_SCRIPT:-}" ]; then
   pairs=$(jq -r 'if type == "object" and all(.[]; type == "string") then to_entries[] | "\(.key)\t\(.value)" else error end' \
@@ -179,6 +179,8 @@ if [ -n "${LEG_SCRIPT:-}" ]; then
     json_lines "${OS_PR:-[\"ubuntu-latest\", \"windows-latest\"]}"
     json_lines "${OS_LABEL:-[\"macos-latest\", \"windows-latest\"]}"
     [ "${MACOS:-always}" = never ] || echo macos-latest
+    # A night also gives each runner of os-extra its leg (an Intel macOS one report-only, refused above).
+    if [ "${NIGHTLY:-false}" = true ]; then json_lines "${OS_EXTRA:-[]}"; fi
   )
   while IFS=$'\t' read -r r script; do
     [ -n "$r" ] || continue
