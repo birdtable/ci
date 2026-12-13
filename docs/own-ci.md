@@ -45,10 +45,13 @@ already does, which it drops; something the standard lacks and more than one rep
 becomes an input in birdtable/ci; or the product's own test, which belongs in its Taskfile or its
 tests and runs through the standard.
 
-No permission asks to write, at the top or on a job, with two exceptions:
+No permission asks to write, at the top or on a job, with three exceptions:
 
 - a call of `go-release.yml` at a full 40-hex commit may ask for `contents: write`, and nothing more
   (at `@main`, a tag or any other ref the call itself is red, whatever it asks for);
+- a call of `tag-push.yml` at a full 40-hex commit may ask for `contents: write` and `pull-requests: write`, and
+  nothing more (at `@main` or any other ref the call itself is red). The call must not run on `pull_request`:
+  [tag-push.md](tag-push.md) says why, and what its concurrency block must be;
 - the nightly report's job may ask for `issues: write` and `actions: write`.
 
 ## The concurrency block
@@ -149,6 +152,8 @@ REPO=<owner>/<name> REF= bash actions/verdict/own-ci.sh
 | `<file>: <job>: calls a workflow that is not birdtable/ci's` | a job-level `uses:` of another reusable workflow | Call birdtable/ci's. |
 | `<file>: <job>: calls birdtable/ci at a ref that is neither main nor a 40-hex commit` | a branch or tag, which no review stands behind | Call `@main` or a commit of main. |
 | `<file>: <job>: calls go-release.yml at a ref that is not a 40-hex commit` | `@main`, a tag or a branch, on the one call that may write | Call `go-release.yml` at a full commit of main. |
+| `<file>: <job>: calls tag-push.yml at a ref that is not a 40-hex commit` | `@main`, a tag or a branch, on a call that may write | Call `tag-push.yml` at a full commit of main. |
+| `<file>: calls tag-push.yml and runs on pull_request: …` | a call that pushes tags would start on a pull request | Run it on a push, a dispatch, a schedule or a release. |
 | `<file>: <job>: passes secrets:, and only go-release.yml and go-lib.yml at a 40-hex commit take them: modules-app-id and modules-app-key` | `secrets: inherit`, another name, secrets on another call, or on `go-lib.yml@main` | Take it out, or name only those two on the `go-release.yml` or `go-lib.yml` call, at a full commit of main. |
 | `<file>: <job>: sets <keys>, which … does not take` · `<file>: sets <keys> at the top, which a caller does not take` | a key outside the lists above | Take it out. |
 | `<file>: <job>: runs on something other than ubuntu-latest` · `has a step with no with:` | the standard's job is changed | Copy it from the page of the workflow it follows. |
@@ -161,7 +166,7 @@ REPO=<owner>/<name> REF= bash actions/verdict/own-ci.sh
 | `cannot read the test caller's shape, …` · `the test caller's shape, …, lacks …` · `PRIVATE is …` | `test-caller.yml` is missing beside `own-ci.sh`, or broken | Run the verdict action at a commit of main that has it. |
 | `<file>: <job>: sets a job-level concurrency:, …` | a run on main, a `drain-*` batch or a tag could be cancelled | Delete the job's `concurrency:`; the file's top-level block is its only one. |
 | `cannot read the standard concurrency block, …` · `the standard concurrency block, …, has no group named for its file` | `concurrency.yml` is missing beside `own-ci.sh`, or broken | Run the verdict action at a commit of main that has it. |
-| `<file>: <job>: asks to write: <scopes>` · `<file>: the top-level permissions ask to write: <scopes>` | a permission beyond the two above | Take it out; for a release, call `go-release.yml` at a commit. |
+| `<file>: <job>: asks to write: <scopes>` · `<file>: the top-level permissions ask to write: <scopes>` | a permission beyond the two above | Take it out; for a release, call `go-release.yml` at a commit, and for tags, `tag-push.yml`. |
 | `cannot read the workflows of <repository>: the job needs contents: read` | the token cannot read the files | Give the verdict job `contents: read`. |
 | `yq is not on PATH: run the verdict job on ubuntu-latest` | the runner has no `yq` | Run the verdict job on `ubuntu-latest`. |
 | `<file>: not YAML this check can read` · `not one workflow with jobs` · `a job id is not …` · `a workflow's file name holds a character …` · `<file> is not a plain file` | the check cannot judge the file, so it is red | Fix the file. |

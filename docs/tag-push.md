@@ -1,0 +1,158 @@
+# tag-push.yml: the tags a release's tasks make, pushed without the tasks holding a write token
+
+`.github/workflows/tag-push.yml` runs a caller's Taskfile tasks, takes the tags those tasks made,
+and pushes them. The tasks run with a token that reads and nothing more, so a task, or anything a
+task runs, cannot write to the repository. The tags travel to the job that writes as a `git bundle`
+whose sha256 was named by the job that made them, and the job that writes checks it again.
+
+A caller `uses:` it from one job, pinned by full commit, never `@main`. It runs as a called
+workflow only: a `pull_request` or `pull_request_target` run is refused by every job.
+
+## A caller
+
+```yaml caller=tests/docs/callers/tag-push.yml
+# .github/workflows/release-tags.yml: the tags a release's tasks make, pushed by birdtable/ci.
+# What each job does and every setting: birdtable/ci docs/tag-push.md
+name: release-tags
+on:
+  workflow_dispatch:
+# birdtable/ci's standard concurrency block, skein's: a newer run of a drain's ready pull request, or of
+# a pull request labelled ci:full, cancels the older one; no other run is ever cancelled, and each
+# group starts with this file's name. A run that pushes is never cancelled by it. What it reads:
+# birdtable/ci docs/own-ci.md
+concurrency:
+  group: >-
+    ${{ github.event_name != 'pull_request' && format('release-tags-{0}', github.run_id)
+    || startsWith(github.head_ref, 'drain-') && (github.event.pull_request.draft != true && github.event.action != 'synchronize' || contains(github.event.pull_request.labels.*.name, 'ci:full')) && format('release-tags-{0}', github.ref)
+    || !startsWith(github.head_ref, 'drain-') && contains(github.event.pull_request.labels.*.name, 'ci:full') && format('release-tags-ci-full-{0}', github.ref)
+    || format('release-tags-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && (startsWith(github.head_ref, 'drain-') || contains(github.event.pull_request.labels.*.name, 'ci:full')) }}
+permissions:
+  contents: read
+jobs:
+  # The one calling job, and the grant of contents: write and pull-requests: write: tag-push.yml's push
+  # job takes the first, its records-pr job both, each on its own job alone; make, which runs the
+  # tasks, holds contents: read. Pinned at a full commit, never @main.
+  tags:
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: birdtable/ci/.github/workflows/tag-push.yml@fe65c45e2e9ef68517c00b183e32e8c02be56541 # main
+    with:
+      tasks: |
+        release-tags
+      records: |
+        records/release.json
+      pr-title: Record the release's sources
+```
+
+The caller needs a `Taskfile.yml` with the tasks it names, and a `tools.lock` with a `task` line
+(`task linux amd64 <sha256> <url>`), which the pinned, checksum-checked runner of
+[content](content.md) reads. A caller with no records leaves `records` out, and needs only
+`contents: write` on its calling job; the pull request job is then skipped.
+
+## The caller's concurrency block
+
+A called workflow sets no `concurrency:` (a group set there could cancel its caller), so the caller
+carries it: the standard block of [own-ci](own-ci.md#the-concurrency-block), as above, with the
+file's own name in each group. **A caller must use it as it is.** Its `cancel-in-progress` is true
+only for a pull request, never for a push, a dispatch, a schedule or a release, so a run that is
+pushing tags is never cancelled halfway: a push of several tags is atomic, but a cancelled `push` job
+leaves the tags pushed and the records pull request unopened. own-ci is red on a caller whose
+`concurrency:` is any other value.
+
+## Inputs
+
+| Input | Type | Default | Notes |
+|---|---|---|---|
+| `tasks` | string | required | The Taskfile tasks to run, in order, one name a line. A name is letters, digits, and `:` `.` `_` `-`, and does not start with a dash. |
+| `records` | string | empty | The files the tasks wrote that the caller keeps, relative paths, one a line. Each is a path inside the repository: no `..`, no leading `/`, no `.git`, no link in the path. Empty opens no pull request. |
+| `source` | string | the run's `github.sha` | The full commit sha the tasks run at and every tag must descend from. It must be on the remote: a branch or tag there holds it. |
+| `pr-title` | string | empty | The records pull request's title. Required when `records` is not empty; one line, 200 characters at most. |
+
+## Outputs
+
+| Output | Value |
+|---|---|
+| `source` | The commit the tasks ran at, and the tags descend from. |
+| `tags` | The tags pushed, a JSON list, once `push` read each back from the remote. |
+| `pr-url` | The records pull request's page; empty when `records` is empty. |
+
+## Jobs
+
+```
+  caller's job ──► tag-push.yml
+     make     (contents: read)  full clone at source ─► tasks, in order ─► the tags they made
+                                ─► bundle of those tags alone ─► artifact + sha256 as an output
+                                ─► the records files ─► artifact + sha256 as an output
+        ▼ green
+     push     (contents: write) both the bundle's digest checked ─► unbundled ─► each tag at source
+                                or past it ─► git ls-remote: none exists ─► git push --atomic
+                                refs/tags/<tag> alone, no force ─► read back from the remote
+        ▼ green, and records is not empty
+     records-pr (contents: write, pull-requests: write)
+                                the records' digest checked ─► branch release-records/<first tag>
+                                ─► one commit ─► that branch pushed ─► a pull request to the
+                                default branch with pr-title
+```
+
+1. `make` checks out the caller at `source` with `fetch-depth: 0` and no stored credential, runs the
+   tasks, and lists the tags that point into `source`'s history and were not on the remote when the
+   tasks started. It writes them to a bundle holding those tags and their objects and nothing else, and
+   the records files to a second artifact. Both artifacts' sha256 digests are job outputs. It never
+   holds a write token, and no task is run by any other job.
+2. `push` is the one job that pushes tags. It downloads the bundle, holds it to make's digest, unbundles
+   it, and checks each tag's commit is `source` or a descendant of it. It asks the remote with `git
+   ls-remote` and refuses any tag that exists there. It pushes `refs/tags/<tag>` for each tag, together
+   (`--atomic`), with no force and no branch, and reads each back.
+3. `records-pr` writes the records onto a new branch `release-records/<first tag>` off the default
+   branch's head, one commit, pushes that branch alone, and opens a pull request to the default branch
+   with `pr-title`. It never pushes the default branch. It runs only when `make` and `push` are green
+   and `records` is not empty.
+
+No third-party action holds a token: `git` and `gh` in the scripts of `go-lib/` do the writing, and a
+token reaches a step only through `env:`, never in a script's text. Each job's first step prints the
+commit of birdtable/ci it runs, and the checkouts keep no credential (`persist-credentials: false`).
+
+## Refusals
+
+| The run | Red at | Says |
+|---|---|---|
+| a `pull_request` or `pull_request_target` event | each job's first script | the event is `pull_request`: tag-push runs on a push, a dispatch, a schedule or a release, never on a pull request |
+| no task, or a task name that is not plain | `make` | `tasks names no task`, `... is not a task name` |
+| a records path that is not inside the repository, or twice | `make` | `the records path '...' is not a path inside the repository` |
+| `source` that is not a full sha, or not on the remote | `make` | `source is '...', not a full commit sha`, `source ... is not on the remote` |
+| a task that fails | `make` | `task <name> failed` |
+| no tag made | `make` | `no tag made` |
+| a tag a task moved, that the remote has | `make` | `the tag <t> is already on the remote` |
+| a tag outside `source`'s history | `make`, `push` | `the tag <t> points to <sha>, which is not source <sha> or a descendant of it` |
+| a records path that goes through a link, or is not a file the tasks wrote | `make` | `the records path '...' goes through a link`, `... is not a file the tasks wrote` |
+| a bundle or records folder whose digest is not make's | `push`, `records-pr` | `the bundle's digest is <a>, not <b>`, `the records' digest is ...` |
+| a tag the remote has, found by `git ls-remote` | `push` | `the tag <t> already exists on the remote` |
+| a records branch that exists | `records-pr` | `the branch release-records/<t> already exists on the remote` |
+
+## The workflow's own rules
+
+`go-lib/rules.sh` holds `tag-push.yml` to these, read from its text, so a change that breaks one is
+red in this repository before any caller runs it:
+
+- no `concurrency:`;
+- `permissions` is `contents: read`, once, at the top; job `push` alone sets its own, `contents: write`
+  and nothing more; job `records-pr` alone sets `contents: write` and `pull-requests: write`;
+- exactly three jobs: `make`; `push`, which needs `[make]`; and `records-pr`, which needs `[make, push]`
+  and whose `if:` is word for word the one in the file;
+- `github.token` is read only as `GH_TOKEN: ${{ github.token }}` in a step of `push` or `records-pr`
+  that runs a script, never in a step that uses an action; no secret is read;
+- no `run:` script reads `${{ }}`: each input reaches it through `env:`;
+- each job runs `tag-push-event.sh` with `EVENT_NAME: ${{ github.event_name }}`; the tasks run in
+  `make` alone, the push in `push` alone, the records pull request in `records-pr` alone;
+- each job's first step refuses a commit of birdtable/ci it cannot name, each checkout keeps no
+  credential, and ci's own checkout is moved out of the caller's tree.
+
+## Tests
+
+`bash tests/run.sh tagpush` runs each script against a bare remote and clones it builds, each case
+green on the real scripts and red under a planted break: a tag that already exists, no tag made, a tag
+outside `source`'s history, a digest that does not match, a records path that leaves the repository,
+and a `pull_request` event. The rules above have their own case that mutates the workflow and expects
+red. The standard test runs the suite in its `go-lib-scripts` job.

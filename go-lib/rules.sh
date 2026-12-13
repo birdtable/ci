@@ -2,7 +2,7 @@
 # The workflow rules: what go-lib.yml, go-nightly.yml, go-release-proof.yml, go-release.yml and
 # go-flake-hunt.yml must keep, read from their text, so a change that breaks one is red here before
 # any caller runs it. Its page: docs/go-lib.md, "The workflow's own rules"; go-release.yml's are in
-# docs/go-release.md too, and go-flake-hunt.yml's in docs/go-flake-hunt.md.
+# docs/go-release.md too, go-flake-hunt.yml's in docs/go-flake-hunt.md, and tag-push.yml's in docs/tag-push.md.
 #
 #   no concurrency          a group set in a called workflow can cancel its caller.
 #   the token               permissions is set once, at the top: contents: read in go-lib.yml and
@@ -64,6 +64,13 @@
 #                           only on the tag and when guard, verdict and check are green (its if:,
 #                           word for word), and runs release-publish.sh, which no other job runs;
 #                           the file itself runs no gh release.
+#   tag-push.yml            the token: permissions is contents: read alone at the top; job push alone sets its own,
+#                           contents: write alone; job records-pr alone, contents: write and pull-requests: write.
+#                           Exactly three jobs: make, push (needs [make]) and records-pr (needs [make, push], its if:
+#                           word for word). github.token is read only as GH_TOKEN: ${{ github.token }} in the env of a
+#                           run step of push or records-pr, never in a uses: step; no run: script reads ${{ }}; each
+#                           job runs tag-push-event.sh with EVENT_NAME: ${{ github.event_name }}; tag-push-tasks.sh runs
+#                           in make alone, tag-push-push.sh in push alone, tag-push-records.sh in records-pr alone.
 #   the header              the file's first lines point to its own page, docs/<file>.md.
 #   the scan's record       go-nightly.yml's deps job uploads the artifact vuln-<vuln-sha>.
 #   the history             in go-lib.yml, go-nightly.yml and go-flake-hunt.yml, each checkout of the caller takes fetch-depth: 0 or
@@ -75,7 +82,7 @@
 #                           no file of ci's is in the caller's tree when the caller's own steps run.
 #
 # In: $1 or WORKFLOW, the workflow file (.github/workflows/go-lib.yml when neither is given); PROFILE,
-# go-lib, go-nightly, go-release-proof, go-release or go-flake-hunt, the file's rules (its name's, when unset;
+# go-lib, go-nightly, go-release-proof, go-release, go-flake-hunt or tag-push, the file's rules (its name's, when unset;
 # go-lib's for any other name). Out: one line per broken rule, "rules: <file>:<line>: <what>", and exit 1 when any rule
 # is broken.
 set -uo pipefail
@@ -84,7 +91,7 @@ f=${1:-${WORKFLOW:-.github/workflows/go-lib.yml}}
 [ -f "$f" ] || { echo "rules: $f: no such file"; exit 1; }
 profile=${PROFILE:-$(basename "$f" .yml)}
 case $profile in
-go-lib | go-nightly | go-release-proof | go-release | go-flake-hunt) ;;
+go-lib | go-nightly | go-release-proof | go-release | go-flake-hunt | tag-push) ;;
 *) profile=go-lib ;;
 esac
 
@@ -121,6 +128,8 @@ function endstep() {
   if ((profile == "go-lib" || profile == "go-nightly" || profile == "go-flake-hunt") && costep && cocaller && !codepth) bad(costep, "job " job ": checks the caller out without fetch-depth: 0 or the fetch-depth setting")
   if (profile == "go-release" && gostep && !gonocache) bad(gostep, "job " job ": setup-go is not given cache: false")
   if (profile == "go-release" && nodestep && !nodenocache) bad(nodestep, "job " job ": setup-node is not given package-manager-cache: false")
+  if (tp && tpuses && tpgh) bad(tpgh, "job " job ": a step that uses an action is given the token")
+  tpuses = 0; tpgh = 0
   costep = 0; copath = 0; cocaller = 0; codepth = 0; gostep = 0; gonocache = 0; nodestep = 0; nodenocache = 0
 }
 BEGIN {
@@ -129,7 +138,10 @@ BEGIN {
   rel = profile == "go-release-proof" || profile == "go-release"
   planner = profile == "go-release-proof" ? "proof" : profile == "go-flake-hunt" ? "plan" : "changes"
   # go-lib.yml and go-flake-hunt.yml read contents alone; the others read the runs of the caller too.
-  readonly = profile == "go-lib" || profile == "go-flake-hunt"
+  tp = profile == "tag-push"
+  readonly = profile == "go-lib" || profile == "go-flake-hunt" || tp
+  tpif = "needs.make.result == \047success\047 && needs.push.result == \047success\047 && needs.make.outputs.records-count != \0470\047"
+  tpneeds["make"] = ""; tpneeds["push"] = "[make]"; tpneeds["records-pr"] = "[make, push]"
   proofjob = profile == "go-release" ? "verdict" : "proof"
   split("guard|verdict|modules|engine|build|rebuild|install|os|check|publish", relorder, "|")
   relneeds["guard"] = ""
@@ -178,7 +190,7 @@ app && job == "modules" && code ~ /^[ \t]+owner:[ \t]*\$\{\{ github\.repository_
 # private-modules needs a private repository: guard and modules each read its visibility.
 app && (job == "guard" || job == "modules") && code ~ /^          VISIBILITY:[ \t]*\$\{\{ github\.event\.repository\.visibility \}\}[ \t]*$/ { vis[job] = 1 }
 injobperms && code !~ /^[ \t]*$/ && code !~ /^      / { injobperms = 0 }
-{ pubgrant = profile == "go-release" && job == "publish" && injobperms && code ~ /^      contents:[ \t]*write[ \t]*$/ }
+{ pubgrant = (profile == "go-release" && job == "publish" && injobperms && code ~ /^      contents:[ \t]*write[ \t]*$/) || (tp && injobperms && ((job == "push" || job == "records-pr") && code ~ /^      contents:[ \t]*write[ \t]*$/ || job == "records-pr" && code ~ /^      pull-requests:[ \t]*write[ \t]*$/)) }
 code ~ /:[ \t]*write(-all)?[ \t]*$/ && !pubgrant {
   bad(NR, profile == "go-release" ? "a write permission besides publish\047s contents: write; publish alone writes" : "a write permission; the token reads and never writes")
 }
@@ -192,10 +204,21 @@ inperms && code ~ /^  [a-z-]+:/ {
 }
 inperms && code ~ /^[^ ]/ { inperms = 0 }
 code ~ /^    permissions:/ {
+  if (tp && (job == "push" || job == "records-pr")) {
+    injobperms = 1
+    if (code !~ /^    permissions:[ \t]*$/) bad(NR, "job " job ": permissions is not a block of its own")
+  } else if (tp) bad(NR, "job " job ": sets its own permissions; push and records-pr alone do")
+  else
   if (profile == "go-release" && job == "publish") {
     injobperms = 1
     if (code !~ /^    permissions:[ \t]*$/) bad(NR, "job publish: permissions is not contents: write alone")
   } else bad(NR, profile == "go-release" ? "a job sets its own permissions; publish alone does" : "a job sets its own permissions")
+}
+tp && injobperms && code ~ /^      [a-z-]+:/ {
+  if (code ~ /^      contents:[ \t]*write[ \t]*$/) tpwrite[job] = 1
+  else if (job == "records-pr" && code ~ /^      pull-requests:[ \t]*write[ \t]*$/) tppr = 1
+  else bad(NR, "job " job ": permissions holds more than " (job == "push" ? "contents: write" : "contents: write and pull-requests: write"))
+  next
 }
 injobperms && code ~ /^      [a-z-]+:/ {
   if (code ~ /^      contents:[ \t]*write[ \t]*$/) pubwrite = 1
@@ -216,7 +239,7 @@ injobs && job != "" {
       if (index(line, "$BUILD_COMMAND\"")) builds[job] = NR
     } else inrun = 0
   }
-  if (profile == "go-release" && !inrun && code ~ /^(        |      - )run:/) {
+  if ((profile == "go-release" || tp) && !inrun && code ~ /^(        |      - )run:/) {
     if (index(code, "${{")) bad(NR, "job " job ": a run: script reads ${{ }}; an input reaches it through env:")
     if (index(code, "$BUILD_COMMAND\"")) builds[job] = NR
     if (code ~ /run:[ \t]*[|>][-+]?[ \t]*$/) { inrun = 1; match(line, /^ */); runind = RLENGTH }
@@ -231,6 +254,17 @@ injobs && job != "" {
   if (code ~ /uses:[ \t]*actions\/setup-node@/) nodestep = NR
   if (nodestep && code ~ /^[ \t]+package-manager-cache:[ \t]*false[ \t]*$/) nodenocache = 1
   if (code ~ /^      - /) { endstep(); steps++ }
+  if (tp) {
+    if (code ~ /uses:/) tpuses = NR
+    if (index(code, "github.token")) {
+      if (code !~ /^          GH_TOKEN:[ \t]*\$\{\{ github\.token \}\}[ \t]*$/ || (job != "push" && job != "records-pr")) bad(NR, "job " job ": github.token is read other than as GH_TOKEN in push or records-pr")
+      else tpgh = NR
+    }
+    if (index(code, "tag-push-event.sh")) tpevent[job] = 1
+    if (code ~ /^          EVENT_NAME:[ \t]*\$\{\{ github\.event_name \}\}[ \t]*$/) tpname[job] = 1
+    n = split("tasks:make push:push records:records-pr", tpx, " ")
+    for (k = 1; k <= n; k++) { split(tpx[k], tpy, ":"); if (index(code, "tag-push-" tpy[1] ".sh")) { if (job == tpy[2]) tpran[tpy[1]] = 1; else bad(NR, "job " job ": runs tag-push-" tpy[1] ".sh; " tpy[2] " alone does") } }
+  }
   if (code ~ /^    if:/) { v = code; sub(/^    if:[ \t]*/, "", v); ifs[job] = v; ifline[job] = NR }
   if (code ~ /^    needs:/) { v = code; sub(/^    needs:[ \t]*/, "", v); needs[job] = v }
   if (code ~ /^    timeout-minutes:/) { v = code; sub(/^    timeout-minutes:[ \t]*/, "", v); tmo[job] = v }
@@ -286,6 +320,14 @@ END {
   if (profile == "go-nightly" && !record) bad(jobline["deps"] + 0, "job deps does not upload the artifact vuln-<vuln-sha>, which a release reads")
   if (profile == "go-nightly" && !saves["cache-write"]) bad(jobline["cache-write"] + 0, "job cache-write does not write the cache with setup-go-lib/save")
   if (profile == "go-nightly" && ("cache-write-macos" in jobline) && !saves["cache-write-macos"]) bad(jobline["cache-write-macos"], "job cache-write-macos does not write the cache with setup-go-lib/save")
+  if (tp) {
+    if (!("make" in jobline && "push" in jobline && "records-pr" in jobline) || njobs != 3) bad(1, "tag-push.yml has three jobs: make, push and records-pr")
+    if (!tpwrite["push"]) bad(jobline["push"] + 0, "job push: permissions is not contents: write")
+    if (!tpwrite["records-pr"] || !tppr) bad(jobline["records-pr"] + 0, "job records-pr: permissions is not contents: write and pull-requests: write")
+    if (ifs["records-pr"] != tpif) bad(ifline["records-pr"] ? ifline["records-pr"] : jobline["records-pr"] + 0, "job records-pr: if: is not " tpif)
+    for (i = 1; i <= njobs; i++) { j = jobs[i]; if (!tpevent[j] || !tpname[j]) bad(jobline[j], "job " j ": does not run tag-push-event.sh with EVENT_NAME: ${{ github.event_name }}, which refuses a pull request") }
+    if (!tpran["tasks"] || !tpran["push"] || !tpran["records"]) bad(1, "tag-push-tasks.sh, tag-push-push.sh and tag-push-records.sh each run in their job")
+  }
   if (rel) {
     if (!validate) bad(jobline[proofjob] + 0, "job " proofjob " does not run validate-sha")
     if (!treeproof) bad(jobline[proofjob] + 0, "job " proofjob " does not run tree-proof")
@@ -309,6 +351,11 @@ END {
     if (tests[j] && !counts[j]) bad(jobline[j], "job " j ": runs test.sh, and not actions/test-counts")
     if (profile == "go-flake-hunt" && tmo[j] != "${{ matrix.minutes }}" && !(tmo[j] ~ /^([1-9]|10)$/)) bad(jobline[j], "job " j ": its timeout-minutes is not 10 at most")
     if (profile == "go-lib" && tests[j] && j != "hunt" && (!lined[j] || !labelled[j])) bad(jobline[j], "job " j ": runs test.sh, and does not give test-counts package-line and runner")
+    if (tp) {
+      if (!(j in tpneeds)) bad(jobline[j], "job " j ": not a job of tag-push")
+      else if (needs[j] != tpneeds[j]) bad(jobline[j], "job " j ": needs is not " (tpneeds[j] == "" ? "nothing" : tpneeds[j]))
+      continue
+    }
     if (profile == "go-release") {
       if (!(j in relneeds)) bad(jobline[j], "job " j ": not a job of the release")
       else if (needs[j] != relneeds[j]) bad(jobline[j], "job " j ": needs is not " (relneeds[j] == "" ? "nothing" : relneeds[j]))
@@ -328,6 +375,7 @@ END {
     if (ifs[j] != want) bad(ifline[j] ? ifline[j] : jobline[j], "job " j ": if: is not " want)
     gatewant = gatewant (gatewant == "" ? "" : ", ") j
   }
+  if (tp) exit broken
   if (rel) {
     if ("gate" in jobline) bad(jobline["gate"], "a gate job; the release proof has none")
     exit broken
