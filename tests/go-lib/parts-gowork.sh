@@ -1,7 +1,7 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2154
 # (A case is sourced by tests/cases.sh; its break strings are text of break_file, taken literally.)
-# A part with a task reads each module's path with GOWORK=off: under a go.work, go list -m names every
-# workspace module, so the part's package paths would be wrong and its task would run nothing.
+# A part reads each module's path with GOWORK=off: under a go.work, go list -m names every workspace
+# module, so the part's package paths would be wrong; here, a part with a task, which would run nothing.
 go_stub='
 if [ "$1" = list ]; then
   if [ "${GOWORK:-}" = off ]; then echo example.com; else printf "example.com\nexample.com/other\n"; fi
