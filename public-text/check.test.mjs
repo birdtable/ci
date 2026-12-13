@@ -3,9 +3,9 @@
 // Every text that a class hits is built by joining its parts at run time, so this file holds none of
 // them as written. The tests that run gitleaks itself take its path from GITLEAKS, and fail rather
 // than pass quietly when CI is set and GITLEAKS is not.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
@@ -1245,4 +1245,250 @@ test("exceptions.json: the file this repository records is one loadExceptions re
   const list = loadExceptions(readFileSync(join(here, "exceptions.json"), "utf8"));
   assert.ok(Array.isArray(list), "the file loads to a list, which may be empty");
   for (const e of list) assert.ok(!/[*?]/.test(e.path), `${e.path} is a glob: an exception names one path`);
+});
+
+// The private names list, plain: one regular expression a line, # comments and blanks ignored, matched
+// without case. Every name here is a fake one built at run time, and the list is made from it: never the real
+// list. A hit prints a place and a byte offset, and the log must never hold a name or a line of the list.
+const fakeName = j("zzfake", "namezz");
+// listFile writes a list into a folder of its own, outside every repository, mode 600.
+const listFile = (text) => {
+  const dir = mkdtempSync(join(tmpdir(), "public-text-names-"));
+  writeFileSync(join(dir, "list"), text, { mode: 0o600 });
+  return join(dir, "list");
+};
+const namesList = () => listFile(`# a fake list\n\n${j("ZZFAKE", "[a-z]*ZZ")}\nzzother[0-9]+zz\n`);
+const withNames = (r, env = {}, list = namesList()) => check(r, env, ["--names-list", list]);
+// big is a binary of the given size, lines of 255 filler bytes (NULs among them) and a newline, with the fake
+// name written at each offset.
+const big = (size, offsets) => {
+  const b = Buffer.alloc(size, Buffer.from([...Array(254).fill(65), 0, 10]));
+  for (const o of offsets) b.write(fakeName, o);
+  return b;
+};
+const MiB = 1 << 20;
+// noName is the whole log's check: it holds neither the fake name nor a line of the fake list.
+const noName = (out) => assert.ok(!out.includes(fakeName) && !/zzother|ZZFAKE/i.test(out), "the log holds a name or a line of the list");
+
+test("names: a binary of 6.8 MiB with an entry past its first MiB, at a boundary or near its end, is 1; with none it is 0", () => {
+  const size = 6.8 * MiB | 0;
+  const list = namesList();
+  for (const at of [MiB - 5, MiB + 9, 3 * MiB + 3, 65536 - 6, size - 40]) {
+    const { code, out } = withNames(repo({ "plugin.wasm": big(size, [at]) }, "m"), {}, list);
+    assert.equal(code, 1, `offset ${at}: ${out}`);
+    assert.match(out, /::error title=public-text names::plugin\.wasm, byte \d+: a name on the private names list/);
+    // the byte offset is the start of the line the name is on, 255 bytes a line
+    const got = Number(out.match(/plugin\.wasm, byte (\d+)/)[1]);
+    assert.equal(got, Math.floor(at / 256) * 256, `offset ${at}: the line starts at ${got}`);
+    noName(out);
+    assert.match(out, /, with the names list/);
+  }
+  const clean = withNames(repo({ "plugin.wasm": big(size, []) }, "m"), {}, list);
+  assert.equal(clean.code, 0, clean.out);
+});
+
+test("names: a commit that adds a large binary, whose patch is one line, is refused for an entry past 1 MiB", () => {
+  const dir = mkdtempSync(join(tmpdir(), "public-text-test-"));
+  const g = (...a) => execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a], { encoding: "utf8" });
+  g("init", "-q");
+  writeFileSync(join(dir, "a.txt"), "x\n");
+  g("add", "a.txt");
+  g("commit", "-q", "-m", "base");
+  const base = g("rev-parse", "HEAD").trim();
+  writeFileSync(join(dir, "p.wasm"), big(3 * MiB, [2 * MiB + 100]));
+  g("add", "p.wasm");
+  g("commit", "-q", "-m", "adds a binary");
+  // what git prints for it without --text is one line, so a reader of that patch would read no byte of it
+  assert.match(g("diff", "--no-color", base, "HEAD"), /Binary files .* differ/);
+  const { code, out } = withNames({ dir, base, head: g("rev-parse", "HEAD").trim() });
+  assert.equal(code, 1, out);
+  assert.match(out, /p\.wasm, byte \d+: a name on the private names list/);
+  noName(out);
+});
+
+test("names: a file the pull request changes is read whole, an entry in a part it leaves alone too", () => {
+  const dir = mkdtempSync(join(tmpdir(), "public-text-test-"));
+  const g = (...a) => execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a], { encoding: "utf8" });
+  g("init", "-q");
+  writeFileSync(join(dir, "a.bin"), big(2 * MiB, [1.5 * MiB | 0]));
+  g("add", "a.bin");
+  g("commit", "-q", "-m", "base");
+  const base = g("rev-parse", "HEAD").trim();
+  writeFileSync(join(dir, "a.bin"), Buffer.concat([Buffer.from("changed\n"), big(2 * MiB, [1.5 * MiB | 0])]));
+  g("commit", "-q", "-a", "-m", "m");
+  const { code, out } = withNames({ dir, base, head: g("rev-parse", "HEAD").trim() });
+  assert.equal(code, 1, out);
+  assert.match(out, /a\.bin, byte \d+: a name on the private names list/);
+  noName(out);
+});
+
+test("names: the title, the body, a message and an identity are each read, and the log holds none of it", () => {
+  const r = repo({ "a.txt": "x\n" }, `subject\n\nhas ${fakeName} in it`);
+  const env = { PR_TITLE: `t ${fakeName}`, PR_BODY: `fine\n${fakeName}` };
+  const { code, out } = withNames(r, env);
+  assert.equal(code, 1, out);
+  for (const re of [/the pull request's title: a name/, /the pull request's body, line 2: a name/, /commit [0-9a-f]{40}, message line 3: a name/]) assert.match(out, re);
+  noName(out);
+  const clean = withNames(repo({ "a.txt": "x\n" }, "m"), { PR_TITLE: "t", PR_BODY: "b" });
+  assert.equal(clean.code, 0, clean.out);
+});
+
+test("names: a path that is itself a name is a hit, and the path's name is never printed", () => {
+  for (const [path, want] of [[`dir/${fakeName}.txt`, /dir\/<name>\.txt, its path/]]) {
+    const { code, out } = withNames(repo({ [path]: "x\n" }, "m"));
+    assert.equal(code, 1, out);
+    assert.match(out, want);
+    noName(out);
+  }
+  // a file whose own path is a name and whose content is too: the place is not printed at all
+  const both = withNames(repo({ [`${fakeName}.txt`]: `${fakeName}\n` }, "m"));
+  assert.equal(both.code, 1, both.out);
+  assert.match(both.out, /a place whose own name is on the list, byte 0/);
+  noName(both.out);
+});
+
+test("names: a list that cannot be read, a head that is not checked out, and no flag value are 2, never a pass", () => {
+  const r = repo({ "a.txt": "x\n" }, "m");
+  const gone = withNames(r, {}, join(tmpdir(), "no-such-names-list"));
+  assert.equal(gone.code, 2, gone.out);
+  noName(gone.out);
+  assert.equal(check(r, {}, ["--names-list"]).code, 2);
+  execFileSync("git", ["-C", r.dir, "checkout", "-q", "--detach", r.base]);
+  assert.equal(withNames(r).code, 2, "the clone is at the base, not the head");
+});
+
+test("names: a list that is no plain list is 2 with one line, and the log holds no line of it", () => {
+  const r = repo({ [`${fakeName}.txt`]: `${fakeName}\n` }, "m");
+  const hashed = "0".repeat(63) + "1 a hashed entry\n";
+  for (const [text, want] of [
+    [hashed, /is a hashed list, not a plain one/],
+    ["ok[a-z]+\n(broken\n", /names list line 2 is not a regular expression/],
+    ["ok[a-z]+\n.*\n", /line 2 matches the empty text/],
+    ["# only a comment\n\n", /holds no entry/],
+  ]) {
+    const { code, out } = withNames(r, {}, listFile(text));
+    assert.equal(code, 2, out);
+    assert.match(out, want);
+    assert.equal(out.split("\n").filter((l) => l.startsWith("::error")).length, 1, out);
+    assert.ok(!/ok\[a-z\]|broken|a hashed entry/.test(out), "a line of the list is printed");
+    noName(out);
+  }
+});
+
+test("names: another class's hit, its annotation, its place and the exception notice never print a path that holds a name", () => {
+  // a file whose path is a fake name and whose content is a home path: the patterns class names the path
+  const home = j("/Use", "rs/fixture/x");
+  const r = repo({ [`dir/${fakeName}.txt`]: `see ${home}\n` }, "m");
+  const { code, out } = withNames(r);
+  assert.equal(code, 1, out);
+  assert.match(out, /title=public-text home::/);
+  assert.match(out, /file=dir\/<name>\.txt,/);
+  noName(out);
+  // a path that is excepted prints its notice with the name left out too
+  const ex = join(mkdtempSync(join(tmpdir(), "public-text-ex-")), "exceptions.json");
+  const sha = createHash("sha256").update(`see ${home}\n`).digest("hex");
+  writeFileSync(ex, JSON.stringify({ version: 1, exceptions: [{ repo: "o/r", path: `dir/${fakeName}.txt`, sha256: sha, reason: "a fixture" }] }));
+  const withEx = check(r, { GITHUB_REPOSITORY: "o/r" }, ["--names-list", namesList(), "--exceptions", ex]);
+  // only the names class is left: the path is a name, and the home hit is excepted
+  assert.equal(withEx.code, 1, withEx.out);
+  assert.ok(!/public-text home/.test(withEx.out), withEx.out);
+  assert.match(withEx.out, /exception::dir\/<name>\.txt is read as an exception/);
+  noName(withEx.out);
+});
+
+test("names: a tracked file that cannot be read is 2 with a fixed line, and the path's name is never printed", () => {
+  const r = repo({ [`${fakeName}.txt`]: "x\n", "b.txt": "y\n" }, "m");
+  rmSync(join(r.dir, `${fakeName}.txt`));
+  const { code, out } = withNames(r);
+  assert.equal(code, 2, out);
+  assert.match(out, /a tracked file of the head could not be read, so nothing was checked/);
+  noName(out);
+});
+
+test("names: a byte offset counts the file's bytes, high bytes before the entry included", () => {
+  const body = Buffer.concat([Buffer.alloc(1000, 0xff), Buffer.from("\n"), Buffer.from(`${fakeName}\n`)]);
+  const { code, out } = withNames(repo({ "h.wasm": body }, "m"));
+  assert.equal(code, 1, out);
+  assert.match(out, /h\.wasm, byte 1001: a name on the private names list/);
+  noName(out);
+});
+
+// The workflow's one step: public-text/run.sh, run on a folder of its own with a fake list as base64.
+const runSh = (names, extra = {}) => {
+  const tmp = mkdtempSync(join(tmpdir(), "public-text-runsh-"));
+  const r = spawnSync("bash", [join(here, "run.sh")], {
+    cwd: tmp,
+    encoding: "utf8",
+    env: { PATH: process.env.PATH, RUNNER_TEMP: tmp, NAMES: names, NAMES_REQUIRED: "false", HEAD_SHA: "0".repeat(40), ...extra },
+  });
+  return { code: r.status, out: `${r.stdout}${r.stderr}`, tmp };
+};
+test("run.sh: no list is 0, or 1 when required; a longer or a non-base64 secret is 1, and no line of the list is printed", () => {
+  const list = Buffer.from(`${j("ZZFAKE", "[a-z]*ZZ")}\nzzother[0-9]+zz\n`).toString("base64");
+  const none = runSh("");
+  assert.match(none.out, /no private names list on this run/);
+  const req = runSh("", { NAMES_REQUIRED: "true" });
+  assert.equal(req.code, 1, req.out);
+  assert.match(req.out, /requires/);
+  // GNU base64 (the runner's) refuses text that is no base64; some others, macOS's, decode anything.
+  const strict = spawnSync("base64", ["-d"], { input: "a" }).status !== 0;
+  for (const bad of [`${list}\n${list}`, `${list}\r${list}`, ...(strict ? ["not base64 !!"] : [])]) {
+    const { code, out, tmp } = runSh(bad);
+    assert.equal(code, 1, out);
+    assert.match(out, /more than one line|is not base64/);
+    assert.ok(!/ZZFAKE|zzother/i.test(out) && !out.includes(list), `a line of the list is printed: ${out}`);
+    assert.ok(!existsSync(join(tmp, "names")), "the list's folder is left behind");
+  }
+});
+
+// runShOn runs run.sh in a folder holding the clone as ./pr and a gitleaks that finds nothing.
+const runShOn = (r, list, extra = {}) => {
+  const tmp = mkdtempSync(join(tmpdir(), "public-text-runsh-"));
+  symlinkSync(r.dir, join(tmp, "pr"));
+  mkdirSync(join(tmp, "gitleaks"));
+  writeFileSync(join(tmp, "gitleaks", "gitleaks"), `#!/bin/bash\ncat > /dev/null\nwhile [ $# -gt 0 ]; do [ "$1" = --report-path ] && echo '[]' > "$2"; shift; done\n`, { mode: 0o755 });
+  const s = spawnSync("bash", [join(here, "run.sh")], {
+    cwd: tmp,
+    encoding: "utf8",
+    env: {
+      PATH: process.env.PATH,
+      RUNNER_TEMP: tmp,
+      NAMES: Buffer.from(list).toString("base64"),
+      NAMES_REQUIRED: "true",
+      HEAD_SHA: r.head,
+      BASE_SHA: r.base,
+      PR_TITLE: "t",
+      PR_BODY: "b",
+      ...extra,
+    },
+  });
+  return { code: s.status, out: `${s.stdout}${s.stderr}`, tmp };
+};
+const fakeList = `${j("ZZFAKE", "[a-z]*ZZ")}\nzzother[0-9]+zz\n`;
+
+test("run.sh: a valid list is decoded, read to the end, and its folder is gone after a green run and after a red one", () => {
+  const green = runShOn(repo({ "a.txt": "x\n" }, "m"), fakeList);
+  assert.equal(green.code, 0, green.out);
+  assert.match(green.out, /with the names list/);
+  noName(green.out);
+  assert.ok(!existsSync(join(green.tmp, "names")), "the list is left behind after a green run");
+  const red = runShOn(repo({ "p.wasm": big(2 * MiB, [MiB + 7]) }, "m"), fakeList);
+  assert.equal(red.code, 1, red.out);
+  assert.match(red.out, /p\.wasm, byte \d+: a name on the private names list/);
+  noName(red.out);
+  assert.ok(!existsSync(join(red.tmp, "names")), "the list is left behind after a red run");
+});
+
+test("run.sh: git's own checkout error, which names a path, never reaches the log", () => {
+  const r = repo({ "a.txt": "x\n" }, "m");
+  const g = (...a) => execFileSync("git", ["-C", r.dir, ...a], { encoding: "utf8", input: a[0] === "hash-object" ? "x\n" : undefined }).trim();
+  const blob = g("hash-object", "-w", "--stdin");
+  g("update-index", "--add", "--cacheinfo", `100644,${blob},${fakeName}${"a".repeat(260)}`);
+  const tree = g("write-tree");
+  const head = execFileSync("git", ["-C", r.dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit-tree", tree, "-p", r.head, "-m", "m"], { encoding: "utf8" }).trim();
+  g("reset", "-q", "--hard", r.base);
+  const { code, out } = runShOn({ ...r, head }, fakeList);
+  assert.equal(code, 1, out);
+  assert.match(out, /the pull request's head could not be checked out, so the names were not read/);
+  noName(out);
 });

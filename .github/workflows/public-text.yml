@@ -31,7 +31,8 @@
 # every run reports the same name with a real result.
 #
 # Never under pull_request_target: the second step refuses any event but pull_request. The workflow
-# holds no secret, its token reads contents alone, and it runs nothing from the pull request: git
+# holds no secret of its own (the private names list is the one a caller may pass, below), its token reads
+# contents alone, and it runs nothing from the pull request: git
 # reads the clone, and check.mjs and gitleaks read text. The check step is given the job's own token,
 # GITHUB_TOKEN, which the runner masks, to read the pull request's earlier titles and body revisions
 # from GitHub's GraphQL API; that read needs no permission beyond the contents: read above, so a
@@ -45,6 +46,19 @@ name: public-text
 
 on:
   workflow_call:
+    inputs:
+      # A caller that holds the private names list turns this on, and then a run with no list is red,
+      # never a silent pass. It is off by default, so a caller that doesn't hold the list is unchanged.
+      names-required:
+        type: boolean
+        default: false
+    secrets:
+      # The private names list, plain (one regular expression a line), passed by a caller from the
+      # organisation secret PUBLIC_TEXT_NAMES as one line of base64, so the runner registers one mask for
+      # it and not one for each name (docs/public-text.md). A pull request from a fork or Dependabot gets
+      # no secret: its run has none.
+      names:
+        required: false
 
 permissions:
   contents: read
@@ -97,7 +111,8 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: check
-          sparse-checkout: public-text
+          sparse-checkout: |
+            public-text
           persist-credentials: false
       # The whole history, so the merge base of the pull request's base and head is in the clone. It
       # is cloned by git itself and not by actions/checkout, which prints the head commit's subject in
@@ -127,10 +142,20 @@ jobs:
           echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum -c -
           tar -xzf gitleaks.tar.gz gitleaks
           ./gitleaks version
-      # check.mjs reads the title, body and shas from the event's file, GITHUB_EVENT_PATH. They are not
-      # passed in env, because the runner prints a step's env in the log. The token is: the runner
-      # masks it, and check.mjs sends it only to GITHUB_GRAPHQL_URL, over https.
+      # One step holds the private names list: public-text/run.sh decodes the caller's secret into a file of
+      # mode 600, checks out the pull request's head so its files are read whole (no hook runs, no LFS
+      # fetch), runs check.mjs, and an EXIT trap deletes the list, red, green or killed. The list reaches no
+      # other step: no output, artifact, summary or GITHUB_ENV, and no shell tracing. The secret is one line
+      # of base64 (the runner masks each line of a longer secret separately, so a bare name would mask every
+      # log line and a pull request could test a guess); a longer one is refused. A run with no list is red
+      # when the caller requires one (a fork's or Dependabot's pull request has no secrets), and otherwise
+      # says it read no names. check.mjs reads the title, body and shas from the event's file, not from env,
+      # because the runner prints a step's env in the log. The token is masked, and check.mjs sends it only
+      # to GITHUB_GRAPHQL_URL, over https.
       - name: check
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: node check/public-text/check.mjs --patterns check/public-text/patterns.json --repo pr --gitleaks "$RUNNER_TEMP/gitleaks/gitleaks" --exceptions check/public-text/exceptions.json
+          NAMES: ${{ secrets.names }}
+          NAMES_REQUIRED: ${{ inputs.names-required }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bash check/public-text/run.sh

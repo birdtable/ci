@@ -16,6 +16,16 @@
 // check could not run, in which case nothing was checked.
 //
 //   node check.mjs --patterns <patterns.json> --repo <clone> [--gitleaks <gitleaks binary>] [--exceptions <exceptions.json>]
+//                  [--names-list <plain list>]
+//
+// --names-list is the private names list, plain: one regular expression a line, `#` comments and blanks
+// ignored, matched without case, the format `hatch leak --names-list-env` and the fleet's names helper read.
+// `hatch leak` reads a push's patches and refuses (exit 2) a commit that adds a large binary, so this file
+// reads the list itself: every tracked file of the clone whole, binaries included (the clone is checked out at
+// the head), every path, the title, the body, every earlier revision and each commit's author, committer and
+// message. A hit names its place and a byte offset, never the text, and a path that is itself a name is not
+// printed. The list, a name and a line of either never reach the log; a list that cannot be read, one that
+// is no plain list, or a head that is not checked out, is exit 2: nothing was checked.
 //
 // --exceptions names the recorded exceptions (exceptions.json beside this file, in birdtable/ci, never
 // a file of the pull request's repository): a file of one repository at one sha256 whose content
@@ -31,7 +41,7 @@
 // executed.
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, mkdtempSync, readFileSync } from "node:fs";
+import { appendFileSync, lstatSync, mkdtempSync, readFileSync, readlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -230,6 +240,7 @@ function findings(classes, files, entries, bin) {
   return out;
 }
 
+const namesWhat = "a name on the private names list";
 const secret = (f) => `a secret (gitleaks rule ${f.RuleID})`;
 
 // The flags of every diff the check reads, the head diff and each commit's patch alike. --text: a
@@ -390,6 +401,92 @@ function gitleaks(bin, input, config = gitleaksConfig) {
   return findings;
 }
 
+// parsePlain reads the plain list (one regular expression a line, # comments and blanks ignored, matched
+// without case, as the fleet's names helper reads it) and returns its expressions. Every message is a fixed
+// line: a line of the list is named by its number alone, and the list's own path is never printed.
+export function parsePlain(list) {
+  let text;
+  try {
+    text = readFileSync(list, "utf8");
+  } catch {
+    throw new Error("the names list cannot be read, so nothing was checked");
+  }
+  const lines = text.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+  // A hashed list read as a plain one would match nothing and pass everything, so it is told apart and refused.
+  if (lines.length > 0 && lines.every((l) => /^[0-9a-f]{64}(\s|$)/.test(l))) {
+    throw new Error("the names list is a hashed list, not a plain one (one regular expression a line), so nothing was checked");
+  }
+  const res = [];
+  text.split("\n").forEach((raw, i) => {
+    const l = raw.trim();
+    if (!l || l.startsWith("#")) return;
+    let re;
+    try {
+      re = new RegExp(l, "i");
+    } catch {
+      throw new Error(`names list line ${i + 1} is not a regular expression, so nothing was checked`);
+    }
+    // An entry that matches nothing at all would hit every line.
+    if (re.test("")) throw new Error(`names list line ${i + 1} matches the empty text, so nothing was checked`);
+    res.push(re);
+  });
+  if (res.length === 0) throw new Error("the names list holds no entry, so nothing was checked");
+  return res;
+}
+
+// redactNames puts <name> where an expression of the list matches in text.
+export const redactNames = (res, text) => res.reduce((s, re) => s.replace(new RegExp(re.source, "gi"), "<name>"), text);
+
+// plainNames returns the places the expressions res match, each a {place, line, byte}: a path is line 0, a file
+// is read whole as bytes and a hit is the byte offset of its line's start, and text (--stdin) is a line number.
+// A line is decoded to match it, and the offset is taken from the bytes, so a high byte before it moves
+// nothing. Every error is a fixed line: a path that is a name never reaches one.
+export function plainNames(res, argv, input) {
+  const dir = argv[argv.indexOf("--dir") + 1];
+  const lineHits = (buf) => {
+    const out = [];
+    let at = 0;
+    let n = 0;
+    while (at <= buf.length) {
+      let end = buf.indexOf(10, at);
+      if (end < 0) end = buf.length;
+      n++;
+      const line = buf.toString("utf8", at, end);
+      if (res.some((re) => re.test(line))) out.push({ line: n, byte: at });
+      at = end + 1;
+    }
+    return out;
+  };
+  if (argv.includes("--stdin")) return lineHits(Buffer.from(input ?? "", "utf8")).map((h) => ({ place: "stdin", line: h.line }));
+  const out = [];
+  let paths;
+  try {
+    paths = execFileSync("git", ["ls-files", "-z"], { cwd: dir, maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "ignore"] }).toString("utf8").split("\0").filter(Boolean);
+  } catch {
+    throw new Error("the tracked files of the head could not be listed, so nothing was checked");
+  }
+  for (const p of paths) {
+    // A path that is itself a name is printed with the name left out.
+    const named = res.some((re) => re.test(p));
+    if (named) {
+      const cut = redactNames(res, p);
+      out.push({ place: cut === p ? "a path whose own name is on the list" : cut, line: 0 });
+    }
+    let body;
+    try {
+      const full = join(dir, p);
+      const st = lstatSync(full);
+      // A link is read as its target text, never followed out of the clone; a folder (a submodule) holds no file.
+      if (st.isDirectory()) continue;
+      body = st.isSymbolicLink() ? Buffer.from(readlinkSync(full), "utf8") : readFileSync(full);
+    } catch {
+      throw new Error("a tracked file of the head could not be read, so nothing was checked");
+    }
+    for (const h of lineHits(body)) out.push({ place: named ? "a place whose own name is on the list" : p, line: h.line, byte: h.byte });
+  }
+  return out;
+}
+
 // pullRequest reads the pull request's base and head shas, title and body. In Actions it reads them
 // from the event's own file, GITHUB_EVENT_PATH, and never from the environment: the runner prints a
 // step's env block in the log, which would publish the title and body there a second time. Anywhere
@@ -413,11 +510,15 @@ export function pullRequest(env) {
 // run is the check: it prints each hit and a summary, and returns the exit status. revisions is the
 // pull request's earlier titles and body revisions, as fetchRevisions reads them; in Actions a run
 // without them is 2, and anywhere else there are none unless given.
-export function run(argv, env, out = console.log, revisions = undefined) {
+export function run(argv, env, out0 = console.log, revisions = undefined) {
+  // With a names list, everything this prints, a path, a notice or an annotation of any class, goes through
+  // the list first, so a name in a path never reaches the log by a route that is not the names class's.
+  let secretRes = [];
+  const out = (s) => out0(secretRes.length ? redactNames(secretRes, s) : s);
   const args = {};
   for (let i = 0; i < argv.length; i += 2) {
-    if (!["--patterns", "--repo", "--gitleaks", "--exceptions"].includes(argv[i]) || argv[i + 1] === undefined) {
-      out(`::error title=public-text::usage: check.mjs --patterns <file> --repo <clone> [--gitleaks <binary>] [--exceptions <file>]`);
+    if (!["--patterns", "--repo", "--gitleaks", "--exceptions", "--names-list"].includes(argv[i]) || argv[i + 1] === undefined) {
+      out(`::error title=public-text::usage: check.mjs --patterns <file> --repo <clone> [--gitleaks <binary>] [--exceptions <file>] [--names-list <file>]`);
       return 2;
     }
     args[argv[i].slice(2)] = argv[i + 1];
@@ -425,6 +526,15 @@ export function run(argv, env, out = console.log, revisions = undefined) {
   // gitleaks runs in a folder of its own, so a path to it is made absolute here; a bare name is
   // still looked up on PATH.
   if (args.gitleaks && args.gitleaks.includes("/")) args.gitleaks = resolve(args.gitleaks);
+  if (args["names-list"]) {
+    args["names-list"] = resolve(args["names-list"]);
+    try {
+      secretRes = parsePlain(args["names-list"]);
+    } catch (e) {
+      out(`::error title=public-text::${escape(e.message)}`);
+      return 2;
+    }
+  }
   if (!args.patterns || !args.repo) {
     out(`::error title=public-text::usage: check.mjs --patterns <file> --repo <clone> [--gitleaks <binary>] [--exceptions <file>]`);
     return 2;
@@ -459,7 +569,7 @@ export function run(argv, env, out = console.log, revisions = undefined) {
     earlier = revisions === undefined ? { title: [], body: [] } : readRevisions(revisions);
     const classes = load(readFileSync(args.patterns, "utf8"));
     const git = (...a) =>
-      execFileSync("git", ["-C", args.repo, "-c", "core.quotePath=false", ...a], { encoding: "utf8", maxBuffer: 1 << 30 });
+      execFileSync("git", ["-C", args.repo, "-c", "core.quotePath=false", ...a], { encoding: "utf8", maxBuffer: 1 << 30, stdio: ["ignore", "pipe", "ignore"] });
     const base = git("merge-base", pr.base, pr.head).trim();
     const range = `${base}..${pr.head}`;
 
@@ -474,7 +584,7 @@ export function run(argv, env, out = console.log, revisions = undefined) {
       if (!sums.has(k)) {
         let sum = "";
         try {
-          sum = createHash("sha256").update(execFileSync("git", ["-C", args.repo, "cat-file", "blob", `${rev}:${path}`], { maxBuffer: 1 << 30 })).digest("hex");
+          sum = createHash("sha256").update(execFileSync("git", ["-C", args.repo, "cat-file", "blob", `${rev}:${path}`], { maxBuffer: 1 << 30, stdio: ["ignore", "pipe", "ignore"] })).digest("hex");
         } catch {}
         sums.set(k, sum);
       }
@@ -560,6 +670,32 @@ export function run(argv, env, out = console.log, revisions = undefined) {
       }
     }
 
+    // The private names list, read here, every file whole and binaries included. The clone must be checked
+    // out at the head: a tracked file gone from disk is an error, never a file read as empty.
+    if (args["names-list"]) {
+      if (git("rev-parse", "HEAD").trim() !== pr.head) throw new Error("the names read wants the clone checked out at the pull request's head");
+      const names = (a, text) => (a.includes("--stdin") && !(text ?? "").trim() ? [] : plainNames(secretRes, [...a, "--dir", args.repo], text));
+      const found = (place) => hits.push({ place, cls: "names", what: namesWhat });
+      // --tree and not --base: --base reads each commit's patch through a capped pipe and refuses (exit 2) a
+      // commit that adds a large binary, which would make a pull request that adds one unreadable. The
+      // tree is read whole, and each commit's message and identities are read as text below.
+      for (const h of names(["--tree"])) found(h.line === 0 ? `${h.place}, its path` : `${h.place}, byte ${h.byte}`);
+      for (const h of names(["--stdin"], pr.title)) found("the pull request's title");
+      for (const h of names(["--stdin"], pr.body)) found(`the pull request's body, line ${h.line}`);
+      for (const e of titles) {
+        for (const h of names(["--stdin"], e.text)) found(`the pull request's title before ${e.at}`);
+      }
+      for (const e of earlier.body) {
+        for (const h of names(["--stdin"], e.text)) {
+          if (freshLine(e.text, h.line)) found(`the pull request's body as it was at ${e.at}, line ${h.line}`);
+        }
+      }
+      for (const c of commits) {
+        for (const h of names(["--stdin"], `${c.author}\n${c.committer}`)) found(`commit ${c.sha}, its author or committer`);
+        for (const h of names(["--stdin"], c.msg)) found(`commit ${c.sha}, message line ${h.line}`);
+      }
+    }
+
     if (args.gitleaks) {
       for (const f of gitleaks(args.gitleaks, pr.title)) hits.push({ place: "the pull request's title", cls: "secret", what: secret(f) });
       for (const f of gitleaks(args.gitleaks, pr.body)) {
@@ -589,7 +725,7 @@ export function run(argv, env, out = console.log, revisions = undefined) {
     out(`::error${at}title=public-text ${h.cls}::${escape(h.place)}: ${escape(h.what)}`);
   }
   const revs = earlier.title.length + earlier.body.length;
-  const scope = `${files.length} files, the title, the body and ${commits.length} commits' messages, identities and patches, and ${revs} earlier revisions of the title and body${args.gitleaks ? ", with gitleaks" : ", without gitleaks"}`;
+  const scope = `${files.length} files, the title, the body and ${commits.length} commits' messages, identities and patches, and ${revs} earlier revisions of the title and body${args.gitleaks ? ", with gitleaks" : ", without gitleaks"}${args["names-list"] ? ", with the names list" : ", without the names list"}`;
   const counts = {};
   for (const h of hits) counts[h.cls] = (counts[h.cls] ?? 0) + 1;
   const tally = Object.entries(counts)
