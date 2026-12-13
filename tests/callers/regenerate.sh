@@ -1,7 +1,8 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2154
 # A caller the generator wrote is written again as it was: the verdict keeps `own-ci: true` where it
 # had it (and has none where it had none), and build-targets is not read from the Taskfile's loops a
-# second time, which would add a cross-build the repository's own caller never named.
+# second time, which would add a cross-build the repository's own caller never named. The verdict's pin is
+# the one it had: a pin is never moved.
 gen() { # $1 the case's folder under work
   status=0
   (cd "$work" && env -i PATH="$PATH" HOME="${HOME:-/tmp}" ${YQ:+YQ="$YQ"} \
@@ -26,6 +27,7 @@ check() {
   gen owned
   grep -qx '          own-ci: true' "$work/owned/.github/workflows/test.yml" || fail "owned: the verdict lost own-ci: true"
   grep -q 'build-targets' "$work/owned/.github/workflows/test.yml" && fail "owned: build-targets was added from the Taskfile"
+  grep -q "verdict@0123456789abcdef0123456789abcdef01234567 # main" "$work/owned/.github/workflows/test.yml" || fail "owned: the verdict pin was moved"
   caller plain
   gen plain
   grep -q 'own-ci: true' "$work/plain/.github/workflows/test.yml" && fail "plain: own-ci: true was added"

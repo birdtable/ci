@@ -520,6 +520,8 @@ function extraChecksValue(entries) {
 }
 
 // Whether a workflow's verdict step has `key: true`, so a caller written again keeps what the file had.
+// The commit a workflow's verdict step is already at, which is kept: a pin is never moved.
+const verdictPin = (wf, dflt) => Object.values(wf?.jobs ?? {}).flatMap((j) => j.steps ?? []).map((s) => /^birdtable\/ci\/actions\/verdict@([0-9a-f]{40})$/.exec(s.uses ?? "")?.[1]).find(Boolean) ?? dflt;
 const verdictHas = (wf, key) => Object.values(wf?.jobs ?? {}).some((j) => (j.steps ?? []).some((s) => /actions\/verdict@/.test(s.uses ?? "") && String(s.with?.[key]) === "true"));
 
 function verdictJob(pins, needs, proof, ownCi) {
@@ -600,7 +602,7 @@ function goLibCaller(file, preset, wf, call, settings, pins, proof, on) {
   return HEAD(file, preset) + `name: ${scalar(name)}\n` + on + CONCURRENCY +
     'permissions:\n  contents: read\n' + (wf.permissions?.actions === 'read' ? '  actions: read\n' : '') +
     `jobs:\n  ci:\n    uses: ${usesOf(preset, call.ref)}\n` + withBlock(settings, writtenWith(wf, preset)) +
-    verdictJob(pins, ['ci'], proof, verdictHas(wf, "own-ci"));
+    verdictJob({ ...pins, verdict: verdictPin(wf, pins.verdict) }, ['ci'], proof, verdictHas(wf, "own-ci"));
 }
 
 function nightlyCaller(file, wf, on, call, settings, pins) {
@@ -609,7 +611,7 @@ function nightlyCaller(file, wf, on, call, settings, pins) {
     'permissions:\n  contents: read\n  actions: read\n' +
     `jobs:\n  nightly:\n    uses: ${usesOf('go-nightly', call.ref)}\n` + withBlock(settings, writtenWith(wf, 'go-nightly')) +
     `  verdict:\n    if: always()\n    needs: nightly\n    runs-on: ubuntu-latest\n    steps:\n` +
-    `      - uses: birdtable/ci/actions/verdict@${pins.verdict} # main\n        with:\n          needs: \${{ toJSON(needs) }}\n          proof: true\n` + (verdictHas(wf, "own-ci") ? "          own-ci: true\n" : "") +
+    `      - uses: birdtable/ci/actions/verdict@${verdictPin(wf, pins.verdict)} # main\n        with:\n          needs: \${{ toJSON(needs) }}\n          proof: true\n` + (verdictHas(wf, "own-ci") ? "          own-ci: true\n" : "") +
     `  report:\n    if: always()\n    needs: nightly\n    runs-on: ubuntu-latest\n    permissions:\n      issues: write\n      actions: write\n    steps:\n` +
     `      # The report writes, so it runs at a full commit, passed again as ref.\n` +
     `      - uses: birdtable/ci/actions/nightly-report@${pins.report} # main\n        with:\n          ref: ${pins.report}\n` +
