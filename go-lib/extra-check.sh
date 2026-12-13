@@ -4,8 +4,10 @@
 #
 # In (environment): JOB (the job's name, for the messages), TASK (the task, which settings.sh checked
 # is a name), MINUTES (the job's timeout-minutes), JOB_START (the epoch second the job started),
-# CI_FULL and CI_TEST_TIMEOUT, which the task reads. CI_JOB_DEADLINE is exported for it.
+# CI_FULL and CI_TEST_TIMEOUT, which the task reads. CI_JOB_DEADLINE is exported for it. VERSION is
+# the release proof's tag; the task sees it when it is set and not empty, and unset otherwise.
 set -uo pipefail
+[ -n "${VERSION:-}" ] || unset VERSION
 # shellcheck source=go-lib/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
