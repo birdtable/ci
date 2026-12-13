@@ -11,6 +11,8 @@
 #
 # With RELEASE_ONLY set (the shared tools folder, which the cache keeps), a build line is passed over and
 # SETUP_GO_LIB_BIN is left as it is; the release lines are read as always.
+# With PATH_ONLY set (the shared tools folder restored whole from the cache) nothing is read or installed: BIN
+# is put on PATH, and that is all.
 # A blank line, or one whose first word starts with #, says nothing. Red: a download whose sha256 is
 # not the line's, a tool with download lines but none for this system and architecture, a line of
 # another shape, a url that is not https, and an archive with no file of the tool's name or more
@@ -28,6 +30,12 @@ fi
 unix() { if command -v cygpath >/dev/null; then cygpath -u "$1"; else printf '%s\n' "$1"; fi; }
 native() { if command -v cygpath >/dev/null; then cygpath -w "$1"; else printf '%s\n' "$1"; fi; }
 sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
+
+if [ -n "${PATH_ONLY:-}" ]; then
+  native "$BIN" >> "$GITHUB_PATH"
+  echo "setup-go-lib: $(native "$BIN") on PATH, from the cache"
+  exit 0
+fi
 
 goos=${TOOLS_GOOS:-$(go env GOOS)}
 goarch=${TOOLS_GOARCH:-$(go env GOARCH)}

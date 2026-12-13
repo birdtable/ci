@@ -233,7 +233,7 @@ runs:
         if [ "$EXACT" = true ]; then
           hit=exact
           echo "setup-go-lib: the shared tools in $FOLDER, from the cache"
-          if command -v cygpath >/dev/null; then cygpath -w "$PWD/$FOLDER" >> "$GITHUB_PATH"; else echo "$PWD/$FOLDER" >> "$GITHUB_PATH"; fi
+          PATH_ONLY=1 BIN="$PWD/$FOLDER" bash "$TOOLS_SH"
         else
           echo "setup-go-lib: the shared tools in $FOLDER, installed ($hit)"
           RELEASE_ONLY=1 BIN="$PWD/$FOLDER" bash "$TOOLS_SH"
