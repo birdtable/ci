@@ -18,12 +18,12 @@ check() {
     node "$CI/tools/callers/generate.mjs" repo --notes notes.md) >"$work/log" 2>&1 || status=$?
   [ "$status" = 0 ] || { fail "exit status: want 0, got $status: $(tr '\n' '|' <"$work/log")"; return; }
   local w=$work/repo/.github/workflows std name got
-  std=$("${YQ:-yq}" -o=json -I=0 '.concurrency' "$CI/actions/verdict/concurrency.yml")
   for name in test.yml public-text.yml nightly.yml; do
     grep -q 'uses: birdtable/ci/' "$w/$name" || { fail "$name: want a preset call"; continue; }
     [ "$(grep -c '^concurrency:' "$w/$name")" = 1 ] || fail "$name: want one concurrency: block, got $(grep -c '^concurrency:' "$w/$name")"
     got=$("${YQ:-yq}" -o=json -I=0 '.concurrency' "$w/$name")
-    [ "$got" = "$std" ] || fail "$name: want the standard concurrency block, got $got"
+    std=$(STEM=${name%.yml} "${YQ:-yq}" -o=json -I=0 '.concurrency | .group |= sub("@FILE@"; strenv(STEM))' "$CI/actions/verdict/concurrency.yml")
+    [ "$got" = "$std" ] || fail "$name: want the standard concurrency block named for ${name%.yml}, got $got"
   done
   for name in test.yml public-text.yml; do
     grep -qF -- "concurrency: \`$name\`'s own block" "$work/notes.md" ||
@@ -33,5 +33,5 @@ check() {
 }
 # A block keyed by ref alone, which cancels a push to main too, written in place of the standard one.
 break_file=tools/callers/generate.mjs
-break_from="STANDARD_TEXT.slice(STANDARD_TEXT.search(/^concurrency:/m));"
+break_from="STANDARD_TEXT.slice(STANDARD_TEXT.search(/^concurrency:/m)).split('@FILE@').join(stemOf(file));"
 break_to="'concurrency:\\n  group: \${{ github.ref }}\\n  cancel-in-progress: true\\n';"

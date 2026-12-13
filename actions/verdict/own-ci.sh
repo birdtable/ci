@@ -7,8 +7,9 @@
 # is a permission to write, but for a call of go-release.yml at a commit (contents) and the
 # nightly's report job (issues, actions). The two jobs hold no other key (an env: would reach the
 # action's shell), a file has no env: or defaults:, states its permissions, and has the standard
-# concurrency block of concurrency.yml. Red too on anything it
-# cannot read.
+# concurrency block of concurrency.yml, named for the file. A test caller (a call of go-lib.yml or
+# content.yml) has the on: and if:s of test-caller.yml, but in a private repository (PRIVATE=true), and a
+# long run starts on a schedule or by dispatch alone. Red too on anything it cannot read.
 # In (environment): WORKFLOWS_DIR, a folder of workflow files to read; when unset they are read from
 # the REPO (GITHUB_REPOSITORY) at REF (GITHUB_SHA; empty: its default branch) with gh api, which
 # needs GH_TOKEN with contents: read. NONE_OK=true (the sweep) makes a repository with no workflow
@@ -69,12 +70,28 @@ for f in "${files[@]}"; do
 done
 
 # The standard concurrency block: concurrency.yml, beside this script, holds the one value a
-# caller's top-level concurrency: may have, compared as parsed, so a caller may fold or quote it as it
-# likes. tools/callers writes it from the same file.
+# caller's top-level concurrency: may have, with @FILE@ read as the caller's file name without .yml or
+# .yaml, so no two files of a repository share a group. It is compared as parsed, so a caller may fold
+# or quote it as it likes. tools/callers writes it from the same file.
 stdfile=${CONCURRENCY_FILE:-${BASH_SOURCE[0]%/*}/concurrency.yml}
 std=$(yq -o=json -I=0 '.concurrency' "$stdfile" 2>/dev/null) || red "cannot read the standard concurrency block, $stdfile"
-jq -e 'type == "object" and (.group | type == "string")' >/dev/null 2>&1 <<<"$std" ||
-  red "the standard concurrency block, $stdfile, has no group"
+jq -e 'type == "object" and (.group | type == "string" and contains("@FILE@"))' >/dev/null 2>&1 <<<"$std" ||
+  red "the standard concurrency block, $stdfile, has no group named for its file"
+
+# The test caller's shape: test-caller.yml, beside this script. A file that calls go-lib.yml or
+# content.yml has its on: (on-tags: when it has a job named tag), its call's if: and its verdict job's
+# if:. A private repository's test caller runs by workflow_dispatch alone (tools/callers), and the
+# if: would run nothing there, so PRIVATE=true (the verdict action passes the repository's own
+# visibility) leaves its shape unread.
+tcfile=${TEST_CALLER_FILE:-${BASH_SOURCE[0]%/*}/test-caller.yml}
+tc=$(yq -o=json -I=0 '.' "$tcfile" 2>/dev/null) || red "cannot read the test caller's shape, $tcfile"
+jq -e 'type == "object" and (.on | type == "object") and (.["on-tags"] | type == "object")
+    and (.["ci-if"] | type == "string") and (.["verdict-if"] | type == "string")' >/dev/null 2>&1 <<<"$tc" ||
+  red "the test caller's shape, $tcfile, lacks on:, on-tags:, ci-if: or verdict-if:"
+case ${PRIVATE:-false} in
+true | false) ;;
+*) red "PRIVATE is '${PRIVATE}', not true or false" ;;
+esac
 
 # The workflows deferred for now: own-ci-exceptions.txt, beside this script, names each by repository,
 # file and the sha256 of its bytes, "<owner>/<repository> <file> <sha256>", one a line. A caller has no
@@ -102,7 +119,7 @@ if [ -n "$self" ] && [ -r "$exfile" ]; then
   done < <(printf '%s\n' "${files[@]}")
 fi
 
-report=$(jq -r --argjson exc "$excepted" --argjson std "$std" '
+report=$(jq -r --argjson exc "$excepted" --argjson std "$std" --argjson tc "$tc" --arg private "${PRIVATE:-false}" '
   # The path is read in lower case, the ref as written: GitHub'\''s refs are case-sensitive.
   def uses: (.uses // "") | tostring | (index("@")) as $i
     | if $i == null then ascii_downcase else (.[:$i] | ascii_downcase) + .[$i:] end;
@@ -165,7 +182,26 @@ report=$(jq -r --argjson exc "$excepted" --argjson std "$std" '
       elif steps_all("^birdtable/ci/actions/nightly-report@[0-9a-f]{40}\\z") and ($w - ["issues", "actions"]) == [] then empty
       else "asks to write: \($w | join(", "))"
       end;
+  def test_call: uses | test("^birdtable/ci/\\.github/workflows/(go-lib|content)\\.yml@");
+  def verdict_job: (has("uses") | not) and any(.steps[]?; uses | startswith("birdtable/ci/actions/verdict@"));
+  # The test caller'\''s shape, read only where a job calls go-lib.yml or content.yml.
+  def shape:
+    select($private != "true" and any(.jobs[]; test_call))
+    | (if .jobs | has("tag") then ["on-tags", $tc["on-tags"]] else ["on", $tc.on] end) as [$which, $on]
+    | (select(.on != $on) | "\(.file): its on: is not birdtable/ci'\''s test caller'\''s (actions/verdict/test-caller.yml, \($which)): write that block in its place"),
+      (.file as $f | .jobs | to_entries[] | .key as $id
+        | (.value | select(test_call and .if != $tc["ci-if"]) | "\($f): \($id): its if: is not the test caller'\''s ci-if (actions/verdict/test-caller.yml), so it would run where skein'\''s does not, or not run where it does"),
+          (.value | select(verdict_job and .if != $tc["verdict-if"]) | "\($f): \($id): its if: is not the test caller'\''s verdict-if (actions/verdict/test-caller.yml)"));
+  # A long run (go-nightly.yml, go-flake-hunt.yml) starts on its schedule or by hand, never on a pull
+  # request, a label or a push.
+  def long_call: uses | test("^birdtable/ci/\\.github/workflows/(go-nightly|go-flake-hunt)\\.yml@");
+  def long_runs:
+    select(any(.jobs[]; long_call))
+    | ([events[] | select(. != "schedule" and . != "workflow_dispatch")] | map(if test("^[a-z_]+\\z") then . else "?" end)) as $other
+    | select($other != []) | "\(.file): calls a long run and runs on \($other | join(", ")): a long run starts on its schedule or by workflow_dispatch alone";
   .file as $file
+  | ($file | sub("\\.ya?ml\\z"; "")) as $stem
+  | ($std | .group |= (split("@FILE@") | join($stem))) as $want
   | if ($exc | index($file)) != null then
       (select(events | any(. == "workflow_run" or . == "pull_request_target")) | "\($file): a deferred workflow runs on pull_request_target or workflow_run, which would run a fork'\''s change with the repository'\''s token")
     else
@@ -173,7 +209,9 @@ report=$(jq -r --argjson exc "$excepted" --argjson std "$std" '
       | "\($file): sets \(join(", ")) at the top, which a caller does not take"),
     (select(.permissions == null) | "\($file): has no top-level permissions:, so its token has the repository'\''s default"),
     (select(.concurrency == null) | "\($file): has no concurrency:, so a superseded run is never cancelled: write birdtable/ci'\''s standard block (actions/verdict/concurrency.yml)"),
-    (select(.concurrency != null and .concurrency != $std) | "\($file): its concurrency: is not birdtable/ci'\''s standard block (actions/verdict/concurrency.yml): write that block in its place"),
+    (select(.concurrency != null and .concurrency != $want) | "\($file): its concurrency: is not birdtable/ci'\''s standard block (actions/verdict/concurrency.yml) with @FILE@ read as \($stem): write that block in its place"),
+    shape,
+    long_runs,
     (select(events | any(. == "pull_request_target" or . == "workflow_run")) |
       "\($file): runs on pull_request_target or workflow_run, which would run a fork'\''s change with the repository'\''s token"),
     (select(writes != []) | "\($file): the top-level permissions ask to write: \(writes | join(", "))"),
