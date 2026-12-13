@@ -1,0 +1,25 @@
+# .github/workflows/module-live.yml: a public Go module's tag, as a stranger meets it, checked by
+# birdtable/ci. What each job does and every setting: birdtable/ci docs/go-module-live.md
+name: module-live
+on:
+  push:
+    tags: ['v*']
+# birdtable/ci's standard concurrency block: a pull request or a dispatch cancels this file's older run
+# on the same ref, and no other run is ever cancelled. What it reads: birdtable/ci docs/own-ci.md
+concurrency:
+  group: >-
+    ${{ (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
+    && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/drain-')
+    && !startsWith(github.head_ref, 'drain-') && !startsWith(github.ref, 'refs/tags/')
+    && !(github.event.action == 'synchronize' && github.event.pull_request.draft)
+    && github.workflow_ref || github.run_id }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  live:
+    uses: birdtable/ci/.github/workflows/go-module-live.yml@main
+    with:
+      module: github.com/birdtable/skein
+      tag: ${{ github.ref_name }}
+      packages: '["github.com/birdtable/skein/cmd/skein"]'

@@ -1,0 +1,152 @@
+# go-module-live: a published tag of a public Go module, as a stranger meets it, called by the
+# module's own workflow once the tag is published. Its page: docs/go-module-live.md, with every input,
+# job and failure message, and a caller's file.
+#
+# settings holds the inputs to their shapes. install, on each runner named, go installs each package
+# named at the tag from an empty home, with no token, no GOPRIVATE and the public proxy alone, and is
+# red unless each program is there. fetch downloads the module at the tag through the public proxy
+# alone and the checksum database, then requests it of pkg.go.dev, which is what makes pkg.go.dev
+# list it. In a private repository every job is skipped before it takes a runner: the proxy could not
+# read the module.
+#
+# The proxy and the checksum database keep what they first see of a version for good, so a caller
+# calls it only for a tag that is meant to be public. It checks nothing of the caller's out and runs
+# nothing of the caller's: each job checks this repository out at job.workflow_sha into
+# .birdtable-ci, prints that commit first, and moves it under $RUNNER_TEMP. Every input reaches its
+# run: through env:. Its token reads contents alone, and nothing writes.
+name: go-module-live
+
+on:
+  workflow_call:
+    inputs:
+      module:
+        type: string
+        required: true
+      tag:
+        type: string
+        required: true
+      packages:
+        type: string
+        default: '[]'
+      runners:
+        type: string
+        default: '["ubuntu-latest", "macos-latest"]'
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  MODULE: ${{ inputs.module }}
+  TAG: ${{ inputs.tag }}
+
+jobs:
+  # The inputs, held to their shapes, and the install plan.
+  settings:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      packages: ${{ steps.plan.outputs.packages }}
+      runners: ${{ steps.plan.outputs.runners }}
+      install: ${{ steps.plan.outputs.install }}
+    steps:
+      - name: name go-module-live's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-module-live::go-module-live cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+      - name: check out go-module-live at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: move it out of the workspace
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: the settings and the plan
+        id: plan
+        env:
+          PACKAGES: ${{ inputs.packages }}
+          RUNNERS: ${{ inputs.runners }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/module-live.sh" settings
+
+  # Each package, go installed at the tag from an empty home on each runner.
+  install:
+    needs: settings
+    if: ${{ needs.settings.outputs.install == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.settings.outputs.runners) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - name: name go-module-live's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-module-live::go-module-live cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+      - name: check out go-module-live at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: move it out of the workspace
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: stable
+          cache: false
+      - name: go install each package at the tag, from an empty home
+        env:
+          PACKAGES: ${{ needs.settings.outputs.packages }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/module-live.sh" install
+
+  # The module at the tag, through the public proxy and the checksum database, then pkg.go.dev.
+  fetch:
+    needs: settings
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: name go-module-live's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-module-live::go-module-live cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+      - name: check out go-module-live at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: move it out of the workspace
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: stable
+          cache: false
+      - name: fetch through the public proxy, then request pkg.go.dev
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/module-live.sh" fetch

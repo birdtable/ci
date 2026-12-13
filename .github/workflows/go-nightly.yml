@@ -1166,7 +1166,7 @@ jobs:
   # The repository's own checks, extra-checks: each task on each of its systems, on a night that ran
   # in full. A night is the whole tree, so an entry's paths do not narrow it.
   extra-check:
-    name: extra-check ${{ matrix.task }} ${{ matrix.runner }}
+    name: extra-check ${{ matrix.task }}${{ matrix.rep > 0 && format(' {0}{1}', '#', matrix.rep) || '' }} ${{ matrix.runner }}
     needs: changes
     if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).extra-check
     strategy:
@@ -1224,7 +1224,7 @@ jobs:
         run: bash "$PREPARE"
       - name: the check
         env:
-          JOB: extra-check ${{ matrix.task }} ${{ matrix.runner }}
+          JOB: extra-check ${{ matrix.task }}${{ matrix.rep > 0 && format(' {0}{1}', '#', matrix.rep) || '' }} ${{ matrix.runner }}
           TASK: ${{ matrix.task }}
           MINUTES: ${{ matrix.minutes }}
           CI_FULL: ${{ needs.changes.outputs.full }}
@@ -1239,7 +1239,7 @@ jobs:
   # extra-check's macOS rows, in the macOS chain (docs/go-nightly.md, "macOS runners"): after race-macos,
   # at most macos-max-parallel at once. extra-check's steps, word for word.
   extra-check-macos:
-    name: extra-check ${{ matrix.task }} ${{ matrix.runner }}
+    name: extra-check ${{ matrix.task }}${{ matrix.rep > 0 && format(' {0}{1}', '#', matrix.rep) || '' }} ${{ matrix.runner }}
     needs: [changes, race-macos]
     if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).extra-check-macos }}
     strategy:
@@ -1298,7 +1298,7 @@ jobs:
         run: bash "$PREPARE"
       - name: the check
         env:
-          JOB: extra-check ${{ matrix.task }} ${{ matrix.runner }}
+          JOB: extra-check ${{ matrix.task }}${{ matrix.rep > 0 && format(' {0}{1}', '#', matrix.rep) || '' }} ${{ matrix.runner }}
           TASK: ${{ matrix.task }}
           MINUTES: ${{ matrix.minutes }}
           CI_FULL: ${{ needs.changes.outputs.full }}
