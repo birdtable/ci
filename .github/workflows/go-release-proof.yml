@@ -76,7 +76,7 @@ on:
         description: The proving run's page; empty when not proved.
         value: ${{ jobs.proof.outputs.proof-run }}
       proof-source:
-        description: batch, push, nightly, merge_group or label; empty when not proved.
+        description: batch, push, nightly, merge_group, label or dispatch; empty when not proved.
         value: ${{ jobs.proof.outputs.proof-source }}
       proof-jobs:
         description: A JSON object of each job's conclusion in the run whose jobs tree-proof read last.

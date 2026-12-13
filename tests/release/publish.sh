@@ -99,6 +99,18 @@ check() {
   want_exit 1
   want_says "no change notes for v1.4.0: .changes/v1.4.0.md at $sha is a dir, not a file"
 
+  # notes-command's notes: guard wrote them at the commit, and check's artifact carries them, so no
+  # file of the commit is asked for.
+  answers "$sha" '[]'
+  : >"$stub/notes"
+  pub hold NOTES_MADE=true
+  want_exit 0
+  want_says "publish: the notes for v1.4.0 are notes-command's, written by guard at $sha and carried by check's artifact"
+  if grep -q contents/ "$stub/calls"; then fail "notes-command's notes asked GitHub for a file of the commit"; fi
+  pub hold NOTES_MADE=yes
+  want_exit 1
+  want_says "go-release: publish: notes-made is 'yes', not true or false"
+
   answers "$moved" '[]'
   pub hold
   want_exit 1

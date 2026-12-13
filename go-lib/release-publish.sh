@@ -3,8 +3,9 @@
 # named by $1 or STEP. Its page: docs/go-release.md.
 #
 #   hold     before anything is written: the commit verdict proved is on main (validate-sha's own
-#            check, asked of GitHub), <notes-dir>/<version>.md is a file at it, the tag still names
-#            that commit, no release
+#            check, asked of GitHub), <notes-dir>/<version>.md is a file at it (unless notes-command
+#            wrote it: then guard wrote it at that commit, and check's artifact carries it), the tag
+#            still names that commit, no release
 #            of the tag exists yet, the artifact holds the assets check staged (by name, and each
 #            held to the checksums file) and notes, and the mode and pre-release are ones guard gives.
 #   create   gh release create, at the tag (--verify-tag: it never makes a tag), titled the tag,
@@ -19,7 +20,8 @@
 #            release stays a draft. Out: url, the release's page.
 #
 # In (environment): TAG, REPO, GH_TOKEN, SHA (the commit verdict proved), VERSION, MODE and
-# PRERELEASE (guard's), NOTES_DIR, STAGE (check's artifact: assets/ and notes.md), ASSETS (check's JSON list of the files
+# PRERELEASE (guard's), NOTES_DIR, NOTES_MADE (true when the caller's notes-command wrote the notes in
+# guard), STAGE (check's artifact: assets/ and notes.md), ASSETS (check's JSON list of the files
 # under assets/), CHECKSUMS.
 set -uo pipefail
 # shellcheck source=go-lib/lib.sh
@@ -82,9 +84,19 @@ hold)
   SHA=$SHA ON_MAIN=true REPO=$REPO bash "$(dirname "${BASH_SOURCE[0]}")/../actions/validate-sha/run.sh" before ||
     refuse "$TAG is at $SHA, which is not on main: nothing is published off main"
   notes="$NOTES_DIR/$VERSION.md"
-  kind=$(gh api "repos/$REPO/contents/$notes?ref=$SHA" --jq .type 2>&1) ||
-    refuse "no change notes for $VERSION: GitHub has no $notes at $SHA: $kind"
-  [ "$kind" = file ] || refuse "no change notes for $VERSION: $notes at $SHA is a $kind, not a file"
+  case ${NOTES_MADE:-false} in
+  true)
+    # notes-command wrote them in guard, at this commit, and guard held them to the notes check:
+    # they are no file of the commit, and the artifact's notes.md is them.
+    echo "publish: the notes for $VERSION are notes-command's, written by guard at $SHA and carried by check's artifact"
+    ;;
+  false)
+    kind=$(gh api "repos/$REPO/contents/$notes?ref=$SHA" --jq .type 2>&1) ||
+      refuse "no change notes for $VERSION: GitHub has no $notes at $SHA: $kind"
+    [ "$kind" = file ] || refuse "no change notes for $VERSION: $notes at $SHA is a $kind, not a file"
+    ;;
+  *) refuse "notes-made is '$NOTES_MADE', not true or false" ;;
+  esac
   tagsha
   releases
   [ "$(jq length <<<"$have")" = 0 ] || refuse "a release of $TAG already exists: delete it to publish $TAG again"
