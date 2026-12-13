@@ -90,6 +90,7 @@ runs:
       env:
         CGO: ${{ inputs.cgo }}
         RUNNER_OS_NAME: ${{ runner.os }}
+        RUNNER_ARCH_NAME: ${{ runner.arch }}
       run: bash "$GITHUB_ACTION_PATH/cgo.sh"
 
     # cache: false: the cache is this action's, keyed and written as below.
