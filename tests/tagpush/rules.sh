@@ -1,7 +1,7 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2154
 # The workflow rules for tag-push.yml, go-lib/rules.sh: the file as it is keeps them; a copy with a
 # concurrency group, a write on job make, a third write on push, the token given to the tasks or to an
-# action, a ${{ }} in a run: script, a job without the event refusal, a changed needs or if:, or the push
+# action, a ${{ }} in a run: script, a job without the event refusal, a changed needs or if: (verify's too), or the push
 # script run in another job is red, naming the rule.
 mutate() { # $1 text of tag-push.yml, exactly once, $2 what it becomes, $3 the copy's name in work
   mkdir -p "$work"
@@ -56,6 +56,22 @@ check() {
 
   mutate $'permissions:\n  contents: read\n' $'permissions:\n  contents: read\n  pull-requests: read\n' h.yml
   red h.yml 'permissions holds more than contents: read'
+
+  mutate $'  verify:\n    needs: [make, push]' $'  verify:\n    permissions:\n      contents: write\n    needs: [make, push]' vw.yml
+  red vw.yml 'job verify: sets its own permissions; push and records-pr alone do'
+  red vw.yml 'a write permission; the token reads and never writes'
+
+  mutate $'          TASKS: ${{ inputs.verify-tasks }}\n' $'          TASKS: ${{ inputs.verify-tasks }}\n          GH_TOKEN: ${{ github.token }}\n' vt.yml
+  red vt.yml 'github.token is read other than as GH_TOKEN in push or records-pr'
+
+  mutate $'  verify:\n    needs: [make, push]' $'  verify:\n    needs: [make]' vn.yml
+  red vn.yml 'job verify: needs is not [make, push]'
+
+  mutate " && inputs.verify-tasks != ''" '' vi.yml
+  red vi.yml 'job verify: if: is not'
+
+  mutate $'        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/tag-push-verify.sh"' $'        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/tag-push-push.sh" push' vk.yml
+  red vk.yml 'job verify: runs tag-push-push.sh; push alone does'
 }
 break_file=go-lib/rules.sh
 break_from='if (index(code, "github.token")) {'

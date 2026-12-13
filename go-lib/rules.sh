@@ -72,11 +72,13 @@
 #                           if: !cancelled(), and the upload names if-no-files-found: error.
 #   tag-push.yml            the token: permissions is contents: read alone at the top; job push alone sets its own,
 #                           contents: write alone; job records-pr alone, contents: write and pull-requests: write.
-#                           Exactly three jobs: make, push (needs [make]) and records-pr (needs [make, push], its if:
-#                           word for word). github.token is read only as GH_TOKEN: ${{ github.token }} in the env of a
+#                           Exactly four jobs: make, push (needs [make]), records-pr (needs [make, push], its if:
+#                           word for word) and verify (needs [make, push], its if: word for word; it sets no permissions and
+#                           reads no github.token). github.token is read only as GH_TOKEN: ${{ github.token }} in the env of a
 #                           run step of push or records-pr, never in a uses: step; no run: script reads ${{ }}; each
 #                           job runs tag-push-event.sh with EVENT_NAME: ${{ github.event_name }}; tag-push-tasks.sh runs
-#                           in make alone, tag-push-push.sh in push alone, tag-push-records.sh in records-pr alone.
+#                           in make and verify alone, tag-push-push.sh in push alone, tag-push-records.sh in records-pr alone,
+#                           tag-push-verify.sh in verify alone.
 #   the header              the file's first lines point to its own page, docs/<file>.md.
 #   the scan's record       go-nightly.yml's deps job uploads the artifact vuln-<vuln-sha>.
 #   the history             in go-lib.yml, go-nightly.yml and go-flake-hunt.yml, each checkout of the caller takes fetch-depth: 0 or
@@ -150,7 +152,8 @@ BEGIN {
   # go-lib.yml and go-flake-hunt.yml read contents alone; the others read the runs of the caller too.
   tp = profile == "tag-push"
   tpif = "needs.make.result == \047success\047 && needs.push.result == \047success\047 && needs.make.outputs.records-count != \0470\047"
-  tpneeds["make"] = ""; tpneeds["push"] = "[make]"; tpneeds["records-pr"] = "[make, push]"
+  tpneeds["make"] = ""; tpneeds["push"] = "[make]"; tpneeds["records-pr"] = "[make, push]"; tpneeds["verify"] = "[make, push]"
+  tpverif = "needs.make.result == \047success\047 && needs.push.result == \047success\047 && inputs.verify-tasks != \047\047"
   readonly = profile == "go-lib" || profile == "go-flake-hunt" || gd || tp
   proofjob = profile == "go-release" ? "verdict" : "proof"
   split("guard|verdict|modules|engine|build|rebuild|install|os|check|publish", relorder, "|")
@@ -272,8 +275,8 @@ injobs && job != "" {
     }
     if (index(code, "tag-push-event.sh")) tpevent[job] = 1
     if (code ~ /^          EVENT_NAME:[ \t]*\$\{\{ github\.event_name \}\}[ \t]*$/) tpname[job] = 1
-    n = split("tasks:make push:push records:records-pr", tpx, " ")
-    for (k = 1; k <= n; k++) { split(tpx[k], tpy, ":"); if (index(code, "tag-push-" tpy[1] ".sh")) { if (job == tpy[2]) tpran[tpy[1]] = 1; else bad(NR, "job " job ": runs tag-push-" tpy[1] ".sh; " tpy[2] " alone does") } }
+    n = split("tasks:make push:push records:records-pr verify:verify", tpx, " ")
+    for (k = 1; k <= n; k++) { split(tpx[k], tpy, ":"); if (index(code, "tag-push-" tpy[1] ".sh")) { if (job == tpy[2] || (tpy[1] == "tasks" && job == "verify")) tpran[tpy[1] ":" job] = 1; else bad(NR, "job " job ": runs tag-push-" tpy[1] ".sh; " tpy[2] " alone does") } }
   }
   if (code ~ /^    if:/) { v = code; sub(/^    if:[ \t]*/, "", v); ifs[job] = v; ifline[job] = NR }
   if (code ~ /^    needs:/) { v = code; sub(/^    needs:[ \t]*/, "", v); needs[job] = v }
@@ -336,12 +339,13 @@ END {
   if (profile == "go-nightly" && !saves["cache-write"]) bad(jobline["cache-write"] + 0, "job cache-write does not write the cache with setup-go-lib/save")
   if (profile == "go-nightly" && ("cache-write-macos" in jobline) && !saves["cache-write-macos"]) bad(jobline["cache-write-macos"], "job cache-write-macos does not write the cache with setup-go-lib/save")
   if (tp) {
-    if (!("make" in jobline && "push" in jobline && "records-pr" in jobline) || njobs != 3) bad(1, "tag-push.yml has three jobs: make, push and records-pr")
+    if (!("make" in jobline && "push" in jobline && "records-pr" in jobline) || !("verify" in jobline) || njobs != 4) bad(1, "tag-push.yml has four jobs: make, push, records-pr and verify")
     if (!tpwrite["push"]) bad(jobline["push"] + 0, "job push: permissions is not contents: write")
     if (!tpwrite["records-pr"] || !tppr) bad(jobline["records-pr"] + 0, "job records-pr: permissions is not contents: write and pull-requests: write")
     if (ifs["records-pr"] != tpif) bad(ifline["records-pr"] ? ifline["records-pr"] : jobline["records-pr"] + 0, "job records-pr: if: is not " tpif)
+    if (ifs["verify"] != tpverif) bad(ifline["verify"] ? ifline["verify"] : jobline["verify"] + 0, "job verify: if: is not " tpverif)
     for (i = 1; i <= njobs; i++) { j = jobs[i]; if (!tpevent[j] || !tpname[j]) bad(jobline[j], "job " j ": does not run tag-push-event.sh with EVENT_NAME: ${{ github.event_name }}, which refuses a pull request") }
-    if (!tpran["tasks"] || !tpran["push"] || !tpran["records"]) bad(1, "tag-push-tasks.sh, tag-push-push.sh and tag-push-records.sh each run in their job")
+    if (!tpran["tasks:make"] || !tpran["tasks:verify"] || !tpran["push:push"] || !tpran["records:records-pr"] || !tpran["verify:verify"]) bad(1, "tag-push-tasks.sh (in make and verify), tag-push-push.sh, tag-push-records.sh and tag-push-verify.sh each run in their job")
   }
   if (rel) {
     if (!validate) bad(jobline[proofjob] + 0, "job " proofjob " does not run validate-sha")

@@ -30,6 +30,14 @@ docs/b.md" DEFAULT_SOURCE=$sha 'PR_TITLE=Release records'
   want_exit 1
   want_says 'is not a task name'
 
+  inputs TASKS=release "VERIFY_TASKS=ok
+bad name" DEFAULT_SOURCE=$sha
+  want_exit 1
+  want_says "the task 'bad name' of verify-tasks is not a task name"
+  inputs TASKS=release "VERIFY_TASKS=check
+ci:verify" DEFAULT_SOURCE=$sha
+  want_exit 0
+
   for r in ../x a/../../b /etc/passwd .git/config a/.git/x records/ 'a\b' -x 'a b' ./a a//b; do
     inputs TASKS=release "RECORDS=$r" DEFAULT_SOURCE=$sha 'PR_TITLE=t'
     want_exit 1

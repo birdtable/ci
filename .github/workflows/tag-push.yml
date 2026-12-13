@@ -1,7 +1,7 @@
 # tag-push: tags a caller's tasks made, pushed without the tasks ever holding a write token. Its page:
 # docs/tag-push.md, with every input, output, job, refusal and a caller's file.
 #
-# Three jobs. make runs the caller's Taskfile tasks in a full clone at `source` with a token that
+# Four jobs. make runs the caller's Taskfile tasks in a full clone at `source` with a token that
 # reads contents, keeps no credential, and then bundles the tags the tasks made (git bundle, those
 # tags and their objects alone) and the records files the caller names, as two artifacts, with each
 # one's sha256 as an output. push holds contents: write on its own job: it checks the bundle's
@@ -10,6 +10,9 @@
 # contents: write and pull-requests: write on its own job: it puts the records on a new branch
 # release-records/<first tag> and opens a pull request to the default branch; it never pushes the
 # default branch.
+# verify, when verify-tasks is set, runs after the push with contents: read alone and no token: it checks
+# the caller out at source with the tags the push made and runs verify-tasks; a red task turns the run
+# red and cannot undo the push.
 #
 # It runs only as a called workflow, and refuses a pull_request or pull_request_target run in every
 # job. It sets no concurrency: a called workflow's would cancel its caller, and a cancelled push is
@@ -39,6 +42,14 @@ on:
         default: ''
       pr-title:
         description: the records pull request's title; required when records is not empty
+        type: string
+        default: ''
+      task-vars:
+        description: variables for every task, tasks and verify-tasks, one NAME=value a line, passed as task <name> NAME=value; a re-run names one plugin with them
+        type: string
+        default: ''
+      verify-tasks:
+        description: the Taskfile tasks to run after the tags are pushed, one name a line; empty runs none
         type: string
         default: ''
     outputs:
@@ -103,6 +114,8 @@ jobs:
         id: inputs
         env:
           TASKS: ${{ inputs.tasks }}
+          VERIFY_TASKS: ${{ inputs.verify-tasks }}
+          TASK_VARS: ${{ inputs.task-vars }}
           RECORDS: ${{ inputs.records }}
           SOURCE_INPUT: ${{ inputs.source }}
           DEFAULT_SOURCE: ${{ github.sha }}
@@ -127,6 +140,7 @@ jobs:
       - name: the caller's tasks
         env:
           TASKS: ${{ inputs.tasks }}
+          TASK_VARS: ${{ inputs.task-vars }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/tag-push-tasks.sh"
       - name: the tags the tasks made, bundled, and the records
         id: made
@@ -280,3 +294,60 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           PR_TITLE: ${{ inputs.pr-title }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/tag-push-records.sh" pr
+
+  # The caller's verify-tasks, after the tags are on the remote: contents: read at the top alone, no
+  # job-level write, no token in any step's env. The caller is checked out at source in full, which
+  # takes the tags the push made; a red task turns the run red and cannot undo the push.
+  verify:
+    needs: [make, push]
+    if: needs.make.result == 'success' && needs.push.result == 'success' && inputs.verify-tasks != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: move go-lib out of the caller's tree
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: not a pull request
+        env:
+          JOB: verify
+          EVENT_NAME: ${{ github.event_name }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/tag-push-event.sh"
+      - name: check out the caller at source, in full, with the tags the push made
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.make.outputs.source }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - name: the pushed tags are in the clone
+        env:
+          SOURCE: ${{ needs.make.outputs.source }}
+          TAGS: ${{ needs.push.outputs.tags }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/tag-push-verify.sh"
+      - name: the task runner, from tools.lock
+        env:
+          LOCK: tools.lock
+          BIN: ${{ runner.temp }}/tag-push-tools
+        run: bash "$RUNNER_TEMP/birdtable-ci/content/task.sh"
+      - name: the caller's verify-tasks
+        env:
+          JOB: verify
+          TASKS: ${{ inputs.verify-tasks }}
+          TASK_VARS: ${{ inputs.task-vars }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/tag-push-tasks.sh"
