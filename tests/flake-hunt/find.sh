@@ -13,14 +13,14 @@ bad) printf "TestA\nok  \texample.com/m 0.1s\n" ;;
 esac'
   run go-lib/flake-hunt.sh FIND_TASK=none
   want_exit 0
-  want_out run '{"hunt":false}'
+  want_jq run '.hunt == false and .["hunt-macos"] == false' 'no hunt'
   want_out hunt '[]'
   want_out tests ''
   want_summary 'go-flake-hunt: find-task none named no test to hunt, so no job runs'
 
   run go-lib/flake-hunt.sh FIND_TASK=some
   want_exit 0
-  want_out run '{"hunt":true}'
+  want_jq run '.hunt == true' 'a hunt'
   want_out tests '^(ExampleC|TestA|TestB)$'
   want_jq hunt 'length == 1 and .[0].runner == "ubuntu-latest" and .[0].minutes == 10' 'one job on ubuntu-latest of 10 minutes'
 

@@ -40,6 +40,16 @@ on:
   schedule:
     - cron: '41 4 * * 1'
   workflow_dispatch:
+# birdtable/ci's standard concurrency block: a pull request or a dispatch cancels this file's older run
+# on the same ref, and no other run is ever cancelled. What it reads: birdtable/ci docs/own-ci.md
+concurrency:
+  group: >-
+    ${{ (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
+    && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/drain-')
+    && !startsWith(github.head_ref, 'drain-') && !startsWith(github.ref, 'refs/tags/')
+    && !(github.event.action == 'synchronize' && github.event.pull_request.draft)
+    && github.workflow_ref || github.run_id }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -80,6 +90,7 @@ At most one of the two may be set. With neither, no job runs.
 | `shards` | whole number, 1 to 10 | `1` | Jobs per runner, each running the tests `count` times. Runners × shards is 20 at most. |
 | `systems` | JSON list | `["ubuntu-latest"]` | Runners the standard uses: `ubuntu-latest`, `windows-latest`, `macos-latest`, `macos-15-intel`, `ubuntu-24.04-arm` and `windows-11-arm`. Any other runner is refused. |
 | `race` | boolean | `false` | `-race`, except on `windows-11-arm`, which has no race detector. |
+| `macos-max-parallel` | number, 1 or more | `2` | At most this many macOS runners at once in one hunt ([macOS runners](#macos-runners)). `0` is refused. |
 | `minutes` | whole number, 4 to 10 | `10` | Each hunt job's `timeout-minutes`. `go test -timeout` is 3 minutes less. |
 | `packages` | space-separated `./` paths | empty: every package | The packages to run the tests in, as go-lib.yml's `CI_PKGS`. |
 | `tags` | comma-separated tags | empty | `go test -tags`. |
@@ -104,6 +115,7 @@ At most one of the two may be set. With neither, no job runs.
 |---|---|---|
 | `plan` | always | Checks the settings, runs `find-task` when it is set, and writes the hunt's jobs. 10 minutes. |
 | `hunt <runner> <shard>` | the plan named tests | Go, the cache (read), `prepare`, `go test -count <count> -run <tests>` through go-lib's `test.sh`, test-counts (a package with none of the tests is not red), and `cleanup`. `minutes` minutes. |
+| `hunt-macos <runner> <shard>` | the plan named tests, and a macOS system | The macOS rows of `hunt`, with its steps word for word, at most `macos-max-parallel` at once ([macOS runners](#macos-runners)). |
 | `gate` | always | Red when `plan` was not green, or when it planned jobs that were not all green, a skipped one included. Green when every hunt job was, or when no test was named. |
 
 ## Failure messages
@@ -139,3 +151,12 @@ with these differences:
 - **many:** `find-task`'s cap: 100 names is one plan, a name printed twice counts once, and 101 is refused;
 - **gate:** the gate's result for each plan and hunt result;
 - **rules:** the workflow's rules.
+
+## macOS runners
+
+An organization has few macOS runners (five on the hosted plan). `strategy.max-parallel` bounds one job, so
+the plan splits the hunt's jobs by system (its outputs `hunt-by-os`, with `macos` and `other`, and
+`max-parallel`): the macOS rows run in `hunt-macos`, at most `macos-max-parallel` (default `2`) at once, and
+the others run in `hunt`, uncapped. A hunt of 5 shards on `macos-latest` takes 2 runners at a time, so it
+takes longer. Each job runs only when it has rows. `gate` needs both, and is red when a job the plan ran
+was not green. `go-lib/rules.sh` holds the two jobs' `if:` and `needs`; check names are `hunt <runner> <shard>`.

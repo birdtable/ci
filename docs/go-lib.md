@@ -48,8 +48,15 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, labeled]
   workflow_dispatch:
+# birdtable/ci's standard concurrency block: a pull request or a dispatch cancels this file's older run
+# on the same ref, and no other run is ever cancelled. What it reads: birdtable/ci docs/own-ci.md
 concurrency:
-  group: test-${{ github.ref }}
+  group: >-
+    ${{ (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
+    && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/drain-')
+    && !startsWith(github.head_ref, 'drain-') && !startsWith(github.ref, 'refs/tags/')
+    && !(github.event.action == 'synchronize' && github.event.pull_request.draft)
+    && github.workflow_ref || github.run_id }}
   cancel-in-progress: true
 permissions:
   contents: read
@@ -102,7 +109,9 @@ jobs:
 
 - **The triggers and the concurrency group.** `go-lib.yml` declares no `concurrency:` of its own: inside a
   called workflow, `github.workflow` is the caller's name, so a group set there could cancel its own caller.
-  The caller sets `cancel-in-progress: true` so a newer push cancels the older run.
+  The caller sets birdtable/ci's standard block (`docs/own-ci.md`, "The concurrency block"), so a newer
+  push to a pull request, or a newer dispatch on a branch, cancels the older run, and a run on main, a
+  `drain-*` batch or a tag is never cancelled.
 - **`labeled` among the pull request types,** so adding `ci:full` or `ci:os` starts a run.
 - **`permissions: contents: read`.** Nothing more. `go-lib.yml` declares the same, asks for no secret, and
   takes no `contents: write`, `id-token: write` or `packages: write`. Labels are read from the event, not the
@@ -153,7 +162,7 @@ as the first row says. The rest are go-lib.yml's own:
 | `vuln-goos` | JSON list of GOOS values go knows, each once | empty: the runner's own system | A library with code for more than one system: the `deps` job runs govulncheck in each module once for each listed system, from Linux, with `CGO_ENABLED=0` for all but `linux`, since govulncheck reads only the files the GOOS selects and a standard-library advisory can reach one system alone. A govulncheck run through `go tool` or `go run` is built for the runner first, so the GOOS reaches the scan alone. go-nightly.yml takes it too. | `vuln-goos: '["linux", "darwin", "windows"]'` |
 | `secrets-range` | boolean | `true` | As content.yml's: `false` leaves out [the leak scan](#leaks) for a repository that runs one of its own. Say why in a comment. | `secrets-range: false` |
 | `api` | boolean | `true` | `false` only before a library's first tag. | `api: false` |
-| `extra-checks` | JSON list: a task's name, or `{"task", "timeout"?, "systems"?, "paths"?}` | `[]` | A repository's own checks, which are neither a test job nor a lint: each runs as its own job, [`extra-check`](#extra-checks). A name, or an object with no `systems`, runs on `ubuntu-latest`; each of `systems` must be a runner of `checks-os`. `timeout` is the job's `timeout-minutes`: a whole number from 1 to 10, and 10 when absent. `paths` is a list of [globs](selection.md#inputs): a pull request runs the entry only when it changes a file that matches one. | `extra-checks: '["gate-lists", {"task": "databases", "timeout": 5}]'` |
+| `extra-checks` | JSON list: a task's name, or `{"task", "timeout"?, "systems"?, "paths"?}` | `[]` | A repository's own checks, which are neither a test job nor a lint: each runs as its own job, [`extra-check`](#extra-checks). A name, or an object with no `systems`, runs on `ubuntu-latest`; each of `systems` must be a runner of `checks-os`. `timeout` is the job's `timeout-minutes`: a whole number from 1 to 10, and 10 when absent. go-nightly.yml takes up to 60, the night's budget. `paths` is a list of [globs](selection.md#inputs): a pull request runs the entry only when it changes a file that matches one. | `extra-checks: '["gate-lists", {"task": "databases", "timeout": 5}]'` |
 | `task` | string: a Taskfile target, or empty | empty | Empty: each test job runs `go test -json` itself. A library whose tests need its own steps names its target; the target tests `CI_PKGS` and appends its `go test -json` events to `CI_TEST_JSON`. | `task: ci` |
 | `checks-os` | JSON list of runners | `["ubuntu-latest"]` | A library whose static checks must also run on Windows. | `checks-os: '["ubuntu-latest", "windows-latest"]'` |
 | `fetch-depth` | number of commits, `0` for all | `1` | A library whose tests read history: tags, a merge base, commits past main. It applies to every checkout of the caller that does not already take the whole history (`changes`, `static`, `docs` and `api` always do). At `0`, a job that checks that checkout refuses a shallow one. | `fetch-depth: 0` |
@@ -169,6 +178,7 @@ as the first row says. The rest are go-lib.yml's own:
 | `proof-from-label` | boolean | `false` | `true` lets a green `ci:full` run name its tree as a proof; a release still accepts it only when its `proof-sources` lists `label` ([SPEC §8](../SPEC.md#8-batch-landing-and-the-release-proof)). | |
 | `batch-branch` | string | `''` | Space-separated globs of branch names whose pull requests are batches (`drain-*`): `changes` answers everything for one, and a green batch from the caller's own repository names its tree as a proof, unlabelled. A fork's branch is never a batch. Only a `pull_request` run is a batch. A release accepts it when its `proof-sources` lists `batch`, and its tree-proof reads its own `batch-branch`, one glob whose `*` crosses `/`: set both to the same single glob with no `?`, or a batch proved here is not one the release takes ([SPEC §8](../SPEC.md#8-batch-landing-and-the-release-proof)). | |
 | `run`, `count`, `hunt-os`, `until` | strings | empty | A flake hunt by dispatch: one test (`run`), many times (`count`), on one system (`hunt-os`), until a date (`until`, `YYYY-MM-DD`, after which the hunt refuses to start). A hunt's verdict is always red, so it is never taken for proof. | |
+| `private-modules` | JSON list | `[]` | The repositories of the caller's organization whose private modules `go.mod` requires, by name: [private modules](#private-modules). `[]` runs no `modules` and no job reads a secret. | `'["corelib"]'` |
 | `target-repository`, `target-ref` | string | the caller | Only this repository's own canary, which runs a candidate `go-lib.yml` against a library at its main. Refused from any other caller, so no verdict is ever green on another repository's tree. | |
 
 The commit of this repository that runs is written in the caller's `uses:` line: `@main` by default, or
@@ -184,6 +194,35 @@ nightly still runs every system. The platform's OS-abstraction libraries, the go
 keep all three systems on every pull request that reaches code: their own required checks hold them there,
 and the weekly sweep flags such a library whose caller narrows its list. Any other library sets the list
 its code needs.
+
+### Private modules
+
+A private repository whose `go.mod` requires modules of private repositories of its own organization
+names those repositories in `private-modules` and passes a GitHub App's id and key by name:
+
+```yaml
+    with:
+      private-modules: '["corelib"]'
+    secrets:
+      modules-app-id: ${{ secrets.BIRDTABLE_APP_ID }}
+      modules-app-key: ${{ secrets.BIRDTABLE_APP_KEY }}
+```
+
+It is go-release.yml's input exactly (its page: [private modules](go-release.md#private-modules): the
+app, the token's one use, the copy and why the repository must be private), with these differences:
+
+- The `modules` job runs first, at the commit the call tests, and `changes` needs it: every other job
+  runs after it, and none holds a token. A failed `modules` skips `changes`, and `gate` is red naming it.
+  A draft that `changes` skips skips `modules`.
+- The copy is the artifact `go-lib-private-modules`, one day's retention. `setup-go-lib` puts it into
+  each job's module cache, and the listed repositories are `GOPRIVATE`, `GONOPROXY` and `GONOSUMDB`.
+  One call per workflow run may set `private-modules`: a second upload of the name fails.
+- A job that saves the cache (`cache-write` in go-nightly) writes what `setup-go-lib` restored, the
+  private modules among it, to the repository's Actions cache: the repository is private.
+- The caller sets `secrets:` and is pinned by a full commit: own-ci refuses secrets on `@main`.
+- A pull request from a fork has no secrets: `modules` is red, saying so. That holds while the repository's "Send secrets to workflows from fork pull requests" setting stays off; with it on, a fork's author controls both `private-modules` and `go.mod`, so leave it off.
+- `modules` runs `go mod download` at the pull request's own `go.mod`: a pull request that changes
+  `go.mod` names what is fetched, the token holding `contents: read` on the listed repositories alone.
 
 ## Outputs
 
@@ -440,7 +479,7 @@ Every message starts with the job's name, so a search of the log finds it.
 | `unit: deadline: <job> ran out of job time (<minutes>m): <packages still running>` | The job reached its own deadline, two minutes short of `timeout-minutes`, while its packages ran in turns. | Split the domain: its packages together take longer than one job. |
 | `os: <runner> is report-only: gate does not read this job` | Not a failure: the line an Intel macOS leg prints first. | Nothing; read its result if it matters to you. |
 | `static: gofmt: <file>` | A file is not formatted. | `gofmt -w <file>`. |
-| `go-lib: refused: extra-checks is not a JSON list of task names and … objects` · `extra-checks holds an entry that is not a task's name` · `extra-checks names a system that checks-os does not list` · `extra-checks names a task twice on one system` · `extra-checks holds a timeout that is not a whole number of minutes from 1 to 10` · `extra-checks holds paths that are not a list of globs without spaces` · `extra-checks names one task with two different paths` | An entry is of the wrong shape, is a flag or holds a space or `=`, names a system outside `checks-os`, repeats a task on a system, has a timeout such as `0`, `11`, `5.5` or `"5m"`, has `paths` that are empty or hold a space, or gives one task two sets of `paths`. | Fix the entry, or list the system in `checks-os`. |
+| `go-lib: refused: extra-checks is not a JSON list of task names and … objects` · `extra-checks holds an entry that is not a task's name` · `extra-checks names a system that checks-os does not list` · `extra-checks names a task twice on one system` · `extra-checks holds a timeout that is not a whole number of minutes from 1 to 10` (to 60 in go-nightly.yml) · `extra-checks holds paths that are not a list of globs without spaces` · `extra-checks names one task with two different paths` | An entry is of the wrong shape, is a flag or holds a space or `=`, names a system outside `checks-os`, repeats a task on a system, has a timeout such as `0`, `11`, `5.5` or `"5m"`, has `paths` that are empty or hold a space, or gives one task two sets of `paths`. | Fix the entry, or list the system in `checks-os`. |
 | `extra-check <task> <runner>: task <task> failed: its output is above` | The task exited non-zero. | Read its output above the line; `task <task>` runs it on any machine. |
 | `extra-check <task> <runner>: no task runner: put task on PATH (tools.lock) or pin it in tools/task.mod` | The repository pins no task runner. | Pin one. |
 | `the caller's tree holds files git does not track: they are listed above` · `gofmt -l . over the caller's tree lists the files above` | On the canary: something wrote into the target's tree before its tests, or a file there is not gofmt's. | Write it under `$RUNNER_TEMP`; if go-run's main is itself unformatted, fix go-run. |
