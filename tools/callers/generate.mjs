@@ -663,7 +663,7 @@ const publicTextCaller = (file, on, ref, settings, written) =>
   '# edited, reopened or marked ready, and on a push to it unless it is a draft.\n' +
   '# What it reads and why: birdtable/ci docs/public-text.md\n' +
   `name: public-text\n${on}${concurrency(file)}` +
-  `permissions:\n  contents: read\njobs:\n  public-text:\n    if: \${{ github.event.action != 'synchronize' || !github.event.pull_request.draft }}\n    uses: ${usesOf('public-text', ref)}\n` + withBlock(settings, written);
+  `permissions:\n  contents: read\njobs:\n  public-text:\n    uses: ${usesOf('public-text', ref)}\n` + withBlock(settings, written);
 
 // ---- the Taskfile -----------------------------------------------------------------------------------
 

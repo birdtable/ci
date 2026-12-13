@@ -24,12 +24,13 @@
 #     contents: read
 #   jobs:
 #     public-text:
-#       if: ${{ github.event.action != 'synchronize' || !github.event.pull_request.draft }}
 #       uses: birdtable/ci/.github/workflows/public-text.yml@main
 #
-# This workflow's own job has no if on the event, and must never have one: a job skipped in here
-# reports the required check, public-text / public-text, as skipped, which a ruleset takes as
-# passed. A caller's job skipped before it calls leaves that check missing, so the merge waits.
+# A push to a draft pull request is skipped in here, by each step (READ below), and not by an if on the job or
+# at the caller: the job runs and passes, so the required check keeps its name, public-text / public-text. A job
+# skipped at the caller never calls this workflow, and leaves that check missing, so the merge waits; a job
+# skipped here at the job would report it as skipped, which a ruleset takes as passed. A draft cannot merge, and
+# marking it ready reads its head (ready_for_review).
 #
 # Never under pull_request_target: the second step refuses any event but pull_request. The workflow
 # holds no secret, its token reads contents alone, and it runs nothing from the pull request: git
@@ -57,7 +58,7 @@ permissions:
 # canary, both on one pull request's ref), and makes the group never a caller's own
 # public-text-<ref>, which would hold a run waiting on itself.
 concurrency:
-  group: public-text-${{ github.repository }}-${{ github.workflow }}-${{ github.ref }}
+  group: public-text-${{ github.repository }}-${{ github.workflow }}-${{ github.ref }}${{ github.event.action == 'synchronize' && github.event.pull_request.draft && format('-unread-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -69,12 +70,20 @@ jobs:
     defaults:
       run:
         shell: bash
+    env:
+      # A push to a draft pull request is not read: the run reads nothing, and marking the draft ready runs the check
+      # again on that head. It stays a run of this job, so the required check keeps its name, public-text / public-text.
+      READ: ${{ github.event.action != 'synchronize' || !github.event.pull_request.draft }}
     steps:
+      - name: say a push to a draft is not read
+        if: env.READ != 'true'
+        run: echo "a push to a draft pull request is not read by public-text, and marking it ready reads it"
       # The check's own files are read from this repository at the commit this file was loaded from,
       # which job.workflow_repository and job.workflow_sha name in a called workflow. This step, the
       # first, prints that commit, and refuses a run where they name anything else, so the check
       # never reads a copy of itself from the caller.
       - name: name the check's own commit
+        if: env.READ == 'true'
         env:
           WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
           WORKFLOW_SHA: ${{ job.workflow_sha }}
@@ -85,6 +94,7 @@ jobs:
           fi
           echo "public-text: birdtable/ci at $WORKFLOW_SHA"
       - name: refuse any event but pull_request
+        if: env.READ == 'true'
         env:
           EVENT_NAME: ${{ github.event_name }}
         run: |
@@ -93,6 +103,7 @@ jobs:
             exit 1
           fi
       - name: check out the check at its own commit
+        if: env.READ == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ job.workflow_repository }}
@@ -105,6 +116,7 @@ jobs:
       # the log, and nothing is checked out: the check reads git's objects alone. The clone takes no
       # credential, which a public repository doesn't need.
       - name: clone the pull request
+        if: env.READ == 'true'
         env:
           SERVER_URL: ${{ github.server_url }}
           REPOSITORY: ${{ github.repository }}
@@ -117,6 +129,7 @@ jobs:
       # gitleaks as its release binary, refused unless its checksum is the one pinned here. To move
       # it, take the new release's linux_x64 line from its gitleaks_<version>_checksums.txt.
       - name: fetch gitleaks
+        if: env.READ == 'true'
         env:
           GITLEAKS_VERSION: 8.30.1
           GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
@@ -132,6 +145,7 @@ jobs:
       # passed in env, because the runner prints a step's env in the log. The token is: the runner
       # masks it, and check.mjs sends it only to GITHUB_GRAPHQL_URL, over https.
       - name: check
+        if: env.READ == 'true'
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node check/public-text/check.mjs --patterns check/public-text/patterns.json --repo pr --gitleaks "$RUNNER_TEMP/gitleaks/gitleaks"

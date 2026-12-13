@@ -66,14 +66,7 @@ The required check is then `public-text / public-text`. A caller whose tests sta
 such as a label, gates the push on those instead, and adds them to `types` so the check reads the
 head again when they come.
 
-**Skip at the caller's job, never in this workflow.** A caller's job skipped by its `if` never calls
-this workflow. Its check is named `public-text`, so the required `public-text / public-text` is
-missing at that head, and the merge waits until a run reads it. A job skipped inside this workflow
-would report `public-text / public-text` as skipped, and a ruleset takes a skipped required check
-as passed: an unread head could merge. So this workflow's job has no `if` on the event. A skipped
-push also takes a group of its own, its run id, under the standard concurrency block
-(`docs/own-ci.md`, "The concurrency block"), because a newer run in the shared group cancels the
-one before it, and a run that reads nothing must not cancel one that reads.
+**The skip of a draft push is in this workflow, by its steps, never at the caller's job and never at this workflow's job.** A caller's job skipped by its `if` never calls this workflow. Its check is named `public-text`, so the required `public-text / public-text` is missing at that head, and the merge waits until a run reads it. A job skipped by an `if` on this workflow's job would report `public-text / public-text` as skipped, which a ruleset takes as passed. So the job runs on a push to a draft pull request, its steps after the first are skipped and it passes at once, and the check keeps its name. A draft cannot merge, and marking it ready runs the check again on that head. Such a run takes a group of its own, its run id, so it cancels no run that reads, and the caller needs no `if`.
 
 This repository calls it the same way, at `@main` and not from its own tree
 (`.github/workflows/public-text-pr.yml`). A pull request here that edits `public-text.yml` or
