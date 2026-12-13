@@ -111,7 +111,8 @@ extra_checks() {
 }
 
 # extra_checks_refusal checks extra-checks, $1, and prints why not, returning 1, or prints nothing. $2 is
-# the JSON list of runners an entry may name as a system, $3 what that list is called in the message.
+# the JSON list of runners an entry may name as a system, $3 what that list is called in the message,
+# $5 the most minutes an entry's timeout may be (10 when absent; go-nightly passes 60).
 extra_checks_refusal() {
   local extra
   extra=$(extra_checks "$1") || {
@@ -145,9 +146,9 @@ extra_checks_refusal() {
     echo "extra-checks names a task twice on one system"
     return 1
   }
-  jq -e '[.[] | objects | select(has("timeout")) | .timeout
-    | select((type == "number" and . == floor and . >= 1 and . <= 10) | not)] == []' <<<"$1" >/dev/null || {
-    echo "extra-checks holds a timeout that is not a whole number of minutes from 1 to 10"
+  jq -e --arg max "${5:-10}" '[.[] | objects | select(has("timeout")) | .timeout
+    | select((type == "number" and . == floor and . >= 1 and . <= ($max | tonumber)) | not)] == []' <<<"$1" >/dev/null || {
+    echo "extra-checks holds a timeout that is not a whole number of minutes from 1 to ${5:-10}"
     return 1
   }
   jq -e '[.[] | objects | select(has("paths")) | .paths

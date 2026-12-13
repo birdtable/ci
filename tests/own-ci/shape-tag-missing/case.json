@@ -1,0 +1,2 @@
+{"exit": 1, "says": "test.yml: its on: is not birdtable/ci's test caller's (actions/verdict/test-caller.yml, on)",
+ "break": {"from": "if .jobs | has(\"tag\") then [\"on-tags\", $tc[\"on-tags\"]] else [\"on\", $tc.on] end", "to": "[\"on\", .on]"}}

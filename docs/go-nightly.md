@@ -45,16 +45,16 @@ on:
   schedule:
     - cron: '17 3 * * *'
   workflow_dispatch:
-# birdtable/ci's standard concurrency block: a pull request or a dispatch cancels this file's older run
-# on the same ref, and no other run is ever cancelled. What it reads: birdtable/ci docs/own-ci.md
+# birdtable/ci's standard concurrency block, skein's: a newer run of a drain's ready pull request, or of
+# a pull request labelled ci:full, cancels the older one; no other run is ever cancelled, and each
+# group starts with this file's name. What it reads: birdtable/ci docs/own-ci.md
 concurrency:
   group: >-
-    ${{ (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
-    && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/drain-')
-    && !startsWith(github.head_ref, 'drain-') && !startsWith(github.ref, 'refs/tags/')
-    && !(github.event.action == 'synchronize' && github.event.pull_request.draft)
-    && github.workflow_ref || github.run_id }}
-  cancel-in-progress: true
+    ${{ github.event_name != 'pull_request' && format('nightly-{0}', github.run_id)
+    || startsWith(github.head_ref, 'drain-') && (github.event.pull_request.draft != true && github.event.action != 'synchronize' || contains(github.event.pull_request.labels.*.name, 'ci:full')) && format('nightly-{0}', github.ref)
+    || !startsWith(github.head_ref, 'drain-') && contains(github.event.pull_request.labels.*.name, 'ci:full') && format('nightly-ci-full-{0}', github.ref)
+    || format('nightly-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && (startsWith(github.head_ref, 'drain-') || contains(github.event.pull_request.labels.*.name, 'ci:full')) }}
 permissions:
   contents: read
   actions: read
@@ -139,7 +139,7 @@ differ or are the nightly's own:
 | `no-test-packages` | JSON list | empty | As go-lib.yml's. |
 | `allowed-skips` | JSON list | empty: every skip is red | As go-lib.yml's. |
 | `vuln-goos` | JSON list | empty | As go-lib.yml's: govulncheck once for each listed system. |
-| `extra-checks` | JSON list | `[]` | As go-lib.yml's ([go-lib.md](go-lib.md#extra-checks)): the repository's own tasks, each its own job on a night that ran. A system an entry names is a runner of `os-pr` or `os-extra`. A night is the whole tree, so an entry's `paths` do not narrow it. Refused otherwise as in go-lib.yml, naming the setting. |
+| `extra-checks` | JSON list | `[]` | As go-lib.yml's ([go-lib.md](go-lib.md#extra-checks)): the repository's own tasks, each its own job on a night that ran. A system an entry names is a runner of `os-pr` or `os-extra`. A night is the whole tree, so an entry's `paths` do not narrow it. A `timeout` is a whole number of minutes from 1 to 60 here, the night's budget (go-lib.yml's stays 10, the pull request's). Refused otherwise as in go-lib.yml, naming the setting. |
 | `task` | string | empty | As go-lib.yml's: a Taskfile target, or each job runs `go test -json` itself. |
 | `prepare`, `cleanup` | path | empty | As go-lib.yml's. |
 | `fetch-depth` | number of commits, `0` for all | `1` | As go-lib.yml's: a library whose tests read history or tags sets `0`, for each checkout of the caller. |

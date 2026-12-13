@@ -34,6 +34,7 @@ Written by birdtable/ci `tools/callers/generate.mjs` from the workflows on main.
 
 ### Notes
 
+- `test.yml`: `workflow_dispatch` is not carried: a test caller runs on skein's triggers alone, and its ci job runs only on the merge queue, a drain's ready pull request or one labelled ci:full (birdtable/ci docs/own-ci.md).
 - build-targets: 5 GOOS/GOARCH pairs, read from the vet and build loops of Taskfile.yml's vet, now go-lib's build-matrix; once this lands, those loops may go.
 
 ### Owed inputs

@@ -115,6 +115,16 @@ check() {
   rules header.yml
   want_exit 1
   want_says 'the header does not point to docs/go-nightly.md'
+
+  # An extra-check's deadline is its entry's timeout, which the settings cap: a fixed one beside it is red.
+  mutate 'extra-by-os).other }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.minutes }}' 'extra-by-os).other }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90' extra90.yml
+  rules extra90.yml
+  want_exit 1
+  want_says 'job extra-check: its timeout is not matrix.minutes'
 }
 break_file=go-lib/rules.sh
 # The break brings back one flag for both jobs: cache-write-macos's save

@@ -21,6 +21,16 @@ check() {
   want_exit 1
   want_says 'permissions holds more than contents: read'
 
+  mutate 'echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"' 'echo "JOB_START=0" >> "$GITHUB_ENV"' drift.yml
+  rules drift.yml
+  want_exit 1
+  want_says "job hunt-macos: its steps are not hunt's, word for word"
+
+  mutate '      max-parallel: ${{ fromJSON(needs.plan.outputs.max-parallel) }}' '      max-parallel: 5' uncapped.yml
+  rules uncapped.yml
+  want_exit 1
+  want_says "job hunt-macos: strategy.max-parallel is not the plan's max-parallel"
+
   mutate '    timeout-minutes: ${{ matrix.minutes }}' '    timeout-minutes: 30' hunt30.yml
   rules hunt30.yml
   want_exit 1

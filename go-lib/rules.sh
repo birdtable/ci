@@ -31,9 +31,14 @@
 #                           order, one after another (needs the one before, if: !cancelled()), each
 #                           with strategy.max-parallel the plan's max-parallel. The -macos copies run
 #                           their source's steps word for word, and the sources read .other rows.
+#   the hunt's macOS copy  in go-flake-hunt.yml, hunt reads the plan's hunt-by-os.other rows and hunt-macos the
+#                           macos rows, with strategy.max-parallel the plan's max-parallel; hunt-macos runs
+#                           hunt's steps word for word.
 #   the deadline            a job that runs test.sh takes its timeout from matrix.minutes. In
 #                           go-flake-hunt.yml, every job's timeout-minutes is matrix.minutes or 10 at
 #                           most.
+#                           An extra-check job (and extra-check-macos) takes it from matrix.minutes
+#                           too: the settings cap an entry's timeout, 10 in go-lib.yml, 60 in go-nightly.yml.
 #   the counts              a job that runs test.sh runs go-lib's own actions/test-counts too.
 #   the package line        in go-lib.yml, such a job, but hunt, gives test-counts
 #                           package-line: inputs.package-line and runner: matrix.runner.
@@ -119,6 +124,8 @@ function endstep() {
   costep = 0; copath = 0; cocaller = 0; codepth = 0; gostep = 0; gonocache = 0; nodestep = 0; nodenocache = 0
 }
 BEGIN {
+  # The two workflows that take private-modules: job modules in each alone holds the app token.
+  app = profile == "go-release" || profile == "go-lib"
   rel = profile == "go-release-proof" || profile == "go-release"
   planner = profile == "go-release-proof" ? "proof" : profile == "go-flake-hunt" ? "plan" : "changes"
   # go-lib.yml and go-flake-hunt.yml read contents alone; the others read the runs of the caller too.
@@ -148,9 +155,9 @@ secblock && code !~ /^[ \t]*$/ && code !~ /^      / { secblock = 0 }
 secblock && code ~ /^      [a-z-]+:/ {
   if (code !~ /^      modules-app-(id|key):[ \t]*$/) bad(NR, "a secret declared besides modules-app-id and modules-app-key")
 }
-profile == "go-release" && !injobs && code ~ /^    secrets:[ \t]*$/ { secblock = 1; next }
+app && !injobs && code ~ /^    secrets:[ \t]*$/ { secblock = 1; next }
 code ~ /secrets\./ || code ~ /^[ \t]+secrets:/ {
-  if (profile != "go-release") bad(NR, "a secret is read; go-lib asks for none")
+  if (!app) bad(NR, "a secret is read; go-lib asks for none")
   else if (job != "modules" || code ~ /^[ \t]+secrets:/ || nonapp(code))
     bad(NR, "a secret is read outside job modules, or one besides modules-app-id and modules-app-key")
 }
@@ -159,17 +166,17 @@ code ~ /secrets\./ || code ~ /^[ \t]+secrets:/ {
 code ~ /\$\{\{[^}]*(^|[^A-Za-z0-9_.-])secrets[ \t]*[^ \t.A-Za-z0-9_-]/ || code ~ /^[ \t]*(- )?if:.*(^|[^A-Za-z0-9_.-])secrets[ \t]*[^ \t.A-Za-z0-9_-]/ {
   bad(NR, "secrets read by index or whole; name each one as secrets.<name>")
 }
-code ~ /steps\.[A-Za-z0-9_-]+\.outputs\.token/ && !(profile == "go-release" && job == "modules") { bad(NR, "an app token is read outside job modules") }
+code ~ /steps\.[A-Za-z0-9_-]+\.outputs\.token/ && !(app && job == "modules") { bad(NR, "an app token is read outside job modules") }
 # The app token: minted in job modules alone, contents: read on the repositories of private-modules.
-code ~ /create-github-app-token@/ { if (profile != "go-release" || job != "modules") bad(NR, "an app token is minted outside job modules"); else mints++ }
-profile == "go-release" && job == "modules" && code ~ /^[ \t]+permission-[a-z-]+:/ {
+code ~ /create-github-app-token@/ { if (!app || job != "modules") bad(NR, "an app token is minted outside job modules"); else mints++ }
+app && job == "modules" && code ~ /^[ \t]+permission-[a-z-]+:/ {
   if (code ~ /^[ \t]+permission-contents:[ \t]*read[ \t]*$/) scoperead = 1
   else bad(NR, "the app token asks for more than contents: read")
 }
-profile == "go-release" && job == "modules" && code ~ /^[ \t]+repositories:/ && index(code, "${{ join(fromJSON(inputs.private-modules), \047,\047) }}") { scoperepos = 1 }
-profile == "go-release" && job == "modules" && code ~ /^[ \t]+owner:[ \t]*\$\{\{ github\.repository_owner \}\}[ \t]*$/ { scopeowner = 1 }
+app && job == "modules" && code ~ /^[ \t]+repositories:/ && index(code, "${{ join(fromJSON(inputs.private-modules), \047,\047) }}") { scoperepos = 1 }
+app && job == "modules" && code ~ /^[ \t]+owner:[ \t]*\$\{\{ github\.repository_owner \}\}[ \t]*$/ { scopeowner = 1 }
 # private-modules needs a private repository: guard and modules each read its visibility.
-profile == "go-release" && (job == "guard" || job == "modules") && code ~ /^          VISIBILITY:[ \t]*\$\{\{ github\.event\.repository\.visibility \}\}[ \t]*$/ { vis[job] = 1 }
+app && (job == "guard" || job == "modules") && code ~ /^          VISIBILITY:[ \t]*\$\{\{ github\.event\.repository\.visibility \}\}[ \t]*$/ { vis[job] = 1 }
 injobperms && code !~ /^[ \t]*$/ && code !~ /^      / { injobperms = 0 }
 { pubgrant = profile == "go-release" && job == "publish" && injobperms && code ~ /^      contents:[ \t]*write[ \t]*$/ }
 code ~ /:[ \t]*write(-all)?[ \t]*$/ && !pubgrant {
@@ -285,9 +292,9 @@ END {
     if (validate && treeproof && validate > treeproof) bad(treeproof, "job " proofjob " runs tree-proof before validate-sha")
   }
   if (profile == "go-release") for (i = 1; i in relorder; i++) if (!(relorder[i] in jobline)) bad(1, "no job " relorder[i] "; the release has ten jobs")
-  if (profile == "go-release" && mints != 1) bad(jobline["modules"] + 0, "job modules does not mint the app token once")
-  if (profile == "go-release" && mints == 1 && !(scoperead && scoperepos && scopeowner)) bad(jobline["modules"], "job modules: the app token is not contents: read on the repositories of private-modules, of the caller organization")
-  if (profile == "go-release") for (j = 1; j <= 2; j++) { vj = j == 1 ? "guard" : "modules"; if (!vis[vj]) bad(jobline[vj] + 0, "job " vj " does not pass VISIBILITY: ${{ github.event.repository.visibility }}, which refuses private-modules in a repository that is not private") }
+  if (app && mints != 1) bad(jobline["modules"] + 0, "job modules does not mint the app token once")
+  if (app && mints == 1 && !(scoperead && scoperepos && scopeowner)) bad(jobline["modules"], "job modules: the app token is not contents: read on the repositories of private-modules, of the caller organization")
+  if (app) for (j = 1; j <= 2; j++) { vj = j == 1 ? "guard" : "modules"; if (profile == "go-lib" && vj == "guard") continue; if (!vis[vj]) bad(jobline[vj] + 0, "job " vj " does not pass VISIBILITY: ${{ github.event.repository.visibility }}, which refuses private-modules in a repository that is not private") }
   if (profile == "go-release" && ("publish" in jobline)) {
     if (!pubwrite) bad(jobline["publish"], "job publish: permissions is not contents: write")
     if (ifs["publish"] != pubif) bad(ifline["publish"] ? ifline["publish"] : jobline["publish"], "job publish: if: is not " pubif)
@@ -298,6 +305,7 @@ END {
     if (!first[j]) bad(jobline[j], "job " j ": its first step does not print birdtable/ci at its commit")
     if (!refuses[j] || !exits[j]) bad(jobline[j], "job " j ": its first step does not refuse a commit it cannot name")
     if (tests[j] && tmo[j] != "${{ matrix.minutes }}") bad(jobline[j], "job " j ": runs test.sh, and its timeout is not matrix.minutes")
+    if ((j == "extra-check" || j == "extra-check-macos") && tmo[j] != "${{ matrix.minutes }}") bad(jobline[j], "job " j ": its timeout is not matrix.minutes, which the settings hold to the entry timeout")
     if (tests[j] && !counts[j]) bad(jobline[j], "job " j ": runs test.sh, and not actions/test-counts")
     if (profile == "go-flake-hunt" && tmo[j] != "${{ matrix.minutes }}" && !(tmo[j] ~ /^([1-9]|10)$/)) bad(jobline[j], "job " j ": its timeout-minutes is not 10 at most")
     if (profile == "go-lib" && tests[j] && j != "hunt" && (!lined[j] || !labelled[j])) bad(jobline[j], "job " j ": runs test.sh, and does not give test-counts package-line and runner")
@@ -308,10 +316,13 @@ END {
       continue
     }
     if (j == planner || j == "gate" || j == "os-report") continue
+    if (profile == "go-lib" && j == "modules") continue
     if (j == "proof" && profile != "go-release-proof") continue
     want = "needs." planner ".result == '\''success'\'' && fromJSON(needs." planner ".outputs.run)." j
     # parts follows the test jobs, and any of them may be skipped.
     if (j == "parts") want = "always() && " want
+    # In go-lib the changes job follows modules, which a default call skips: without !cancelled() the implicit success() skips every job after it.
+    if (profile == "go-lib" && j != "parts") want = "${{ !cancelled() && " want " }}"
     # The macOS chain: a job after the first runs when the one before it failed, unless the night is cancelled.
     if (profile == "go-nightly" && (j == "os-leg-macos" || j == "race-macos" || j == "extra-check-macos")) want = "${{ !cancelled() && " want " }}"
     if (ifs[j] != want) bad(ifline[j] ? ifline[j] : jobline[j], "job " j ": if: is not " want)
@@ -321,7 +332,7 @@ END {
     if ("gate" in jobline) bad(jobline["gate"], "a gate job; the release proof has none")
     exit broken
   }
-  gatewant = "[" planner ", " gatewant "]"
+  gatewant = "[" (profile == "go-lib" ? "modules, " : "") planner ", " gatewant "]"
   if (!("gate" in jobline)) bad(1, "no gate job")
   else {
     if (ifs["gate"] != "always()") bad(jobline["gate"], "job gate: if: is not always()")
@@ -377,6 +388,34 @@ if [ "$profile" = go-nightly ]; then
     for (j in inc)
       if (!(j in inchain) && inc[j] ~ /outputs\.(legs|race|extra-job|cache|report)\)/)
         bad(incline[j], "job " j ": its matrix reads a list whole, macOS rows too, outside the macOS chain")
+    exit broken
+  }' "$f" || broken=1
+fi
+
+# The hunt's macOS copy, in go-flake-hunt.yml: hunt reads the plan's hunt-by-os.other rows and hunt-macos
+# the macos rows, at most macos-max-parallel at once (strategy.max-parallel the plan's max-parallel).
+# hunt-macos runs hunt's steps word for word, with its name (the check name), runs-on and timeout-minutes.
+if [ "$profile" = go-flake-hunt ]; then
+  awk -v f="$f" '
+  function bad(n, msg) { printf "rules: %s:%d: %s\n", f, n, msg; broken = 1 }
+  /^jobs:/ { injobs = 1; next }
+  injobs && /^  [a-z][a-z0-9-]*:[ \t]*$/ { job = $0; sub(/^  /, "", job); sub(/:.*/, "", job); line[job] = NR; insteps = 0; next }
+  injobs && job != "" && /^    steps:/ { insteps = 1; next }
+  injobs && job != "" && /^    [a-z]/ { insteps = 0 }
+  injobs && insteps && /^      / { body[job] = body[job] $0 "\n" }
+  injobs && job != "" && /^    (name|runs-on|timeout-minutes|continue-on-error):/ { keys[job] = keys[job] $0 "\n" }
+  injobs && job != "" && /^      max-parallel:/ { mp[job] = $0 }
+  injobs && job != "" && /^        include:/ { inc[job] = $0; incline[job] = NR }
+  END {
+    if (!("hunt" in line) || !("hunt-macos" in line)) { bad(1, "go-flake-hunt.yml needs the jobs hunt and hunt-macos"); exit 1 }
+    if (inc["hunt"] != "        include: ${{ fromJSON(needs.plan.outputs.hunt-by-os).other }}")
+      bad(incline["hunt"] ? incline["hunt"] : line["hunt"], "job hunt: its matrix is not the plan\047s hunt-by-os.other; its macOS rows run in hunt-macos")
+    if (inc["hunt-macos"] != "        include: ${{ fromJSON(needs.plan.outputs.hunt-by-os).macos }}")
+      bad(incline["hunt-macos"] ? incline["hunt-macos"] : line["hunt-macos"], "job hunt-macos: its matrix is not the plan\047s hunt-by-os.macos")
+    if (mp["hunt-macos"] != "      max-parallel: ${{ fromJSON(needs.plan.outputs.max-parallel) }}")
+      bad(line["hunt-macos"], "job hunt-macos: strategy.max-parallel is not the plan\047s max-parallel")
+    if (body["hunt-macos"] != body["hunt"]) bad(line["hunt-macos"], "job hunt-macos: its steps are not hunt\047s, word for word")
+    if (keys["hunt-macos"] != keys["hunt"]) bad(line["hunt-macos"], "job hunt-macos: its name, runs-on and timeout-minutes are not hunt\047s")
     exit broken
   }' "$f" || broken=1
 fi

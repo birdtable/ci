@@ -17,11 +17,11 @@ while [ "$i" -le "$n" ]; do
 done'
   run go-lib/flake-hunt.sh FIND_TASK=hundred
   want_exit 0
-  want_out run '{"hunt":true}'
+  want_jq run '.hunt == true' 'a hunt'
 
   run go-lib/flake-hunt.sh FIND_TASK=twice
   want_exit 0
-  want_out run '{"hunt":true}'
+  want_jq run '.hunt == true' 'a hunt'
 
   run go-lib/flake-hunt.sh FIND_TASK=many
   want_exit 1

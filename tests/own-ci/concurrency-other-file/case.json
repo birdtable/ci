@@ -1,0 +1,2 @@
+{"exit": 1, "says": "public-text.yml: its concurrency: is not birdtable/ci's standard block (actions/verdict/concurrency.yml) with @FILE@ read as public-text",
+ "break": {"from": "join($stem)", "to": "join(\"test\")"}}
