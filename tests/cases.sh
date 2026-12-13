@@ -134,7 +134,7 @@ if [ "$#" -gt 0 ]; then
   [ -f "${cases[0]}" ] || { echo "no case $1" >&2; exit 1; }
 else
   for c in "$suite_dir"/*.sh; do
-    [ "$(basename "$c")" = lib.sh ] || cases+=("$c")
+    case "$(basename "$c")" in lib.sh|common.sh) ;; *) cases+=("$c") ;; esac
   done
 fi
 
