@@ -14,6 +14,14 @@ set -uo pipefail
 : "${JOB:=extra-check}" "${MINUTES:=15}"
 CI_JOB_DEADLINE=$(rfc3339 $((${JOB_START:-$(date +%s)} + MINUTES * 60 - 120)))
 export CI_JOB_DEADLINE
+# A lint that reports only what a change adds (golangci-lint's new-from-rev, a commit) diffs against that commit.
+# A shallow checkout, which the release proof takes, lacks it, and the lint then drops the diff and reports
+# every older finding: the commit is fetched, at depth 1, or the job says it cannot be.
+base=$(sed -n 's/^[[:space:]]*new-from-rev:[[:space:]]*\([0-9a-f]\{40\}\)\([^0-9a-f].*\)\{0,1\}$/\1/p' .golangci.yml .golangci.yaml 2>/dev/null | head -n 1)
+if [ -n "$base" ] && ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+  git fetch --quiet --depth=1 origin "$base" 2>/dev/null ||
+    red "$JOB: the lint config's new-from-rev is $base, which this checkout lacks and cannot fetch from origin: the lint would report every finding from before it"
+fi
 if [ -n "${RUN_FILE:-}" ]; then
   # A script of the repository: no arguments, and no shell of the entry's own (content.yml's run).
   echo "go-lib: $JOB: ./$RUN_FILE"
