@@ -1,0 +1,19 @@
+{
+  "why": "a merge_group run whose caller skipped its whole call (it never does, but a skip there is judged as before): every need skipped, and call-skipped is true",
+  "needs": {
+    "ci": {"result": "skipped", "outputs": {}},
+    "contained": {"result": "skipped", "outputs": {}}
+  },
+  "call-skipped": true,
+  "event": {"name": "merge_group", "action": "checks_requested", "head_ref": "", "draft": "", "labels": null},
+  "expect": "green",
+  "rules": {
+    "says": "verdict: the caller skipped the whole call",
+    "allowed-skips": ["ci", "contained"],
+    "whole-call-skipped": true
+  },
+  "break": {
+    "from": "if [ \"${CALL_SKIPPED:-false}\" = true ] &&\n  [ \"$(jq",
+    "to": "if false &&\n  [ \"$(jq"
+  }
+}

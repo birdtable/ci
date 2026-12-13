@@ -74,9 +74,14 @@ required check counts as passed. `needs` names every other job of the workflow.
   about the tree, and a green verdict at the head it ran on would stand for a whole run, so it is
   always red. The value is never printed.
 - `call-skipped`: a caller whose call job (`ci: uses: …go-lib.yml`) has an `if:` passes the same
-  condition, negated, so a run that skips the whole call is green. It is green only when at least
-  one need exists and every need was skipped; when any need ran, the rules above apply, so it never
-  turns a red or a cancelled job green.
+  condition, negated, so a run that skips the whole call is green, except on a pull request. It is
+  green only when at least one need exists and every need was skipped; when any need ran, the rules
+  above apply, so it never turns a red or a cancelled job green. **On a `pull_request` event it is
+  red:** `verdict: no suite ran on this pull request: label it ci:full, or land it through a drain or
+  the merge queue`, so a green verdict on a pull request means the suite ran at that head. A
+  `merge_group` run never skips, and a skip on another event (a push) is judged as above. A drain
+  that is not yet ready is a pull request, so it is red too: it is not landable until it is ready and
+  has run. A private repository's verdict does not run, so nothing changes there.
 - `drain-needs-label`: for a caller whose call runs on a drain when it is marked ready or labelled,
   and on a later push only when the pull request has this label. A push to a ready drain without it
   skips the call, which `call-skipped` would pass as green, though nothing proved the new head. With

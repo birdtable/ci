@@ -745,7 +745,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fixture: [all-green, cancelled, drain-label-not-a-drain, empty-needs, failure, hunt, may-skip-not-ids, may-skip-unknown, needs-not-object, not-code, skipped-not-in-may-skip, skipped-not-ordered, whole-call-skip, whole-call-skip-no-needs, whole-call-skip-not-set, whole-call-skip-one-failed]
+        fixture: [all-green, cancelled, drain-label-not-a-drain, empty-needs, failure, hunt, may-skip-not-ids, may-skip-unknown, needs-not-object, not-code, skipped-not-in-may-skip, skipped-not-ordered, whole-call-skip-no-needs, whole-call-skip-not-set, whole-call-skip-one-failed]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

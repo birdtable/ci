@@ -1,9 +1,26 @@
 {
-  "why": "drain-needs-label not set: a push to a ready drain whose call was skipped is judged as before",
-  "needs": {"ci": {"result": "skipped", "outputs": {}}},
+  "why": "drain-needs-label not set: a push to a ready drain whose call was skipped is judged as before (now a pull_request that skipped its call: red with the no-suite line, not the drain line)",
+  "needs": {
+    "ci": {
+      "result": "skipped",
+      "outputs": {}
+    }
+  },
   "call-skipped": true,
-  "event": {"action": "synchronize", "head_ref": "drain-0412", "draft": "false", "labels": []},
-  "expect": "green",
-  "rules": {"says": "verdict: the caller skipped the whole call", "allowed-skips": ["ci"], "whole-call-skipped": true},
-  "break": {"from": "drain_label=${DRAIN_NEEDS_LABEL:-}", "to": "drain_label=ci:full"}
+  "event": {
+    "action": "synchronize",
+    "head_ref": "drain-0412",
+    "draft": "false",
+    "labels": [],
+    "name": "pull_request"
+  },
+  "expect": "red",
+  "rules": {
+    "exit": 1,
+    "says": "no suite ran on this pull request: label it ci:full, or land it through a drain or the merge queue"
+  },
+  "break": {
+    "from": "drain_label=${DRAIN_NEEDS_LABEL:-}",
+    "to": "drain_label=ci:full"
+  }
 }

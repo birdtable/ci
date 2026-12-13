@@ -31,6 +31,7 @@ judge() {
     CALL_SKIPPED=$(jq -r '.["call-skipped"] // false' "$f") \
     PROOF=$(jq -r '.proof // false' "$f") \
     DRAIN_NEEDS_LABEL=$(jq -r '.["drain-needs-label"] // ""' "$f") \
+    EVENT_NAME=$(jq -r '.event.name // ""' "$f") \
     EVENT_ACTION=$(jq -r '.event.action // ""' "$f") \
     HEAD_REF=$(jq -r '.event.head_ref // ""' "$f") \
     DRAFT=$(jq -r '.event.draft // ""' "$f") \
@@ -73,7 +74,7 @@ broken_run() { # $1 fixture -> prints the broken copy's path, or fails saying wh
   printf '%s' "$dst"
 }
 
-for f in tests/verdict/*.json tests/verdict/drain/*.json tests/proof/*.json; do
+for f in tests/verdict/*.json tests/verdict/drain/*.json tests/verdict/event/*.json tests/proof/*.json; do
   name=$(basename "$(dirname "$f")")/$(basename "$f" .json)
   why=$(judge "$f" actions/verdict/run.sh)
   if [ -n "$why" ]; then

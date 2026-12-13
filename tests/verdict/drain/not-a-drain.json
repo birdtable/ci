@@ -1,5 +1,5 @@
 {
-  "why": "a push to a ready pull request that is not a drain, without the label: its skipped call is green",
+  "why": "a push to a ready pull request that is not a drain, without the label: its skipped call is green (now a pull_request that skipped its call: red with the no-suite line, not the drain line)",
   "needs": {
     "ci": {
       "result": "skipped",
@@ -12,15 +12,13 @@
     "action": "synchronize",
     "head_ref": "fix-drain-0412",
     "draft": "false",
-    "labels": []
+    "labels": [],
+    "name": "pull_request"
   },
-  "expect": "green",
+  "expect": "red",
   "rules": {
-    "says": "verdict: the caller skipped the whole call",
-    "allowed-skips": [
-      "ci"
-    ],
-    "whole-call-skipped": true
+    "exit": 1,
+    "says": "no suite ran on this pull request: label it ci:full, or land it through a drain or the merge queue"
   },
   "break": {
     "from": "[[ $head_ref == drain-* ]]",

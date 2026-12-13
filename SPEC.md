@@ -109,12 +109,15 @@ A repository's ruleset requires two checks, both jobs of the repository's own wo
 an `if:` on its `ci` job, and passes the verdict action the same condition, negated, as `call-skipped`.
 When `call-skipped` is true and the required job needs at least one job, every one of them skipped, the skip
 counts as ordered:
-the required job is green and prints `verdict: the caller skipped the whole call`. When any need ran, the
-ordinary rules apply, so the input never turns a red or a cancelled job green. Fixture
-`tests/verdict/whole-call-skip`: every need skipped with `call-skipped: true`, green; the same with
+the required job is green and prints `verdict: the caller skipped the whole call`, except on a
+`pull_request` event, where it is red (`no suite ran on this pull request: label it ci:full, or land it
+through a drain or the merge queue`), so a green verdict on a pull request means the suite ran at that
+head. When any need ran, the ordinary rules apply, so the input never turns a red or a cancelled job
+green. Fixtures: `tests/verdict/event/merge-group-skip` and `push-skip`: every need skipped with
+`call-skipped: true`, green; `event/pull-request-skip`, the same on a pull request, red; the same with
 `false`, red; `true` with one need failed, red; `true` with an empty needs object, red. Planted breaks:
-the every-need-skipped check removed, the third goes green; the at-least-one check removed, the fourth
-goes green. Built with the verdict action.
+the every-need-skipped check removed, the fourth goes green; the at-least-one check removed, the fifth
+goes green; the pull-request rule removed, `pull-request-skip` goes green. Built with the verdict action.
 - **`public-text / public-text`**, the public-text workflow's job, on public repositories.
 
 The ruleset also requires a branch to be up to date with main before it merges, and allows squash merges

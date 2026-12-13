@@ -125,8 +125,8 @@ jobs:
 - **A required job of its own,** named `verdict` in these examples (any name the caller likes), that needs
   `ci` and any extra job and runs the `verdict` action. It is the required check, so a repository can add,
   rename or split jobs without editing its ruleset. A caller whose `ci` job has an `if:` passes the same
-  condition, negated, as `call-skipped`, so a pull request it skips whole is green
-  ([SPEC §3](../SPEC.md#3-the-required-checks)). In a run that proves a tree, the required job uploads
+  condition, negated, as `call-skipped`; a pull request it skips whole is red (no suite ran), a run on the
+  merge queue or a push is judged as before ([SPEC §3](../SPEC.md#3-the-required-checks)). In a run that proves a tree, the required job uploads
   `proved-tree-<tree>` (`proof: true`), so the caller's own jobs gate the proof too. Inside the call, a final `gate`
   job turns an unexpected skip or a cancellation into a failure; the caller's verdict reads that.
 - **Go tests, and nothing to run them by default.** With `task` empty (the default), each test job runs
