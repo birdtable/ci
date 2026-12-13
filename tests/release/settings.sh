@@ -33,6 +33,33 @@ check() {
   want_out engine '[]'
   want_says 'release-settings: v1.4.0; private modules none; engine off; install off; install digest off; os off;'
 
+  # A dry run: no tag, on main, and {version} is 0.0.0-dry.<the commit's first 7>; with a tag, off
+  # main, on a tag's ref or with no commit it is refused, and so is a tag's run that names none.
+  sha=6b3f0e2d9c8a7b6f5e4d3c2b1a09f8e7d6c5b4a3
+  settings TAG= DRY_RUN=true REF_TYPE=branch REF_NAME=main GIT_SHA=$sha \
+    'INSTALL=[{"os":"ubuntu-latest","archive":"skein_{version}_linux_amd64.tar.gz"}]'
+  want_exit 0
+  want_out install '[{"os":"ubuntu-latest","archive":"skein_0.0.0-dry.6b3f0e2_linux_amd64.tar.gz","digest":false}]'
+  want_says 'release-settings: a dry run; private modules none;'
+  settings TAG=v1.4.0 DRY_RUN=true REF_TYPE=branch REF_NAME=main GIT_SHA=$sha
+  want_exit 1
+  want_says "refused: dry-run is set with the tag 'v1.4.0': a dry run has no tag"
+  settings TAG= DRY_RUN=true REF_TYPE=branch REF_NAME=feature GIT_SHA=$sha
+  want_exit 1
+  want_says "refused: dry-run runs on main alone, not on branch 'feature'"
+  settings TAG= DRY_RUN=true REF_TYPE=tag REF_NAME=main GIT_SHA=$sha
+  want_exit 1
+  want_says "refused: dry-run runs on main alone, not on tag 'main'"
+  settings TAG= DRY_RUN=true REF_TYPE=branch REF_NAME=main GIT_SHA=
+  want_exit 1
+  want_says "refused: dry-run has no commit"
+  settings TAG= DRY_RUN=false
+  want_exit 1
+  want_says "refused: tag '' is not vX.Y.Z"
+  settings DRY_RUN=maybe
+  want_exit 1
+  want_says "refused: dry-run is 'maybe', not true or false"
+
   # {version} in an archive is the tag without its v, as GoReleaser names it, a test tag's too;
   # install-digest marks each row of the runners it names, for check to compare.
   settings TAG=v1.4.0-rc.2-ci-test.3 'INSTALL=[{"os":"ubuntu-latest","archive":"skein_{version}_linux_amd64.tar.gz"},{"os":"macos-latest","archive":"skein_{version}_darwin_arm64.tar.gz"},{"os":"windows-latest","archive":"skein_{version}_windows_amd64.zip"}]' \

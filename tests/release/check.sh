@@ -36,6 +36,19 @@ check() {
   [ ! -e "$work/stage/assets/config.yaml" ] || fail "staged config.yaml, which no glob names"
   cmp -s "$work/stage/assets/checksums.txt" "$work/checksums" || fail "the staged checksums file is not build's"
 
+  # A dry run needs no notes, and stages none.
+  rm -rf "$work/.changes"
+  builds
+  stage DRY_RUN=true VERSION=0.0.0-dry.6b3f0e2 'TAG=the dry run'
+  want_exit 0
+  want_out asset-count 4
+  want_says 'check: the two builds of the dry run are the same; 4 assets'
+  [ ! -e "$work/stage/notes.md" ] || fail "a dry run staged notes.md"
+  stage
+  want_exit 1
+  want_says 'no change notes for v1.4.0'
+  put .changes/v1.4.0.md '## v1.4.0 - 2026-12-10' '' '### Added' '' '- go-release.yml'
+
   builds
   printf '%s  %s\n' 0000000000000000000000000000000000000000000000000000000000000000 skein_1.4.0_amd64.deb >"$work/rebuilt/checksums.txt"
   stage
