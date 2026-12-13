@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# release-guard: go-release.yml's guard, in three steps, named by $1 or STEP. Its page:
+# release-guard: go-release.yml's guard, in four steps, named by $1 or STEP. Its page:
 # docs/go-release.md.
 #
 #   tag    asks GitHub for the tag, so a private repository needs no credential in git: refuses a
@@ -8,6 +8,10 @@
 #          (REF_TYPE tag, REF_NAME the tag): a run on a branch builds and proves, and publishes nothing.
 #          In: TAG, REPO, GH_TOKEN, REF_TYPE, REF_NAME. Out: sha, version, mode (release or test),
 #          prerelease, publish.
+#   dry-run
+#          a dry run's stand-in for tag: no tag and no GitHub call. The commit is the run's own
+#          (GIT_SHA), the version 0.0.0-dry.<its first 7 characters>, the mode dry-run, publish false.
+#          In: GIT_SHA. Out: sha, version, mode, prerelease, publish.
 #   notes  at the tag's commit, which validate-sha checked out on main: refuses a version with no
 #          <notes-dir>/<version>.md, with notes that are only a heading, or that is not the latest
 #          version the notes folder holds.
@@ -61,6 +65,16 @@ semkey() {
 
 step=${1:-${STEP:-}}
 case $step in
+dry-run)
+  [[ ${GIT_SHA:-} =~ ^[0-9a-f]{40}$ ]] || refuse "a dry run has no commit: GIT_SHA is '${GIT_SHA:-}'"
+  out sha "$GIT_SHA"
+  out version "0.0.0-dry.${GIT_SHA:0:7}"
+  out mode dry-run
+  out prerelease false
+  out publish false
+  echo "guard: a dry run of $GIT_SHA as 0.0.0-dry.${GIT_SHA:0:7}: it builds and proves, and publishes nothing"
+  summary "guard: a dry run: publish is skipped"
+  ;;
 tag)
   mode=release
   ver=$TAG
@@ -145,6 +159,6 @@ notes-command)
   fi
   ;;
 *)
-  red "go-release: guard: no step '$step': tag, notes-command or notes"
+  red "go-release: guard: no step '$step': tag, dry-run, notes-command or notes"
   ;;
 esac

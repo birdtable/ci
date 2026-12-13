@@ -58,6 +58,7 @@ commit, never `@main`.
 
 - [A caller](#a-caller)
 - [Inputs](#inputs)
+- [A dry run](#a-dry-run)
 - [Private modules](#private-modules)
 - [nightly-vuln](#nightly-vuln)
 - [Install digests](#install-digests)
@@ -134,7 +135,8 @@ from a branch builds, checks and proves the release, and `publish` is skipped. A
 
 | Input | Type | Default | Notes |
 |---|---|---|---|
-| `tag` | string | required | The tag to release: `vX.Y.Z` or `vX.Y.Z-rc.N`, with `-ci-test` or `-ci-test.N` for a test tag. |
+| `tag` | string | `''` | The tag to release: `vX.Y.Z` or `vX.Y.Z-rc.N`, with `-ci-test` or `-ci-test.N` for a test tag. Empty on a dry run, and refused empty otherwise. |
+| `dry-run` | boolean | `false` | Build the release from main's head the way a tag run does, twice, and publish nothing: [A dry run](#a-dry-run). |
 | `workflow-paths` | JSON list | required | The caller's files whose runs can prove a tree ([tree-proof.md](tree-proof.md#inputs)). |
 | `proof-sources` | string | `batch,push,nightly,merge_group` | As tree-proof's. |
 | `batch-branch` | string | empty | As tree-proof's. |
@@ -161,6 +163,23 @@ from a branch builds, checks and proves the release, and `publish` is skipped. A
 | `os-command` | command | `go test -count=1 -timeout 45m ./...` | The tests for each runner of `os`. |
 | `os-timeout-minutes` | number | `60` | The `os` job's timeout. |
 | `private-modules` | JSON list | `[]` | The repositories of the caller's organization whose private modules `go.mod` requires, by name (`["corelib"]`): [private modules](#private-modules). `[]` runs no `modules`, and no job reads a secret. |
+
+## A dry run
+
+`dry-run: true` runs the release's builds on main's head without a tag, so a release is proved before one is cut.
+The caller runs it on main alone (a schedule or a dispatch of main), with no `tag`; settings refuse a dry run
+with a tag, on any other branch, or on a tag's ref.
+
+What differs from a tag run:
+
+- **guard** names the run's own commit and the version `0.0.0-dry.<its first 7 characters>` (`release-guard.sh dry-run`),
+  asks GitHub for no tag, and runs no notes, notes-command or guard-command. validate-sha still holds the commit to main.
+- **verdict** is not asked: no whole-tree proof, no `nightly-vuln`. A dry run proves how the release builds, not that its tree is released.
+- **engine**, **build** and **rebuild** run as for a tag, with `DRY_RUN=1` in the environment of every caller command
+  and `VERSION` the snapshot version. `GORELEASER_CURRENT_TAG` is empty, so a command that runs GoReleaser
+  passes `--snapshot` when `DRY_RUN` is set. **install** and **os** run as asked, with `{version}` the snapshot version.
+- **check** compares the two builds' checksums files as for a tag, stages no notes, and uploads `release-dry-run` for 3 days.
+- **publish** is skipped: guard's `publish` is `false`.
 
 ## Private modules
 
@@ -319,8 +338,8 @@ caller's code only through validate-sha at the tag's commit, with `on-main: true
 
 | Job | Runs when | What it does |
 |---|---|---|
-| `guard` | always | `go-lib/release-settings.sh` (the settings, and the plan), `go-lib/release-guard.sh tag` (from GitHub, so a private repository needs no credential in git), validate-sha with every commit and tag, `go-lib/release-guard.sh notes-command` when `notes-command` is set, `go-lib/release-guard.sh notes`, then `guard-command`. |
-| `verdict` | `guard` is green | validate-sha, then tree-proof with `sha` and `tag-sha` the tag's commit, then, with `nightly-vuln` set, `go-lib/release-nightly.sh`. |
+| `guard` | always | `go-lib/release-settings.sh` (the settings, and the plan), `go-lib/release-guard.sh tag` (a dry run: `dry-run`; from GitHub, so a private repository needs no credential in git), validate-sha with every commit and tag, `go-lib/release-guard.sh notes-command` when `notes-command` is set, `go-lib/release-guard.sh notes`, then `guard-command`. |
+| `verdict` | `guard` is green, and the run is not a dry run | validate-sha, then tree-proof with `sha` and `tag-sha` the tag's commit, then, with `nightly-vuln` set, `go-lib/release-nightly.sh`. |
 | `modules` | `verdict` is green and `private-modules` is not empty | validate-sha, setup-go with no cache, the two secrets checked passed, the app token minted (`contents: read` on `private-modules`), then `go-lib/release-modules.sh fetch`; uploads `release-modules`. |
 | `engine <pass> <target>` | `verdict` is green and `engine-targets` is not empty | setup-go with no cache, `engine-command`, and uploads `engine-path` as `engine-<pass>-<target>`. |
 | `build` | `verdict` and every `engine` are green | validate-sha with every commit and tag, setup-go (and setup-node) with no cache, the `engine-build-*` artifacts into `engine-path`, `prebuild-command`, `build-command`, `check-command`; uploads the assets and the checksums file as `release-build`. |

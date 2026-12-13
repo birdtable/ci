@@ -18,9 +18,22 @@ case \"\$*\" in
 esac"
 }
 tag() { run go-lib/release-guard.sh STEP=tag "TAG=$1" REPO=birdtable/skein GH_TOKEN=t REF_TYPE="${2-tag}" REF_NAME="${3-$1}"; }
+dry() { run go-lib/release-guard.sh STEP=dry-run "GIT_SHA=$1"; }
 notes() { run go-lib/release-guard.sh STEP=notes "VERSION=$1" NOTES_DIR=.changes; }
 check() {
   answers
+  dry $sha
+  want_exit 0
+  want_out sha $sha
+  want_out version 0.0.0-dry.6b3f0e2
+  want_out mode dry-run
+  want_out prerelease false
+  want_out publish false
+  want_says "guard: a dry run of $sha as 0.0.0-dry.6b3f0e2: it builds and proves, and publishes nothing"
+  dry ''
+  want_exit 1
+  want_says 'refused: a dry run has no commit'
+  [ ! -s "$stub/calls" ] || fail "a dry run asked GitHub: $(cat "$stub/calls")"
   tag v1.4.0
   want_exit 0
   want_out sha $sha

@@ -26,9 +26,15 @@ name: go-release
 on:
   workflow_call:
     inputs:
+      # tag is the release tag to build; empty on a dry run.
       tag:
         type: string
-        required: true
+        default: ''
+      # dry-run builds a release the way a tag run does, from main's head, twice, and publishes nothing:
+      # no tag, no verdict, no notes. docs/go-release.md, "A dry run".
+      dry-run:
+        type: boolean
+        default: false
       # tree-proof's: docs/tree-proof.md, "Inputs".
       workflow-paths:
         type: string
@@ -232,15 +238,21 @@ jobs:
           OS_TIMEOUT_MINUTES: ${{ inputs.os-timeout-minutes }}
           PRIVATE_MODULES: ${{ inputs.private-modules }}
           VISIBILITY: ${{ github.event.repository.visibility }}
+          DRY_RUN: ${{ inputs.dry-run && 'true' || 'false' }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          GIT_SHA: ${{ github.sha }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-settings.sh"
-      - name: the tag is a release, annotated
+      - name: the tag is a release, annotated (a dry run: main's head)
         id: tag
         env:
+          STEP: ${{ inputs.dry-run && 'dry-run' || 'tag' }}
+          GIT_SHA: ${{ github.sha }}
           REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
-        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-guard.sh" tag
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-guard.sh"
       # validate-sha's checkout replaces the workspace; go-lib is out of it by now.
       - name: check out the tag's commit, on main
         uses: ./../../_temp/birdtable-ci/actions/validate-sha # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
@@ -250,11 +262,11 @@ jobs:
           fetch-depth: '0'
       - name: name the tag's commit
         run: |
-          echo "go-release: $TAG at $(git rev-parse HEAD), tree $(git rev-parse 'HEAD^{tree}')"
+          echo "go-release: ${TAG:-a dry run} at $(git rev-parse HEAD), tree $(git rev-parse 'HEAD^{tree}')"
       # notes-command writes <notes-dir>/<version>.md and nothing else, at the tag's commit; the notes
       # step then reads it as it reads a committed one, and check and publish take guard's copy.
       - name: the caller's notes-command, which writes the version's notes alone
-        if: inputs.notes-command != ''
+        if: inputs.notes-command != '' && !inputs.dry-run
         env:
           VERSION: ${{ steps.tag.outputs.version }}
           NOTES_DIR: ${{ inputs.notes-dir }}
@@ -262,12 +274,13 @@ jobs:
           CI_DIR: ${{ runner.temp }}/birdtable-ci
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-guard.sh" notes-command
       - name: the version's notes, the latest
+        if: ${{ !inputs.dry-run }}
         env:
           VERSION: ${{ steps.tag.outputs.version }}
           NOTES_DIR: ${{ inputs.notes-dir }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-guard.sh" notes
       - name: notes-command's notes, for check and publish
-        if: inputs.notes-command != ''
+        if: inputs.notes-command != '' && !inputs.dry-run
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-notes
@@ -275,7 +288,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: the caller's guard-command
-        if: inputs.guard-command != ''
+        if: inputs.guard-command != '' && !inputs.dry-run
         env:
           VERSION: ${{ steps.tag.outputs.version }}
           MODE: ${{ steps.tag.outputs.mode }}
@@ -286,6 +299,7 @@ jobs:
   # No test runs: the tree was proved once, by the whole-tree run tree-proof finds.
   verdict:
     needs: guard
+    if: ${{ !inputs.dry-run }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -345,7 +359,9 @@ jobs:
   # no proxy or checksum database is asked for those modules.
   modules:
     needs: [guard, verdict]
-    if: fromJSON(needs.guard.outputs.run).modules
+    if: >-
+      !cancelled() && needs.guard.result == 'success' && (needs.verdict.result == 'success' || (needs.verdict.result == 'skipped' && inputs.dry-run))
+      && fromJSON(needs.guard.outputs.run).modules
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -419,7 +435,7 @@ jobs:
     name: engine ${{ matrix.pass }} ${{ matrix.target }}
     needs: [guard, verdict, modules]
     if: >-
-      !cancelled() && needs.guard.result == 'success' && needs.verdict.result == 'success' && fromJSON(needs.guard.outputs.run).engine
+      !cancelled() && needs.guard.result == 'success' && (needs.verdict.result == 'success' || (needs.verdict.result == 'skipped' && inputs.dry-run)) && fromJSON(needs.guard.outputs.run).engine
       && (needs.modules.result == 'success' || (needs.modules.result == 'skipped' && !fromJSON(needs.guard.outputs.run).modules))
     strategy:
       fail-fast: false
@@ -476,6 +492,7 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
           VERSION: ${{ needs.guard.outputs.version }}
+          DRY_RUN: ${{ inputs.dry-run && '1' || '' }}
           ENGINE_COMMAND: ${{ inputs.engine-command }}
         run: bash -euo pipefail -c "$ENGINE_COMMAND"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -492,7 +509,7 @@ jobs:
   build:
     needs: [guard, verdict, engine, modules]
     if: >-
-      !cancelled() && needs.guard.result == 'success' && needs.verdict.result == 'success'
+      !cancelled() && needs.guard.result == 'success' && (needs.verdict.result == 'success' || (needs.verdict.result == 'skipped' && inputs.dry-run))
       && (needs.engine.result == 'success' || (needs.engine.result == 'skipped' && !fromJSON(needs.guard.outputs.run).engine))
       && (needs.modules.result == 'success' || (needs.modules.result == 'skipped' && !fromJSON(needs.guard.outputs.run).modules))
     runs-on: ubuntu-latest
@@ -559,6 +576,7 @@ jobs:
         if: inputs.prebuild-command != ''
         env:
           VERSION: ${{ needs.guard.outputs.version }}
+          DRY_RUN: ${{ inputs.dry-run && '1' || '' }}
           PREBUILD_COMMAND: ${{ inputs.prebuild-command }}
         run: bash -euo pipefail -c "$PREBUILD_COMMAND"
       # GORELEASER_CURRENT_TAG names the tag this run builds: without it GoReleaser asks git which
@@ -567,6 +585,7 @@ jobs:
         env:
           VERSION: ${{ needs.guard.outputs.version }}
           GORELEASER_CURRENT_TAG: ${{ inputs.tag }}
+          DRY_RUN: ${{ inputs.dry-run && '1' || '' }}
           BUILD_COMMAND: ${{ inputs.build-command }}
         run: bash -euo pipefail -c "$BUILD_COMMAND"
       - name: the caller's check-command
@@ -588,7 +607,7 @@ jobs:
   rebuild:
     needs: [guard, verdict, engine, modules]
     if: >-
-      !cancelled() && needs.guard.result == 'success' && needs.verdict.result == 'success'
+      !cancelled() && needs.guard.result == 'success' && (needs.verdict.result == 'success' || (needs.verdict.result == 'skipped' && inputs.dry-run))
       && (needs.engine.result == 'success' || (needs.engine.result == 'skipped' && !fromJSON(needs.guard.outputs.run).engine))
       && (needs.modules.result == 'success' || (needs.modules.result == 'skipped' && !fromJSON(needs.guard.outputs.run).modules))
     runs-on: ubuntu-latest
@@ -655,12 +674,14 @@ jobs:
         if: inputs.prebuild-command != ''
         env:
           VERSION: ${{ needs.guard.outputs.version }}
+          DRY_RUN: ${{ inputs.dry-run && '1' || '' }}
           PREBUILD_COMMAND: ${{ inputs.prebuild-command }}
         run: bash -euo pipefail -c "$PREBUILD_COMMAND"
       - name: the caller's build-command
         env:
           VERSION: ${{ needs.guard.outputs.version }}
           GORELEASER_CURRENT_TAG: ${{ inputs.tag }}
+          DRY_RUN: ${{ inputs.dry-run && '1' || '' }}
           BUILD_COMMAND: ${{ inputs.build-command }}
         run: bash -euo pipefail -c "$BUILD_COMMAND"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -761,7 +782,7 @@ jobs:
     name: os ${{ matrix.os }}
     needs: [guard, verdict, modules]
     if: >-
-      !cancelled() && needs.guard.result == 'success' && needs.verdict.result == 'success' && fromJSON(needs.guard.outputs.run).os
+      !cancelled() && needs.guard.result == 'success' && (needs.verdict.result == 'success' || (needs.verdict.result == 'skipped' && inputs.dry-run)) && fromJSON(needs.guard.outputs.run).os
       && (needs.modules.result == 'success' || (needs.modules.result == 'skipped' && !fromJSON(needs.guard.outputs.run).modules))
     strategy:
       fail-fast: false
@@ -833,7 +854,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
-      artifact: ${{ steps.upload.outcome == 'success' && format('release-{0}', inputs.tag) || '' }}
+      artifact: ${{ steps.upload.outcome == 'success' && format('release-{0}', inputs.tag || 'dry-run') || '' }}
       asset-count: ${{ steps.check.outputs.asset-count }}
       assets: ${{ steps.check.outputs.assets }}
     steps:
@@ -882,7 +903,7 @@ jobs:
           DIGESTS: ${{ runner.temp }}/install-digests
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-digest.sh" compare
       - name: notes-command's notes, as guard wrote and checked them
-        if: inputs.notes-command != ''
+        if: inputs.notes-command != '' && !inputs.dry-run
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-notes
@@ -897,14 +918,16 @@ jobs:
           NOTES_DIR: ${{ inputs.notes-dir }}
           VERSION: ${{ needs.guard.outputs.version }}
           STAGE: ${{ runner.temp }}/release
+          TAG: ${{ inputs.tag || 'the dry run' }}
+          DRY_RUN: ${{ inputs.dry-run && 'true' || 'false' }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-check.sh"
       - id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-${{ inputs.tag }}
+          name: release-${{ inputs.tag || 'dry-run' }}
           path: ${{ runner.temp }}/release
           if-no-files-found: error
-          retention-days: 7
+          retention-days: ${{ inputs.dry-run && 3 || 7 }}
 
   # The one job that writes, on the tag alone: guard says the run is on the tag, and guard, verdict
   # and check are green. It checks out nothing of the caller's and builds nothing. It takes check's

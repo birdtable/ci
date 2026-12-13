@@ -8,7 +8,7 @@
 # (the version's change notes without their heading).
 #
 # In (environment): BUILT (build's files), REBUILT (rebuild's checksums file's folder), CHECKSUMS,
-# ASSETS (one glob a line), NOTES_DIR, VERSION, TAG, STAGE.
+# ASSETS (one glob a line), NOTES_DIR, VERSION, TAG, STAGE, DRY_RUN (true: no notes).
 # Out: asset-count and assets (a JSON list of file names, the checksums file with them) to
 # $GITHUB_OUTPUT; exit 1 on the first fault.
 set -uo pipefail
@@ -59,11 +59,14 @@ done <<<"$ASSETS"
 [ "${#staged[@]}" -gt 0 ] || refuse "build made no asset that assets names"
 
 notes=$NOTES_DIR/$VERSION.md
-[ -f "$notes" ] || refuse "no change notes for $VERSION: $notes"
 rm -rf "$STAGE"
 mkdir -p "$STAGE/assets"
-sed '1{/^## /d;}' "$notes" | sed '/./,$!d' >"$STAGE/notes.md"
-[ -s "$STAGE/notes.md" ] || refuse "$notes holds no notes under its heading"
+# A dry run has no notes: it stages the assets and the checksums alone.
+if [ "${DRY_RUN:-false}" != true ]; then
+  [ -f "$notes" ] || refuse "no change notes for $VERSION: $notes"
+  sed '1{/^## /d;}' "$notes" | sed '/./,$!d' >"$STAGE/notes.md"
+  [ -s "$STAGE/notes.md" ] || refuse "$notes holds no notes under its heading"
+fi
 for n in $(printf '%s\n' "${staged[@]}" | sort -u); do cp "$BUILT/$n" "$STAGE/assets/"; done
 cp "$BUILT/$CHECKSUMS" "$STAGE/assets/"
 

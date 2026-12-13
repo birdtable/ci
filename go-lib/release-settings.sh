@@ -3,7 +3,7 @@
 # object the jobs' if: reads, the matrices of engine, install and os, and the paths build uploads.
 # Its page: docs/go-release.md.
 #
-# In (environment): TAG; NOTES_DIR; GO_VERSION_FILE; NODE_VERSION; ENGINE_TARGETS (JSON list of
+# In (environment): TAG (empty on a dry run); DRY_RUN (true or false), REF_TYPE, REF_NAME, GIT_SHA (a dry run: on main); NOTES_DIR; GO_VERSION_FILE; NODE_VERSION; ENGINE_TARGETS (JSON list of
 # {target, os}), ENGINE_COMMAND, ENGINE_PATH; BUILD_COMMAND; DIST, ASSETS (one glob a line, inside
 # DIST), CHECKSUMS (a file name inside DIST); INSTALL (JSON list of {os, archive}, an archive holding
 # {version} for the tag without its v), INSTALL_COMMAND, INSTALL_DIGEST (JSON list of install's runners);
@@ -25,8 +25,22 @@ inside() {
 }
 label='^[A-Za-z0-9_.-]+$'
 
-[[ ${TAG:-} =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?(-ci-test(\.[0-9]+)?)?$ ]] ||
-  refuse "tag '${TAG:-}' is not vX.Y.Z or vX.Y.Z-rc.N, with -ci-test or -ci-test.N for a test tag"
+# A dry run builds main's head and publishes nothing: no tag, and only on main.
+case ${DRY_RUN:-false} in
+true)
+  [ -z "${TAG:-}" ] || refuse "dry-run is set with the tag '$TAG': a dry run has no tag"
+  [ "${REF_TYPE:-}" = branch ] && [ "${REF_NAME:-}" = main ] ||
+    refuse "dry-run runs on main alone, not on ${REF_TYPE:-no ref} '${REF_NAME:-}'"
+  [[ ${GIT_SHA:-} =~ ^[0-9a-f]{40}$ ]] || refuse "dry-run has no commit: GIT_SHA is '${GIT_SHA:-}'"
+  version=0.0.0-dry.${GIT_SHA:0:7}
+  ;;
+false)
+  [[ ${TAG:-} =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?(-ci-test(\.[0-9]+)?)?$ ]] ||
+    refuse "tag '${TAG:-}' is not vX.Y.Z or vX.Y.Z-rc.N, with -ci-test or -ci-test.N for a test tag"
+  version=${TAG#v}
+  ;;
+*) refuse "dry-run is '${DRY_RUN}', not true or false" ;;
+esac
 inside "${NOTES_DIR:-}" || refuse "notes-dir is not a folder inside the repository"
 inside "${GO_VERSION_FILE:-}" || refuse "go-version-file is not a file inside the repository"
 [ -z "${NODE_VERSION:-}" ] || [[ $NODE_VERSION =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] ||
@@ -90,7 +104,7 @@ modules=$(jq length <<<"$PRIVATE_MODULES")
 
 engine=$(jq -c '[.[] as $t | ("build", "rebuild") | {pass: ., target: $t.target, os: $t.os}]' <<<"$ENGINE_TARGETS")
 # {version} is the tag without its v, as GoReleaser's .Version names it in an archive's name.
-install=$(jq -c --arg v "${TAG#v}" --argjson d "$INSTALL_DIGEST" \
+install=$(jq -c --arg v "$version" --argjson d "$INSTALL_DIGEST" \
   '[.[] | {os, archive: (.archive | gsub("\\{version\\}"; $v)), digest: (.os as $o | $d | index($o) != null)}]' <<<"$INSTALL")
 os=$(jq -c '[.[] | {os: .}]' <<<"$OS")
 run=$(jq -n -c --argjson m "$modules" --argjson e "$engines" --argjson i "$installs" --argjson o "$oses" --argjson g "$digests" \
@@ -106,4 +120,4 @@ out os "$os"
   echo "$DIST/$CHECKSUMS"
   echo "RELEASE_UPLOAD_EOF"
 } >>"${GITHUB_OUTPUT:-/dev/stdout}"
-echo "release-settings: $TAG; private modules $(jq -r 'if length > 0 then join(" ") else "none" end' <<<"$PRIVATE_MODULES"); engine $(jq -r 'if length > 0 then [.[].target] | join(" ") else "off" end' <<<"$ENGINE_TARGETS"); install $(jq -r 'if length > 0 then [.[].os] | join(" ") else "off" end' <<<"$INSTALL"); install digest $(jq -r 'if length > 0 then join(" ") else "off" end' <<<"$INSTALL_DIGEST"); os $(jq -r 'if length > 0 then join(" ") else "off" end' <<<"$OS"); assets ${globs[*]} and $CHECKSUMS in $DIST"
+echo "release-settings: ${TAG:-a dry run}; private modules $(jq -r 'if length > 0 then join(" ") else "none" end' <<<"$PRIVATE_MODULES"); engine $(jq -r 'if length > 0 then [.[].target] | join(" ") else "off" end' <<<"$ENGINE_TARGETS"); install $(jq -r 'if length > 0 then [.[].os] | join(" ") else "off" end' <<<"$INSTALL"); install digest $(jq -r 'if length > 0 then join(" ") else "off" end' <<<"$INSTALL_DIGEST"); os $(jq -r 'if length > 0 then join(" ") else "off" end' <<<"$OS"); assets ${globs[*]} and $CHECKSUMS in $DIST"
