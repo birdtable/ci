@@ -697,7 +697,8 @@ jobs:
   install:
     name: install ${{ matrix.os }}
     needs: [guard, build]
-    if: fromJSON(needs.guard.outputs.run).install
+    if: >-
+      !cancelled() && needs.build.result == 'success' && fromJSON(needs.guard.outputs.run).install
     strategy:
       fail-fast: false
       matrix:
