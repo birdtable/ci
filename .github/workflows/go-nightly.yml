@@ -45,6 +45,9 @@ on:
       os-extra:
         type: string
         default: '["macos-latest", "macos-15-intel", "ubuntu-24.04-arm", "windows-11-arm"]'
+      leg-script:
+        type: string
+        default: ''
       race:
         type: string
         default: linux
@@ -222,6 +225,7 @@ jobs:
           LIVE_TAGS: ${{ inputs.live-tags }}
           PREPARE: ${{ inputs.prepare }}
           CLEANUP: ${{ inputs.cleanup }}
+          LEG_SCRIPT: ${{ inputs.leg-script }}
           FUZZTIME: ${{ inputs.fuzztime }}
           ONLY_IF_MOVED: ${{ inputs.only-if-moved }}
           NIGHTLY: 'true'
@@ -312,6 +316,7 @@ jobs:
           DEADLINE_SCALE: ${{ inputs.deadline-scale }}
           PARTS: ${{ steps.changes.outputs.domain-parts }}
           COUNT: ${{ inputs.count }}
+          LEG_SCRIPT: ${{ inputs.leg-script }}
           TASK: ${{ inputs.task }}
           EXTRA_CHECKS: ${{ inputs.extra-checks }}
           SPLIT_PLAN: ${{ steps.split.outputs.split }}
@@ -565,6 +570,13 @@ jobs:
           if-no-files-found: ignore
           overwrite: true
           retention-days: 1
+      # leg-script's script for this runner, in its first leg only (plan.sh puts it on that entry), after the
+      # suite and its counts are green: a caller's step on that system, in this job.
+      - name: leg script
+        if: matrix.script != ''
+        env:
+          LEG_SCRIPT: ${{ matrix.script }}
+        run: bash "$LEG_SCRIPT"
       - name: cleanup
         if: always() && inputs.cleanup != ''
         env:
@@ -694,6 +706,13 @@ jobs:
           if-no-files-found: ignore
           overwrite: true
           retention-days: 1
+      # leg-script's script for this runner, in its first leg only (plan.sh puts it on that entry), after the
+      # suite and its counts are green: a caller's step on that system, in this job.
+      - name: leg script
+        if: matrix.script != ''
+        env:
+          LEG_SCRIPT: ${{ matrix.script }}
+        run: bash "$LEG_SCRIPT"
       - name: cleanup
         if: always() && inputs.cleanup != ''
         env:
