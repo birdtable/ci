@@ -1,0 +1,2 @@
+{"says": "own-ci: green",
+ "break": {"from": "(release or lib) and (.secrets", "to": "release and (.secrets"}}

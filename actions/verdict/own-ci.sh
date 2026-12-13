@@ -129,7 +129,9 @@ report=$(jq -r --argjson exc "$excepted" --argjson std "$std" '
   # which reads private modules with an app'\''s id and key, passed by those two names and no other.
   def call_more: (keys - ["concurrency", "if", "name", "needs", "permissions", "secrets", "strategy", "uses", "with"]) | map(named);
   def release: uses | test("^birdtable/ci/\\.github/workflows/go-release\\.yml@[0-9a-f]{40}\\z");
-  def module_secrets: release and (.secrets | type == "object"
+  # go-lib.yml takes them too, for its private-modules, at a 40-hex commit as go-release.yml does.
+  def lib: uses | test("^birdtable/ci/\\.github/workflows/go-lib\\.yml@[0-9a-f]{40}\\z");
+  def module_secrets: (release or lib) and (.secrets | type == "object"
     and (keys - ["modules-app-id", "modules-app-key"]) == []);
   def why:
     if has("uses") then
@@ -142,7 +144,7 @@ report=$(jq -r --argjson exc "$excepted" --argjson std "$std" '
         "calls birdtable/ci at a ref that is neither main nor a 40-hex commit"
       else
         (select(has("secrets") and (module_secrets | not)) |
-          "passes secrets:, and only go-release.yml takes them: modules-app-id and modules-app-key"),
+          "passes secrets:, and only go-release.yml and go-lib.yml at a 40-hex commit take them: modules-app-id and modules-app-key"),
         # concurrency: stays in call_more, so this line alone names it: a job-level group would cancel a
         # call whatever the standard block of the file says, a run on main, a drain-* batch or a tag among them.
         (select(has("concurrency")) | "sets a job-level concurrency:, which can cancel a run on main, a drain-* batch or a tag: the file'\''s top-level standard block is its only one"),

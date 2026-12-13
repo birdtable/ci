@@ -38,6 +38,15 @@ if [ -n "${HUNT:-}" ]; then
   reds+=("gate: hunt: a hunt's verdict is always red")
 fi
 
+# modules, the private modules' fetch, is judged first and by itself: skipped when the call names none
+# (or on a draft), and red otherwise unless it succeeded. Changes, which needs it, is skipped when it
+# fails, so the reason is named here.
+case $(result modules) in
+success | skipped | absent) ;;
+cancelled) reds+=("gate: modules was cancelled") ;;
+*) reds+=("gate: modules failed: the private modules could not be fetched") ;;
+esac
+
 changes=$(result changes)
 if [ "$changes" = skipped ] && [ "${DRAFT_SKIP:-false}" = true ]; then
   echo "gate: a draft runs public-text alone, and changes was skipped as a draft"
@@ -57,7 +66,7 @@ jq -e 'type == "object"' >/dev/null 2>&1 <<<"${RUN:-}" || {
 }
 
 # A job among gate's needs that the plan leaves out reads its if: as null and is skipped, unjudged.
-unplanned=$(jq -r --argjson run "$RUN" 'keys[] | select(. != "changes") | select(. as $k | $run | has($k) | not)' <<<"$NEEDS") || {
+unplanned=$(jq -r --argjson run "$RUN" 'keys[] | select(. != "changes" and . != "modules") | select(. as $k | $run | has($k) | not)' <<<"$NEEDS") || {
   reds+=("gate: needs and changes' plan could not be read together")
   finish
 }
