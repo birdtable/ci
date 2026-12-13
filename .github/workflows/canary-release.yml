@@ -1,6 +1,7 @@
 # canary-release: this repository's go-release.yml, called as a program's release.yml calls it, on
 # a tag that does not exist. GitHub reads the whole called file when the run starts, so a file it
-# refuses is red here; and guard refuses the tag before anything builds, so publish never runs.
+# refuses, or an input the call passes and the file lacks, is red here; and guard refuses the tag
+# before anything builds, so publish never runs.
 # Its page: docs/canary.md.
 #
 # The call grants contents: write, since go-release.yml's publish job asks for it and GitHub refuses
@@ -37,6 +38,13 @@ jobs:
       tag: v0.0.0-ci-test.0
       workflow-paths: '[".github/workflows/canary-release.yml"]'
       build-command: exit 1
+      # The install settings a program's call passes, the archive by its version and two runners'
+      # digests compared: GitHub refuses the call when the run starts if go-release lacks one.
+      install: >-
+        [{"os": "ubuntu-latest", "archive": "canary_{version}_linux_amd64.tar.gz"},
+        {"os": "macos-latest", "archive": "canary_{version}_darwin_arm64.tar.gz"}]
+      install-command: exit 1
+      install-digest: '["ubuntu-latest", "macos-latest"]'
 
   # go-release red at guard, for its reason: the tag has no commit, so no sha and no artifact.
   release:

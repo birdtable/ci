@@ -1,0 +1,337 @@
+# make-lib: the preset for a repository built with make, whatever its language. Its checks are the
+# repository's own make targets, each row of them on the runner it names, beside a scan of its
+# lockfiles for known vulnerabilities. Its page: docs/make-lib.md.
+#
+#   changes ─┬─► supply-chain   OSV-Scanner over the repository's lockfiles
+#            ├─► target         each row of targets off macOS: make <target>, in order, on its runner
+#            └─► target-macos   the macOS rows, target's steps word for word, at most macos-max-parallel at once
+#                     │
+#                     ▼
+#   gate ──► actions/verdict: red unless each job is green, or skipped where changes ordered it
+#
+# changes reads the diff with select: paths. A row runs on any change to code, and when a changed file
+# matches one of its paths, code or not; every push runs every row. supply-chain runs on every run.
+#
+# A caller, beside its own public-text workflow:
+#
+#   on:
+#     push:
+#       branches: [main]
+#     pull_request:
+#       types: [opened, synchronize, reopened, ready_for_review]
+#   jobs:
+#     ci:
+#       uses: birdtable/ci/.github/workflows/make-lib.yml@main
+#       with:
+#         targets: '[{"target": "tsan", "runner": "macos-26"}, {"target": ["test", "lint"], "runner": "macos-26"}]'
+#         osv-lockfiles: Package.resolved
+#     verdict:
+#       if: always()
+#       needs: [ci]
+#       runs-on: ubuntu-latest
+#       steps:
+#         - uses: birdtable/ci/actions/verdict@077c7642edae75468549a600da9e600842b5730e # main
+#           with:
+#             needs: ${{ toJSON(needs) }}
+#
+# Every job's first step names this workflow's own commit, and is red when job.workflow_repository
+# and job.workflow_sha do not name one in birdtable/ci; each job that runs a script of this
+# repository checks it out at that commit, so the workflow and its scripts are one version. It
+# declares contents: read and nothing more, takes no secret, and no checkout keeps a credential.
+# Nothing is installed: the runner's own toolchain is recorded and used. It runs on pull_request,
+# push and workflow_dispatch and refuses any other event, pull_request_target above all.
+name: make-lib
+
+on:
+  workflow_call:
+    inputs:
+      select:
+        description: How changes selects (docs/selection.md); paths, or off for no selection.
+        type: string
+        default: paths
+      targets:
+        description: >-
+          The repository's make targets, a JSON list of {"target", "timeout", "paths", "runner"} rows: target a
+          name or an ordered list of names run on one runner, timeout 1 to 10 minutes (10), paths globs that
+          also run the row, runner a GitHub-hosted label (ubuntu-latest). docs/make-lib.md, "targets".
+        type: string
+        default: '[]'
+      toolchain:
+        description: The toolchain to install; empty, the only value taken yet, installs nothing (docs/make-lib.md, "The toolchain").
+        type: string
+        default: ''
+      osv-lockfiles:
+        description: The lockfiles OSV-Scanner reads, one path a line from the repository's root; empty scans the whole tree.
+        type: string
+        default: ''
+      macos-max-parallel:
+        description: At most this many macOS runners in one run at once (docs/make-lib.md, "macOS runners").
+        type: number
+        default: 2
+    outputs:
+      skip:
+        description: true when only non-code files changed and no row matched its paths.
+        value: ${{ jobs.changes.outputs.skip }}
+      full:
+        description: true when changes ran everything.
+        value: ${{ jobs.changes.outputs.full }}
+      reason:
+        description: One line per job, runs or left out, and why.
+        value: ${{ jobs.changes.outputs.reason }}
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    outputs:
+      skip: ${{ steps.changes.outputs.skip }}
+      full: ${{ steps.changes.outputs.full }}
+      reason: ${{ steps.changes.outputs.reason }}
+      osv-args: ${{ steps.settings.outputs.osv-args }}
+      targets-by-os: ${{ steps.plan.outputs.targets-by-os }}
+      target: ${{ steps.plan.outputs.target }}
+      target-macos: ${{ steps.plan.outputs.target-macos }}
+      max-parallel: ${{ steps.plan.outputs.max-parallel }}
+      skipped: ${{ steps.plan.outputs.skipped }}
+    steps:
+      - name: name the workflow's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=make-lib::the workflow cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+          case $EVENT_NAME in
+            pull_request | push | workflow_dispatch) ;;
+            *) echo "::error title=make-lib::make-lib.yml runs on pull_request, push and workflow_dispatch, and this run is $EVENT_NAME"; exit 1 ;;
+          esac
+      # The repository at the commit under test, with its whole history, so changes reads the base
+      # commit's settings; the workflow's own actions, at the workflow's commit, moved out of that tree.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          sparse-checkout: |
+            actions
+            go-lib
+            make-lib
+          persist-credentials: false
+      - name: move the workflow out of the caller's tree
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      # Every setting, refused here before a job runs, the globs of the rows that name paths, and
+      # OSV-Scanner's arguments.
+      - id: settings
+        name: settings
+        env:
+          TARGETS: ${{ inputs.targets }}
+          TOOLCHAIN: ${{ inputs.toolchain }}
+          OSV_LOCKFILES: ${{ inputs.osv-lockfiles }}
+          MACOS_MAX_PARALLEL: ${{ inputs.macos-max-parallel }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/make-lib/settings.sh"
+      - id: changes
+        uses: ./../../_temp/birdtable-ci/actions/changes # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+        with:
+          select: ${{ inputs.select }}
+          whole-tree-checks: ${{ steps.settings.outputs.target-paths }}
+          os-pr: '["ubuntu-latest"]'
+          macos: never
+      # The rows that run, split by system, and the list of jobs changes ordered skipped, which gate's
+      # verdict reads: make-lib/plan.sh.
+      - id: plan
+        name: plan
+        env:
+          SKIP: ${{ steps.changes.outputs.skip }}
+          CHECKS: ${{ steps.changes.outputs.checks }}
+          TARGETS: ${{ inputs.targets }}
+          MACOS_MAX_PARALLEL: ${{ inputs.macos-max-parallel }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/make-lib/plan.sh"
+
+  # Known vulnerabilities in what the build pulls in: OSV-Scanner over the lockfiles osv-lockfiles
+  # names, or the whole tree. It reads the files and runs nothing of the repository, on every run,
+  # since a lockfile's advisories change when the lockfile does not.
+  supply-chain:
+    needs: [changes]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: name the workflow's own commit
+        env:
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=make-lib::the workflow cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      # The action one level down: the repository's root is a listing with no runs:.
+      - uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+        with:
+          scan-args: ${{ needs.changes.outputs.osv-args }}
+
+  # Each row of targets off macOS: the caller's checkout at the commit under test, the toolchain
+  # recorded in the job summary, then make <target> for each of the row's targets in order
+  # (make-lib/make.sh). Nothing is installed.
+  target:
+    name: ${{ matrix.name }} ${{ matrix.runner }}
+    needs: [changes]
+    if: needs.changes.outputs.target == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.targets-by-os).other }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.minutes }}
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: name the workflow's own commit
+        env:
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=make-lib::the workflow cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          sparse-checkout: make-lib
+          persist-credentials: false
+      - name: move the workflow out of the caller's tree
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: the toolchain
+        run: bash "$RUNNER_TEMP/birdtable-ci/make-lib/record.sh"
+      - name: make
+        env:
+          JOB: ${{ matrix.name }} ${{ matrix.runner }}
+          TARGET: ${{ matrix.target }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/make-lib/make.sh"
+
+  # The macOS rows, at most macos-max-parallel at once: target's steps word for word, with its name,
+  # runs-on and timeout-minutes, which make-lib/rules.sh holds. No other job runs on macOS.
+  target-macos:
+    name: ${{ matrix.name }} ${{ matrix.runner }}
+    needs: [changes]
+    if: needs.changes.outputs.target-macos == 'true'
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(needs.changes.outputs.max-parallel) }}
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.targets-by-os).macos }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.minutes }}
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: name the workflow's own commit
+        env:
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=make-lib::the workflow cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          sparse-checkout: make-lib
+          persist-credentials: false
+      - name: move the workflow out of the caller's tree
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: the toolchain
+        run: bash "$RUNNER_TEMP/birdtable-ci/make-lib/record.sh"
+      - name: make
+        env:
+          JOB: ${{ matrix.name }} ${{ matrix.runner }}
+          TARGET: ${{ matrix.target }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/make-lib/make.sh"
+
+  # The one result of the call: the caller's verdict reads it as the ci job's. A job changes ordered
+  # skipped may be skipped; any other skip, a failure or a cancel is red. A draft runs public-text
+  # alone (docs/presets.md, draft): changes and every check are skipped, and gate is red, saying so,
+  # never green, so a draft's run cannot stand for the ready pull request's.
+  gate:
+    if: always()
+    needs: [changes, supply-chain, target, target-macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: name the workflow's own commit
+        env:
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=make-lib::the workflow cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          sparse-checkout: actions
+          persist-credentials: false
+      - name: move the workflow out of the caller's tree
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: a draft runs nothing here
+        if: github.event.pull_request.draft == true
+        run: |
+          echo "::error title=make-lib::a draft pull request runs public-text alone, and nothing here: mark it ready for review, which runs this again when the caller's pull_request types list ready_for_review"
+          exit 1
+      - uses: ./../../_temp/birdtable-ci/actions/verdict # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+        with:
+          needs: ${{ toJSON(needs) }}
+          may-skip: '["target", "target-macos"]'
+          skip: ${{ needs.changes.outputs.skipped }}
