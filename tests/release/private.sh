@@ -6,7 +6,7 @@
 settings() { # $@ NAME=value over a release with no engine, install or os
   run go-lib/release-settings.sh TAG=v1.4.0 NOTES_DIR=.changes GO_VERSION_FILE=go.mod NODE_VERSION= \
     'ENGINE_TARGETS=[]' ENGINE_COMMAND= ENGINE_PATH=.tools/engine 'BUILD_COMMAND=goreleaser release --clean' \
-    DIST=dist 'ASSETS=*.tar.gz' CHECKSUMS=checksums.txt 'INSTALL=[]' INSTALL_COMMAND= 'OS=[]' OS_COMMAND= \
+    DIST=dist 'ASSETS=*.tar.gz' CHECKSUMS=checksums.txt 'INSTALL=[]' INSTALL_COMMAND= 'INSTALL_DIGEST=[]' 'OS=[]' OS_COMMAND= \
     OS_TIMEOUT_MINUTES=60 "$@"
 }
 check() {
