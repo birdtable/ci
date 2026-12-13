@@ -142,8 +142,15 @@ extra_checks_refusal() {
     echo "extra-checks names a system that $3 does not list"
     return 1
   }
-  jq -e '(map([.task, .runner, .rep]) | unique | length) == length' <<<"$extra" >/dev/null || {
+  # A job is named by its task, its repeat number and its system: the names must differ, and a task on
+  # a system is either one job or repeated, not both.
+  jq -e '(map([.task, .runner, .rep]) | unique | length) == length
+    and (group_by([.task, .runner]) | all(.[]; (map(.rep > 0) | unique | length) == 1))' <<<"$extra" >/dev/null || {
     echo "extra-checks names a task twice on one system"
+    return 1
+  }
+  jq -e 'length <= 256' <<<"$extra" >/dev/null || {
+    echo "extra-checks makes more than 256 jobs, which is more than GitHub's matrix holds"
     return 1
   }
   # repeat: go-nightly alone ($6 is repeat), a whole number from 1 to 10; each repeat is its own job.
