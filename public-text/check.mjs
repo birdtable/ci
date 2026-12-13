@@ -441,7 +441,8 @@ export const redactNames = (res, text) => res.reduce((s, re) => s.replace(new Re
 // is read whole as bytes and a hit is the byte offset of its line's start, and text (--stdin) is a line number.
 // A line is decoded to match it, and the offset is taken from the bytes, so a high byte before it moves
 // nothing. Every error is a fixed line: a path that is a name never reaches one.
-export function plainNames(res, argv, input) {
+// stat, when given, is told how many files the tree read held (stat.files), a count and nothing else.
+export function plainNames(res, argv, input, stat) {
   const dir = argv[argv.indexOf("--dir") + 1];
   const lineHits = (buf) => {
     const out = [];
@@ -482,6 +483,7 @@ export function plainNames(res, argv, input) {
     } catch {
       throw new Error("a tracked file of the head could not be read, so nothing was checked");
     }
+    if (stat) stat.files = (stat.files ?? 0) + 1;
     for (const h of lineHits(body)) out.push({ place: named ? "a place whose own name is on the list" : p, line: h.line, byte: h.byte });
   }
   return out;
@@ -514,6 +516,7 @@ export function run(argv, env, out0 = console.log, revisions = undefined) {
   // With a names list, everything this prints, a path, a notice or an annotation of any class, goes through
   // the list first, so a name in a path never reaches the log by a route that is not the names class's.
   let secretRes = [];
+  let namesRead = null;
   const out = (s) => out0(secretRes.length ? redactNames(secretRes, s) : s);
   const args = {};
   for (let i = 0; i < argv.length; i += 2) {
@@ -674,7 +677,8 @@ export function run(argv, env, out0 = console.log, revisions = undefined) {
     // out at the head: a tracked file gone from disk is an error, never a file read as empty.
     if (args["names-list"]) {
       if (git("rev-parse", "HEAD").trim() !== pr.head) throw new Error("the names read wants the clone checked out at the pull request's head");
-      const names = (a, text) => (a.includes("--stdin") && !(text ?? "").trim() ? [] : plainNames(secretRes, [...a, "--dir", args.repo], text));
+      namesRead = { files: 0 };
+      const names = (a, text) => (a.includes("--stdin") && !(text ?? "").trim() ? [] : plainNames(secretRes, [...a, "--dir", args.repo], text, namesRead));
       const found = (place) => hits.push({ place, cls: "names", what: namesWhat });
       // --tree and not --base: --base reads each commit's patch through a capped pipe and refuses (exit 2) a
       // commit that adds a large binary, which would make a pull request that adds one unreadable. The
@@ -733,6 +737,8 @@ export function run(argv, env, out0 = console.log, revisions = undefined) {
     .join(", ");
   const line = hits.length ? `public-text: ${hits.length} hits (${tally}) over ${scope}` : `public-text: no hits over ${scope}`;
   out(line);
+  // The names read says so in one fixed line: a count, never a path, a name or a list line.
+  if (namesRead) out(`names read: ${namesRead.files} files, list present, ${hits.some((h) => h.cls === "names") ? `${hits.filter((h) => h.cls === "names").length} hits` : "no hit"}`);
   if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, `${line}\n`);
   return hits.length ? 1 : 0;
 }

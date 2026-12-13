@@ -1492,3 +1492,22 @@ test("run.sh: git's own checkout error, which names a path, never reaches the lo
   assert.match(out, /the pull request's head could not be checked out, so the names were not read/);
   noName(out);
 });
+
+test("names: the log's one line says the read ran, a count and fixed text only", () => {
+  const r = repo({ "a.txt": "nothing here\n", "dir/b.txt": "or here\n" }, "add two");
+  const tracked = execFileSync("git", ["ls-files"], { cwd: r.dir, encoding: "utf8" }).split("\n").filter(Boolean).length;
+  const clean = withNames(r);
+  assert.equal(clean.code, 0, clean.out);
+  const lines = clean.out.split("\n").filter((l) => l.startsWith("names read"));
+  assert.deepEqual(lines, [`names read: ${tracked} files, list present, no hit`]);
+  assert.match(lines[0], /^names read: [1-9]\d* files, list present, no hit$/);
+  noName(clean.out);
+  // with a hit the line says how many, still no path, name or text
+  const hit = withNames(repo({ "a.txt": `${fakeName}\n` }, "m"));
+  assert.equal(hit.code, 1, hit.out);
+  assert.equal(hit.out.split("\n").filter((l) => l.startsWith("names read")).length, 1);
+  assert.match(hit.out, /^names read: \d+ files, list present, 1 hits$/m);
+  // with no list there is no such line
+  const none = check(r, {});
+  assert.ok(!/names read/.test(none.out), none.out);
+});
