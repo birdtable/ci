@@ -29,6 +29,7 @@ preset by the workflow it calls, and writes down only what differs.
 | `deadline-scale` | `1` | `1` | not used | not used | not used | not used |
 | Nightly | `go-nightly.yml` | `go-nightly.yml` | dispatch only | none | none | weekly canary |
 | Flake hunt | [`go-flake-hunt.yml`](go-flake-hunt.md), by schedule or hand | `go-flake-hunt.yml` | none | none | none | weekly canary |
+| Goldens | [`go-golden-update.yml`](go-golden-update.md), by hand | [`go-golden-update.yml`](go-golden-update.md), by hand | none | none | none | none |
 | Tag | release proof | `go-release.yml`, then the repository's own `publish` job | dispatch-only release | package and verify | none | none: callers use main |
 | `os-proof` (at the tag) | `report` | `report` | not used | not used | not used | not used |
 | Required checks | `verdict`, `public-text / public-text` | `verdict`, `public-text / public-text` | none on GitHub | `verdict`, `public-text / public-text` | `verdict`, `public-text / public-text` | `verdict`, `public-text / public-text` |

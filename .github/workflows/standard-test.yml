@@ -526,7 +526,8 @@ jobs:
   # tests/go-lib (counts, settings, plan, gate, the cache, the budget and the workflow's own rules),
   # tests/deadline, tests/proof, tests/os, tests/nightly (go-nightly.yml's scripts and rules),
   # tests/release-proof (go-release-proof.yml's), tests/release (go-release.yml's scripts and rules)
-  # and tests/flake-hunt (go-flake-hunt.yml's plan, gate and rules). A case that runs go test runs a
+  # tests/flake-hunt (go-flake-hunt.yml's plan, gate and rules)
+  # and tests/golden (go-golden-update.yml's inputs, head, tree, changed files and rules). A case that runs go test runs a
   # stub of go, so no Go is fetched here.
   go-lib-scripts:
     runs-on: ubuntu-latest
@@ -535,10 +536,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: tests/run.sh go-lib, deadline, proof, os, nightly, release-proof, release and flake-hunt
+      - name: tests/run.sh go-lib, deadline, proof, os, nightly, release-proof, release, flake-hunt and golden
         shell: bash
         run: |
-          for suite in go-lib deadline proof os nightly release-proof release flake-hunt; do
+          for suite in go-lib deadline proof os nightly release-proof release flake-hunt golden; do
             bash tests/run.sh "$suite"
           done
       - name: parts=N on the runner's go

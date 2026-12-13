@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# The workflow rules: what go-lib.yml, go-nightly.yml, go-release-proof.yml, go-release.yml and
-# go-flake-hunt.yml must keep, read from their text, so a change that breaks one is red here before
+# The workflow rules: what go-lib.yml, go-nightly.yml, go-release-proof.yml, go-release.yml,
+# go-flake-hunt.yml and go-golden-update.yml must keep, read from their text, so a change that breaks one is red here before
 # any caller runs it. Its page: docs/go-lib.md, "The workflow's own rules"; go-release.yml's are in
-# docs/go-release.md too, and go-flake-hunt.yml's in docs/go-flake-hunt.md.
+# docs/go-release.md too, go-flake-hunt.yml's in docs/go-flake-hunt.md and go-golden-update.yml's in
+# docs/go-golden-update.md.
 #
 #   no concurrency          a group set in a called workflow can cancel its caller.
 #   the token               permissions is set once, at the top: contents: read in go-lib.yml and
@@ -62,6 +63,11 @@
 #                           only on the tag and when guard, verdict and check are green (its if:,
 #                           word for word), and runs release-publish.sh, which no other job runs;
 #                           the file itself runs no gh release.
+#   the golden update       go-golden-update.yml has one job, update: contents: read at the top and nothing
+#                           else, no secret, no `git push`, no ${{ }} in a run: script, setup-go with
+#                           cache: false. The caller's code is checked out at steps.head.outputs.sha alone, the
+#                           commit golden-head.sh resolved. The changed-goldens step and the upload run
+#                           if: !cancelled(), and the upload names if-no-files-found: error.
 #   the header              the file's first lines point to its own page, docs/<file>.md.
 #   the scan's record       go-nightly.yml's deps job uploads the artifact vuln-<vuln-sha>.
 #   the history             in go-lib.yml, go-nightly.yml and go-flake-hunt.yml, each checkout of the caller takes fetch-depth: 0 or
@@ -73,7 +79,7 @@
 #                           no file of ci's is in the caller's tree when the caller's own steps run.
 #
 # In: $1 or WORKFLOW, the workflow file (.github/workflows/go-lib.yml when neither is given); PROFILE,
-# go-lib, go-nightly, go-release-proof, go-release or go-flake-hunt, the file's rules (its name's, when unset;
+# go-lib, go-nightly, go-release-proof, go-release, go-flake-hunt or go-golden-update, the file's rules (its name's, when unset;
 # go-lib's for any other name). Out: one line per broken rule, "rules: <file>:<line>: <what>", and exit 1 when any rule
 # is broken.
 set -uo pipefail
@@ -82,7 +88,7 @@ f=${1:-${WORKFLOW:-.github/workflows/go-lib.yml}}
 [ -f "$f" ] || { echo "rules: $f: no such file"; exit 1; }
 profile=${PROFILE:-$(basename "$f" .yml)}
 case $profile in
-go-lib | go-nightly | go-release-proof | go-release | go-flake-hunt) ;;
+go-lib | go-nightly | go-release-proof | go-release | go-flake-hunt | go-golden-update) ;;
 *) profile=go-lib ;;
 esac
 
@@ -115,17 +121,21 @@ function timesend(  t, need, i, miss, p, pair) {
 # given no cache.
 function endstep() {
   timesend()
+  if (gd && costep && !copath && !coref) bad(costep, "job " job ": checks the caller out at another commit than steps.head.outputs.sha")
+  if (gd && chstep && !index(stepif, "!cancelled()")) bad(chstep, "job " job ": the changed-goldens step does not run if: !cancelled(), so a failed test would leave no diff")
+  if (gd && upstep && !(upfiles && index(stepif, "!cancelled()"))) bad(upstep, "job " job ": the upload does not run if: !cancelled() with if-no-files-found: error")
   if (rel && costep && !copath) bad(costep, "job " job ": checks out a commit other than through validate-sha")
   if ((profile == "go-lib" || profile == "go-nightly" || profile == "go-flake-hunt") && costep && cocaller && !codepth) bad(costep, "job " job ": checks the caller out without fetch-depth: 0 or the fetch-depth setting")
-  if (profile == "go-release" && gostep && !gonocache) bad(gostep, "job " job ": setup-go is not given cache: false")
+  if ((profile == "go-release" || gd) && gostep && !gonocache) bad(gostep, "job " job ": setup-go is not given cache: false")
   if (profile == "go-release" && nodestep && !nodenocache) bad(nodestep, "job " job ": setup-node is not given package-manager-cache: false")
-  costep = 0; copath = 0; cocaller = 0; codepth = 0; gostep = 0; gonocache = 0; nodestep = 0; nodenocache = 0
+  chstep = 0; upstep = 0; upfiles = 0; coref = 0; costep = 0; copath = 0; cocaller = 0; codepth = 0; gostep = 0; gonocache = 0; nodestep = 0; nodenocache = 0
 }
 BEGIN {
+  gd = profile == "go-golden-update"
   rel = profile == "go-release-proof" || profile == "go-release"
   planner = profile == "go-release-proof" ? "proof" : profile == "go-flake-hunt" ? "plan" : "changes"
   # go-lib.yml and go-flake-hunt.yml read contents alone; the others read the runs of the caller too.
-  readonly = profile == "go-lib" || profile == "go-flake-hunt"
+  readonly = profile == "go-lib" || profile == "go-flake-hunt" || gd
   proofjob = profile == "go-release" ? "verdict" : "proof"
   split("guard|verdict|modules|engine|build|rebuild|install|os|check|publish", relorder, "|")
   relneeds["guard"] = ""
@@ -212,7 +222,7 @@ injobs && job != "" {
       if (index(line, "$BUILD_COMMAND\"")) builds[job] = NR
     } else inrun = 0
   }
-  if (profile == "go-release" && !inrun && code ~ /^(        |      - )run:/) {
+  if ((profile == "go-release" || gd) && !inrun && code ~ /^(        |      - )run:/) {
     if (index(code, "${{")) bad(NR, "job " job ": a run: script reads ${{ }}; an input reaches it through env:")
     if (index(code, "$BUILD_COMMAND\"")) builds[job] = NR
     if (code ~ /run:[ \t]*[|>][-+]?[ \t]*$/) { inrun = 1; match(line, /^ */); runind = RLENGTH }
@@ -257,6 +267,11 @@ injobs && job != "" {
     else bad(NR,profile == "go-nightly" ? "a cache save outside cache-write and cache-write-macos, the jobs that write the cache" : "a cache save; the call reads the cache and never writes it")
   }
   if (code ~ /uses:[ \t]*actions\/checkout@/) costep = NR
+  if (costep && code ~ /^          ref:[ \t]*\$\{\{ steps\.head\.outputs\.sha \}\}[ \t]*$/) coref = 1
+  if (gd && code ~ /^[ \t]+(- )?run:.*go-lib\/golden-changed\.sh/) chstep = NR
+  if (gd && code ~ /uses:[ \t]*actions\/upload-artifact@/) upstep = NR
+  if (upstep && code ~ /^          if-no-files-found:[ \t]*error[ \t]*$/) upfiles = 1
+  if (gd && code ~ /(^|[^A-Za-z0-9_-])git[ \t]+push([ \t]|$)/) bad(NR, "git push; the golden update pushes nothing")
   if (job == "deps" && index(code, "          name: vuln-${{ steps.deps.outputs.vuln-sha }}") == 1) record = 1
   if (costep && index(code, "          repository: ${{ inputs.target-repository ||") == 1) cocaller = 1
   if (costep && (code ~ /^          fetch-depth: 0[ \t]*$/ || index(code, "          fetch-depth: ${{ inputs.fetch-depth }}") == 1)) codepth = 1
@@ -302,6 +317,10 @@ END {
     if (!refuses[j] || !exits[j]) bad(jobline[j], "job " j ": its first step does not refuse a commit it cannot name")
     if (tests[j] && tmo[j] != "${{ matrix.minutes }}") bad(jobline[j], "job " j ": runs test.sh, and its timeout is not matrix.minutes")
     if (tests[j] && !counts[j]) bad(jobline[j], "job " j ": runs test.sh, and not actions/test-counts")
+    if (gd) {
+      if (j != "update") bad(jobline[j], "job " j ": go-golden-update.yml has one job, update")
+      continue
+    }
     if (profile == "go-flake-hunt" && tmo[j] != "${{ matrix.minutes }}" && !(tmo[j] ~ /^([1-9]|10)$/)) bad(jobline[j], "job " j ": its timeout-minutes is not 10 at most")
     if (profile == "go-lib" && tests[j] && j != "hunt" && (!lined[j] || !labelled[j])) bad(jobline[j], "job " j ": runs test.sh, and does not give test-counts package-line and runner")
     if (profile == "go-release") {
@@ -319,6 +338,10 @@ END {
     if (profile == "go-nightly" && (j == "os-leg-macos" || j == "race-macos" || j == "extra-check-macos")) want = "${{ !cancelled() && " want " }}"
     if (ifs[j] != want) bad(ifline[j] ? ifline[j] : jobline[j], "job " j ": if: is not " want)
     gatewant = gatewant (gatewant == "" ? "" : ", ") j
+  }
+  if (gd) {
+    if (!("update" in jobline)) bad(1, "no job update; go-golden-update.yml has one job")
+    exit broken
   }
   if (rel) {
     if ("gate" in jobline) bad(jobline["gate"], "a gate job; the release proof has none")
