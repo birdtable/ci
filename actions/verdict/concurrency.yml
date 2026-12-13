@@ -6,16 +6,25 @@
 # pull request labelled ci:full has <file>-ci-full-<ref>: a newer run in either cancels the older. Both
 # key on github.ref (refs/pull/<n>/merge), so a fork's pull request of the same branch name cancels only
 # its own runs.
+# A run on a tag, a tag push or a dispatch on the tag's ref, which is what publishes a release, has the
+# group <file>-release-<tag> and is never cancelled: a second run for the same tag waits for the first,
+# so two publishes of one tag never race. A dispatch on a branch, a dry run among them, publishes
+# nothing and keeps a group of its own run.
 # A `labeled` event whose label is not ci:full, ci:os or ci:race-all, a milestone or a triage label
 # say, has the group <file>-label-<run id>, so adding it cancels no running proof. Those three labels
 # fall through to the rules above, since each changes what runs.
-# Every other run (a push, main, a tag, a schedule, the merge queue, a dispatch, a pull request that
+# An `edited` event that changes neither the title nor the body (a base-branch change, say) has the
+# group <file>-unread-<run id>: on a ready drain it would otherwise take the drain's group and cancel the
+# running scan of its head, and the replacement run's job is then skipped by its `if`.
+# Every other run (a push, main, a schedule, the merge queue, a dispatch, a pull request that
 # runs nothing) has a group of its own run, so it cancels nothing and nothing cancels it. Each group
 # starts with the file's name, so no two files of a repository share one.
 concurrency:
   group: >-
-    ${{ github.event_name != 'pull_request' && format('@FILE@-{0}', github.run_id)
+    ${{ github.event_name != 'pull_request' && github.ref_type == 'tag' && format('@FILE@-release-{0}', github.ref_name)
+    || github.event_name != 'pull_request' && format('@FILE@-{0}', github.run_id)
     || github.event.action == 'labeled' && !contains(fromJSON('["ci:full","ci:os","ci:race-all"]'), github.event.label.name) && format('@FILE@-label-{0}', github.run_id)
+    || github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.body && format('@FILE@-unread-{0}', github.run_id)
     || startsWith(github.head_ref, 'drain-') && (github.event.pull_request.draft != true && github.event.action != 'synchronize' || contains(github.event.pull_request.labels.*.name, 'ci:full')) && format('@FILE@-{0}', github.ref)
     || !startsWith(github.head_ref, 'drain-') && contains(github.event.pull_request.labels.*.name, 'ci:full') && format('@FILE@-ci-full-{0}', github.ref)
     || format('@FILE@-{0}', github.run_id) }}
