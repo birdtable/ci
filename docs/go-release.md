@@ -10,7 +10,7 @@ release. The tag is released on proof, not on a new test run of the whole tree:
    `<notes-dir>/<version>.md`, or not the latest version there.
 2. `verdict` asks [tree-proof](tree-proof.md) for the green whole-tree run of the tag's tree among
    the caller's own runs. No test runs here. With `nightly-vuln` set, it also holds the caller's
-   nightly vulnerability scan to the tag's module graph ([nightly-vuln](#nightly-vuln)).
+   nightly vulnerability scan to the tag's code and module graph ([nightly-vuln](#nightly-vuln)).
    `modules`, when `private-modules` names any, fetches the private modules with an app token
    that reads those repositories alone, revokes it, and hands the modules on without it.
 3. `engine` builds what the caller names on each system's own runner, once for each build.
@@ -36,7 +36,7 @@ commit, never `@main`.
      guard:   settings ─► the tag (annotated) ─► validate-sha (on main) ─► notes ─► guard-command
      verdict: validate-sha ─► tree-proof (the tag's tree) ─► nightly-vuln (when set)
                 │ red: a refused setting or tag, a commit not on main, no notes, no proof,
-                │      no passing nightly scan of the tag's module graph
+                │      no passing nightly scan of the tag's code and module graph
                 ▼ green
      modules (private-modules set): app token, contents: read on those repositories
                 ─► go mod download ─► token revoked ─► artifact release-modules
@@ -139,7 +139,7 @@ from a branch builds, checks and proves the release, and `publish` is skipped. A
 | `pages` | string | `10` | As tree-proof's. |
 | `notes-dir` | folder | `.changes` | Holds `<version>.md`, the version's notes under a `## ` heading. |
 | `guard-command` | command | empty | More checks of the tag, at its commit, before anything is built. |
-| `nightly-vuln` | file name | empty | The caller's go-nightly caller, such as `long-runs.yml`: `verdict` is red unless its newest run on main passed `nightly / deps` at the tag's module graph ([nightly-vuln](#nightly-vuln)). Empty reads none. |
+| `nightly-vuln` | file name | empty | The caller's go-nightly caller, such as `long-runs.yml`: `verdict` is red unless its newest run on main passed `nightly / deps` at the tag's Go files and module files ([nightly-vuln](#nightly-vuln)). Empty reads none. |
 | `go-version-file` | file | `go.mod` | setup-go's. |
 | `node-version` | string | empty | Sets up Node for `build` and `rebuild`, with no cache; empty sets up none. |
 | `engine-targets` | JSON list | `[]` | `{"target": "<os>_<arch>", "os": "<runner>"}` for each part built on its own system; `[]` runs no `engine`. |
@@ -219,15 +219,18 @@ runs `go-lib/release-nightly.sh`, which reads, through the API, with the run's `
 1. the newest completed run of the named file on main that a schedule or a dispatch started, never a
    pull request's, begun within two days. go-nightly has no commit input, so the run read its
    `head_sha`;
-2. every `go.mod`, `go.sum`, `go.work` and `go.work.sum` of that commit's tree and of the tag's, a
-   nested module's included: the two lists must be the same, path and blob, so the scan read the
-   tag's graph. A file that is not a module file may differ;
+2. every file govulncheck reads, of that commit's tree and of the tag's: each `go.mod`, `go.sum`,
+   `go.work` and `go.work.sum`, a nested module's included, and each `.go` file but a test's. The
+   two lists must be the same, path and blob. `govulncheck ./...` reports a vulnerable symbol only
+   where the code reaches it, so its result is the code's as well as the graph's: a tag whose code
+   reaches a vulnerable function the night's did not must have its own scan. A `_test.go` file, and
+   a file that is not Go (a page, a script), may differ;
 3. the run's job `nightly / deps`, which must have succeeded: the caller's job that calls go-nightly
    is named `nightly`, as [tools/callers](own-ci.md) writes it.
 
-Each doubt is red: no such run, an older one, a graph that differs, a truncated tree, a skipped or
-failed deps job, an API error. After a change to the module files, dispatch the nightly on main
-before tagging. The read takes no caller command, and no command is given the token.
+Each doubt is red: no such run, an older one, a Go file or module file that differs, a truncated
+tree, a skipped or failed deps job, an API error. After a change to the code or the module files,
+dispatch the nightly on main before tagging. The read takes no caller command, and no command is given the token.
 
 ## The commands
 
@@ -311,7 +314,7 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 | `go-lib: modules: the copy of the modules holds the app token: nothing is uploaded` | a downloaded file holds the token | Report it; nothing was uploaded. |
 | `go-lib: modules: the copy of the modules lacks <repo>` | `release-modules` is not what `modules` uploaded | Run again; report it if it repeats. |
 | `go-release: nightly-vuln: refused: no scheduled or dispatched run of <file> on main has completed` · `the last run of <file> on main, run <id> (<event>), began <time>, more than two days ago` | the nightly has not run on main, or not lately | Dispatch the nightly on main, and run the release again once it is green. |
-| `go-release: nightly-vuln: refused: run <id> of <file> read <sha>, whose module files are not the tag's (<files>)` | the module graph changed after the nightly's run, or the tag is not main's head | Dispatch the nightly on main at the tag's commit, then run the release again. |
+| `go-release: nightly-vuln: refused: run <id> of <file> read <sha>, whose scanned files are not the tag's (<files>)` | the code or the module graph changed after the nightly's run, or the tag is not main's head | Dispatch the nightly on main at the tag's commit, then run the release again. |
 | `go-release: nightly-vuln: refused: the nightly / deps job of run <id> (<event>) of <file> ended <conclusion>` | govulncheck found a vulnerability, or the job did not run | Read the deps job; fix the finding, land it, and tag again. |
 | `go-release: nightly-vuln: refused: run <id> (<event>) of <file> has no job named nightly / deps` | the caller's job that calls go-nightly is not named `nightly`, or `nightly-vuln` names another file | Name the job `nightly`, or name the go-nightly caller. |
 | `go-release: nightly-vuln: refused: GitHub truncated the tree of <sha>` · `reading ...: <GitHub's error>` | the tree is too large to list at once, or GitHub refused | Run again; report it if it repeats. |
@@ -368,7 +371,7 @@ no output, and is red on an unrevoked token, a failed download, a copy holding t
 repository not required and an empty token; `use` puts the copy into the module cache, with `GOPRIVATE`, `GONOPROXY` and `GONOSUMDB` and no `GOPROXY`), `offline` (a real `go`, offline: the copy's version builds from the module cache, and a version the copy lacks fails on git and never asks the proxy or the checksum database), `guard` (GitHub's answers recorded: an annotated
 tag, a test tag and a candidate pass; a lightweight tag, a missing tag and a bad name are refused;
 the latest notes pass, by version order; a run on the tag says `publish` runs, a run on a branch,
-another tag or no ref says it is skipped), `nightly` (a fake `gh` answering from fixtures: the newer of a schedule and a dispatch is read, and passes with its module files the tag's, a file that is not a module file aside; refused: no completed run, one over two days old, a module file that differs or is missing, a truncated tree, a tag with no `go.mod`, a deps job failed, skipped or absent, an API error, and a name that is not a workflow file, which asks GitHub nothing), `check` (two same builds stage their assets and notes;
+another tag or no ref says it is skipped), `nightly` (a fake `gh` answering from fixtures: the newer of a schedule and a dispatch is read, and passes with its scanned files the tag's, a test's `.go` file and a file that is not Go aside; refused: no completed run, one over two days old, a module file or a `.go` file that differs, a module file missing, a truncated tree, a tag with no `go.mod`, a deps job failed, skipped or absent, an API error, and a name that is not a workflow file, which asks GitHub nothing), `check` (two same builds stage their assets and notes;
 builds that differ, a changed file and an unnamed asset are red), `publish` (GitHub's answers
 recorded: `hold` passes the commit on main with its notes file, the tag at it, no release and the
 assets held to the checksums file, and refuses a commit off main (ahead or diverged), no notes file
