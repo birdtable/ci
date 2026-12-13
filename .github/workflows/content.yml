@@ -71,11 +71,18 @@ on:
         description: Scan the commits the run brings for secrets.
         type: boolean
         default: true
+      tools-file:
+        description: >-
+          A YAML file of the repository whose top-level go and node keys give the versions every extra-check
+          installs (docs/content.md, "tools-file"). Not with an entry's go-version-file or node-version-file. Empty for none.
+        type: string
+        default: ''
       extra-checks:
         description: >-
           The repository's own tasks, each its own job (docs/go-lib.md, "extra-checks"): a JSON list of task
-          names and {"task", "timeout", "paths", "go-version-file", "node-version-file"} objects (the last two
-          install that toolchain before the task: docs/content.md, "extra-checks"). The task runner is pinned in the repository's tools.lock.
+          names and {"task" or "run", "timeout", "paths", "go-version-file", "node-version-file"} objects (the toolchain files
+          install that toolchain before the check; run names an executable script of the repository in place of a task:
+          docs/content.md, "extra-checks"). The task runner is pinned in the repository's tools.lock.
         type: string
         default: '[]'
     outputs:
@@ -160,6 +167,7 @@ jobs:
         name: extra-checks
         env:
           EXTRA_CHECKS: ${{ inputs.extra-checks }}
+          TOOLS_FILE: ${{ inputs.tools-file }}
         run: bash "$RUNNER_TEMP/birdtable-ci/content/extra.sh"
       - id: changes
         uses: ./../../_temp/birdtable-ci/actions/changes # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
@@ -373,22 +381,28 @@ jobs:
       # read first (content/toolchain.sh), then the setup action, at the commit birdtable/ci pins,
       # installs the version it names, with no cache. The caller's own steps install nothing.
       - name: the toolchain files
-        if: matrix.go != '' || matrix.node != ''
+        id: toolchain
+        if: matrix.go != '' || matrix.node != '' || matrix.run != '' || inputs.tools-file != ''
         env:
+          TOOLS_FILE: ${{ inputs.tools-file }}
           GO_FILE: ${{ matrix.go }}
           NODE_FILE: ${{ matrix.node }}
+          RUN_FILE: ${{ matrix.run }}
         run: bash "$RUNNER_TEMP/birdtable-ci/content/toolchain.sh"
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        if: matrix.go != ''
+        if: matrix.go != '' || inputs.tools-file != ''
         with:
           go-version-file: ${{ matrix.go }}
+          go-version: ${{ steps.toolchain.outputs.go }}
           cache: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: matrix.node != ''
+        if: matrix.node != '' || inputs.tools-file != ''
         with:
           node-version-file: ${{ matrix.node }}
+          node-version: ${{ steps.toolchain.outputs.node }}
           package-manager-cache: false
       - name: the task runner, from tools.lock
+        if: matrix.run == ''
         env:
           LOCK: tools.lock
           BIN: ${{ runner.temp }}/extra-tools
@@ -402,6 +416,7 @@ jobs:
         env:
           JOB: extra-check ${{ matrix.task }} ${{ matrix.runner }}
           TASK: ${{ matrix.task }}
+          RUN_FILE: ${{ matrix.run }}
           MINUTES: ${{ matrix.minutes }}
           CI_FULL: ${{ needs.changes.outputs.full }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/extra-check.sh"
