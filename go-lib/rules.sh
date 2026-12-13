@@ -31,6 +31,9 @@
 #                           order, one after another (needs the one before, if: !cancelled()), each
 #                           with strategy.max-parallel the plan's max-parallel. The -macos copies run
 #                           their source's steps word for word, and the sources read .other rows.
+#   the hunt's macOS copy  in go-flake-hunt.yml, hunt reads the plan's hunt-by-os.other rows and hunt-macos the
+#                           macos rows, with strategy.max-parallel the plan's max-parallel; hunt-macos runs
+#                           hunt's steps word for word.
 #   the deadline            a job that runs test.sh takes its timeout from matrix.minutes. In
 #                           go-flake-hunt.yml, every job's timeout-minutes is matrix.minutes or 10 at
 #                           most.
@@ -380,6 +383,34 @@ if [ "$profile" = go-nightly ]; then
     for (j in inc)
       if (!(j in inchain) && inc[j] ~ /outputs\.(legs|race|extra-job|cache|report)\)/)
         bad(incline[j], "job " j ": its matrix reads a list whole, macOS rows too, outside the macOS chain")
+    exit broken
+  }' "$f" || broken=1
+fi
+
+# The hunt's macOS copy, in go-flake-hunt.yml: hunt reads the plan's hunt-by-os.other rows and hunt-macos
+# the macos rows, at most macos-max-parallel at once (strategy.max-parallel the plan's max-parallel).
+# hunt-macos runs hunt's steps word for word, with its name (the check name), runs-on and timeout-minutes.
+if [ "$profile" = go-flake-hunt ]; then
+  awk -v f="$f" '
+  function bad(n, msg) { printf "rules: %s:%d: %s\n", f, n, msg; broken = 1 }
+  /^jobs:/ { injobs = 1; next }
+  injobs && /^  [a-z][a-z0-9-]*:[ \t]*$/ { job = $0; sub(/^  /, "", job); sub(/:.*/, "", job); line[job] = NR; insteps = 0; next }
+  injobs && job != "" && /^    steps:/ { insteps = 1; next }
+  injobs && job != "" && /^    [a-z]/ { insteps = 0 }
+  injobs && insteps && /^      / { body[job] = body[job] $0 "\n" }
+  injobs && job != "" && /^    (name|runs-on|timeout-minutes|continue-on-error):/ { keys[job] = keys[job] $0 "\n" }
+  injobs && job != "" && /^      max-parallel:/ { mp[job] = $0 }
+  injobs && job != "" && /^        include:/ { inc[job] = $0; incline[job] = NR }
+  END {
+    if (!("hunt" in line) || !("hunt-macos" in line)) { bad(1, "go-flake-hunt.yml needs the jobs hunt and hunt-macos"); exit 1 }
+    if (inc["hunt"] != "        include: ${{ fromJSON(needs.plan.outputs.hunt-by-os).other }}")
+      bad(incline["hunt"] ? incline["hunt"] : line["hunt"], "job hunt: its matrix is not the plan\047s hunt-by-os.other; its macOS rows run in hunt-macos")
+    if (inc["hunt-macos"] != "        include: ${{ fromJSON(needs.plan.outputs.hunt-by-os).macos }}")
+      bad(incline["hunt-macos"] ? incline["hunt-macos"] : line["hunt-macos"], "job hunt-macos: its matrix is not the plan\047s hunt-by-os.macos")
+    if (mp["hunt-macos"] != "      max-parallel: ${{ fromJSON(needs.plan.outputs.max-parallel) }}")
+      bad(line["hunt-macos"], "job hunt-macos: strategy.max-parallel is not the plan\047s max-parallel")
+    if (body["hunt-macos"] != body["hunt"]) bad(line["hunt-macos"], "job hunt-macos: its steps are not hunt\047s, word for word")
+    if (keys["hunt-macos"] != keys["hunt"]) bad(line["hunt-macos"], "job hunt-macos: its name, runs-on and timeout-minutes are not hunt\047s")
     exit broken
   }' "$f" || broken=1
 fi
