@@ -126,6 +126,20 @@ That address anywhere else, under another name, or with anything more on the lin
 Each new allow entry is asked for and ruled before it lands.
 A new pattern lands with a test that it is red on what it is for and green on a near miss.
 
+## Exceptions
+
+A file whose bytes the patterns read wrongly (a compiled program's string table that holds three
+adjacent strings that read as an address) is recorded in `public-text/exceptions.json`, in this
+repository, by pull request: never in the caller, and never as a pattern that skips a kind of file.
+An exception holds the repository (as `GITHUB_REPOSITORY` names it), the path, the sha256 of the
+file's bytes and a reason, and is read for all of them together: the file's added lines are not read
+where the file is that repository's, at that path, with exactly those bytes, as it is at the commit
+that adds the lines (the head, and each commit of the pull request in turn). A change of one byte is a
+different sha256, so it voids the exception and every line of the file is read again, as is the same
+file in another repository or at another path. The file's path is still read. The log names each
+exception it applied, with its reason, as a notice. A new one lands with the sha256 taken from the file
+at the commit and, where a manifest pins the file's digest, checked against it.
+
 ## Failure messages
 
 A hit is printed as `public-text <class>::<place>: <what>`: its place is a file and line, the

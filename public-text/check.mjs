@@ -15,7 +15,13 @@
 // publish that text a second time. Exit 0 when nothing is hit, 1 when something is, and 2 when the
 // check could not run, in which case nothing was checked.
 //
-//   node check.mjs --patterns <patterns.json> --repo <clone> [--gitleaks <gitleaks binary>]
+//   node check.mjs --patterns <patterns.json> --repo <clone> [--gitleaks <gitleaks binary>] [--exceptions <exceptions.json>]
+//
+// --exceptions names the recorded exceptions (exceptions.json beside this file, in birdtable/ci, never
+// a file of the pull request's repository): a file of one repository at one sha256 whose content
+// lines are not read, for the repository GITHUB_REPOSITORY names, as the file is at the commit that
+// adds its lines. Its path is still read, and any other byte of the file changes its sha256 and voids
+// the exception.
 //
 // In Actions it reads the pull request from the event's file, GITHUB_EVENT_PATH, and its earlier
 // titles and body revisions from GitHub's GraphQL API, with the job's own token, GITHUB_TOKEN, which
@@ -24,6 +30,7 @@
 // pull_request. It runs no code from the pull request: git reads the clone, and nothing in it is
 // executed.
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { appendFileSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -67,6 +74,30 @@ export function load(text) {
       allowLine: allowLine.map((a) => new RegExp(`^(?:${a})$`)),
       group,
     };
+  });
+}
+
+// loadExceptions reads exceptions.json's text: the recorded exceptions, each one a file of one repository
+// at one content. An exception holds the repository (owner/name, as GITHUB_REPOSITORY names it), the
+// path, the sha256 of the file's bytes and a reason, all four, and is read for that repository, that
+// path and those bytes together: a change of one byte of the file is a different sha256, so it voids the
+// exception and the file is read again. It refuses a file it cannot read whole.
+export function loadExceptions(text) {
+  const doc = JSON.parse(text);
+  if (doc.version !== 1 || !Array.isArray(doc.exceptions)) throw new Error("exceptions: want version 1 and a list of exceptions");
+  const seen = new Set();
+  return doc.exceptions.map((e) => {
+    const ok = (k, re) => typeof e?.[k] === "string" && re.test(e[k]);
+    if (!ok("repo", /^[\w.-]+\/[\w.-]+$/)) throw new Error("exceptions: every exception names its repo as owner/name");
+    if (!ok("path", /^[^\0\n\\]+$/) || e.path.startsWith("/") || e.path.split("/").some((p) => p === "" || p === "." || p === "..")) {
+      throw new Error("exceptions: every exception names its path as a plain path of the repository");
+    }
+    if (!ok("sha256", /^[0-9a-f]{64}$/)) throw new Error("exceptions: every exception names its file's sha256, 64 lower-case hex digits");
+    if (!ok("reason", /\S/)) throw new Error("exceptions: every exception gives its reason");
+    const key = `${e.repo}\0${e.path}\0${e.sha256}`;
+    if (seen.has(key)) throw new Error("exceptions: an exception is recorded twice");
+    seen.add(key);
+    return { repo: e.repo, path: e.path, sha256: e.sha256, reason: e.reason };
   });
 }
 
@@ -385,8 +416,8 @@ export function pullRequest(env) {
 export function run(argv, env, out = console.log, revisions = undefined) {
   const args = {};
   for (let i = 0; i < argv.length; i += 2) {
-    if (!["--patterns", "--repo", "--gitleaks"].includes(argv[i]) || argv[i + 1] === undefined) {
-      out(`::error title=public-text::usage: check.mjs --patterns <file> --repo <clone> [--gitleaks <binary>]`);
+    if (!["--patterns", "--repo", "--gitleaks", "--exceptions"].includes(argv[i]) || argv[i + 1] === undefined) {
+      out(`::error title=public-text::usage: check.mjs --patterns <file> --repo <clone> [--gitleaks <binary>] [--exceptions <file>]`);
       return 2;
     }
     args[argv[i].slice(2)] = argv[i + 1];
@@ -395,7 +426,7 @@ export function run(argv, env, out = console.log, revisions = undefined) {
   // still looked up on PATH.
   if (args.gitleaks && args.gitleaks.includes("/")) args.gitleaks = resolve(args.gitleaks);
   if (!args.patterns || !args.repo) {
-    out(`::error title=public-text::usage: check.mjs --patterns <file> --repo <clone> [--gitleaks <binary>]`);
+    out(`::error title=public-text::usage: check.mjs --patterns <file> --repo <clone> [--gitleaks <binary>] [--exceptions <file>]`);
     return 2;
   }
   if (env.GITHUB_EVENT_NAME !== undefined && env.GITHUB_EVENT_NAME !== "pull_request") {
@@ -432,8 +463,34 @@ export function run(argv, env, out = console.log, revisions = undefined) {
     const base = git("merge-base", pr.base, pr.head).trim();
     const range = `${base}..${pr.head}`;
 
+    const exceptions = args.exceptions ? loadExceptions(readFileSync(args.exceptions, "utf8")) : [];
+    // excepted: the file at path, as it is at rev, is one an exception records for this repository: the
+    // same path, and the same sha256 of its bytes. A file that cannot be read at rev is not excepted.
+    const sums = new Map();
+    const excepted = (rev, path) => {
+      const mine = exceptions.filter((e) => e.repo === env.GITHUB_REPOSITORY && e.path === path);
+      if (mine.length === 0) return false;
+      const k = `${rev}\0${path}`;
+      if (!sums.has(k)) {
+        let sum = "";
+        try {
+          sum = createHash("sha256").update(execFileSync("git", ["-C", args.repo, "cat-file", "blob", `${rev}:${path}`], { maxBuffer: 1 << 30 })).digest("hex");
+        } catch {}
+        sums.set(k, sum);
+      }
+      const e = mine.find((x) => x.sha256 === sums.get(k));
+      if (e && !noted.has(k)) {
+        noted.add(k);
+        out(`::notice title=public-text exception::${escape(path)} is read as an exception recorded for ${escape(e.repo)} at sha256 ${e.sha256}: ${escape(e.reason)}`);
+      }
+      return Boolean(e);
+    };
+    const noted = new Set();
+    const unread = (rev, d, a) => a.line > 0 && excepted(rev, d.files[a.file]);
+
     const diff = scanDiff(classes, git("diff", ...diffFlags, base, pr.head));
     files = diff.files;
+    diff.added = diff.added.filter((a) => !unread(pr.head, diff, a));
     // The diff's hits are gathered first, gitleaks's with the rest, so that a file whose path either
     // one hits is named by its number in the diff in every line about it, never by its path.
     const fileHits = findings(classes, files, diff.added, args.gitleaks);
@@ -492,7 +549,7 @@ export function run(argv, env, out = console.log, revisions = undefined) {
     // order the history made them.
     for (const c of [...commits].reverse()) {
       const d = scanDiff(classes, git("show", "--format=", ...diffFlags, "--diff-merges=remerge", c.sha));
-      const patchHits = findings(classes, d.files, d.added.filter((a) => !held.has(key(d.files[a.file], a))), args.gitleaks);
+      const patchHits = findings(classes, d.files, d.added.filter((a) => !held.has(key(d.files[a.file], a)) && !unread(c.sha, d, a)), args.gitleaks);
       const patchNamed = new Set(patchHits.filter((h) => h.line === 0).map((h) => h.file));
       d.files.forEach((p, i) => heldNamed.has(p) && patchNamed.add(i));
       for (const h of patchHits) {

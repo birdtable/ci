@@ -133,4 +133,4 @@ jobs:
       - name: check
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: node check/public-text/check.mjs --patterns check/public-text/patterns.json --repo pr --gitleaks "$RUNNER_TEMP/gitleaks/gitleaks"
+        run: node check/public-text/check.mjs --patterns check/public-text/patterns.json --repo pr --gitleaks "$RUNNER_TEMP/gitleaks/gitleaks" --exceptions check/public-text/exceptions.json
