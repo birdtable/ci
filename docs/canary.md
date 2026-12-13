@@ -18,19 +18,21 @@ first, before any caller picks it up at `@main`.
                        │                          two tests, 2 shards × 2 systems
                        ├─► release-proof          head's go-release-proof.yml on main's commit
                        │                          and on this head, each red for its reason
+                       ├─► golden-update          head's go-golden-update.yml called with a
+                       │                          refs/ branch: red at its inputs step
                        └─► content-workflow       head's content.yml on this pull request,
                                                   with gragas as its validate
                                        │
                                        ▼
-                       canary ──► actions/verdict: red unless all nine are green
+                       canary ──► actions/verdict: red unless all ten are green
 ```
 
 The shared units callers use are public-text, setup-go-lib, `go-lib.yml`, `go-nightly.yml`,
-`go-flake-hunt.yml`, `go-release-proof.yml`, `go-release.yml`, content.yml and make-lib.yml. The
-callers are go-run, and this repository itself: content.yml checks it as a content repository's pull
-request is checked, make-lib.yml runs its root Makefile's targets, and the release proof and the
-release run on its commits. Each new caller or shared workflow becomes a job here, and a need of the
-`canary` job.
+`go-flake-hunt.yml`, `go-release-proof.yml`, `go-golden-update.yml`, `go-release.yml`, content.yml and
+make-lib.yml. The callers are go-run, and this repository itself: content.yml checks it as a content
+repository's pull request is checked, make-lib.yml runs its root Makefile's targets, and the release
+proof and the release run on its commits. Each new caller or shared workflow becomes a job here, and a
+need of the `canary` job.
 
 ## Jobs and when
 
@@ -48,7 +50,8 @@ All on `pull_request`, every pull request, and again when a draft is marked read
 | `go-nightly` | as go-nightly.yml places each job | this head's `go-nightly.yml`, called with `target-repository: birdtable/go-run`, `target-ref: main`, both modules, `os-extra: ["ubuntu-24.04-arm"]` and `fuzztime: 10s`, is green on go-run's main. `target-repository` makes it a dispatch, so `moved` is true and every job runs. Its `cache-write` runs setup-go-lib/save, whose gate refuses a pull request, so nothing is written. The job grants `actions: read` for the moved lookup. |
 | `go-flake-hunt` | as go-flake-hunt.yml places each job | this head's `go-flake-hunt.yml`, called with `target-repository: birdtable/go-run`, `target-ref: main`, a `test` pattern naming two of the `exit` package's tests, `packages: ./exit`, `count: 3`, `shards: 2`, `systems: ["ubuntu-latest", "windows-11-arm"]`, `race: true` and `minutes: 5`, is green on go-run's main: the plan names four hunt jobs, race on Linux and off on `windows-11-arm`, each runs the two tests 3 times, and the gate joins them. The empty plan, of no job, is the `find` case of `tests/flake-hunt`. The token reads contents alone. |
 | `release-proof` | `ubuntu-latest` | this head's `go-release-proof.yml` is called twice on this repository, as `release-proof-on-main` and `release-proof-off-main`, and each must be red for its own reason. At the pull request's base, on main, validate-sha passes and tree-proof finds no proof, since nothing here uploads one: `proved=false` with the tree named. At the pull request's head, validate-sha refuses it: `proved=false` with no tree. The two calls are not needs of `canary`; this job is. |
-| `canary` | `ubuntu-latest` | `actions/verdict` over every job above but the two release-proof calls: the one check a ruleset requires, by this name. |
+| `golden-update` | `ubuntu-latest` | this head's `go-golden-update.yml` is called as `golden-update-refused` with `branch: refs/heads/x`, a ref's full name that its inputs step refuses before any of the caller's code is fetched, so the call must be red with an empty `artifact` and an empty `sha`. The call is not a need of `canary`; this job is. |
+| `canary` | `ubuntu-latest` | `actions/verdict` over every job above but the two release-proof calls and the golden-update call: the one check a ruleset requires, by this name. |
 
 Each go-run job prints the go-run commit it ran on, as `canary: go-run at <sha>`.
 

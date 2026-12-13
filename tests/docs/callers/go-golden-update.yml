@@ -1,0 +1,38 @@
+# .github/workflows/golden-update.yml: write a Go program's goldens by hand, with birdtable/ci.
+# What each step does and every setting: birdtable/ci docs/go-golden-update.md
+name: golden-update
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: the branch whose head the goldens are written at
+        required: true
+        type: string
+      package:
+        description: the package, as a ./ path (./internal/journeys)
+        required: true
+        type: string
+      pattern:
+        description: the tests to run, as go test's -run pattern
+        required: true
+        type: string
+# birdtable/ci's standard concurrency block: a pull request or a dispatch cancels this file's older run
+# on the same ref, and no other run is ever cancelled. What it reads: birdtable/ci docs/own-ci.md
+concurrency:
+  group: >-
+    ${{ (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
+    && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/drain-')
+    && !startsWith(github.head_ref, 'drain-') && !startsWith(github.ref, 'refs/tags/')
+    && !(github.event.action == 'synchronize' && github.event.pull_request.draft)
+    && github.workflow_ref || github.run_id }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  update:
+    uses: birdtable/ci/.github/workflows/go-golden-update.yml@fe65c45e2e9ef68517c00b183e32e8c02be56541 # main
+    with:
+      branch: ${{ inputs.branch }}
+      package: ${{ inputs.package }}
+      pattern: ${{ inputs.pattern }}
+      prepare: ci/golden-setup.sh

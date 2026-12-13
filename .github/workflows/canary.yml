@@ -2,10 +2,10 @@
 # so a change that would turn a caller red is red here first. Its page: docs/canary.md.
 #
 # The callers' units are public-text, setup-go-lib, go-lib.yml, go-nightly.yml, go-flake-hunt.yml,
-# go-release-proof.yml, content.yml and make-lib.yml, and the callers are go-run and, for content.yml,
-# make-lib.yml and the release proof, this repository itself. go-release.yml is called by
-# canary-release.yml, on main and by hand: its call grants contents: write, and no pull_request run
-# holds a write.
+# go-release-proof.yml, go-golden-update.yml, content.yml and make-lib.yml, and the callers are go-run
+# and, for content.yml, make-lib.yml and the release proof, this repository itself. go-release.yml is
+# called by canary-release.yml, on main and by hand: its call grants contents: write, and no
+# pull_request run holds a write.
 #
 #   public-text   this head's public-text.yml, run on this pull request as a caller runs it; and
 #                 this head's check.mjs and patterns.json over the last change go-run's main took
@@ -21,6 +21,8 @@
 #                 repository's commits: main's (validate-sha passes, tree-proof finds no proof) and
 #                 this pull request's head (validate-sha refuses it before tree-proof)
 #   release-proof each of the two red, and for its own reason
+#   golden-update-refused, golden-update  this head's go-golden-update.yml called with a branch it
+#                 refuses (refs/heads/x): red at its inputs step, with no artifact and no sha
 #   content-workflow  this head's content.yml, called on this pull request as a content
 #                 repository calls it, with a pinned gragas as its validate
 #   make-lib-workflow  this head's make-lib.yml, called on this pull request with the root
@@ -286,10 +288,43 @@ jobs:
           fi
           exit "$red"
 
+  # This head's go-golden-update.yml, as a library's golden-update.yml calls it, with a branch it refuses:
+  # refs/heads/x is a ref's full name, not a branch's. The call is red at its first input step, before any
+  # of the caller's code is fetched, so it needs no real branch; the job below says it was red for that.
+  golden-update-refused:
+    name: golden-update-refused, red by design
+    permissions:
+      contents: read
+    uses: ./.github/workflows/go-golden-update.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+    with:
+      branch: refs/heads/x
+      package: ./exit
+      pattern: ^TestX$
+
+  # The refused call red, with no artifact and no commit named: a call that ran past its refusal would
+  # name a sha or upload one.
+  golden-update:
+    if: ${{ always() }}
+    needs: [golden-update-refused]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: red, refused before anything was fetched
+        env:
+          RESULT: ${{ needs.golden-update-refused.result }}
+          ARTIFACT: ${{ needs.golden-update-refused.outputs.artifact }}
+          SHA: ${{ needs.golden-update-refused.outputs.sha }}
+        run: |
+          echo "canary: golden-update on branch refs/heads/x: $RESULT, artifact '$ARTIFACT', sha '$SHA'"
+          if [ "$RESULT" != failure ] || [ -n "$ARTIFACT" ] || [ -n "$SHA" ]; then
+            echo "::error title=canary::go-golden-update on a refs/ branch: want refused by its inputs step (failure, no artifact, no sha)"
+            exit 1
+          fi
+
   # The check a ruleset requires, by this name: red unless every job above is green.
   canary:
     if: ${{ always() }}
-    needs: [public-text-workflow, public-text-go-run, go-run, go-lib, go-lib-lint-task, go-nightly, go-flake-hunt, release-proof, content-workflow, make-lib-workflow]
+    needs: [public-text-workflow, public-text-go-run, go-run, go-lib, go-lib-lint-task, go-nightly, go-flake-hunt, release-proof, golden-update, content-workflow, make-lib-workflow]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

@@ -1,0 +1,162 @@
+# go-golden-update: writes the goldens of a Go program's tests on Linux, by hand alone. Its page:
+# docs/go-golden-update.md, with every input, output, refusal and a caller's file.
+#
+# It runs `go test <package> -run <pattern> -update` at a branch's head and uploads what that
+# changed: each changed or new file, and one `git diff` of them all, as one artifact. It pushes
+# nothing: its token reads the repository's contents alone and the checkout keeps no credential, so a
+# `git push` in it fails. The person who dispatched it reads the diff and commits the goldens
+# themselves, with the cause, as every rewrite made with -update is. No gate passes -update, and this
+# is not a gate: the caller's own test holds that.
+#
+# A caller's dispatch-only golden-update.yml calls it, and sets the concurrency (a called workflow
+# sets none). The inputs reach the steps through their environment, never pasted into a script, and
+# the first step after the checkout of go-lib refuses a branch git would not take, a package that is
+# not a ./ path of the caller's module, an empty pattern and a path that leaves the repository, before
+# the caller's code is fetched. The next step resolves refs/heads/<branch> on the caller's repository
+# alone and refuses unless exactly one commit comes back, and the checkout takes that commit, never
+# the input's text: so no dispatch runs a fork's commit or a tag's. As in go-release.yml, the job
+# checks this repository out at job.workflow_sha into .birdtable-ci, prints that commit first, and
+# moves it under $RUNNER_TEMP before the caller's code is checked out.
+name: go-golden-update
+
+on:
+  workflow_call:
+    inputs:
+      branch:
+        description: the branch whose head the goldens are written at, a plain branch name
+        required: true
+        type: string
+      package:
+        description: the package, as a ./ path of the caller's module (./internal/journeys, ./plugins/ast-grep), or ./... for every one
+        required: true
+        type: string
+      pattern:
+        description: the tests to run, as go test's -run pattern
+        required: true
+        type: string
+      prepare:
+        description: a tracked executable script of the caller's repository (mode 100755), run after checkout and setup-go, before the tests
+        required: false
+        type: string
+        default: ''
+      go-version-file:
+        description: the file setup-go reads the Go version from (go.mod, or go.work for a workspace)
+        required: false
+        type: string
+        default: go.mod
+      own-module:
+        description: require the package to be a module of its own, with a tracked go.mod in its folder and no symlink in its path
+        required: false
+        type: boolean
+        default: false
+      timeout-minutes:
+        description: the job's timeout, in minutes
+        required: false
+        type: number
+        default: 60
+    outputs:
+      artifact:
+        description: The artifact the goldens are in, goldens-<run id>; empty when it was not uploaded.
+        value: ${{ jobs.update.outputs.artifact }}
+      sha:
+        description: The commit the goldens were written at, the branch's head when the run began.
+        value: ${{ jobs.update.outputs.sha }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id != '' && format('goldens-{0}', github.run_id) || '' }}
+      sha: ${{ steps.head.outputs.sha }}
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: move go-lib out of the caller's tree
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: inputs are a branch, a package and a pattern
+        env:
+          BRANCH: ${{ inputs.branch }}
+          PACKAGE: ${{ inputs.package }}
+          PATTERN: ${{ inputs.pattern }}
+          PREPARE: ${{ inputs.prepare }}
+          GO_VERSION_FILE: ${{ inputs.go-version-file }}
+          OWN_MODULE: ${{ inputs.own-module }}
+          TIMEOUT_MINUTES: ${{ inputs.timeout-minutes }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/golden-inputs.sh"
+      # The branch's head on the caller's repository, read anonymously: exactly one commit, or nothing runs.
+      - name: the branch's head on the caller's repository
+        id: head
+        env:
+          BRANCH: ${{ inputs.branch }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}.git
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/golden-head.sh"
+      - name: check out the branch's head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.head.outputs.sha }}
+          persist-credentials: false
+      - name: the files read and run are the branch's own
+        id: tree
+        env:
+          PACKAGE: ${{ inputs.package }}
+          PREPARE: ${{ inputs.prepare }}
+          GO_VERSION_FILE: ${{ inputs.go-version-file }}
+          OWN_MODULE: ${{ inputs.own-module }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/golden-tree.sh"
+      - name: set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: ${{ inputs.go-version-file }}
+          cache: false
+      # The caller's own setup (a host's user namespaces, a tool the tests run), as a script of its
+      # repository at the commit above. It may write GITHUB_ENV and GITHUB_PATH for the steps after it.
+      - name: the caller's prepare script
+        if: ${{ inputs.prepare != '' }}
+        env:
+          PREPARE: ${{ inputs.prepare }}
+        run: ./"$PREPARE"
+      - name: go test -update
+        env:
+          PKG: ${{ inputs.package }}
+          PATTERN: ${{ inputs.pattern }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/golden-test.sh"
+      # Run even when a test failed, since a test can fail after it wrote its golden, but not when
+      # the checkout was never made: a refused input leaves nothing to read.
+      - name: the changed goldens
+        if: ${{ !cancelled() && steps.tree.outcome == 'success' }}
+        env:
+          OUT: ${{ runner.temp }}/goldens
+          HEAD_SHA: ${{ steps.head.outputs.sha }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/golden-changed.sh"
+      - name: upload the goldens
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.tree.outcome == 'success' }}
+        with:
+          name: goldens-${{ github.run_id }}
+          path: ${{ runner.temp }}/goldens
+          if-no-files-found: error
+          retention-days: 7
