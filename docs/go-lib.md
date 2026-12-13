@@ -211,7 +211,7 @@ app, the token's one use, the copy and why the repository must be private), with
 - A job that saves the cache (`cache-write` in go-nightly) writes what `setup-go-lib` restored, the
   private modules among it, to the repository's Actions cache: the repository is private.
 - The caller sets `secrets:` and is pinned by a full commit: own-ci refuses secrets on `@main`.
-- A pull request from a fork has no secrets: `modules` is red, saying so.
+- A pull request from a fork has no secrets: `modules` is red, saying so. That holds while the repository's "Send secrets to workflows from fork pull requests" setting stays off; with it on, a fork's author controls both `private-modules` and `go.mod`, so leave it off.
 - `modules` runs `go mod download` at the pull request's own `go.mod`: a pull request that changes
   `go.mod` names what is fetched, the token holding `contents: read` on the listed repositories alone.
 
