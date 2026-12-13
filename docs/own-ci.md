@@ -67,7 +67,7 @@ concurrency:
   group: >-
     ${{ github.event_name != 'pull_request' && format('test-{0}', github.run_id)
     || startsWith(github.head_ref, 'drain-') && (github.event.pull_request.draft != true && github.event.action != 'synchronize' || contains(github.event.pull_request.labels.*.name, 'ci:full')) && format('test-{0}', github.ref)
-    || !startsWith(github.head_ref, 'drain-') && contains(github.event.pull_request.labels.*.name, 'ci:full') && format('test-ci-full-{0}', github.head_ref)
+    || !startsWith(github.head_ref, 'drain-') && contains(github.event.pull_request.labels.*.name, 'ci:full') && format('test-ci-full-{0}', github.ref)
     || format('test-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' && (startsWith(github.head_ref, 'drain-') || contains(github.event.pull_request.labels.*.name, 'ci:full')) }}
 ```
@@ -75,7 +75,7 @@ concurrency:
 | The run | Its group | So |
 |---|---|---|
 | a `drain-*` pull request marked ready, or labelled `ci:full` | `<file>-<ref>` | a newer run of the same file on the same drain cancels it |
-| a builder's pull request labelled `ci:full` | `<file>-ci-full-<branch>` | a newer run of the same file on the same branch cancels it |
+| a builder's pull request labelled `ci:full` | `<file>-ci-full-<ref>` | a newer run of the same file for the same pull request cancels it; a fork's pull request of the same branch name has its own group |
 | any other pull request run: unlabelled, a push to a drain not labelled, a draft | `<file>-<run id>` | never cancelled, and it cancels nothing |
 | a push (main or any branch), a tag, a schedule, the merge queue, a dispatch | `<file>-<run id>` | never cancelled, and a run waiting behind it is never dropped |
 

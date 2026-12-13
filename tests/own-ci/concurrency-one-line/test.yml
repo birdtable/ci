@@ -5,7 +5,7 @@ on:
   merge_group:
   push:
     branches: [main]
-concurrency: {cancel-in-progress: "${{ github.event_name == 'pull_request' && (startsWith(github.head_ref, 'drain-') || contains(github.event.pull_request.labels.*.name, 'ci:full')) }}", group: "${{ github.event_name != 'pull_request' && format('test-{0}', github.run_id) || startsWith(github.head_ref, 'drain-') && (github.event.pull_request.draft != true && github.event.action != 'synchronize' || contains(github.event.pull_request.labels.*.name, 'ci:full')) && format('test-{0}', github.ref) || !startsWith(github.head_ref, 'drain-') && contains(github.event.pull_request.labels.*.name, 'ci:full') && format('test-ci-full-{0}', github.head_ref) || format('test-{0}', github.run_id) }}"}
+concurrency: {cancel-in-progress: "${{ github.event_name == 'pull_request' && (startsWith(github.head_ref, 'drain-') || contains(github.event.pull_request.labels.*.name, 'ci:full')) }}", group: "${{ github.event_name != 'pull_request' && format('test-{0}', github.run_id) || startsWith(github.head_ref, 'drain-') && (github.event.pull_request.draft != true && github.event.action != 'synchronize' || contains(github.event.pull_request.labels.*.name, 'ci:full')) && format('test-{0}', github.ref) || !startsWith(github.head_ref, 'drain-') && contains(github.event.pull_request.labels.*.name, 'ci:full') && format('test-ci-full-{0}', github.ref) || format('test-{0}', github.run_id) }}"}
 permissions: {contents: read}
 jobs:
   ci:

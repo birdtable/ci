@@ -6,7 +6,8 @@
 # - a drain's pull request marked ready runs, in the group test-<ref>;
 # - a second push to a drain's pull request labelled ci:full has that group too, so it cancels the first;
 # - a push to main runs nothing, verdict included, and takes a group of its own run;
-# and the rest of skein's table: a labelled builder runs in test-ci-full-<branch>, the merge queue
+# and the rest of skein's table: a labelled builder runs in test-ci-full-<ref> (another pull request of the same branch
+# name, as a fork's, in its own), the merge queue
 # runs in a group of its own, a tag, a schedule and a dispatch run nothing, a private repository
 # nothing at all.
 check() {
@@ -17,7 +18,7 @@ check() {
   ciif=$("${YQ:-yq}" '.["ci-if"]' "$shape") || { fail "test-caller.yml: no ci-if"; return; }
   vif=$("${YQ:-yq}" '.["verdict-if"]' "$shape")
   # ci|verdict|group|cancel|event_name|ref|head_ref|action|draft|labels (comma-separated)|private
-  # group: run is the run's own id, ref is test-<ref>, full is test-ci-full-<head_ref>. A drain's
+  # group: run is the run's own id, ref is test-<ref>, full is test-ci-full-<ref>. A drain's
   # cancel-in-progress is true even in a group of its own run, where there is nothing to cancel.
   for row in \
     'false|true|run|false|pull_request|refs/pull/7/merge|fix-1|synchronize|false||false' \
@@ -25,6 +26,7 @@ check() {
     'false|true|run|false|pull_request|refs/pull/7/merge|fix-1|labeled|false|wip|false' \
     'true|true|full|true|pull_request|refs/pull/7/merge|fix-1|labeled|false|ci:full|false' \
     'true|true|full|true|pull_request|refs/pull/7/merge|fix-1|synchronize|true|ci:full|false' \
+    'true|true|full|true|pull_request|refs/pull/9/merge|fix-1|labeled|false|ci:full|false' \
     'true|true|ref|true|pull_request|refs/pull/8/merge|drain-0412|ready_for_review|false||false' \
     'true|true|ref|true|pull_request|refs/pull/8/merge|drain-0412|synchronize|false|ci:full|false' \
     'false|true|run|true|pull_request|refs/pull/8/merge|drain-0412|synchronize|false||false' \
@@ -47,7 +49,7 @@ check() {
     case $want_group in
     run) want_group='"test-9001"' ;;
     ref) want_group="\"test-$ref\"" ;;
-    full) want_group="\"test-ci-full-$head\"" ;;
+    full) want_group="\"test-ci-full-$ref\"" ;;
     esac
     got=$(node "$root/tests/callers/expr.mjs" "$group" "$ctx" 2>&1) || { fail "$row: $got"; continue; }
     [ "$got" = "$want_group" ] || fail "$event on $ref ($head $action draft=$draft labels=$labels): want the group $want_group, got $got"
