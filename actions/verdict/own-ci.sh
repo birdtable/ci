@@ -6,7 +6,8 @@
 # birdtable/ci/actions/verdict or actions/nightly-report. Anything with steps of its own is red. So
 # is a permission to write, but for a call of go-release.yml at a commit (contents) and the
 # nightly's report job (issues, actions). The two jobs hold no other key (an env: would reach the
-# action's shell), a file has no env: or defaults: and states its permissions. Red too on anything it
+# action's shell), a file has no env: or defaults:, states its permissions, and has the standard
+# concurrency block of concurrency.yml. Red too on anything it
 # cannot read.
 # In (environment): WORKFLOWS_DIR, a folder of workflow files to read; when unset they are read from
 # the REPO (GITHUB_REPOSITORY) at REF (GITHUB_SHA; empty: its default branch) with gh api, which
@@ -64,8 +65,16 @@ for f in "${files[@]}"; do
     >/dev/null 2>&1 <<<"$doc" || red "$name: not one workflow with jobs"
   jq -e '.jobs | keys | all(.[]; test("^[A-Za-z_][A-Za-z0-9_-]*\\z"))' >/dev/null <<<"$doc" ||
     red "$name: a job id is not [A-Za-z_][A-Za-z0-9_-]*"
-  jq -c --arg file "$name" '{file: $file, keys: keys, on: .on, permissions: .permissions, jobs: .jobs}' <<<"$doc" >>"$tmp/all"
+  jq -c --arg file "$name" '{file: $file, keys: keys, on: .on, permissions: .permissions, concurrency: .concurrency, jobs: .jobs}' <<<"$doc" >>"$tmp/all"
 done
+
+# The standard concurrency block: concurrency.yml, beside this script, holds the one value a
+# caller's top-level concurrency: may have, compared as parsed, so a caller may fold or quote it as it
+# likes. tools/callers writes it from the same file.
+stdfile=${CONCURRENCY_FILE:-${BASH_SOURCE[0]%/*}/concurrency.yml}
+std=$(yq -o=json -I=0 '.concurrency' "$stdfile" 2>/dev/null) || red "cannot read the standard concurrency block, $stdfile"
+jq -e 'type == "object" and (.group | type == "string")' >/dev/null 2>&1 <<<"$std" ||
+  red "the standard concurrency block, $stdfile, has no group"
 
 # The workflows deferred for now: own-ci-exceptions.txt, beside this script, names each by repository,
 # file and the sha256 of its bytes, "<owner>/<repository> <file> <sha256>", one a line. A caller has no
@@ -93,7 +102,7 @@ if [ -n "$self" ] && [ -r "$exfile" ]; then
   done < <(printf '%s\n' "${files[@]}")
 fi
 
-report=$(jq -r --argjson exc "$excepted" '
+report=$(jq -r --argjson exc "$excepted" --argjson std "$std" '
   # The path is read in lower case, the ref as written: GitHub'\''s refs are case-sensitive.
   def uses: (.uses // "") | tostring | (index("@")) as $i
     | if $i == null then ascii_downcase else (.[:$i] | ascii_downcase) + .[$i:] end;
@@ -158,6 +167,8 @@ report=$(jq -r --argjson exc "$excepted" '
   (.keys - ["concurrency", "jobs", "name", "on", "permissions", "run-name"] | map(named) | select(. != [])
       | "\($file): sets \(join(", ")) at the top, which a caller does not take"),
     (select(.permissions == null) | "\($file): has no top-level permissions:, so its token has the repository'\''s default"),
+    (select(.concurrency == null) | "\($file): has no concurrency:, so a superseded run is never cancelled: write birdtable/ci'\''s standard block (actions/verdict/concurrency.yml)"),
+    (select(.concurrency != null and .concurrency != $std) | "\($file): its concurrency: is not birdtable/ci'\''s standard block (actions/verdict/concurrency.yml): write that block in its place"),
     (select(events | any(. == "pull_request_target" or . == "workflow_run")) |
       "\($file): runs on pull_request_target or workflow_run, which would run a fork'\''s change with the repository'\''s token"),
     (select(writes != []) | "\($file): the top-level permissions ask to write: \(writes | join(", "))"),
