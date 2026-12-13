@@ -143,6 +143,9 @@ report=$(jq -r --argjson exc "$excepted" --argjson std "$std" '
       else
         (select(has("secrets") and (module_secrets | not)) |
           "passes secrets:, and only go-release.yml takes them: modules-app-id and modules-app-key"),
+        # concurrency: stays in call_more, so this line alone names it: a job-level group would cancel a
+        # call whatever the standard block of the file says, a run on main, a drain-* batch or a tag among them.
+        (select(has("concurrency")) | "sets a job-level concurrency:, which can cancel a run on main, a drain-* batch or a tag: the file'\''s top-level standard block is its only one"),
         (call_more | select(. != []) | "sets \(join(", ")), which a call does not take")
       end
     elif standard then
