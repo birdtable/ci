@@ -1,0 +1,38 @@
+{
+  "why": "proof-sources label: the go-proc pages hold a green label run holding the artifact, of another tree than sha's (a commit whose tree no listed run has): no run of them is taken, and no artifact is asked for",
+  "repo": "birdtable/go-proc",
+  "sha": "5d1c0ffee5d1c0ffee5d1c0ffee5d1c0ffee5d1c",
+  "tag-sha": "5d1c0ffee5d1c0ffee5d1c0ffee5d1c0ffee5d1c",
+  "workflow-paths": "[\".github/workflows/test.yml\"]",
+  "proof-sources": "label",
+  "batch-branch": "",
+  "pages": "3",
+  "answers": {
+    "repos/birdtable/go-proc/git/commits/5d1c0ffee5d1c0ffee5d1c0ffee5d1c0ffee5d1c": {
+      "file": "answers/commit-unlisted-tree.json"
+    },
+    "repos/birdtable/go-proc/actions/workflows/test.yml/runs?head_sha=5d1c0ffee5d1c0ffee5d1c0ffee5d1c0ffee5d1c&exclude_pull_requests=true&per_page=100": {
+      "exit": 0,
+      "stdout": "{\"total_count\":0,\"workflow_runs\":[]}\n",
+      "stderr": ""
+    },
+    "repos/birdtable/go-proc/actions/workflows/test.yml/runs?status=success&exclude_pull_requests=true&per_page=100&page=1": {
+      "file": "answers/go-proc-runs-p1.json"
+    },
+    "repos/birdtable/go-proc/actions/workflows/test.yml/runs?status=success&exclude_pull_requests=true&per_page=100&page=2": {
+      "file": "answers/go-proc-runs-p2.json"
+    },
+    "repos/birdtable/go-proc/actions/workflows/test.yml/runs?status=success&exclude_pull_requests=true&per_page=100&page=3": {
+      "file": "answers/go-proc-runs-p3.json"
+    }
+  },
+  "exit": 1,
+  "says": "::error title=tree-proof::no green whole-tree run proves the tree 7ee0ff7ee0ff7ee0ff7ee0ff7ee0ff7ee0ff7ee0 (5d1c0ffee5d1c0ffee5d1c0ffee5d1c0ffee5d1c's): 300 green runs read, 0 of them of this tree and refused above",
+  "outputs": {
+    "proved": "false",
+    "proved-tree": "7ee0ff7ee0ff7ee0ff7ee0ff7ee0ff7ee0ff7ee0",
+    "proof-run": "",
+    "proof-source": "",
+    "proof-jobs": {}
+  }
+}

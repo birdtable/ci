@@ -27,7 +27,9 @@ inputs:
   proof-sources:
     description: >-
       Which runs may prove the tree, any of batch, push (a push to main), nightly, merge_group (a
-      merge queue's run for main) and label (a pull request labelled ci:full; never a default).
+      merge queue's run for main), label (a pull request labelled ci:full; never a default) and
+      dispatch (a run of the tag's own commit that a person with write access started by hand, in a
+      private repository alone; never a default).
     required: false
     default: batch,push,nightly,merge_group
   batch-branch:
@@ -52,7 +54,7 @@ outputs:
     description: The proving run's page; empty when not proved.
     value: ${{ steps.proof.outputs.proof-run }}
   proof-source:
-    description: batch, push, nightly, merge_group or label; empty when not proved.
+    description: batch, push, nightly, merge_group, label or dispatch; empty when not proved.
     value: ${{ steps.proof.outputs.proof-source }}
   proof-jobs:
     description: >-

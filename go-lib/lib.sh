@@ -94,42 +94,98 @@ json_lines() {
 
 # extra_checks prints extra-checks' jobs as a JSON list of {task, runner, minutes, paths}, minutes 10
 # when the entry names no timeout, paths [] when it names none (settings.sh checks both values). An
-# entry is a task's name, or an object with task and, as it likes, timeout, systems and paths. A name,
+# entry is a task's name, or an object with task and, as it likes, timeout, systems, paths, and
+# go-version-file and node-version-file (content.yml's alone: rows carry them as go and node, "" for
+# none; extra_checks_refusal's fourth argument allows them). A name,
 # and an object with no systems, runs on ubuntu-latest; else once on each system. Fails on any other
 # shape.
 extra_checks() {
   jq -c 'def str: type == "string";
     if type != "array" then error("shape") else . end
     | map(if str then {task: .} else . end
-        | if type == "object" and (keys - ["paths", "systems", "task", "timeout"]) == [] and (.task | str)
+        | if type == "object" and (keys - ["go-version-file", "node-version-file", "paths", "repeat", "run", "systems", "task", "timeout"]) == [] and (has("task") != has("run")) and ((.task // .run) | str)
             and (if has("systems") then (.systems | type == "array" and length > 0 and all(.[]; str)) else true end)
-          then . as $e | (.systems // ["ubuntu-latest"])[] | {task: $e.task, runner: ., minutes: ($e.timeout // 10 | if type == "number" then floor else . end), paths: ($e.paths // [])}
+            and ((.["go-version-file"] // "") | str) and ((.["node-version-file"] // "") | str)
+          then . as $e | (.systems // ["ubuntu-latest"])[] as $r | (if (($e.repeat // 0) | type) == "number" and ($e.repeat // 0) >= 1 then range(1; ($e.repeat | floor) + 1) else 0 end) as $k | {task: ($e.task // $e.run), run: ($e.run // ""), runner: $r, rep: $k, repeat: ($e.repeat // 0), minutes: ($e.timeout // 10 | if type == "number" then floor else . end), paths: ($e.paths // []), go: ($e["go-version-file"] // ""), node: ($e["node-version-file"] // "")}
           else error("shape") end)' <<<"$1" 2>/dev/null
 }
 
 # extra_checks_refusal checks extra-checks, $1, and prints why not, returning 1, or prints nothing. $2 is
-# the JSON list of runners an entry may name as a system, $3 what that list is called in the message.
+# the JSON list of runners an entry may name as a system, $3 what that list is called in the message,
+# $5 the most minutes an entry's timeout may be (10 when absent; go-nightly passes 60).
 extra_checks_refusal() {
   local extra
+  { ! jq -e . <<<"$1" >/dev/null 2>&1 || jq -e 'type != "array" or ([.[] | objects | select(has("task") and has("run"))] == [])' <<<"$1" >/dev/null 2>&1; } || {
+    echo "extra-checks holds an entry with both task and run: name the check one way"
+    return 1
+  }
   extra=$(extra_checks "$1") || {
     echo 'extra-checks is not a JSON list of task names and {"task": name, "timeout": minutes, "systems": [runner]} objects'
     return 1
   }
-  jq -e 'all(.[]; .task | test("\\A[A-Za-z0-9_][A-Za-z0-9_:./-]*\\z"))' <<<"$extra" >/dev/null || {
+  jq -e 'all(.[] | select(.run == ""); .task | test("\\A[A-Za-z0-9_][A-Za-z0-9_:./-]*\\z"))' <<<"$extra" >/dev/null || {
     echo "extra-checks holds an entry that is not a task's name"
     return 1
   }
+  # run: content.yml's ($4 is toolchain) a script of the repository in place of a task, a path from its root,
+  # as the toolchain files are written; whether it is a tracked executable file is read in the job.
+  if [ "${4:-}" != toolchain ]; then
+    jq -e '[.[] | select(.run != "")] == []' <<<"$extra" >/dev/null || {
+      echo "extra-checks holds run, which only content.yml takes"
+      return 1
+    }
+  else
+    jq -e 'all(.[] | select(.run != "") | .run; test("\\A[A-Za-z0-9._/-]+\\z") and (startswith("/") or startswith("-") | not)
+      and (split("/") | all(.[]; . != "" and . != "." and . != "..")))' <<<"$extra" >/dev/null || {
+      echo "extra-checks holds a run that is not a path from the repository's root of [A-Za-z0-9._/-], with no . or .. part"
+      return 1
+    }
+  fi
+  # go-version-file and node-version-file: content.yml's ($4 is toolchain). Each a path inside the
+  # repository, written from its root as [A-Za-z0-9._/-]+, not absolute, with no . or .. part and no
+  # leading -; whether it is a tracked file is read in the job (content/toolchain.sh).
+  if [ "${4:-}" != toolchain ]; then
+    jq -e '[.[] | select(.go != "" or .node != "")] == []' <<<"$extra" >/dev/null || {
+      echo "extra-checks holds go-version-file or node-version-file, which only content.yml takes"
+      return 1
+    }
+  else
+    jq -e 'all(.[] | .go, .node; . == "" or (test("\\A[A-Za-z0-9._/-]+\\z") and (startswith("/") or startswith("-") | not)
+      and (split("/") | all(.[]; . != "" and . != "." and . != ".."))))' <<<"$extra" >/dev/null || {
+      echo "extra-checks holds a go-version-file or node-version-file that is not a path from the repository's root of [A-Za-z0-9._/-], with no . or .. part"
+      return 1
+    }
+  fi
   jq -e --argjson os "$2" '[.[] | objects | .systems // [] | .[]] - $os == []' <<<"$1" >/dev/null || {
     echo "extra-checks names a system that $3 does not list"
     return 1
   }
-  jq -e '(map([.task, .runner]) | unique | length) == length' <<<"$extra" >/dev/null || {
+  # A job is named by its task, its repeat number and its system: the names must differ, and a task on
+  # a system is either one job or repeated, not both.
+  jq -e '(map([.task, .runner, .rep]) | unique | length) == length
+    and (group_by([.task, .runner]) | all(.[]; (map(.rep > 0) | unique | length) == 1))' <<<"$extra" >/dev/null || {
     echo "extra-checks names a task twice on one system"
     return 1
   }
-  jq -e '[.[] | objects | select(has("timeout")) | .timeout
-    | select((type == "number" and . == floor and . >= 1 and . <= 10) | not)] == []' <<<"$1" >/dev/null || {
-    echo "extra-checks holds a timeout that is not a whole number of minutes from 1 to 10"
+  jq -e 'length <= 256' <<<"$extra" >/dev/null || {
+    echo "extra-checks makes more than 256 jobs, which is more than GitHub's matrix holds"
+    return 1
+  }
+  # repeat: go-nightly alone ($6 is repeat), a whole number from 1 to 10; each repeat is its own job.
+  if [ "${6:-}" != repeat ]; then
+    jq -e '[.[] | objects | has("repeat")] | any | not' <<<"$1" >/dev/null || {
+      echo "extra-checks holds repeat, which only go-nightly.yml takes"
+      return 1
+    }
+  else
+    jq -e '[.[] | objects | select(has("repeat")) | .repeat | select((type == "number" and . == floor and . >= 1 and . <= 10) | not)] == []' <<<"$1" >/dev/null || {
+      echo "extra-checks holds a repeat that is not a whole number from 1 to 10"
+      return 1
+    }
+  fi
+  jq -e --arg max "${5:-10}" '[.[] | objects | select(has("timeout")) | .timeout
+    | select((type == "number" and . == floor and . >= 1 and . <= ($max | tonumber)) | not)] == []' <<<"$1" >/dev/null || {
+    echo "extra-checks holds a timeout that is not a whole number of minutes from 1 to ${5:-10}"
     return 1
   }
   jq -e '[.[] | objects | select(has("paths")) | .paths
@@ -181,4 +237,34 @@ module_pkgs() {
       printf './%s ' "${d#"$m"/}"
     fi
   done
+}
+
+# longest_match reads repo-relative folders, one a line ("." the root), and prints "<name>\t<folder>"
+# for each: the name of file $1's line whose path holds the folder longest. A line is "<name> <path>":
+# "..." holds every folder, "<p>/..." p and every folder under it, any other path that folder alone,
+# and the longer match wins. The name is empty when no line holds the folder, and for every folder
+# when $1 is missing. The domains file's rule (pkgs.sh), and split's folder groups' (split.sh).
+longest_match() {
+  awk -v file="$1" '
+    BEGIN {
+      n = 0
+      while ((getline line < file) > 0) {
+        sub(/\r$/, "", line)
+        if (line ~ /^[ \t]*(#|$)/) continue
+        split(line, f, /[ \t]+/)
+        name[n] = f[1]; path[n] = f[2]; n++
+      }
+    }
+    {
+      sub(/\r$/, "")
+      d = $0; best = -1; found = ""
+      for (i = 0; i < n; i++) {
+        p = path[i]; score = -1
+        if (p == "...") score = 0
+        else if (p ~ /\/\.\.\.$/) { p0 = substr(p, 1, length(p) - 4); if (d == p0 || index(d, p0 "/") == 1) score = 2 * length(p0) }
+        else if (d == p) score = 2 * length(p) + 1
+        if (score > best) { best = score; found = name[i] }
+      }
+      print found "\t" d
+    }'
 }

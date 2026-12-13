@@ -29,6 +29,7 @@ workflow is wrong. What is not built yet is listed [at the end](#not-built-yet).
 - [The cache](#the-cache)
 - [The 10-minute job budget, and how a caller meets it](#the-10-minute-job-budget-and-how-a-caller-meets-it)
 - [parts: a domain in N jobs](#parts-a-domain-in-n-jobs)
+- [split: a system's legs on a basis](#split-a-systems-legs-on-a-basis)
 - [Variables each job hands to the repository's task](#variables-each-job-hands-to-the-repositorys-task)
 - [Failure messages, and what to do about each](#failure-messages-and-what-to-do-about-each)
 - [The workflow's own rules](#the-workflows-own-rules)
@@ -45,20 +46,30 @@ A library with two modules and nothing else particular:
 name: test
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, labeled]
-  workflow_dispatch:
+    types: [labeled, ready_for_review, synchronize]
+  merge_group:
+  push:
+    branches: [main]
+# birdtable/ci's standard concurrency block, skein's: a newer run of a drain's ready pull request, or of
+# a pull request labelled ci:full, cancels the older one; no other run is ever cancelled, and each
+# group starts with this file's name. What it reads: birdtable/ci docs/own-ci.md
 concurrency:
-  group: test-${{ github.ref }}
-  cancel-in-progress: true
+  group: >-
+    ${{ github.event_name != 'pull_request' && format('test-{0}', github.run_id)
+    || startsWith(github.head_ref, 'drain-') && (github.event.pull_request.draft != true && github.event.action != 'synchronize' || contains(github.event.pull_request.labels.*.name, 'ci:full')) && format('test-{0}', github.ref)
+    || !startsWith(github.head_ref, 'drain-') && contains(github.event.pull_request.labels.*.name, 'ci:full') && format('test-ci-full-{0}', github.ref)
+    || format('test-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && (startsWith(github.head_ref, 'drain-') || contains(github.event.pull_request.labels.*.name, 'ci:full')) }}
 permissions:
   contents: read
 jobs:
   ci:
+    if: ${{ !github.event.repository.private && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && (contains(github.event.pull_request.labels.*.name, 'ci:full') || startsWith(github.head_ref, 'drain-') && github.event.pull_request.draft != true && github.event.action != 'synchronize')) }}
     uses: birdtable/ci/.github/workflows/go-lib.yml@main
     with:
       modules: '[".", "tools/gate"]'
   verdict:
-    if: always()
+    if: ${{ !github.event.repository.private && always() && github.event_name != 'push' }}
     needs: [ci]
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -101,7 +112,9 @@ jobs:
 
 - **The triggers and the concurrency group.** `go-lib.yml` declares no `concurrency:` of its own: inside a
   called workflow, `github.workflow` is the caller's name, so a group set there could cancel its own caller.
-  The caller sets `cancel-in-progress: true` so a newer push cancels the older run.
+  The caller sets birdtable/ci's standard block (`docs/own-ci.md`, "The concurrency block"), so a newer
+  push to a pull request, or a newer dispatch on a branch, cancels the older run, and a run on main, a
+  `drain-*` batch or a tag is never cancelled.
 - **`labeled` among the pull request types,** so adding `ci:full` or `ci:os` starts a run.
 - **`permissions: contents: read`.** Nothing more. `go-lib.yml` declares the same, asks for no secret, and
   takes no `contents: write`, `id-token: write` or `packages: write`. Labels are read from the event, not the
@@ -133,10 +146,11 @@ as the first row says. The rest are go-lib.yml's own:
 
 | Setting | Type and allowed values | Default | Who changes it, and why | Example |
 |---|---|---|---|---|
-| `select`, `select-command`, `os-label`, `domains-file`, `race-file`, `tree-wide`, `whole-tree-checks`, `non-code`, `docs`, `docs-tests`, `deps`, `live-paths`, `golden-paths`, `e2e-paths`, `build-targets` | as [`changes`](selection.md#inputs) | as `changes` | Passed to `changes` as they are: what each selects, and who changes it, is on [its page](selection.md#inputs). | `tree-wide: \| hooks/**` |
+| `select`, `select-command`, `os-label`, `label-implies`, `domains-file`, `race-file`, `tree-wide`, `whole-tree-checks`, `non-code`, `docs`, `docs-tests`, `deps`, `live-paths`, `golden-paths`, `e2e-paths`, `build-targets` | as [`changes`](selection.md#inputs) | as `changes` | Passed to `changes` as they are: what each selects, and who changes it, is on [its page](selection.md#inputs). | `tree-wide: \| hooks/**` |
 | `modules` | JSON list of module folders | `["."]` | A library with more than one Go module: each is tested in its own folder. | `modules: '[".", "tools/gate"]'` |
 | `os-pr` | JSON list of runners | `["ubuntu-latest", "windows-latest"]` | A library that adds runners, such as `ubuntu-24.04-arm`, or one with no system-specific code that narrows the list. A default, not a floor: nothing refuses a shorter list. The OS-abstraction libraries (the go-* libraries and hatch) keep the default; see [systems](#which-systems-a-library-runs). | `os-pr: '["ubuntu-latest"]'` |
 | `macos` | `always` · `auto` · `label` · `never` | `always` | A library with no system-specific code that wants macOS only when a pull request is labelled `ci:os` sets `label`. Nothing refuses another value. | `macos: label` |
+| `split` | JSON object, system to basis | `''` | A library whose legs on one system are too slow by domain packs them by test time, size or count, or by folders: [split](#split-a-systems-legs-on-a-basis). | `split: '{"macos": {"by": "time", "parts": 4}}'` |
 | `unit` | `true` · `false` | `true` | `false` runs no unit job: for a caller whose own jobs run its tests on Linux, each of them a need of its `verdict`. The proof then rests on those jobs. With `os-pr: '[]'`, `os-label: '[]'`, `macos: never` and `race: off`, the call runs no test at all. | `unit: false` |
 | `race` | `linux` · `all` · `legs` · `off` | `linux` | `all` runs race on every `os` leg; `legs` runs the unit job and every leg under `-race` and no race job, one job per system; neither asks it of a `windows` arm runner, where Go has no race detector; `off` only for a library whose race run cannot work (say why in a comment). | `race: all` |
 | `lint-scope` | `changed` · `all` | `changed` | `all` lints every package of each reached domain, not only new findings in the changed lines. | `lint-scope: all` |
@@ -151,7 +165,7 @@ as the first row says. The rest are go-lib.yml's own:
 | `vuln-goos` | JSON list of GOOS values go knows, each once | empty: the runner's own system | A library with code for more than one system: the `deps` job runs govulncheck in each module once for each listed system, from Linux, with `CGO_ENABLED=0` for all but `linux`, since govulncheck reads only the files the GOOS selects and a standard-library advisory can reach one system alone. A govulncheck run through `go tool` or `go run` is built for the runner first, so the GOOS reaches the scan alone. go-nightly.yml takes it too. | `vuln-goos: '["linux", "darwin", "windows"]'` |
 | `secrets-range` | boolean | `true` | As content.yml's: `false` leaves out [the leak scan](#leaks) for a repository that runs one of its own. Say why in a comment. | `secrets-range: false` |
 | `api` | boolean | `true` | `false` only before a library's first tag. | `api: false` |
-| `extra-checks` | JSON list: a task's name, or `{"task", "timeout"?, "systems"?, "paths"?}` | `[]` | A repository's own checks, which are neither a test job nor a lint: each runs as its own job, [`extra-check`](#extra-checks). A name, or an object with no `systems`, runs on `ubuntu-latest`; each of `systems` must be a runner of `checks-os`. `timeout` is the job's `timeout-minutes`: a whole number from 1 to 10, and 10 when absent. `paths` is a list of [globs](selection.md#inputs): a pull request runs the entry only when it changes a file that matches one. | `extra-checks: '["gate-lists", {"task": "databases", "timeout": 5}]'` |
+| `extra-checks` | JSON list: a task's name, or `{"task", "timeout"?, "systems"?, "paths"?}` | `[]` | A repository's own checks, which are neither a test job nor a lint: each runs as its own job, [`extra-check`](#extra-checks). A name, or an object with no `systems`, runs on `ubuntu-latest`; each of `systems` must be a runner of `checks-os`. `timeout` is the job's `timeout-minutes`: a whole number from 1 to 10, and 10 when absent. go-nightly.yml takes up to 60, the night's budget. `paths` is a list of [globs](selection.md#inputs): a pull request runs the entry only when it changes a file that matches one. | `extra-checks: '["gate-lists", {"task": "databases", "timeout": 5}]'` |
 | `task` | string: a Taskfile target, or empty | empty | Empty: each test job runs `go test -json` itself. A library whose tests need its own steps names its target; the target tests `CI_PKGS` and appends its `go test -json` events to `CI_TEST_JSON`. | `task: ci` |
 | `checks-os` | JSON list of runners | `["ubuntu-latest"]` | A library whose static checks must also run on Windows. | `checks-os: '["ubuntu-latest", "windows-latest"]'` |
 | `fetch-depth` | number of commits, `0` for all | `1` | A library whose tests read history: tags, a merge base, commits past main. It applies to every checkout of the caller that does not already take the whole history (`changes`, `static`, `docs` and `api` always do). At `0`, a job that checks that checkout refuses a shallow one. | `fetch-depth: 0` |
@@ -165,7 +179,9 @@ as the first row says. The rest are go-lib.yml's own:
 | `deadline-scale` | number, 1 or more | `1` | Multiplies `test-timeout` on hosted macOS runners, which are slower, and each such job's `timeout-minutes` with it ([the budget](#the-10-minute-job-budget-and-how-a-caller-meets-it)). A test that runs past the scaled deadline is reported as a deadline failure, not as a test failure. | `deadline-scale: 2` |
 | `live-tags` | comma-separated build tags | `live` | The build tags of the `live` job's `go test -tags`: a library whose real-system tests sit behind another tag. | `live-tags: integration` |
 | `proof-from-label` | boolean | `false` | `true` lets a green `ci:full` run name its tree as a proof; a release still accepts it only when its `proof-sources` lists `label` ([SPEC §8](../SPEC.md#8-batch-landing-and-the-release-proof)). | |
+| `batch-branch` | string | `''` | Space-separated globs of branch names whose pull requests are batches (`drain-*`): `changes` answers everything for one, and a green batch from the caller's own repository names its tree as a proof, unlabelled. A fork's branch is never a batch. Only a `pull_request` run is a batch. A release accepts it when its `proof-sources` lists `batch`, and its tree-proof reads its own `batch-branch`, one glob whose `*` crosses `/`: set both to the same single glob with no `?`, or a batch proved here is not one the release takes ([SPEC §8](../SPEC.md#8-batch-landing-and-the-release-proof)). | |
 | `run`, `count`, `hunt-os`, `until` | strings | empty | A flake hunt by dispatch: one test (`run`), many times (`count`), on one system (`hunt-os`), until a date (`until`, `YYYY-MM-DD`, after which the hunt refuses to start). A hunt's verdict is always red, so it is never taken for proof. | |
+| `private-modules` | JSON list | `[]` | The repositories of the caller's organization whose private modules `go.mod` requires, by name: [private modules](#private-modules). `[]` runs no `modules` and no job reads a secret. | `'["corelib"]'` |
 | `target-repository`, `target-ref` | string | the caller | Only this repository's own canary, which runs a candidate `go-lib.yml` against a library at its main. Refused from any other caller, so no verdict is ever green on another repository's tree. | |
 
 The commit of this repository that runs is written in the caller's `uses:` line: `@main` by default, or
@@ -182,6 +198,35 @@ keep all three systems on every pull request that reaches code: their own requir
 and the weekly sweep flags such a library whose caller narrows its list. Any other library sets the list
 its code needs.
 
+### Private modules
+
+A private repository whose `go.mod` requires modules of private repositories of its own organization
+names those repositories in `private-modules` and passes a GitHub App's id and key by name:
+
+```yaml
+    with:
+      private-modules: '["corelib"]'
+    secrets:
+      modules-app-id: ${{ secrets.BIRDTABLE_APP_ID }}
+      modules-app-key: ${{ secrets.BIRDTABLE_APP_KEY }}
+```
+
+It is go-release.yml's input exactly (its page: [private modules](go-release.md#private-modules): the
+app, the token's one use, the copy and why the repository must be private), with these differences:
+
+- The `modules` job runs first, at the commit the call tests, and `changes` needs it: every other job
+  runs after it, and none holds a token. A failed `modules` skips `changes`, and `gate` is red naming it.
+  A draft that `changes` skips skips `modules`.
+- The copy is the artifact `go-lib-private-modules`, one day's retention. `setup-go-lib` puts it into
+  each job's module cache, and the listed repositories are `GOPRIVATE`, `GONOPROXY` and `GONOSUMDB`.
+  One call per workflow run may set `private-modules`: a second upload of the name fails.
+- A job that saves the cache (`cache-write` in go-nightly) writes what `setup-go-lib` restored, the
+  private modules among it, to the repository's Actions cache: the repository is private.
+- The caller sets `secrets:` and is pinned by a full commit: own-ci refuses secrets on `@main`.
+- A pull request from a fork has no secrets: `modules` is red, saying so. That holds while the repository's "Send secrets to workflows from fork pull requests" setting stays off; with it on, a fork's author controls both `private-modules` and `go.mod`, so leave it off.
+- `modules` runs `go mod download` at the pull request's own `go.mod`: a pull request that changes
+  `go.mod` names what is fetched, the token holding `contents: read` on the listed repositories alone.
+
 ## Outputs
 
 `go-lib.yml` exposes every output of [`changes`](selection.md#outputs), the first row, so an extra job
@@ -189,10 +234,10 @@ in the caller is selected the same way as the shared ones, and its own:
 
 | Output | Type | Meaning |
 |---|---|---|
-| `skip`, `full`, `test`, `static`, `docs`, `deps`, `api`, `checks`, `pkgs`, `domain-pkgs`, `domains`, `race-parts`, `os`, `targets`, `live`, `golden`, `e2e`, `reason` | as [`changes`](selection.md#outputs) | `changes`' own output, passed up as it is. |
+| `skip`, `full`, `test`, `static`, `docs`, `deps`, `api`, `checks`, `pkgs`, `domain-pkgs`, `domains`, `race-parts`, `os`, `targets`, `live`, `golden`, `e2e`, `reason` | as [`changes`](selection.md#outputs) | `changes`' own output, passed up as it is; `reason` gets one more line when [split](#split-a-systems-legs-on-a-basis) ignores the test times. |
 | `gate` | `success` · `failure` | The joined result of every job in the call. |
 | `ci-sha` | 40 hex | The commit of this repository the run used. |
-| `proof-tree` | 40 hex, or empty | The tree a green whole-tree run proved: set when `gate` is green, `full` is true, the run is no hunt, and the event is a proof source (a push, the nightly, a dispatch, a merge-queue run, or a `ci:full` pull request with `proof-from-label: true`). The call uploads nothing: the caller's required job uploads `proved-tree-<tree>` through the verdict action's `proof: true` once every job it needs is green ([verdict.md](verdict.md)). Empty in every other run, and always in the canary. |
+| `proof-tree` | 40 hex, or empty | The tree a green whole-tree run proved: set when `gate` is green, `full` is true, the run is no hunt, and the event is a proof source (a push, the nightly, a dispatch, a merge-queue run, a batch: a pull request from the caller's own repository whose branch matches `batch-branch`, or a `ci:full` pull request with `proof-from-label: true`). The call uploads nothing: the caller's required job uploads `proved-tree-<tree>` through the verdict action's `proof: true` once every job it needs is green ([verdict.md](verdict.md)). Empty in every other run, and always in the canary. |
 
 ## Jobs, and when each runs
 
@@ -245,6 +290,8 @@ task runs with the task runner on PATH, else `tools/task.mod`, and reads the [va
 `CI_TEST_TIMEOUT` and `CI_JOB_DEADLINE`. Its exit status is the job's. test-counts does not read it: tests
 belong in the `unit`, `race` and `live` jobs.
 
+Before the task, a job fetches the commit that the repository's `.golangci.yml` (or `.golangci.yaml`) names as `new-from-rev` (40 hex), at depth 1, when the checkout lacks it: a shallow checkout, as the release proof takes, has no such commit, and golangci-lint then drops its diff and reports every finding from before it. Where origin cannot give it, the job is red and says so.
+
 Each job has at most 10 minutes: its `timeout-minutes` is the entry's `timeout`, else 10, and neither
 `test-timeout` nor `deadline-scale` moves it. A check that does not fit is split into more tasks.
 
@@ -268,6 +315,13 @@ first test, and on a small change that step is most of the run.
   ([go-nightly.md](go-nightly.md#the-cache)), on main by schedule or dispatch, so a pull request cannot
   poison what the next one reads, and branches do not fill the repository's cache quota.
 - `cache: off` builds cold, for a library that suspects its cache.
+- **Test times** for [split](#split-a-systems-legs-on-a-basis)'s `time` basis are a separate entry,
+  `go-lib-times-v1-…`: the nightly's `parts` job writes each runner's test time a package from a green run
+  of main by schedule or dispatch, and the `changes` job reads the newest when a system splits by `time`. A
+  stale or missing entry only makes the jobs less even; the `parts` job still checks that every test ran once.
+  The entry is data, never code: split takes it only as a JSON object of runner to `./folder` to a
+  non-negative number of seconds, at most 1 MiB. Any other is ignored whole, `time` weighs by size, and a
+  line in the reason output says why.
 
 This default is part of the design under review. Until it is confirmed it stays as stated here, and the
 `cache-write` job is built so it can be switched off in this repository without changing any caller: it has
@@ -341,6 +395,45 @@ What to know before splitting:
 - Each part is a job of the run. `tree-proof` reads 100 jobs of a run, so a run with more is no proof.
 - The records are artifacts named `go-lib-parts-…`, kept one day.
 
+## split: a system's legs on a basis
+
+`split` sets how one system's test jobs are cut, in place of one job a domain. It is a JSON object from a
+system (`linux`, `macos`, `windows`, or `*` for every system not named) to a basis. A system with no key
+runs as without `split`, and the default `''` changes nothing. On Linux it cuts the unit jobs; on the
+others, the os-leg and os-report jobs. Race keeps `race-parts` and its domains.
+
+```yaml
+split: '{"macos": {"by": "time", "parts": 4}}'
+```
+
+| Basis | Takes | Its jobs |
+|---|---|---|
+| `domains` | `jobs`, optional: an object from a job name to a list of domains | One job a domain, as now; a domain's `parts=N` still splits it. `jobs` puts listed domains in one job, which takes the most parts of its domains; a domain no job lists runs alone. |
+| `time` | `parts`, 1 to 20 | The reached packages packed by test time into `parts` jobs of near-equal weight. The time is each package's on main's last green nightly, kept for a runner whose nightly jobs run split or in parts (see [the cache](#the-cache)), so a caller sets the same `split` on its nightly; a package with none weighs its size, scaled to time by the packages that have both. |
+| `size` | `parts`, 1 to 20 | As `time`, by the bytes of each package's `_test.go` files. |
+| `packages` | `parts`, 1 to 20 | As `time`, each package weighing one. |
+| `folders` | `groups`: an object from a job name to a list of paths, as the domains file writes them (`eng/...` a folder and those under it, `eng` the one package) | One job a group, holding each reached package whose folder the group's paths hold longest (the domains file's rule). A reached package no group holds runs in a job named `rest`. |
+
+What holds for every basis:
+
+- Only reached packages run: a domain's reached packages, or on a whole-tree run every package the domains
+  file gives the run's domains, listed with that system's GOOS.
+- Jobs are named `os-leg <runner> <job>` (`unit <job>` on Linux), with `k/N` when there are N jobs of parts:
+  `os-leg macos-latest time 2/4`.
+- Packing takes the heaviest package first and gives it to the lightest job. A package heavier than a job's
+  share is cut into shares, in jobs of their own, each running the top-level tests that a hash of package
+  and test name gives it, as `parts=N` does. With `task` no package is cut: the task runs a package whole.
+- The `parts` job checks each system's packed jobs as one: every reached package in a job, whole once or in
+  shares that cover it once; each job's record of its own packages; every listed test run once. Its line
+  names the jobs, the reached packages, and the tests listed and run.
+- The `changes` job logs each job's packages, weight and shares, and a bad shape is refused there, with the
+  reason, before any job runs: a key that is not a system, a basis that does not exist, `parts` outside 1
+  to 20, a key a basis does not take, a name that is not `[A-Za-z0-9][A-Za-z0-9._-]*`, a domain in two
+  jobs or that the domains file does not have, a job named as a domain that no job holds (that domain
+  runs alone under its own name), or a folder that leaves the repository or is in no module.
+- The cache is read as before. Each job builds only its packages, so a packed job reads the same cache
+  entry as the system's other jobs.
+
 ## Variables each job hands to the repository's task
 
 The standard says when and where the task runs, and over which packages. What the task does with them is the
@@ -392,7 +485,7 @@ Every message starts with the job's name, so a search of the log finds it.
 | `unit: deadline: <job> ran out of job time (<minutes>m): <packages still running>` | The job reached its own deadline, two minutes short of `timeout-minutes`, while its packages ran in turns. | Split the domain: its packages together take longer than one job. |
 | `os: <runner> is report-only: gate does not read this job` | Not a failure: the line an Intel macOS leg prints first. | Nothing; read its result if it matters to you. |
 | `static: gofmt: <file>` | A file is not formatted. | `gofmt -w <file>`. |
-| `go-lib: refused: extra-checks is not a JSON list of task names and … objects` · `extra-checks holds an entry that is not a task's name` · `extra-checks names a system that checks-os does not list` · `extra-checks names a task twice on one system` · `extra-checks holds a timeout that is not a whole number of minutes from 1 to 10` · `extra-checks holds paths that are not a list of globs without spaces` · `extra-checks names one task with two different paths` | An entry is of the wrong shape, is a flag or holds a space or `=`, names a system outside `checks-os`, repeats a task on a system, has a timeout such as `0`, `11`, `5.5` or `"5m"`, has `paths` that are empty or hold a space, or gives one task two sets of `paths`. | Fix the entry, or list the system in `checks-os`. |
+| `go-lib: refused: extra-checks is not a JSON list of task names and … objects` · `extra-checks holds an entry that is not a task's name` · `extra-checks names a system that checks-os does not list` · `extra-checks names a task twice on one system` · `extra-checks holds a timeout that is not a whole number of minutes from 1 to 10` (to 60 in go-nightly.yml) · `extra-checks holds paths that are not a list of globs without spaces` · `extra-checks names one task with two different paths` | An entry is of the wrong shape, is a flag or holds a space or `=`, names a system outside `checks-os`, repeats a task on a system, has a timeout such as `0`, `11`, `5.5` or `"5m"`, has `paths` that are empty or hold a space, or gives one task two sets of `paths`. | Fix the entry, or list the system in `checks-os`. |
 | `extra-check <task> <runner>: task <task> failed: its output is above` | The task exited non-zero. | Read its output above the line; `task <task>` runs it on any machine. |
 | `extra-check <task> <runner>: no task runner: put task on PATH (tools.lock) or pin it in tools/task.mod` | The repository pins no task runner. | Pin one. |
 | `the caller's tree holds files git does not track: they are listed above` · `gofmt -l . over the caller's tree lists the files above` | On the canary: something wrote into the target's tree before its tests, or a file there is not gofmt's. | Write it under `$RUNNER_TEMP`; if go-run's main is itself unformatted, fix go-run. |
@@ -428,12 +521,13 @@ Every message starts with the job's name, so a search of the log finds it.
 
 `go-lib/rules.sh` reads a workflow's text and is red when it breaks one of these, so a change to the
 workflow that breaks one is red in this repository before any caller runs it. It reads `go-lib.yml`
-by the rules below, and `go-nightly.yml`, `go-release-proof.yml`, `go-release.yml` and
-`go-flake-hunt.yml` by the same rules with the differences their pages list
+by the rules below, and `go-nightly.yml`, `go-release-proof.yml`, `go-release.yml`,
+`go-flake-hunt.yml` and `go-golden-update.yml` by the same rules with the differences their pages list
 ([go-nightly.md](go-nightly.md#the-workflows-own-rules),
 [go-release-proof.md](go-release-proof.md#the-workflows-own-rules),
 [go-release.md](go-release.md#the-workflows-own-rules),
-[go-flake-hunt.md](go-flake-hunt.md#the-workflows-own-rules)); the profile is the file's name.
+[go-flake-hunt.md](go-flake-hunt.md#the-workflows-own-rules),
+[go-golden-update.md](go-golden-update.md#the-workflows-own-rules)); the profile is the file's name.
 For `go-lib.yml`:
 
 - no `concurrency:` (a group set in a called workflow can cancel its caller);

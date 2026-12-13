@@ -10,9 +10,23 @@ set -euo pipefail
 # shellcheck source=go-lib/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../go-lib/lib.sh"
 
-[ -n "${EXTRA_CHECKS:-}" ] || exit 0
-why=$(extra_checks_refusal "$EXTRA_CHECKS" '["ubuntu-latest"]' 'content.yml (ubuntu-latest alone)') ||
+[ -n "${EXTRA_CHECKS:-}" ] || EXTRA_CHECKS='[]'
+why=$(extra_checks_refusal "$EXTRA_CHECKS" '["ubuntu-latest"]' 'content.yml (ubuntu-latest alone)' toolchain) ||
   red "content: refused: $why"
 lines=$(extra_checks "$EXTRA_CHECKS" |
   jq -r '[.[] | .task as $t | .paths[] | "extra-check:\($t) \(.)"] | unique | .[]' | tr -d '\r')
 [ -z "$lines" ] || printf 'extra-paths<<EXTRA_PATHS\n%s\nEXTRA_PATHS\n' "$lines" >>"${GITHUB_OUTPUT:-/dev/stdout}"
+
+# tools-file: the repository's one file of tool versions, in place of an entry's toolchain files. A path
+# from the repository's root as the toolchain files are, and not with go-version-file or node-version-file
+# (the file's keys are read in the job, content/toolchain.sh).
+if [ -n "${TOOLS_FILE:-}" ]; then
+  tools_ok=false
+  if [[ $TOOLS_FILE =~ ^[A-Za-z0-9._/-]+$ && $TOOLS_FILE != /* && $TOOLS_FILE != -* ]]; then
+    case /$TOOLS_FILE/ in */./* | */../* | *//*) ;; *) tools_ok=true ;; esac
+  fi
+  $tools_ok ||
+    red "content: refused: tools-file, $TOOLS_FILE, is not a path from the repository's root of [A-Za-z0-9._/-], with no . or .. part"
+  jq -e '[.[] | objects | select(has("go-version-file") or has("node-version-file"))] == []' <<<"${EXTRA_CHECKS:-[]}" >/dev/null ||
+    red "content: refused: tools-file is set, and extra-checks holds go-version-file or node-version-file: name the versions one way"
+fi

@@ -7,7 +7,7 @@
 # RACE_PARTS, OS, TARGETS, LIVE; the settings UNIT, RACE, API (the setting), CHECKS_OS, TEST_TIMEOUT,
 # DEADLINE_SCALE, RUN, HUNT_OS, LEAKS (the setting secrets-range), TARGET_REPOSITORY, LEG_SCRIPT (settings.sh
 # checked it: an object of runner -> script); TASK (the setting task); PARTS (the changes output domain-parts:
-# an object of domain -> its number of parts, which go-nightly.yml does not pass); EVENT (github.event_name);
+# an object of domain -> its number of parts); COUNT (go-nightly's count: 1 to 3); EVENT (github.event_name);
 # and go-nightly.yml's NIGHTLY
 # (true in its plan alone), MOVED (moved.sh's answer) and FUZZTIME (a Go duration, or off); and
 # CHECKS, the changes output checks, read for the extra-checks entries that name paths; and GRAGAS (the
@@ -15,7 +15,9 @@
 # Out ($GITHUB_OUTPUT): run (JSON object of job -> true/false, the jobs gate reads), and the matrices
 # unit, legs, report (Intel macOS legs, report-only), race, static, targets, hunt and live (JSON lists of
 # objects); with NIGHTLY, also fuzz and cache (cache-write's entries: runner, scope, the reader job
-# whose cache entry it writes, and race), and run names fuzz and cache-write. A test job's entry carries runner, domain, minutes (its timeout-minutes), timeout (go
+# whose cache entry it writes, and race), legs-by-os, race-by-os, extra-by-os and cache-by-os (each list split
+# into macos and other), max-parallel (the macOS chain's cap, MACOS_MAX_PARALLEL, go-nightly's macos-max-parallel),
+# and run names fuzz, cache-write and the macOS chain's os-leg-macos, race-macos, extra-check-macos and cache-write-macos. A test job's entry carries runner, domain, minutes (its timeout-minutes), timeout (go
 # test -timeout, scaled on macOS), label ("<test-timeout> × <scale> on <runner>", the deadline
 # line's) and race; an os leg's entry carries script too, the first of its runner's legs only, when
 # leg-script names that runner. A domain PARTS names has that many unit, os-leg, report and race entries
@@ -55,6 +57,13 @@ entry() {
 parts=${PARTS:-}
 [ -n "$parts" ] || parts='{}'
 
+# go-nightly's count: each test runs that many times, shuffled, so 1, 2 or 3.
+if [ "${NIGHTLY:-false}" = true ]; then
+  [[ ${COUNT:-1} =~ ^[1-3]$ ]] || red "go-nightly: count is '${COUNT:-}', which is not 1, 2 or 3"
+  [ -z "${TASK:-}" ] || [ "${COUNT:-1}" = 1 ] ||
+    red "go-nightly: count is $COUNT and task is set: count needs go-lib's own go test, and a task runs its own"
+fi
+
 # split prints a test job's entry (the arguments are entry's), once for each part of its domain.
 split() {
   local e
@@ -65,6 +74,39 @@ split() {
 
 list() { # newline-separated JSON objects -> a JSON list
   jq -s -c '.' <<<"${1:-}"
+}
+
+# split_plan: split.sh's plan, runner -> {by, jobs}, for each runner whose system split names.
+split_plan=${SPLIT_PLAN:-}
+[ -n "$split_plan" ] || split_plan='{}'
+
+# legs_of prints runner $1's test job entries, one a line: split's jobs for it when its plan has any,
+# else one a domain of the run, each split by its parts. $2 and $3 are entry's race and script; the
+# script goes on the first entry alone. A job of split's that names its packages carries them (pkgs),
+# and a packed one its part, parts, shares and packed as split.sh gave them.
+legs_of() {
+  local r=$1 under=${2:-false} script=${3:-} jobs j d e
+  jobs=$(jq -c --arg r "$r" '.[$r].jobs // [] | .[]' <<<"$split_plan")
+  if [ -z "$jobs" ]; then
+    for d in $domains; do
+      split "$r" "$d" "$under" "$script"
+      script=''
+    done
+    return
+  fi
+  while IFS= read -r j; do
+    [ -n "$j" ] || continue
+    d=$(jq -r '.domain' <<<"$j" | tr -d '\r')
+    if jq -e 'has("pkgs")' >/dev/null <<<"$j"; then
+      e=$(entry "$r" "$d" "$under" "$script")
+      jq -c --argjson j "$j" '. + ($j | del(.domain, .weight))
+        | if .packed or (.parts // 1) <= 1 then .
+          else range(1; .parts + 1) as $i | . + {part: $i} | if $i > 1 then del(.script) else . end end' <<<"$e"
+    else
+      split "$r" "$d" "$under" "$script"
+    fi
+    script=''
+  done <<<"$jobs"
 }
 
 domains=$(json_lines "${DOMAINS:-[]}")
@@ -86,7 +128,7 @@ esac
 if $test_on; then
   # unit: false drops the unit job alone, for a caller whose own jobs run its tests on Linux.
   if [ "${UNIT:-true}" = true ]; then
-    for d in $domains; do unit="$unit$(split "$linux" "$d" "$unit_race")$nl"; done
+    unit="$(legs_of "$linux" "$unit_race")$nl"
   fi
   # Each runner of os but the Linux one the unit job runs on is a leg, over the same domains. An Intel
   # macOS runner's legs are report-only: the os-report job runs them and prints them, and gate, which
@@ -94,17 +136,14 @@ if $test_on; then
   for r in $os; do
     [ "$r" = "$linux" ] && continue
     if is_intel_macos "$r"; then
-      for d in $domains; do report="$report$(split "$r" "$d")$nl"; done
+      report="$report$(legs_of "$r")$nl"
       summary "os: $r is report-only: its legs run in os-report and are printed, and gate does not read them"
       echo "go-lib: os: $r is report-only"
       continue
     fi
     # leg-script's script for this runner goes on its first leg alone, so it runs once per run.
     script=$(jq -r --arg r "$r" '.[$r] // ""' <<<"$leg_scripts")
-    for d in $domains; do
-      legs="$legs$(split "$r" "$d" "$leg_race" "$script")$nl"
-      script=''
-    done
+    legs="$legs$(legs_of "$r" "$leg_race" "$script")$nl"
   done
   race_os=$linux
   [ "${RACE:-linux}" = all ] && race_os=$(printf '%s\n%s' "$linux" "$os" | awk 'NF && !seen[$0]++')
@@ -141,14 +180,14 @@ checks=${CHECKS:-}
 [ -n "$checks" ] || checks='{}'
 test_said=false
 [ "${TEST:-false}" = true ] && test_said=true
-while IFS=$'\t' read -r task r minutes; do
+while IFS=$'\t' read -r task r minutes rep; do
   [ -n "$task" ] || continue
   extra="$extra$(entry "$r" extra-check |
-    jq -c --arg task "$task" --argjson minutes "$minutes" '. + {task: $task, minutes: $minutes}')$nl"
+    jq -c --arg task "$task" --argjson minutes "$minutes" --argjson rep "${rep:-0}" '. + {task: $task, minutes: $minutes, rep: $rep}')$nl"
 done < <(extra_checks "${EXTRA_CHECKS:-[]}" |
   jq -r --argjson test "$test_said" --argjson checks "$checks" '.[]
     | select(if .paths == [] then $test else $checks["extra-check:" + .task] != false end)
-    | "\(.task)\t\(.runner)\t\(.minutes)"' | tr -d '\r')
+    | "\(.task)\t\(.runner)\t\(.minutes)\t\(.rep)"' | tr -d '\r')
 
 nonempty() { [ -n "$1" ] && echo true || echo false; }
 on() { [ "${1:-false}" = true ] && echo true || echo false; }
@@ -203,13 +242,32 @@ if [ "${NIGHTLY:-false}" = true ]; then
   fi
   run=$(jq -c --argjson fuzz "$(nonempty "$fuzz")" --argjson cache "$(nonempty "$cache")" \
     '.deps = true | .fuzz = $fuzz | .["cache-write"] = $cache
-      | with_entries(select(.key | IN("unit", "os-leg", "race", "live", "extra-check", "fuzz", "deps", "cache-write")))' <<<"$run")
+      | with_entries(select(.key | IN("unit", "os-leg", "race", "parts", "live", "extra-check", "fuzz", "deps", "cache-write")))' <<<"$run")
   if [ "${MOVED:-true}" != true ]; then
     run=$(jq -c 'map_values(false) | .deps = true' <<<"$run")
     unit='' legs='' report='' race='' static='' tgt='' live='' extra='' fuzz='' cache=''
     summary "plan: main has not moved since the last night that tested it: the vulnerability scan alone"
     echo "go-lib: plan: main has not moved: deps alone"
   fi
+  # macos-max-parallel: one night holds at most that many macOS runners at once, across all its jobs,
+  # so it leaves the organization's other macOS runners to other work. strategy.max-parallel bounds one
+  # job, so the macOS rows of os-leg, race, extra-check and cache-write run in jobs of their own (their
+  # steps word for word, which rules.sh holds), and the macOS jobs run one after another: cache-write-macos,
+  # os-leg-macos, race-macos, extra-check-macos, os-report, each capped. legs-by-os, race-by-os,
+  # extra-by-os and cache-by-os split the rows; legs and race stay whole for the parts check.
+  [[ ${MACOS_MAX_PARALLEL:-2} =~ ^[1-9][0-9]*$ ]] ||
+    red "go-nightly: macos-max-parallel is '${MACOS_MAX_PARALLEL:-}', which is not a whole number of 1 or more"
+  max_parallel=${MACOS_MAX_PARALLEL:-2}
+  # by_os: a matrix's rows on macOS (is_macos: a macos- label) and the rest.
+  by_os() { jq -s -c '{macos: [.[] | select(.runner | test("^macos-"))], other: [.[] | select(.runner | test("^macos-") | not)]}' <<<"$1"; }
+  legs_by_os=$(by_os "$legs")
+  race_by_os=$(by_os "$race")
+  extra_by_os=$(by_os "$extra")
+  cache_by_os=$(by_os "$cache")
+  # Each job runs when it ran before and has rows of its own.
+  run=$(jq -c --argjson legs "$legs_by_os" --argjson race "$race_by_os" --argjson extra "$extra_by_os" --argjson cache "$cache_by_os" '
+    def half($j; $l): .[$j + "-macos"] = (.[$j] and $l.macos != []) | .[$j] = (.[$j] and $l.other != []);
+    half("os-leg"; $legs) | half("race"; $race) | half("extra-check"; $extra) | half("cache-write"; $cache)' <<<"$run")
 fi
 
 # A hunt runs its one test on its one system and nothing else: its verdict is red whatever happens.
@@ -248,5 +306,10 @@ out gragas "$(list "$gragas")"
 if [ "${NIGHTLY:-false}" = true ]; then
   out fuzz "$(list "$fuzz")"
   out cache "$(list "$cache")"
+  out legs-by-os "$legs_by_os"
+  out race-by-os "$race_by_os"
+  out extra-by-os "$extra_by_os"
+  out cache-by-os "$cache_by_os"
+  out max-parallel "$max_parallel"
 fi
 echo "go-lib: plan: $run"

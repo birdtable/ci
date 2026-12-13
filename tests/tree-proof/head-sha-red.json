@@ -1,0 +1,32 @@
+{
+  "why": "planted break: sha's own push run, found by head_sha, is red; it is refused as not green and no artifact of it is asked for, and the listing after it holds no run of the tree",
+  "repo": "birdtable/go-proc",
+  "sha": "b2838c84d782d44cc02ecf8721df2f9569518da4",
+  "tag-sha": "b2838c84d782d44cc02ecf8721df2f9569518da4",
+  "workflow-paths": "[\".github/workflows/test.yml\"]",
+  "proof-sources": "batch,push,nightly",
+  "batch-branch": "",
+  "pages": "10",
+  "answers": {
+    "repos/birdtable/go-proc/git/commits/b2838c84d782d44cc02ecf8721df2f9569518da4": {
+      "file": "answers/go-proc-commit-b2838c8.json"
+    },
+    "repos/birdtable/go-proc/actions/workflows/test.yml/runs?head_sha=b2838c84d782d44cc02ecf8721df2f9569518da4&exclude_pull_requests=true&per_page=100": {
+      "file": "answers/go-proc-runs-head-sha-b2838c8-red.json"
+    },
+    "repos/birdtable/go-proc/actions/workflows/test.yml/runs?status=success&exclude_pull_requests=true&per_page=100&page=1": {
+      "exit": 0,
+      "stdout": "{\"total_count\":0,\"workflow_runs\":[]}\n",
+      "stderr": ""
+    }
+  },
+  "exit": 1,
+  "says": "tree-proof: run 46249108982 b2838c84d782 (push on main) is not proof: it is not green: completed, failure",
+  "outputs": {
+    "proved": "false",
+    "proved-tree": "42186e01b35b458a52281a031897ea675525d872",
+    "proof-run": "",
+    "proof-source": "",
+    "proof-jobs": {}
+  }
+}

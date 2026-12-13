@@ -29,9 +29,15 @@ on:
       os-label:
         type: string
         default: '["macos-latest", "windows-latest"]'
+      label-implies:
+        type: string
+        default: '{}'
       domains-file:
         type: string
         default: .github/ci/domains.txt
+      split:
+        type: string
+        default: ''
       race-file:
         type: string
         default: ''
@@ -159,6 +165,9 @@ on:
       proof-from-label:
         type: boolean
         default: false
+      batch-branch:
+        type: string
+        default: ''
       run:
         type: string
         default: ''
@@ -177,6 +186,12 @@ on:
       target-ref:
         type: string
         default: ''
+      # As go-release.yml's: the repositories of the caller's organization whose private modules go.mod
+      # requires, a JSON list of names. The modules job fetches them with an app token and no other
+      # job holds one: docs/go-lib.md, "Private modules".
+      private-modules:
+        type: string
+        default: '[]'
     outputs:
       skip:
         value: ${{ jobs.changes.outputs.skip }}
@@ -223,6 +238,13 @@ on:
       proof-tree:
         description: The tree a green whole-tree run proved, for the verdict action's proof; empty otherwise.
         value: ${{ jobs.proof.outputs.proof-tree }}
+    # The app that reads private-modules, passed by name (never secrets: inherit). With none passed
+    # and private-modules empty, no job reads a secret.
+    secrets:
+      modules-app-id:
+        required: false
+      modules-app-key:
+        required: false
 
 permissions:
   contents: read
@@ -234,11 +256,100 @@ defaults:
 env:
   CI_STAGE: ${{ github.event_name == 'pull_request' && 'pr' || github.event_name == 'schedule' && 'nightly' || github.event_name == 'workflow_dispatch' && 'dispatch' || startsWith(github.ref, 'refs/tags/') && 'tag' || 'batch' }}
   CI_BASE: ${{ inputs.target-repository == '' && github.event.pull_request.base.sha || '' }}
+  # setup-go-lib puts the modules job's copy into each job's module cache when this is not empty.
+  CI_PRIVATE_MODULES: ${{ inputs.private-modules != '[]' && inputs.private-modules || '' }}
+  CI_OWNER: ${{ github.repository_owner }}
 
 jobs:
+  # The private modules, when private-modules names any, in a private repository alone: an app token
+  # with contents: read on those repositories alone, go mod download with it, the token revoked (on
+  # any exit, a cancel included), and the download folder uploaded as go-lib-private-modules. No
+  # caller command runs here, and no later job sees the token: setup-go-lib puts the upload into each
+  # job's module cache, so no proxy or checksum database is asked for those modules. A call that
+  # names private-modules uploads that name once: two such calls in one run fail on the second.
+  modules:
+    if: inputs.private-modules != '[]' && (github.event.pull_request.draft != true || inputs.draft == 'full')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+      # Before the token is minted: a public repository's run never holds the modules token.
+      - name: the repository is private
+        env:
+          VISIBILITY: ${{ github.event.repository.visibility }}
+        run: |
+          [ "$VISIBILITY" = private ] || { echo "::error title=go-lib::modules: private-modules is set, but the repository is '$VISIBILITY', not private: the modules' copy is a run artifact, and a public repository's run serves its artifacts to anyone"; exit 1; }
+      - name: check out the caller
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.target-repository || github.repository }}
+          ref: ${{ inputs.target-ref || github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: ${{ inputs.fetch-depth }}
+          persist-credentials: false
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: move go-lib out of the caller's tree
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: set up Go, with no cache
+        # go mod download alone runs here: no setup-go-lib, which would put the cache in.
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      # Whether each is set, and never its value.
+      - name: the app's secrets are passed
+        env:
+          HAS_ID: ${{ secrets.modules-app-id != '' }}
+          HAS_KEY: ${{ secrets.modules-app-key != '' }}
+        run: |
+          [ "$HAS_ID" = true ] || { echo "::error title=go-lib::modules: private-modules is set but the secret modules-app-id is not passed: pass it by name in the caller's secrets:"; exit 1; }
+          [ "$HAS_KEY" = true ] || { echo "::error title=go-lib::modules: private-modules is set but the secret modules-app-key is not passed: pass it by name in the caller's secrets:"; exit 1; }
+      - name: the app token, contents read on the private modules' repositories alone
+        id: app
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          app-id: ${{ secrets.modules-app-id }}
+          private-key: ${{ secrets.modules-app-key }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ join(fromJSON(inputs.private-modules), ',') }}
+          permission-contents: read
+      - name: the modules fetched, the token revoked, and the modules copied out
+        env:
+          STEP: fetch
+          PRIVATE_MODULES: ${{ inputs.private-modules }}
+          VISIBILITY: ${{ github.event.repository.visibility }}
+          OWNER: ${{ github.repository_owner }}
+          TOKEN: ${{ steps.app.outputs.token }}
+          MODCACHE: ${{ runner.temp }}/modcache
+          OUT: ${{ runner.temp }}/private-modules
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-modules.sh"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-lib-private-modules
+          path: ${{ runner.temp }}/private-modules
+          if-no-files-found: error
+          retention-days: 1
+
   # Reads the diff and decides the rest. A draft skips it, and so everything else, unless draft: full.
   changes:
-    if: github.event.pull_request.draft != true || inputs.draft == 'full'
+    needs: modules
+    if: >-
+      !cancelled() && (needs.modules.result == 'success' || needs.modules.result == 'skipped')
+      && (github.event.pull_request.draft != true || inputs.draft == 'full')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -259,8 +370,10 @@ jobs:
       live: ${{ steps.changes.outputs.live }}
       golden: ${{ steps.changes.outputs.golden }}
       e2e: ${{ steps.changes.outputs.e2e }}
-      reason: ${{ steps.changes.outputs.reason }}
+      reason: ${{ steps.split.outputs.reason || steps.changes.outputs.reason }}
       ci-sha: ${{ steps.commit.outputs.sha }}
+      split: ${{ steps.split.outputs.split }}
+      reached: ${{ steps.split.outputs.reached }}
       run: ${{ steps.plan.outputs.run }}
       parts-id: ${{ steps.plan.outputs.parts-id }}
       vuln-only: ${{ steps.plan.outputs.vuln-only }}
@@ -345,6 +458,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           DOMAINS_FILE: ${{ inputs.domains-file }}
           RUN: ${{ inputs.run }}
+          SPLIT: ${{ inputs.split }}
           COUNT: ${{ inputs.count }}
           HUNT_OS: ${{ inputs.hunt-os }}
           UNTIL: ${{ inputs.until }}
@@ -377,12 +491,40 @@ jobs:
           e2e-paths: ${{ inputs.e2e-paths }}
           os-pr: ${{ inputs.os-pr }}
           os-label: ${{ inputs.os-label }}
+          label-implies: ${{ inputs.label-implies }}
           macos: ${{ inputs.macos }}
           build-targets: ${{ inputs.build-targets }}
+          batch-branch: ${{ inputs.batch-branch }}
           event: ${{ inputs.target-repository != '' && 'workflow_dispatch' || github.event_name }}
           labels: ${{ inputs.target-repository != '' && '[]' || toJSON(github.event.pull_request.labels.*.name) }}
           base: ${{ env.CI_BASE }}
           head: ${{ steps.caller.outputs.sha }}
+      # split's time basis weighs a package by its test time on main's last green nightly (go-nightly's
+      # parts job saves it); go-lib reads it and never writes it.
+      - name: main's test times
+        if: inputs.cache != 'off' && contains(inputs.split, 'time')
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/go-lib-times
+          key: go-lib-times-v1-${{ github.run_id }}
+          restore-keys: go-lib-times-v1-
+      - name: split
+        id: split
+        env:
+          SPLIT: ${{ inputs.split }}
+          OS: ${{ steps.changes.outputs.os }}
+          UNIT: ${{ inputs.unit }}
+          TEST: ${{ steps.changes.outputs.test }}
+          DOMAINS: ${{ steps.changes.outputs.domains }}
+          DOMAIN_PKGS: ${{ steps.changes.outputs.domain-pkgs }}
+          PARTS: ${{ steps.changes.outputs.domain-parts }}
+          DOMAINS_FILE: ${{ inputs.domains-file }}
+          MODULES: ${{ inputs.modules }}
+          TASK: ${{ inputs.task }}
+          RUN: ${{ inputs.run }}
+          REASON: ${{ steps.changes.outputs.reason }}
+          TIMES: ${{ runner.temp }}/go-lib-times/times.json
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/split.sh"
       - name: plan
         id: plan
         env:
@@ -415,6 +557,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           TASK: ${{ inputs.task }}
           PARTS: ${{ steps.changes.outputs.domain-parts }}
+          SPLIT_PLAN: ${{ steps.split.outputs.split }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/plan.sh"
       - name: budget
         if: always()
@@ -424,9 +567,9 @@ jobs:
 
   # The reached packages of each domain, on Linux.
   unit:
-    name: unit ${{ matrix.domain }}${{ matrix.part && format(' {0}/{1}', matrix.part, matrix.parts) || '' }}
+    name: unit ${{ matrix.domain }}${{ (matrix.parts > 1) && format(' {0}/{1}', matrix.part, matrix.parts) || '' }}
     needs: changes
-    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).unit
+    if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).unit }}
     strategy:
       fail-fast: false
       matrix:
@@ -485,6 +628,7 @@ jobs:
         env:
           DOMAIN: ${{ matrix.domain }}
           DOMAIN_PKGS: ${{ needs.changes.outputs.domain-pkgs }}
+          PLANNED: ${{ matrix.pkgs }}
           DOMAINS_FILE: ${{ inputs.domains-file }}
           MODULES: ${{ inputs.modules }}
         run: |
@@ -498,6 +642,8 @@ jobs:
           JOB: unit ${{ matrix.domain }}
           PART: ${{ matrix.part }}
           PARTS: ${{ matrix.parts }}
+          PACKED: ${{ matrix.packed }}
+          SHARES: ${{ toJSON(matrix.shares) }}
           PART_KIND: unit
           PART_RUNNER: ${{ matrix.runner }}
           CI_PARTS_JSON: ${{ runner.temp }}/go-lib-parts/unit-${{ matrix.runner }}-${{ matrix.domain }}-${{ matrix.part }}.json
@@ -547,9 +693,9 @@ jobs:
 
   # The unit job on each other runner of os, over the same packages.
   os-leg:
-    name: os-leg ${{ matrix.runner }} ${{ matrix.domain }}${{ matrix.part && format(' {0}/{1}', matrix.part, matrix.parts) || '' }}
+    name: os-leg ${{ matrix.runner }} ${{ matrix.domain }}${{ (matrix.parts > 1) && format(' {0}/{1}', matrix.part, matrix.parts) || '' }}
     needs: changes
-    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).os-leg
+    if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).os-leg }}
     strategy:
       fail-fast: false
       matrix:
@@ -608,6 +754,7 @@ jobs:
         env:
           DOMAIN: ${{ matrix.domain }}
           DOMAIN_PKGS: ${{ needs.changes.outputs.domain-pkgs }}
+          PLANNED: ${{ matrix.pkgs }}
           DOMAINS_FILE: ${{ inputs.domains-file }}
           MODULES: ${{ inputs.modules }}
         run: |
@@ -621,6 +768,8 @@ jobs:
           JOB: os-leg ${{ matrix.runner }} ${{ matrix.domain }}
           PART: ${{ matrix.part }}
           PARTS: ${{ matrix.parts }}
+          PACKED: ${{ matrix.packed }}
+          SHARES: ${{ toJSON(matrix.shares) }}
           PART_KIND: os-leg
           PART_RUNNER: ${{ matrix.runner }}
           CI_PARTS_JSON: ${{ runner.temp }}/go-lib-parts/os-leg-${{ matrix.runner }}-${{ matrix.domain }}-${{ matrix.part }}.json
@@ -677,9 +826,9 @@ jobs:
   # An Intel macOS runner's legs: run and printed, never read by gate, which does not need this job,
   # and never failing the call (continue-on-error).
   os-report:
-    name: os-report ${{ matrix.runner }} ${{ matrix.domain }}${{ matrix.part && format(' {0}/{1}', matrix.part, matrix.parts) || '' }}
+    name: os-report ${{ matrix.runner }} ${{ matrix.domain }}${{ (matrix.parts > 1) && format(' {0}/{1}', matrix.part, matrix.parts) || '' }}
     needs: changes
-    if: needs.changes.result == 'success' && needs.changes.outputs.report != '[]' && needs.changes.outputs.report != ''
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.report != '[]' && needs.changes.outputs.report != '' }}
     continue-on-error: true
     strategy:
       fail-fast: false
@@ -738,6 +887,7 @@ jobs:
         env:
           DOMAIN: ${{ matrix.domain }}
           DOMAIN_PKGS: ${{ needs.changes.outputs.domain-pkgs }}
+          PLANNED: ${{ matrix.pkgs }}
           DOMAINS_FILE: ${{ inputs.domains-file }}
           MODULES: ${{ inputs.modules }}
         run: |
@@ -751,6 +901,8 @@ jobs:
           JOB: os-report ${{ matrix.runner }} ${{ matrix.domain }}
           PART: ${{ matrix.part }}
           PARTS: ${{ matrix.parts }}
+          PACKED: ${{ matrix.packed }}
+          SHARES: ${{ toJSON(matrix.shares) }}
           LABEL: ${{ matrix.label }}
           TIMEOUT: ${{ matrix.timeout }}
           MINUTES: ${{ matrix.minutes }}
@@ -789,7 +941,7 @@ jobs:
   race:
     name: race ${{ matrix.runner }} ${{ matrix.domain }}${{ matrix.part && format(' {0}/{1}', matrix.part, matrix.parts) || '' }}
     needs: changes
-    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).race
+    if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).race }}
     strategy:
       fail-fast: false
       matrix:
@@ -845,6 +997,7 @@ jobs:
         env:
           DOMAIN: ${{ matrix.domain }}
           DOMAIN_PKGS: ${{ needs.changes.outputs.domain-pkgs }}
+          PLANNED: ${{ matrix.pkgs }}
           DOMAINS_FILE: ${{ inputs.domains-file }}
           MODULES: ${{ inputs.modules }}
         run: |
@@ -858,6 +1011,8 @@ jobs:
           JOB: race ${{ matrix.runner }} ${{ matrix.domain }}
           PART: ${{ matrix.part }}
           PARTS: ${{ matrix.parts }}
+          PACKED: ${{ matrix.packed }}
+          SHARES: ${{ toJSON(matrix.shares) }}
           PART_KIND: race
           PART_RUNNER: ${{ matrix.runner }}
           CI_PARTS_JSON: ${{ runner.temp }}/go-lib-parts/race-${{ matrix.runner }}-${{ matrix.domain }}-${{ matrix.part }}.json
@@ -943,6 +1098,7 @@ jobs:
           LEG_JOBS: ${{ needs.changes.outputs.legs }}
           RACE_JOBS: ${{ needs.changes.outputs.race }}
           RECORDS: ${{ runner.temp }}/go-lib-parts
+          REACHED: ${{ needs.changes.outputs.reached }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/parts.sh"
       - name: budget
         if: always()
@@ -954,7 +1110,7 @@ jobs:
   static:
     name: static ${{ matrix.runner }} ${{ matrix.domain }}
     needs: changes
-    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).static
+    if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).static }}
     strategy:
       fail-fast: false
       matrix:
@@ -1029,7 +1185,7 @@ jobs:
   gragas:
     name: gragas ${{ matrix.runner }}
     needs: changes
-    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).gragas
+    if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).gragas }}
     strategy:
       fail-fast: false
       matrix:
@@ -1088,7 +1244,7 @@ jobs:
   # workflows and actions be used by branch.
   workflow-lint:
     needs: changes
-    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).workflow-lint
+    if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).workflow-lint }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -1176,7 +1332,7 @@ jobs:
   # caller's before the scan, so only the caller's commits are read.
   leaks:
     needs: changes
-    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).leaks
+    if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).leaks }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -1220,7 +1376,7 @@ jobs:
   # Checksums, tidiness and known vulnerabilities of each module.
   deps:
     needs: changes
-    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).deps
+    if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).deps }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -1278,7 +1434,7 @@ jobs:
   # The relative links of the changed Markdown files. The docs-tests packages run in unit.
   docs:
     needs: changes
-    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).docs
+    if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).docs }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -1325,7 +1481,7 @@ jobs:
   # Each module's exported API against its newest tag.
   api:
     needs: changes
-    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).api
+    if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).api }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -1376,7 +1532,7 @@ jobs:
   build-matrix:
     name: build-matrix ${{ matrix.target }}
     needs: changes
-    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).build-matrix
+    if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).build-matrix }}
     strategy:
       fail-fast: false
       matrix:
@@ -1438,7 +1594,7 @@ jobs:
   # The tests that need a real system, built with live-tags, after prepare, over the whole of each module.
   live:
     needs: changes
-    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).live
+    if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).live }}
     strategy:
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.live-job) }}
@@ -1533,7 +1689,7 @@ jobs:
   extra-check:
     name: extra-check ${{ matrix.task }} ${{ matrix.runner }}
     needs: changes
-    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).extra-check
+    if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).extra-check }}
     strategy:
       fail-fast: false
       matrix:
@@ -1613,7 +1769,7 @@ jobs:
   hunt:
     name: hunt ${{ matrix.runner }}
     needs: changes
-    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).hunt
+    if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).hunt }}
     strategy:
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.hunt) }}
@@ -1706,7 +1862,7 @@ jobs:
   # it should run. os-report is not among its needs: an Intel macOS leg is report-only.
   gate:
     if: always()
-    needs: [changes, unit, os-leg, race, parts, static, gragas, workflow-lint, leaks, deps, docs, api, build-matrix, live, extra-check, hunt]
+    needs: [modules, changes, unit, os-leg, race, parts, static, gragas, workflow-lint, leaks, deps, docs, api, build-matrix, live, extra-check, hunt]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -1787,5 +1943,9 @@ jobs:
           EVENT: ${{ github.event_name }}
           LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
           PROOF_FROM_LABEL: ${{ inputs.proof-from-label }}
+          BATCH_BRANCH: ${{ inputs.batch-branch }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+          REPOSITORY: ${{ github.repository }}
         run: |
           TREE=$(git rev-parse 'HEAD^{tree}') bash "$RUNNER_TEMP/birdtable-ci/go-lib/proof.sh"

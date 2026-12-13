@@ -26,20 +26,27 @@ if [ "${MODE:-plan}" = gate ]; then
   [ -n "$run" ] || run='{}'
   plan=$(jq -r '.plan.result // "missing"' <<<"$needs") || plan=unreadable
   hunt=$(jq -r '.hunt.result // "missing"' <<<"$needs") || hunt=unreadable
+  huntm=$(jq -r '.["hunt-macos"].result // "missing"' <<<"$needs") || huntm=unreadable
   if [ "$plan" != success ]; then
     out gate failure
     summary "gate: plan: $plan, so no hunt ran"
     red "gate: plan: $plan, so no hunt ran"
   fi
-  if [ "$(jq -r '.hunt // false' <<<"$run")" != true ]; then
+  if [ "$(jq -r '(.hunt // false) or (.["hunt-macos"] // false)' <<<"$run")" != true ]; then
     out gate success
     echo "go-flake-hunt: gate: no test to hunt, so no job ran: green"
     exit 0
   fi
-  if [ "$hunt" != success ]; then
+  # A half with no rows is skipped and is not red; a half with rows must be green.
+  if [ "$(jq -r '(.hunt // false)' <<<"$run")" = true ] && [ "$hunt" != success ]; then
     out gate failure
     summary "gate: hunt: $hunt: the failing jobs above name each test and system"
     red "gate: hunt: $hunt: the failing jobs above name each test and system"
+  fi
+  if [ "$(jq -r '(.["hunt-macos"] // false)' <<<"$run")" = true ] && [ "$huntm" != success ]; then
+    out gate failure
+    summary "gate: hunt-macos: $huntm: the failing jobs above name each test and system"
+    red "gate: hunt-macos: $huntm: the failing jobs above name each test and system"
   fi
   out gate success
   echo "go-flake-hunt: gate: every hunt job green"
@@ -110,8 +117,10 @@ if [ -n "${FIND_TASK:-}" ]; then
 fi
 
 if [ -z "$tests" ]; then
-  out run '{"hunt":false}'
+  out run '{"hunt":false,"hunt-macos":false}'
   out hunt '[]'
+  out hunt-by-os '{"macos":[],"other":[]}'
+  out max-parallel "${MACOS_MAX_PARALLEL:-2}"
   out tests ''
   echo "go-flake-hunt: $from named no test to hunt, so no job runs"
   summary "go-flake-hunt: $from named no test to hunt, so no job runs"
@@ -129,7 +138,14 @@ hunt=$(while IFS= read -r s; do
   done
 done <<<"$systems" | jq -s -c '.')
 [ "$race" = true ] && grep -qxF "$norace" <<<"$systems" && echo "go-flake-hunt: race is off on $norace: the race detector has no windows/arm64 port"
-out run '{"hunt":true}'
+# macos-max-parallel: at most that many macOS runners at once; strategy.max-parallel bounds one job, so the
+# macOS rows run in hunt-macos and the others in hunt. Each half runs only when it has rows.
+mmp=${MACOS_MAX_PARALLEL:-2}
+[[ $mmp =~ ^[1-9][0-9]*$ ]] || refuse "macos-max-parallel is '$mmp', which is not a whole number of 1 or more"
+hunt_by_os=$(jq -c '{macos: [.[] | select(.runner | test("^macos-"))], other: [.[] | select(.runner | test("^macos-") | not)]}' <<<"$hunt")
+out run "$(jq -c '{hunt: (.other != []), "hunt-macos": (.macos != [])}' <<<"$hunt_by_os")"
 out hunt "$hunt"
+out hunt-by-os "$hunt_by_os"
+out max-parallel "$mmp"
 out tests "$tests"
 echo "go-flake-hunt: $tests, $count times in each of $n jobs (packages: ${PACKAGES:-all}), from $from"

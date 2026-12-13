@@ -11,7 +11,7 @@ import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
-import { fetchRevisions, gosumPath, load, readRevisions, run, scan, scanDiff, testdataPath, unquote } from "./check.mjs";
+import { fetchRevisions, gosumPath, load, loadExceptions, readRevisions, run, scan, scanDiff, testdataPath, unquote } from "./check.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const patterns = join(here, "patterns.json");
@@ -655,9 +655,14 @@ test("run: the real gitleaks finds a secret that the pull request tries to hide 
     t.diagnostic("GITLEAKS is not set, so the real gitleaks was not run");
     return;
   }
-  const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-  let key = "";
-  for (let i = 0; i < 40; i++) key += chars[Math.floor(Math.random() * chars.length)];
+  // A fixed key, derived so it is never a literal here. A random one was missed now and then:
+  // generic-api-key passes over a value holding one of its stopwords ("spec", "hook", "team"…),
+  // and about one random key in eighty holds one. This one holds none, so the real gitleaks finds it.
+  const key = createHash("sha512")
+    .update("public-text fixture 3")
+    .digest("base64")
+    .replace(/[^A-Za-z0-9]/g, "")
+    .slice(0, 40);
   const line = j("aws_", "secret = ", JSON.stringify(key));
   const first = repo({ "a.txt": `${line}\n` }, "m");
   const found = check(first, {}, ["--gitleaks", bin]);
@@ -1138,4 +1143,106 @@ test("run: the real gitleaks passes a pinned commit, and nothing beside it, and 
     assert.equal(r.code, 1, `${name}: ${r.out}`);
     assert.match(r.out, /w\.yml, line 2: a secret/, name);
   }
+});
+
+// A job skipped inside the workflow reports the required check, public-text / public-text, as
+// skipped, which a ruleset takes as passed: a head nothing read could merge. A caller skips a push at
+// its own job instead, which leaves that check missing (docs/public-text.md).
+test("workflow: no job of public-text.yml is skipped by the event", () => {
+  const wf = readFileSync(join(here, "..", ".github", "workflows", "public-text.yml"), "utf8");
+  const jobs = wf.slice(wf.search(/^jobs:$/m));
+  assert.ok(jobs.startsWith("jobs:"), "public-text.yml has no jobs: block");
+  const ifs = jobs.split("\n").filter((l) => /^    if:/.test(l));
+  for (const l of ifs) {
+    assert.doesNotMatch(l, /github\.event|github\.head_ref|labels|draft/, `a job's if reads the event: ${l.trim()}`);
+  }
+});
+
+// The recorded exceptions: a file of one repository at one content is not read line by line; any other
+// repository, path or byte is.
+const exceptionFile = (list) => {
+  const f = join(mkdtempSync(join(tmpdir(), "public-text-exc-")), "exceptions.json");
+  writeFileSync(f, JSON.stringify({ version: 1, exceptions: list }));
+  return f;
+};
+const sha256 = (b) => createHash("sha256").update(b).digest("hex");
+
+test("exceptions: a file of one repository at one sha256 is not read; a changed byte, another repo or another path is", () => {
+  const home = j("/ho", "me/fixture/");
+  const bytes = Buffer.from(`\0\n${home}\nmore\n`);
+  const path = "plugins/p/plugin.wasm";
+  const entry = { repo: "o/r", path, sha256: sha256(bytes), reason: "a string table" };
+  const env = { GITHUB_REPOSITORY: "o/r" };
+  // Without the exception the file is a hit.
+  const r = repo({ [path]: bytes }, "m");
+  const bare = check(r, env);
+  assert.equal(bare.code, 1, bare.out);
+  assert.match(bare.out, /plugin\.wasm, line 2: a home folder path/);
+  // With it, for that repository, the file reads clean, and the log says which exception applied.
+  const ok = check(r, env, ["--exceptions", exceptionFile([entry])]);
+  assert.equal(ok.code, 0, ok.out);
+  assert.match(ok.out, /::notice title=public-text exception::plugins\/p\/plugin\.wasm is read as an exception recorded for o\/r at sha256 [0-9a-f]{64}: a string table/);
+  // A changed byte voids it: the same file with one more byte is red, though the entry is unchanged.
+  const changed = repo({ [path]: Buffer.concat([bytes, Buffer.from("x")]) }, "m");
+  const c = check(changed, env, ["--exceptions", exceptionFile([entry])]);
+  assert.equal(c.code, 1, c.out);
+  assert.match(c.out, /plugin\.wasm, line 2: a home folder path/);
+  // Another repository, or another path, is not excepted.
+  const other = check(r, { GITHUB_REPOSITORY: "o/other" }, ["--exceptions", exceptionFile([entry])]);
+  assert.equal(other.code, 1, other.out);
+  const moved = repo({ "plugins/p/other.wasm": bytes }, "m");
+  const m = check(moved, env, ["--exceptions", exceptionFile([entry])]);
+  assert.equal(m.code, 1, m.out);
+  // No repository named at all (a run outside Actions) excepts nothing.
+  assert.equal(check(r, {}, ["--exceptions", exceptionFile([entry])]).code, 1);
+  // The path is still read, and another file of the same pull request is read as always.
+  const both = repo({ [path]: bytes, "a.txt": `${home}\n` }, "m");
+  const b = check(both, env, ["--exceptions", exceptionFile([entry])]);
+  assert.equal(b.code, 1, b.out);
+  assert.match(b.out, /a\.txt, line 1: a home folder path/);
+  assert.doesNotMatch(b.out, /plugin\.wasm, line/);
+  assert.ok(!b.out.includes(home), "the log holds the text");
+});
+
+test("exceptions: a commit that adds another content of the file is read, though the head's is excepted", () => {
+  const home = j("/ho", "me/fixture/");
+  const path = "plugins/p/plugin.wasm";
+  const first = Buffer.from(`\0\n${home}\none\n`);
+  const last = Buffer.from(`\0\n${home}\ntwo\n`);
+  const r = repo({ [path]: first }, "first");
+  const git = (...a) => execFileSync("git", ["-C", r.dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a], { encoding: "utf8" });
+  writeFileSync(join(r.dir, path), last);
+  git("commit", "-q", "-a", "-m", "second");
+  const second = { ...r, head: git("rev-parse", "HEAD").trim() };
+  const entry = { repo: "o/r", path, sha256: sha256(last), reason: "a string table" };
+  const out = check(second, { GITHUB_REPOSITORY: "o/r" }, ["--exceptions", exceptionFile([entry])]);
+  assert.equal(out.code, 1, out.out);
+  assert.match(out.out, new RegExp(`commit ${r.head}, ${path.replace(/\./g, "\\.")}, line 2: a home folder path`));
+});
+
+test("loadExceptions: refuses a file it cannot read whole", () => {
+  const good = { repo: "o/r", path: "a/b.wasm", sha256: "a".repeat(64), reason: "why" };
+  assert.equal(loadExceptions(JSON.stringify({ version: 1, exceptions: [good] })).length, 1);
+  assert.equal(loadExceptions(JSON.stringify({ version: 1, exceptions: [] })).length, 0);
+  for (const bad of [
+    { ...good, repo: "o" },
+    { ...good, path: "" },
+    { ...good, path: "../a" },
+    { ...good, path: "/a" },
+    { ...good, path: "*.wasm" === "" ? "" : "a//b" },
+    { ...good, sha256: "A".repeat(64) },
+    { ...good, sha256: "a".repeat(63) },
+    { ...good, reason: " " },
+    { ...good, extra: 1, reason: undefined },
+  ]) {
+    assert.throws(() => loadExceptions(JSON.stringify({ version: 1, exceptions: [bad] })), /exceptions:/, JSON.stringify(bad));
+  }
+  assert.throws(() => loadExceptions(JSON.stringify({ version: 1, exceptions: [good, good] })), /twice/);
+  assert.throws(() => loadExceptions(JSON.stringify({ version: 2, exceptions: [] })), /version 1/);
+});
+
+test("exceptions.json: the file this repository records is one loadExceptions reads", () => {
+  const list = loadExceptions(readFileSync(join(here, "exceptions.json"), "utf8"));
+  assert.ok(list.length > 0);
+  for (const e of list) assert.ok(!/[*?]/.test(e.path), `${e.path} is a glob: an exception names one path`);
 });

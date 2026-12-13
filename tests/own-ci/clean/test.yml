@@ -1,10 +1,20 @@
-on: pull_request
+on:
+  pull_request:
+    types: [labeled, ready_for_review, synchronize]
+  merge_group:
+  push:
+    branches: [main]
+concurrency:
+  group: >-
+    ${{ github.event_name != 'pull_request' && format('test-{0}', github.run_id) || startsWith(github.head_ref, 'drain-') && (github.event.pull_request.draft != true && github.event.action != 'synchronize' || contains(github.event.pull_request.labels.*.name, 'ci:full')) && format('test-{0}', github.ref) || !startsWith(github.head_ref, 'drain-') && contains(github.event.pull_request.labels.*.name, 'ci:full') && format('test-ci-full-{0}', github.ref) || format('test-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && (startsWith(github.head_ref, 'drain-') || contains(github.event.pull_request.labels.*.name, 'ci:full')) }}
 permissions:
   contents: read
   actions: read
 jobs:
   ci:
     uses: birdtable/ci/.github/workflows/go-lib.yml@main
+    if: ${{ !github.event.repository.private && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && (contains(github.event.pull_request.labels.*.name, 'ci:full') || startsWith(github.head_ref, 'drain-') && github.event.pull_request.draft != true && github.event.action != 'synchronize')) }}
   release:
     uses: birdtable/ci/.github/workflows/go-release.yml@0123456789012345678901234567890123456789
     permissions:
@@ -17,6 +27,7 @@ jobs:
       - uses: birdtable/ci/actions/verdict@0123456789012345678901234567890123456789
         with:
           needs: "{}"
+    if: ${{ !github.event.repository.private && always() && github.event_name != 'push' }}
   report:
     runs-on: ubuntu-latest
     permissions:

@@ -15,8 +15,8 @@ check() {
     node "$CI/tools/callers/generate.mjs" repo --notes notes.md) >"$work/log" 2>&1 || status=$?
   [ "$status" = 0 ] || { fail "exit status: want 0, got $status: $(tr '\n' '|' <"$work/log")"; return; }
   ! grep -qF 'runs only `if:' "$work/notes.md" || fail "the notes list an if: the task keeps as a hand port"
-  "${YQ:-yq}" '.tasks["ci-checks"].cmds[0]' "$work/repo/Taskfile.yml" >"$work/cmd.sh" ||
-    { fail "Taskfile.yml: no task ci-checks"; return; }
+  "${YQ:-yq}" '.tasks["check-checks"].cmds[0]' "$work/repo/Taskfile.yml" >"$work/cmd.sh" ||
+    { fail "Taskfile.yml: no task check-checks"; return; }
   status=0
   # task runs each command with errexit on, as GitHub runs a step with bash -e.
   OUT="$work/ran" bash -e "$work/cmd.sh" >/dev/null 2>&1 || status=$?

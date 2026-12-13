@@ -13,11 +13,11 @@ check() {
   (cd "$work" && env -i PATH="$PATH" HOME="${HOME:-/tmp}" ${YQ:+YQ="$YQ"} \
     node "$CI/tools/callers/generate.mjs" repo --notes notes.md) >"$work/log" 2>&1 || status=$?
   [ "$status" = 0 ] || { fail "exit status: want 0, got $status: $(tr '\n' '|' <"$work/log")"; return; }
-  cmd=$("${YQ:-yq}" '.tasks["ci-untested"].cmds[0]' "$work/repo/Taskfile.yml")
+  cmd=$("${YQ:-yq}" '.tasks["check-untested"].cmds[0]' "$work/repo/Taskfile.yml")
   [ "$cmd" = "test -z \"\$(go list -f '{{\"{{\"}}if not .TestGoFiles}}{{\"{{\"}}.ImportPath}}{{\"{{\"}}end}}' ./...)\"" ] ||
-    fail "ci-untested: want each {{ written as {{\"{{\"}}, got $cmd"
-  fmt=$("${YQ:-yq}" '.tasks["ci-untested"].env.FMT' "$work/repo/Taskfile.yml")
-  [ "$fmt" = '{{"{{"}}.Dir}}' ] || fail "ci-untested: want env FMT's {{ written as {{\"{{\"}}, got $fmt"
+    fail "check-untested: want each {{ written as {{\"{{\"}}, got $cmd"
+  fmt=$("${YQ:-yq}" '.tasks["check-untested"].env.FMT' "$work/repo/Taskfile.yml")
+  [ "$fmt" = '{{"{{"}}.Dir}}' ] || fail "check-untested: want env FMT's {{ written as {{\"{{\"}}, got $fmt"
 }
 # The {{ is written as it was, and Task renders the check away.
 break_file=tools/callers/generate.mjs

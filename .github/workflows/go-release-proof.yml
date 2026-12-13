@@ -56,6 +56,18 @@ on:
       extra-checks:
         type: string
         default: '[]'
+      extra-checks-history:
+        type: string
+        default: 'false'
+      tag:
+        type: string
+        default: ''
+      prepare:
+        type: string
+        default: ''
+      cleanup:
+        type: string
+        default: ''
     outputs:
       proved:
         description: true when a green whole-tree run proves the tag's tree, else false.
@@ -67,7 +79,7 @@ on:
         description: The proving run's page; empty when not proved.
         value: ${{ jobs.proof.outputs.proof-run }}
       proof-source:
-        description: batch, push, nightly, merge_group or label; empty when not proved.
+        description: batch, push, nightly, merge_group, label or dispatch; empty when not proved.
         value: ${{ jobs.proof.outputs.proof-source }}
       proof-jobs:
         description: A JSON object of each job's conclusion in the run whose jobs tree-proof read last.
@@ -99,6 +111,8 @@ jobs:
       run: ${{ steps.plan.outputs.run }}
       targets: ${{ steps.plan.outputs.targets }}
       extra: ${{ steps.plan.outputs.extra }}
+      depth: ${{ steps.plan.outputs.depth }}
+      version: ${{ steps.plan.outputs.version }}
       proved: ${{ steps.tree.outputs.proved }}
       proved-tree: ${{ steps.tree.outputs.proved-tree }}
       proof-run: ${{ steps.tree.outputs.proof-run }}
@@ -137,6 +151,10 @@ jobs:
           API: ${{ inputs.api }}
           MODULES: ${{ inputs.modules }}
           EXTRA_CHECKS: ${{ inputs.extra-checks }}
+          EXTRA_CHECKS_HISTORY: ${{ inputs.extra-checks-history }}
+          TAG: ${{ inputs.tag }}
+          PREPARE: ${{ inputs.prepare }}
+          CLEANUP: ${{ inputs.cleanup }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-plan.sh"
       # validate-sha's checkout replaces the workspace; go-lib is out of it by now.
       - name: check out the tag's commit, on main
@@ -148,6 +166,14 @@ jobs:
       - name: name the tag's commit
         run: |
           echo "go-release-proof: $(git rev-parse HEAD), tree $(git rev-parse 'HEAD^{tree}')"
+      - name: the tag input names this commit
+        if: inputs.tag != ''
+        env:
+          TAG: ${{ inputs.tag }}
+          SHA: ${{ inputs.tag-sha || github.sha }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-tag.sh"
       - name: a green whole-tree run proves the tag's tree
         id: tree
         uses: ./../../_temp/birdtable-ci/actions/tree-proof # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
@@ -308,7 +334,7 @@ jobs:
         with:
           sha: ${{ inputs.tag-sha || github.sha }}
           on-main: 'true'
-          fetch-depth: '1'
+          fetch-depth: ${{ needs.proof.outputs.depth }}
       - name: name the tag's commit
         run: |
           echo "go-release-proof: $(git rev-parse HEAD), tree $(git rev-parse 'HEAD^{tree}')"
@@ -316,11 +342,28 @@ jobs:
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: off
+      - name: the scripts exist
+        if: inputs.prepare != '' || inputs.cleanup != ''
+        env:
+          PREPARE: ${{ inputs.prepare }}
+          CLEANUP: ${{ inputs.cleanup }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-scripts.sh"
+      - name: prepare
+        if: inputs.prepare != ''
+        env:
+          PREPARE: ${{ inputs.prepare }}
+        run: bash "$PREPARE"
       - name: the check
         env:
           JOB: extra-check ${{ matrix.task }} ${{ matrix.runner }}
           TASK: ${{ matrix.task }}
           MINUTES: ${{ matrix.minutes }}
           CI_FULL: 'true'
+          VERSION: ${{ needs.proof.outputs.version }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/extra-check.sh"
+      - name: cleanup
+        if: always() && inputs.cleanup != ''
+        env:
+          CLEANUP: ${{ inputs.cleanup }}
+        run: bash "$CLEANUP"
 

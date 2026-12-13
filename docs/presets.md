@@ -4,7 +4,8 @@ A preset is a reusable workflow whose defaults are right for one kind of project
 preset by the workflow it calls, and writes down only what differs.
 
 > **Status: design.** `go-lib` is built first. `content` is built: `content.yml`, whose settings and jobs are
-> [content.md](content.md); its `deps` row is not built yet. The other presets follow, each when its first repository
+> [content.md](content.md); its `deps` row is not built yet. `make-lib.yml` is built, for a repository built with make,
+> whatever its language: [make-lib.md](make-lib.md). The other presets follow, each when its first repository
 > moves onto it; until then their columns are the plan.
 
 ## The defaults of each preset
@@ -29,7 +30,10 @@ preset by the workflow it calls, and writes down only what differs.
 | `deadline-scale` | `1` | `1` | not used | not used | not used | not used |
 | Nightly | `go-nightly.yml` | `go-nightly.yml` | dispatch only | none | none | weekly canary |
 | Flake hunt | [`go-flake-hunt.yml`](go-flake-hunt.md), by schedule or hand | `go-flake-hunt.yml` | none | none | none | weekly canary |
+| Goldens | [`go-golden-update.yml`](go-golden-update.md), by hand | [`go-golden-update.yml`](go-golden-update.md), by hand | none | none | none | none |
 | Tag | release proof | `go-release.yml`, then the repository's own `publish` job | dispatch-only release | package and verify | none | none: callers use main |
+| Module live (after a tag) | [`go-module-live.yml`](go-module-live.md), on the tag | `go-module-live.yml`, after `publish` | none: private | none | none | none |
+| Tags made by tasks | [`tag-push.yml`](tag-push.md), where a repository's tasks make tags | `tag-push.yml`, then nothing of its own | dispatch or tag push only, never a pull request | none | none | none: callers use main |
 | `os-proof` (at the tag) | `report` | `report` | not used | not used | not used | not used |
 | Required checks | `verdict`, `public-text / public-text` | `verdict`, `public-text / public-text` | none on GitHub | `verdict`, `public-text / public-text` | `verdict`, `public-text / public-text` | `verdict`, `public-text / public-text` |
 

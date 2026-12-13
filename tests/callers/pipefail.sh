@@ -15,14 +15,14 @@ check() {
     node "$CI/tools/callers/generate.mjs" repo --notes notes.md) >"$work/log" 2>&1 || status=$?
   [ "$status" = 0 ] || { fail "exit status: want 0, got $status: $(tr '\n' '|' <"$work/log")"; return; }
   for task in piped plain; do
-    "${YQ:-yq}" ".tasks[\"ci-$task\"].cmds[0]" "$work/repo/Taskfile.yml" >"$work/$task.sh" ||
-      { fail "Taskfile.yml: no task ci-$task"; return; }
+    "${YQ:-yq}" ".tasks[\"check-$task\"].cmds[0]" "$work/repo/Taskfile.yml" >"$work/$task.sh" ||
+      { fail "Taskfile.yml: no task check-$task"; return; }
   done
   # task runs each command with errexit on, as GitHub runs a step with bash -e.
   st=0; bash -e "$work/piped.sh" >/dev/null 2>&1 || st=$?
-  [ "$st" != 0 ] || fail "ci-piped: want red, as GitHub's bash -eo pipefail is, got green: $(tr '\n' '|' <"$work/piped.sh")"
+  [ "$st" != 0 ] || fail "check-piped: want red, as GitHub's bash -eo pipefail is, got green: $(tr '\n' '|' <"$work/piped.sh")"
   st=0; bash -e "$work/plain.sh" >/dev/null 2>&1 || st=$?
-  [ "$st" = 0 ] || fail "ci-plain: want green, as GitHub's bash -e is, got $st: $(tr '\n' '|' <"$work/plain.sh")"
+  [ "$st" = 0 ] || fail "check-plain: want green, as GitHub's bash -e is, got $st: $(tr '\n' '|' <"$work/plain.sh")"
 }
 # The step loses pipefail, and a red command before the pipe is green as the task.
 break_file=tools/callers/generate.mjs

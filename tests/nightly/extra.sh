@@ -19,7 +19,19 @@ check() {
   run go-lib/settings.sh NIGHTLY=true 'OS_PR=["ubuntu-latest"]' 'OS_EXTRA=[]' "EXTRA_CHECKS=$list"
   want_exit 1
   want_says 'go-lib: refused: extra-checks names a system that os-pr and os-extra does not list'
+  # The night's budget: a timeout is up to 60 minutes here, and the job takes it; go-lib.yml's stays 10.
+  for t in 1 60; do
+    run go-lib/settings.sh NIGHTLY=true 'OS_PR=["ubuntu-latest"]' OS_EXTRA=[] "EXTRA_CHECKS=[{\"task\":\"heavy\",\"timeout\":$t}]"
+    want_exit 0
+  done
+  for t in 0 61 5.5 '"60"'; do
+    run go-lib/settings.sh NIGHTLY=true 'OS_PR=["ubuntu-latest"]' OS_EXTRA=[] "EXTRA_CHECKS=[{\"task\":\"heavy\",\"timeout\":$t}]"
+    want_exit 1
+    want_says 'go-lib: refused: extra-checks holds a timeout that is not a whole number of minutes from 1 to 60'
+  done
+  run go-lib/plan.sh NIGHTLY=true MOVED=true TEST=true FULL=true 'DOMAINS=["core"]' 'RACE_PARTS=["core"]' 'OS=["ubuntu-latest"]' FUZZTIME=off DEPS=false 'EXTRA_CHECKS=[{"task":"heavy","timeout":60}]'
+  want_jq extra 'map("\(.task) \(.minutes)") == ["heavy 60"]' 'the 60 minutes reach the job'
 }
 break_file=go-lib/plan.sh
-break_from='IN("unit", "os-leg", "race", "live", "extra-check", "fuzz"'
-break_to='IN("unit", "os-leg", "race", "live", "fuzz"'
+break_from='IN("unit", "os-leg", "race", "parts", "live", "extra-check", "fuzz"'
+break_to='IN("unit", "os-leg", "race", "parts", "live", "fuzz"'

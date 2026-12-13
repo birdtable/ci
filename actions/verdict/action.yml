@@ -87,6 +87,8 @@ runs:
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
+        # A private repository runs its test caller by hand, so its shape is not read (docs/own-ci.md).
+        PRIVATE: ${{ github.event.repository.private == true }}
       run: bash "$GITHUB_ACTION_PATH/own-ci.sh"
     # The proof runs only once the verdict is green: each step here runs only when the ones before
     # it succeeded. The file names the tree and the run; the artifact's name is what a release

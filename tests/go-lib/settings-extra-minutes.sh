@@ -14,5 +14,5 @@ check() {
   done
 }
 break_file=go-lib/lib.sh
-break_from='. >= 1 and . <= 10'
-break_to='. >= 0'
+break_from='. >= 1 and . <= ($max'
+break_to='. >= 0 and . <= ($max'

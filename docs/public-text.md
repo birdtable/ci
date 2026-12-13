@@ -35,13 +35,24 @@ the workflow and the files it reads are always one commit. The log names that co
 ## Use
 
 A caller calls it from a workflow file of its own, so an edit to the title or body runs this check
-again and nothing else:
+again and nothing else. It reads every push, a draft's too: it takes seconds, and the push hook's read of a push is not
+the required check's:
 
 ```yaml caller=tests/docs/callers/public-text.yml
 name: public-text
 on:
   pull_request:
-    types: [opened, edited, synchronize, reopened]
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+# birdtable/ci's standard concurrency block, skein's: a newer run of a drain's ready pull request, or of
+# a pull request labelled ci:full, cancels the older one; no other run is ever cancelled, and each
+# group starts with this file's name. What it reads: birdtable/ci docs/own-ci.md
+concurrency:
+  group: >-
+    ${{ github.event_name != 'pull_request' && format('public-text-{0}', github.run_id)
+    || startsWith(github.head_ref, 'drain-') && (github.event.pull_request.draft != true && github.event.action != 'synchronize' || contains(github.event.pull_request.labels.*.name, 'ci:full')) && format('public-text-{0}', github.ref)
+    || !startsWith(github.head_ref, 'drain-') && contains(github.event.pull_request.labels.*.name, 'ci:full') && format('public-text-ci-full-{0}', github.ref)
+    || format('public-text-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && (startsWith(github.head_ref, 'drain-') || contains(github.event.pull_request.labels.*.name, 'ci:full')) }}
 permissions:
   contents: read
 jobs:
@@ -49,7 +60,10 @@ jobs:
     uses: birdtable/ci/.github/workflows/public-text.yml@main
 ```
 
-The required check is then `public-text / public-text`.
+The required check is then `public-text / public-text`. A caller whose tests start on other events,
+such as a label, adds them to `types` so the check reads the head again when they come.
+
+**No `if` on the event, at the caller's job or at this workflow's.** A caller's job skipped by its `if` never calls this workflow. Its check is named `public-text`, so the required `public-text / public-text` is missing at that head, and a re-run of an older run could stand for it. A job skipped inside this workflow would report `public-text / public-text` as skipped, and a ruleset takes a skipped required check as passed: an unread head could merge. A skip that passes without reading is fail-open, and one that fails is noise, so every push is read, a draft's too. Every run then reports the same name with a real result, and none can race another.
 
 This repository calls it the same way, at `@main` and not from its own tree
 (`.github/workflows/public-text-pr.yml`). A pull request here that edits `public-text.yml` or
@@ -111,6 +125,20 @@ brackets (the exact line is in `patterns.json`), so a Dependabot pull request is
 That address anywhere else, under another name, or with anything more on the line, stays a hit.
 Each new allow entry is asked for and ruled before it lands.
 A new pattern lands with a test that it is red on what it is for and green on a near miss.
+
+## Exceptions
+
+A file whose bytes the patterns read wrongly (a compiled program's string table that holds three
+adjacent strings that read as an address) is recorded in `public-text/exceptions.json`, in this
+repository, by pull request: never in the caller, and never as a pattern that skips a kind of file.
+An exception holds the repository (as `GITHUB_REPOSITORY` names it), the path, the sha256 of the
+file's bytes and a reason, and is read for all of them together: the file's added lines are not read
+where the file is that repository's, at that path, with exactly those bytes, as it is at the commit
+that adds the lines (the head, and each commit of the pull request in turn). A change of one byte is a
+different sha256, so it voids the exception and every line of the file is read again, as is the same
+file in another repository or at another path. The file's path is still read. The log names each
+exception it applied, with its reason, as a notice. A new one lands with the sha256 taken from the file
+at the commit and, where a manifest pins the file's digest, checked against it.
 
 ## Failure messages
 

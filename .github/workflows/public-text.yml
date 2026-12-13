@@ -10,17 +10,25 @@
 # are always one commit, and the log names that commit first.
 #
 # A caller calls it from a workflow file of its own, so that an edit to the title or body runs this
-# check again and nothing else:
+# check again and nothing else. It reads every push, a draft's too, and has no if on any job (docs/public-text.md has
+# the caller):
 #
 #   name: public-text
 #   on:
 #     pull_request:
-#       types: [opened, edited, synchronize, reopened]
+#       types: [opened, edited, synchronize, reopened, ready_for_review]
+#   concurrency: the standard block, docs/own-ci.md
 #   permissions:
 #     contents: read
 #   jobs:
 #     public-text:
 #       uses: birdtable/ci/.github/workflows/public-text.yml@main
+#
+# Neither this workflow's job nor a caller's has an if on the event, and none may: a job skipped in here
+# reports the required check, public-text / public-text, as skipped, which a ruleset takes as
+# passed, and a caller's job skipped before it calls leaves the check named public-text, so a re-run of an
+# older run could stand for a head nothing read. Every push is read, a draft's too: it takes seconds, and
+# every run reports the same name with a real result.
 #
 # Never under pull_request_target: the second step refuses any event but pull_request. The workflow
 # holds no secret, its token reads contents alone, and it runs nothing from the pull request: git
@@ -125,4 +133,4 @@ jobs:
       - name: check
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: node check/public-text/check.mjs --patterns check/public-text/patterns.json --repo pr --gitleaks "$RUNNER_TEMP/gitleaks/gitleaks"
+        run: node check/public-text/check.mjs --patterns check/public-text/patterns.json --repo pr --gitleaks "$RUNNER_TEMP/gitleaks/gitleaks" --exceptions check/public-text/exceptions.json

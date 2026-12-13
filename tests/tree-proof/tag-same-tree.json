@@ -14,6 +14,11 @@
     "repos/birdtable/go-proc/git/commits/147bb1a1634e894e58ca40f12e9c3fc8f2ab2a9c": {
       "file": "answers/commit-147bb1a-same-tree.json"
     },
+    "repos/birdtable/go-proc/actions/workflows/test.yml/runs?head_sha=b2838c84d782d44cc02ecf8721df2f9569518da4&exclude_pull_requests=true&per_page=100": {
+      "exit": 0,
+      "stdout": "{\"total_count\":0,\"workflow_runs\":[]}\n",
+      "stderr": ""
+    },
     "repos/birdtable/go-proc/actions/workflows/test.yml/runs?status=success&exclude_pull_requests=true&per_page=100&page=1": {
       "file": "answers/runs-schedule.json"
     },

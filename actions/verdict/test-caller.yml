@@ -1,0 +1,26 @@
+# The test caller's shape, skein's test.yml's (birdtable/skein#637): the file whose job calls go-lib.yml
+# or content.yml. tools/callers writes it, and own-ci is red on a test caller of a public repository
+# that has another. Its page: docs/own-ci.md, "The test caller".
+#
+# on: a pull request runs when it is labelled, marked ready or pushed to; the merge queue; a push to
+# main. A caller with a job named tag (a release check of its own, as skein's) also runs on a push of
+# a v* tag: on-tags is its on:.
+# ci-if: the call runs on the merge queue, on a pull request labelled ci:full, and on a drain-* pull
+# request marked ready or labelled; never in a private repository, never on a push (main's tree is
+# the drain's, and the nightly writes the caches).
+# verdict-if: verdict reads every run but a push's.
+on:
+  pull_request:
+    types: [labeled, ready_for_review, synchronize]
+  merge_group:
+  push:
+    branches: [main]
+on-tags:
+  pull_request:
+    types: [labeled, ready_for_review, synchronize]
+  merge_group:
+  push:
+    branches: [main]
+    tags: ['v*']
+ci-if: ${{ !github.event.repository.private && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && (contains(github.event.pull_request.labels.*.name, 'ci:full') || startsWith(github.head_ref, 'drain-') && github.event.pull_request.draft != true && github.event.action != 'synchronize')) }}
+verdict-if: ${{ !github.event.repository.private && always() && github.event_name != 'push' }}

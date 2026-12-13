@@ -46,7 +46,13 @@ on:
       notes-dir:
         type: string
         default: .changes
+      notes-command:
+        type: string
+        default: ''
       guard-command:
+        type: string
+        default: ''
+      nightly-vuln:
         type: string
         default: ''
       go-version-file:
@@ -92,6 +98,9 @@ on:
       install-command:
         type: string
         default: ''
+      install-digest:
+        type: string
+        default: '[]'
       os:
         type: string
         default: '[]'
@@ -101,6 +110,18 @@ on:
       os-timeout-minutes:
         type: number
         default: 60
+      # The repositories of the caller's organization whose private modules go.mod requires, a JSON
+      # list of names: the modules job fetches them with an app token, contents: read on these alone.
+      private-modules:
+        type: string
+        default: '[]'
+    # The app that reads private-modules, passed by name (never secrets: inherit). With none passed
+    # and private-modules empty, no job reads a secret.
+    secrets:
+      modules-app-id:
+        required: false
+      modules-app-key:
+        required: false
     outputs:
       sha:
         description: The tag's 40-hex commit, checked on main and proved.
@@ -205,9 +226,12 @@ jobs:
           CHECKSUMS: ${{ inputs.checksums }}
           INSTALL: ${{ inputs.install }}
           INSTALL_COMMAND: ${{ inputs.install-command }}
+          INSTALL_DIGEST: ${{ inputs.install-digest }}
           OS: ${{ inputs.os }}
           OS_COMMAND: ${{ inputs.os-command }}
           OS_TIMEOUT_MINUTES: ${{ inputs.os-timeout-minutes }}
+          PRIVATE_MODULES: ${{ inputs.private-modules }}
+          VISIBILITY: ${{ github.event.repository.visibility }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-settings.sh"
       - name: the tag is a release, annotated
         id: tag
@@ -227,11 +251,29 @@ jobs:
       - name: name the tag's commit
         run: |
           echo "go-release: $TAG at $(git rev-parse HEAD), tree $(git rev-parse 'HEAD^{tree}')"
+      # notes-command writes <notes-dir>/<version>.md and nothing else, at the tag's commit; the notes
+      # step then reads it as it reads a committed one, and check and publish take guard's copy.
+      - name: the caller's notes-command, which writes the version's notes alone
+        if: inputs.notes-command != ''
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+          NOTES_DIR: ${{ inputs.notes-dir }}
+          NOTES_COMMAND: ${{ inputs.notes-command }}
+          CI_DIR: ${{ runner.temp }}/birdtable-ci
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-guard.sh" notes-command
       - name: the version's notes, the latest
         env:
           VERSION: ${{ steps.tag.outputs.version }}
           NOTES_DIR: ${{ inputs.notes-dir }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-guard.sh" notes
+      - name: notes-command's notes, for check and publish
+        if: inputs.notes-command != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-notes
+          path: ${{ inputs.notes-dir }}/${{ steps.tag.outputs.version }}.md
+          if-no-files-found: error
+          retention-days: 7
       - name: the caller's guard-command
         if: inputs.guard-command != ''
         env:
@@ -285,13 +327,100 @@ jobs:
           proof-sources: ${{ inputs.proof-sources }}
           batch-branch: ${{ inputs.batch-branch }}
           pages: ${{ inputs.pages }}
+      # nightly-vuln names the caller's go-nightly caller: its newest run on main, a schedule's or a
+      # dispatch's, read govulncheck over the tag's module files and passed, within two days.
+      - name: the nightly's vulnerability scan passed at the tag's module graph
+        if: inputs.nightly-vuln != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ needs.guard.outputs.sha }}
+          NIGHTLY: ${{ inputs.nightly-vuln }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-nightly.sh"
+
+  # The private modules, when private-modules names any, in a private repository alone: an app token
+  # with contents: read on those repositories alone, go mod download with it, the token revoked (on any
+  # exit, a cancel included), and the modules' download folder uploaded. No caller command runs here,
+  # and no later job sees the token: each job that builds puts the upload into its module cache, and
+  # no proxy or checksum database is asked for those modules.
+  modules:
+    needs: [guard, verdict]
+    if: fromJSON(needs.guard.outputs.run).modules
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: move go-lib out of the caller's tree
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: check out the tag's commit, on main
+        uses: ./../../_temp/birdtable-ci/actions/validate-sha # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          sha: ${{ needs.guard.outputs.sha }}
+          on-main: 'true'
+          fetch-depth: '1'
+      - name: set up Go, with no cache
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: ${{ inputs.go-version-file }}
+          cache: false
+      # Whether each is set, and never its value.
+      - name: the app's secrets are passed
+        env:
+          HAS_ID: ${{ secrets.modules-app-id != '' }}
+          HAS_KEY: ${{ secrets.modules-app-key != '' }}
+        run: |
+          [ "$HAS_ID" = true ] || { echo "::error title=go-lib::modules: private-modules is set but the secret modules-app-id is not passed: pass it by name in the caller's secrets:"; exit 1; }
+          [ "$HAS_KEY" = true ] || { echo "::error title=go-lib::modules: private-modules is set but the secret modules-app-key is not passed: pass it by name in the caller's secrets:"; exit 1; }
+      - name: the app token, contents read on the private modules' repositories alone
+        id: app
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          app-id: ${{ secrets.modules-app-id }}
+          private-key: ${{ secrets.modules-app-key }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ join(fromJSON(inputs.private-modules), ',') }}
+          permission-contents: read
+      - name: the modules fetched, the token revoked, and the modules copied out
+        env:
+          STEP: fetch
+          PRIVATE_MODULES: ${{ inputs.private-modules }}
+          VISIBILITY: ${{ github.event.repository.visibility }}
+          OWNER: ${{ github.repository_owner }}
+          TOKEN: ${{ steps.app.outputs.token }}
+          MODCACHE: ${{ runner.temp }}/modcache
+          OUT: ${{ runner.temp }}/private-modules
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-modules.sh"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-modules
+          path: ${{ runner.temp }}/private-modules
+          if-no-files-found: error
+          retention-days: 1
 
   # engine-command for each target of engine-targets, on its own runner, once for build and once for
   # rebuild, each on a runner of its own, so check's comparison of the two builds holds it too.
   engine:
     name: engine ${{ matrix.pass }} ${{ matrix.target }}
-    needs: [guard, verdict]
-    if: fromJSON(needs.guard.outputs.run).engine
+    needs: [guard, verdict, modules]
+    if: >-
+      !cancelled() && needs.guard.result == 'success' && needs.verdict.result == 'success' && fromJSON(needs.guard.outputs.run).engine
+      && (needs.modules.result == 'success' || (needs.modules.result == 'skipped' && !fromJSON(needs.guard.outputs.run).modules))
     strategy:
       fail-fast: false
       matrix:
@@ -329,6 +458,20 @@ jobs:
         with:
           go-version-file: ${{ inputs.go-version-file }}
           cache: false
+      - name: this tag's private modules, from the modules job
+        if: fromJSON(needs.guard.outputs.run).modules
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-modules
+          path: ${{ runner.temp }}/private-modules
+      - name: the private modules, in the module cache
+        if: fromJSON(needs.guard.outputs.run).modules
+        env:
+          STEP: use
+          PRIVATE_MODULES: ${{ inputs.private-modules }}
+          OWNER: ${{ github.repository_owner }}
+          MODULES: ${{ runner.temp }}/private-modules
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-modules.sh"
       - name: the caller's engine-command
         env:
           TARGET: ${{ matrix.target }}
@@ -347,10 +490,11 @@ jobs:
   # what it made, at the tag's commit with every commit and tag, with no cache. It uploads the assets
   # and the checksums file.
   build:
-    needs: [guard, verdict, engine]
+    needs: [guard, verdict, engine, modules]
     if: >-
       !cancelled() && needs.guard.result == 'success' && needs.verdict.result == 'success'
       && (needs.engine.result == 'success' || (needs.engine.result == 'skipped' && !fromJSON(needs.guard.outputs.run).engine))
+      && (needs.modules.result == 'success' || (needs.modules.result == 'skipped' && !fromJSON(needs.guard.outputs.run).modules))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -384,6 +528,20 @@ jobs:
         with:
           go-version-file: ${{ inputs.go-version-file }}
           cache: false
+      - name: this tag's private modules, from the modules job
+        if: fromJSON(needs.guard.outputs.run).modules
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-modules
+          path: ${{ runner.temp }}/private-modules
+      - name: the private modules, in the module cache
+        if: fromJSON(needs.guard.outputs.run).modules
+        env:
+          STEP: use
+          PRIVATE_MODULES: ${{ inputs.private-modules }}
+          OWNER: ${{ github.repository_owner }}
+          MODULES: ${{ runner.temp }}/private-modules
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-modules.sh"
       - name: set up Node, with no cache
         if: inputs.node-version != ''
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -428,10 +586,11 @@ jobs:
   # A second build of the same tag, on a runner of its own, from rebuild's own engines. It uploads
   # its checksums file alone, which check compares with build's.
   rebuild:
-    needs: [guard, verdict, engine]
+    needs: [guard, verdict, engine, modules]
     if: >-
       !cancelled() && needs.guard.result == 'success' && needs.verdict.result == 'success'
       && (needs.engine.result == 'success' || (needs.engine.result == 'skipped' && !fromJSON(needs.guard.outputs.run).engine))
+      && (needs.modules.result == 'success' || (needs.modules.result == 'skipped' && !fromJSON(needs.guard.outputs.run).modules))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -465,6 +624,20 @@ jobs:
         with:
           go-version-file: ${{ inputs.go-version-file }}
           cache: false
+      - name: this tag's private modules, from the modules job
+        if: fromJSON(needs.guard.outputs.run).modules
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-modules
+          path: ${{ runner.temp }}/private-modules
+      - name: the private modules, in the module cache
+        if: fromJSON(needs.guard.outputs.run).modules
+        env:
+          STEP: use
+          PRIVATE_MODULES: ${{ inputs.private-modules }}
+          OWNER: ${{ github.repository_owner }}
+          MODULES: ${{ runner.temp }}/private-modules
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-modules.sh"
       - name: set up Node, with no cache
         if: inputs.node-version != ''
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -540,6 +713,20 @@ jobs:
         with:
           go-version-file: ${{ inputs.go-version-file }}
           cache: false
+      - name: this tag's private modules, from the modules job
+        if: fromJSON(needs.guard.outputs.run).modules
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-modules
+          path: ${{ runner.temp }}/private-modules
+      - name: the private modules, in the module cache
+        if: fromJSON(needs.guard.outputs.run).modules
+        env:
+          STEP: use
+          PRIVATE_MODULES: ${{ inputs.private-modules }}
+          OWNER: ${{ github.repository_owner }}
+          MODULES: ${{ runner.temp }}/private-modules
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-modules.sh"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-build
@@ -549,15 +736,33 @@ jobs:
           VERSION: ${{ needs.guard.outputs.version }}
           DIST: ${{ inputs.dist }}
           ARCHIVE: ${{ matrix.archive }}
+          DIGEST_FILE: ${{ runner.temp }}/install-digest.txt
           INSTALL_COMMAND: ${{ inputs.install-command }}
         run: bash -euo pipefail -c "$INSTALL_COMMAND"
+      # On a runner install-digest names: the one line install-command wrote, held to its form,
+      # for check to compare with the other runners'.
+      - name: the install digest
+        if: matrix.digest
+        env:
+          OS: ${{ matrix.os }}
+          DIGEST_FILE: ${{ runner.temp }}/install-digest.txt
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-digest.sh" record
+      - if: matrix.digest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: install-digest-${{ matrix.os }}
+          path: ${{ runner.temp }}/install-digest.txt
+          if-no-files-found: error
+          retention-days: 7
 
   # os-command on each runner of os, at the tag's commit, with no cache: the systems the whole-tree
   # proof left out.
   os:
     name: os ${{ matrix.os }}
-    needs: [guard, verdict]
-    if: fromJSON(needs.guard.outputs.run).os
+    needs: [guard, verdict, modules]
+    if: >-
+      !cancelled() && needs.guard.result == 'success' && needs.verdict.result == 'success' && fromJSON(needs.guard.outputs.run).os
+      && (needs.modules.result == 'success' || (needs.modules.result == 'skipped' && !fromJSON(needs.guard.outputs.run).modules))
     strategy:
       fail-fast: false
       matrix:
@@ -595,6 +800,20 @@ jobs:
         with:
           go-version-file: ${{ inputs.go-version-file }}
           cache: false
+      - name: this tag's private modules, from the modules job
+        if: fromJSON(needs.guard.outputs.run).modules
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-modules
+          path: ${{ runner.temp }}/private-modules
+      - name: the private modules, in the module cache
+        if: fromJSON(needs.guard.outputs.run).modules
+        env:
+          STEP: use
+          PRIVATE_MODULES: ${{ inputs.private-modules }}
+          OWNER: ${{ github.repository_owner }}
+          MODULES: ${{ runner.temp }}/private-modules
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-modules.sh"
       - name: the caller's os-command
         env:
           VERSION: ${{ needs.guard.outputs.version }}
@@ -651,6 +870,23 @@ jobs:
         with:
           name: release-rebuild
           path: ${{ runner.temp }}/rebuilt
+      - if: fromJSON(needs.guard.outputs.run).digest
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: install-digest-*
+          path: ${{ runner.temp }}/install-digests
+      - name: the runners install-digest names installed the same digest
+        if: fromJSON(needs.guard.outputs.run).digest
+        env:
+          INSTALL_DIGEST: ${{ inputs.install-digest }}
+          DIGESTS: ${{ runner.temp }}/install-digests
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-digest.sh" compare
+      - name: notes-command's notes, as guard wrote and checked them
+        if: inputs.notes-command != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-notes
+          path: ${{ inputs.notes-dir }}
       - name: the two builds are the same, and the release staged
         id: check
         env:
@@ -696,6 +932,7 @@ jobs:
       ASSETS: ${{ needs.check.outputs.assets }}
       CHECKSUMS: ${{ inputs.checksums }}
       NOTES_DIR: ${{ inputs.notes-dir }}
+      NOTES_MADE: ${{ inputs.notes-command != '' }}
     steps:
       - name: name go-lib's own commit
         env:

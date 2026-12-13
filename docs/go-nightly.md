@@ -6,7 +6,7 @@ system, so it runs the whole tree every night main has moved:
 
 - the unit tests on Linux, and an OS leg on every other runner of `os-pr` and `os-extra`;
 - race over every package;
-- go test's shuffle;
+- go test's shuffle, each test `count` times (1 to 3);
 - each fuzz target for `fuzztime`;
 - the live tests.
 
@@ -45,6 +45,16 @@ on:
   schedule:
     - cron: '17 3 * * *'
   workflow_dispatch:
+# birdtable/ci's standard concurrency block, skein's: a newer run of a drain's ready pull request, or of
+# a pull request labelled ci:full, cancels the older one; no other run is ever cancelled, and each
+# group starts with this file's name. What it reads: birdtable/ci docs/own-ci.md
+concurrency:
+  group: >-
+    ${{ github.event_name != 'pull_request' && format('nightly-{0}', github.run_id)
+    || startsWith(github.head_ref, 'drain-') && (github.event.pull_request.draft != true && github.event.action != 'synchronize' || contains(github.event.pull_request.labels.*.name, 'ci:full')) && format('nightly-{0}', github.ref)
+    || !startsWith(github.head_ref, 'drain-') && contains(github.event.pull_request.labels.*.name, 'ci:full') && format('nightly-ci-full-{0}', github.ref)
+    || format('nightly-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && (startsWith(github.head_ref, 'drain-') || contains(github.event.pull_request.labels.*.name, 'ci:full')) }}
 permissions:
   contents: read
   actions: read
@@ -116,6 +126,7 @@ differ or are the nightly's own:
 |---|---|---|---|
 | `os-pr` | JSON list | `["ubuntu-latest", "windows-latest"]` | The pull request's runners; the night runs these and `os-extra`. |
 | `os-extra` | JSON list | `["macos-latest", "macos-15-intel", "ubuntu-24.04-arm", "windows-11-arm"]` | The night's other runners. An Intel macOS runner's legs are report-only (`os-report`). |
+| `split` | JSON object | `''` | As go-lib.yml's ([split](go-lib.md#split-a-systems-legs-on-a-basis)), over the night's runners. |
 | `fuzztime` | Go duration or `off` | `1m` | How long each fuzz target runs. `off` runs no fuzz. |
 | `only-if-moved` | `true` or `false` | `true` | `false` runs every night in full. |
 | `race` | `linux` and the rest | `linux` | Race runs over every package, not the race parts. |
@@ -128,11 +139,14 @@ differ or are the nightly's own:
 | `no-test-packages` | JSON list | empty | As go-lib.yml's. |
 | `allowed-skips` | JSON list | empty: every skip is red | As go-lib.yml's. |
 | `vuln-goos` | JSON list | empty | As go-lib.yml's: govulncheck once for each listed system. |
-| `extra-checks` | JSON list | `[]` | As go-lib.yml's ([go-lib.md](go-lib.md#extra-checks)): the repository's own tasks, each its own job on a night that ran. A system an entry names is a runner of `os-pr` or `os-extra`. A night is the whole tree, so an entry's `paths` do not narrow it. Refused otherwise as in go-lib.yml, naming the setting. |
+| `extra-checks` | JSON list | `[]` | As go-lib.yml's ([go-lib.md](go-lib.md#extra-checks)): the repository's own tasks, each its own job on a night that ran. An entry may set `repeat`, a whole number from 1 to 10: the task runs that many times on each system, each its own job named `extra-check <task> #n <runner>` and held to the entry's timeout; go-lib.yml and go-release-proof.yml refuse it. A system an entry names is a runner of `os-pr` or `os-extra`. A night is the whole tree, so an entry's `paths` do not narrow it. A `timeout` is a whole number of minutes from 1 to 60 here, the night's budget (go-lib.yml's stays 10, the pull request's). Refused otherwise as in go-lib.yml, naming the setting. |
 | `task` | string | empty | As go-lib.yml's: a Taskfile target, or each job runs `go test -json` itself. |
 | `prepare`, `cleanup` | path | empty | As go-lib.yml's. |
+| `leg-script` | JSON object: runner -> path to a script in the caller's repository | empty | As go-lib.yml's ([go-lib.md](go-lib.md#inputs)), over a night's runners: a runner of `os-pr` or `os-extra` with a gating leg (not the Linux one, nor an Intel macOS one, whose legs are report-only). The script runs in the first of that runner's legs, in the macOS chain too, after the suite and its counts are green. A library's own step on one system, such as go-sql's DuckDB cgo test on macOS, runs nightly again. Refused otherwise as in go-lib.yml, naming the setting. |
 | `fetch-depth` | number of commits, `0` for all | `1` | As go-lib.yml's: a library whose tests read history or tags sets `0`, for each checkout of the caller. |
 | `deadline-scale` | number | `1` | As go-lib.yml's. |
+| `count` | `1`, `2` or `3` | `1` | Each test runs this many times in a shuffled order (`go test -shuffle=on -count=N`). `test-timeout` covers all N runs of a package, so raise it with `count`. Not with `task`: a task runs its own tests, so `count` above 1 with a `task` is refused. |
+| `macos-max-parallel` | number, 1 or more | `2` | At most this many macOS runners in one night at once, across all its jobs, so a night of many domains leaves the organization's other macOS runners to other work ([macOS runners](#macos-runners)). `0` is refused. |
 | `live-tags` | comma-separated tags | `live` | As go-lib.yml's. |
 
 There is no time budget: a night has 60 minutes.
@@ -155,8 +169,10 @@ There is no time budget: a night has 60 minutes.
 | Job | Runs when | What it does |
 |---|---|---|
 | `changes` | always | Settings, `moved`, the night's runners (`os-pr` and `os-extra`), the changes action over the whole tree, and the plan. |
-| `unit`, `os-leg`, `os-report` | moved | As in go-lib.yml, with every package counted (`every-package`). `os-report` holds an Intel macOS runner's legs and never fails the night. |
+| `unit`, `os-leg`, `os-report` | moved | As in go-lib.yml, with every package counted (`every-package`). `os-report` holds an Intel macOS runner's legs and never fails the night; it is the last of the [macOS chain](#macos-runners). |
 | `race` | moved | Race over every package. |
+| `cache-write-macos`, `os-leg-macos`, `race-macos`, `extra-check-macos` | as their source, and it has a macOS row | The macOS rows of `cache-write`, `os-leg`, `race` and `extra-check`, with their steps word for word, in the macOS chain with `os-report`: one job after another, each at most `macos-max-parallel` at once ([macOS runners](#macos-runners)). Check names are their source's. |
+| `parts` | moved, and a domain has `parts=N` | As go-lib.yml's: a domain a `domains-file` line gives `parts=N` runs in N jobs on each of its unit, os-leg and race jobs, and this job checks that between them they ran every test once ([go-lib.md](go-lib.md#parts-a-domain-in-n-jobs)). With `count`, a test that ran N times in its part counts once. It checks a system's [split](go-lib.md#split-a-systems-legs-on-a-basis) jobs as one, and on a green night of main by schedule or dispatch keeps each runner's test time a package for split's `time` basis. |
 | `live` | moved, and live tests exist | The live tests. |
 | `extra-check <task> <runner>` | moved, and `extra-checks` names a task | Each task of `extra-checks` on each of its systems, as in go-lib.yml (the checkout, Go and tools, the cache read, `prepare`, the task, `cleanup`), under the entry's `timeout`. An unmoved main runs none. |
 | `fuzz` | moved, and `fuzztime` is not `off` | Each `Fuzz<Name>` target of each module, alone, for `fuzztime`, on Linux. A failing target's inputs are uploaded as `fuzz-inputs`. Targets the job deadline would cut are named in the summary, not red. |
@@ -165,6 +181,35 @@ There is no time budget: a night has 60 minutes.
 | `gate` | always | `actions/verdict` over every job above (and `extra-check`, which an unmoved night skips); then, when it is green and `allowed-skips` is set, joins the legs' records into `unused-skips`. |
 | `proof` | `gate` is green | Names `proof-tree` when main moved; uploads nothing. |
 
+## macOS runners
+
+An organization has few macOS runners (five on the hosted plan), and a night of many domains has a macOS
+job for each domain on each macOS runner. `macos-max-parallel` (default `2`) is the most macOS runners one
+night holds at once, across all its jobs. The rest wait their turn, and the organization's other macOS
+runners stay free for other work. A night with many macOS jobs takes longer.
+
+`strategy.max-parallel` bounds one job, so the night runs its macOS rows in a chain of jobs, one job after
+another, each capped at `macos-max-parallel`:
+
+1. `cache-write-macos`
+2. `os-leg-macos`
+3. `race-macos`
+4. `extra-check-macos`
+5. `os-report` (Intel macOS)
+
+Each job needs the one before it and runs when that one failed or was skipped, unless the night is
+cancelled. So no two macOS jobs run at once, and one night holds at most `macos-max-parallel` macOS
+runners.
+
+- **The split:** the plan splits the rows of os-leg, race, extra-check and cache-write by system (its
+  outputs `legs-by-os`, `race-by-os`, `extra-by-os` and `cache-by-os`). The Linux and Windows rows stay in
+  `os-leg`, `race`, `extra-check` and `cache-write`, uncapped and unchained, as before.
+- **The copies:** each `-macos` job runs its source's steps word for word, with its name, so the check
+  names are unchanged. `go-lib/rules.sh` holds the copies equal, the chain's order, `needs`, `if:` and
+  cap, and refuses a job outside the chain that reads a list with macOS rows whole.
+- **Who checks what:** `gate` judges the chain's jobs as it judged their sources. `parts` checks
+  `os-leg-macos` and `race-macos` with the rest.
+
 ## The cache
 
 `cache-write` is the one job in the preset that writes the cache. For each pull request job's entry
@@ -172,6 +217,8 @@ There is no time budget: a night has 60 minutes.
 `-run '^$'`, with `-race` for race, then runs `setup-go-lib/save`. Save writes only from main's own
 commit, by schedule or dispatch ([setup-go-lib.md](setup-go-lib.md)), so the canary's call and any
 other event save nothing.
+
+The `parts` job writes one more entry, `go-lib-times-v1-<run>-<attempt>`: each runner's test time a package, summed over its parts, from main's own commit by schedule or dispatch when the unit and os-leg jobs did not fail and the check wrote a time (its output `times`: `hashFiles` sees no file in the runner's temp folder). It is not setup-go-lib's key, so no test job reads it; the `changes` job of go-lib.yml and of this workflow reads the newest for [split](go-lib.md#split-a-systems-legs-on-a-basis)'s `time` basis. `go-lib/rules.sh` holds every other save to `cache-write`.
 
 ## Failure messages
 
@@ -182,6 +229,8 @@ nightly adds:
 |---|---|---|
 | `go-lib: refused: only-if-moved is not true or false` | the setting | Pass `true` or `false`. |
 | `go-lib: refused: fuzztime is not off or a Go duration of h, m and s, such as 1m` | the setting | Pass `off` or a duration. |
+| `go-nightly: count is '<n>', which is not 1, 2 or 3` | the setting | Pass `1`, `2` or `3`. |
+| `go-nightly: count is <n> and task is set: count needs go-lib's own go test, …` | `count` above 1 with a `task`, which runs its own tests | Leave `count` at 1, or drop `task`. |
 | `fuzz: <pkg> <Name> failed: the input is above, and go test wrote it to <pkg>'s testdata/fuzz/<Name>` | a fuzz target failed | Download `fuzz-inputs`, add the input to the package's `testdata/fuzz`, fix the code. |
 | `fuzz: module <m>: go list failed, as above` | the module does not list | Read the log above. |
 | `deps: govulncheck: module <m>: the findings are above` · `… GOOS=<goos>: the findings are above` | a known vulnerability is reachable | Update the dependency, or the Go version. |
