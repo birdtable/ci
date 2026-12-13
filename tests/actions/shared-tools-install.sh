@@ -34,4 +34,11 @@ printf "%s\n" "#!/bin/sh" "echo planted" > "$out"'
   want_exit 0
   [ -x "$work/own/other" ] || fail "the job's own step did not build the build line"
   grep -q SETUP_GO_LIB_BIN "$out_dir/env" || fail "the job's own step did not set SETUP_GO_LIB_BIN"
+  # A folder restored whole from the cache is only put on PATH: nothing is read, installed or downloaded.
+  stub_cmd curl 'echo "curl ran" >&2; exit 1'
+  : >"$out_dir/path"
+  run actions/setup-go-lib/tools.sh "LOCK=tools.lock" "BIN=$work/cached" "BUILT=$work/built" "GITHUB_PATH=$out_dir/path" PATH_ONLY=1
+  want_exit 0
+  want_not_says "curl ran"
+  grep -q cached "$out_dir/path" || fail "the restored folder is not on PATH"
 }
