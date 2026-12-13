@@ -723,6 +723,32 @@ function buildTargetsOf(taskfile, prWf) {
   return found;
 }
 
+// A workflow kept as it is whose every job already calls a birdtable/ci preset (or is the verdict step)
+// is a caller written by hand: it takes the standard concurrency block and nothing else changes, so
+// own-ci reads its block as the one every caller has. Its text is returned, or null where it is no such
+// caller or already has the block.
+function standardBlockOnly(file, wf) {
+  const jobs = Object.values(wf?.jobs ?? {});
+  const thin = jobs.length > 0 && jobs.every((j) => presetCall(j)?.repo === 'ci' || (j.steps ?? []).some((st) => /^birdtable\/ci\/actions\/(verdict|nightly-report)@/.test(st.uses ?? '')));
+  if (!thin || JSON.stringify(wf.concurrency) === JSON.stringify(yamlToJSON(STANDARD_FILE).concurrency)) return null;
+  const lines = (SOURCE.get(wf) ?? '').split('\n');
+  const at = lines.findIndex((l) => /^concurrency:/.test(l));
+  if (at >= 0) {
+    let end = at + 1;
+    while (end < lines.length && (/^\s+\S/.test(lines[end]) || lines[end] === '')) end++;
+    while (end > at + 1 && lines[end - 1] === '') end--;
+    let from = at;
+    while (from > 0 && /^#/.test(lines[from - 1])) from--;
+    lines.splice(from, end - from);
+    var put = from;
+  } else {
+    put = lines.findIndex((l) => /^(permissions|jobs):/.test(l));
+    if (put < 0) return null;
+  }
+  lines.splice(put, 0, ...CONCURRENCY.trimEnd().split('\n'));
+  return lines.join('\n');
+}
+
 export function generate(dir, { leave = [], pending = [], private: priv = false, pin: presetPin = '' } = {}) {
   if (priv && !/^[0-9a-f]{40}$/.test(presetPin)) throw new Error('generate: --private needs --pin <a 40-hex commit of birdtable/ci main>: a private repository never calls a preset at a branch');
   for (const p of pending) if (!/^[\w-]+:[\w-]+$/.test(p)) throw new Error(`generate: --pending ${p}: want <preset>:<input>`);
@@ -776,6 +802,8 @@ export function generate(dir, { leave = [], pending = [], private: priv = false,
   const block = (acc, reason, owed) => { acc.blocks.push(reason); if (owed) acc.leftOwed.add(owed); };
   const finish = (file, acc, text, row) => {
     if (acc.blocks.length) {
+      const own = standardBlockOnly(file, wfs[file]);
+      if (own) { written[file] = own; notes.lines.push(concurrencyNote(file, wfs[file]) ?? `concurrency: \`${file}\` takes birdtable/ci's standard block (docs/own-ci.md); nothing else of it changes`); }
       notes.left.push({ file, why: `kept as it is, since a caller would drop work: ${acc.blocks.join('; ')}` });
       acc.leftOwed.forEach((o) => notes.owed.add(o));
       return;
@@ -933,7 +961,9 @@ export function generate(dir, { leave = [], pending = [], private: priv = false,
     const wf = wfs[file];
     const kind = kinds[file];
     if (!kind) {
-      notes.left.push({ file, why: why[file] ?? 'no preset fits it (a dispatch tool or a reusable workflow of the repository\'s own)' });
+      const own = /go-flake-hunt/.test(why[file] ?? '') ? standardBlockOnly(file, wf) : null;
+      if (own) { written[file] = own; notes.lines.push(concurrencyNote(file, wf) ?? `concurrency: \`${file}\` takes birdtable/ci's standard block (docs/own-ci.md); nothing else of it changes`); }
+      notes.left.push({ file, why: (why[file] ?? "no preset fits it (a dispatch tool or a reusable workflow of the repository's own)") + (own ? "; it takes the standard concurrency block" : "") });
       continue;
     }
     const acc = fresh();
