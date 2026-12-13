@@ -7,3 +7,6 @@ check() {
   [[ $line == *"inputs.private-modules != '[]' && inputs.private-modules || ''"* ]] ||
     fail "CI_PRIVATE_MODULES is not empty at the default: $line"
 }
+break_file=.github/workflows/go-lib.yml
+break_from="inputs.private-modules != '[]' && inputs.private-modules || ''"
+break_to="inputs.private-modules == '[]' && '' || inputs.private-modules"

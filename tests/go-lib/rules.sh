@@ -60,7 +60,7 @@ concurrency:
   mutate 'live, extra-check, hunt]' 'live, hunt]' needs.yml
   run go-lib/rules.sh WORKFLOW=needs.yml
   want_exit 1
-  want_says 'job gate: needs is not [changes, unit,'
+  want_says 'job gate: needs is not [modules, changes, unit,'
 
   mutate 'fromJSON(needs.changes.outputs.run).race' 'fromJSON(needs.changes.outputs.run).unit' if.yml
   run go-lib/rules.sh WORKFLOW=if.yml
