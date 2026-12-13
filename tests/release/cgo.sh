@@ -96,10 +96,16 @@ check() {
     [ "$one" = "$two" ] || fail "the program built in two folders: $one, then $two"
     [ -n "$one" ] && [ "$one" != "4294967295 0" ] || fail "the program did not build"
     # engine-command's own -ldflags replaces GOFLAGS' one, so -buildid= is gone: a build id is back.
-    [ -z "$(cd "$work/a" && GOCACHE="$work/gocache" go tool buildid bin)" ] || fail "built with GOFLAGS alone, the binary has a build id"
+    # A Go build id is hash parts joined by slashes. On Linux the external linker's GNU note is read back by
+    # go tool buildid as raw bytes: a content hash, no slash, not path-dependent. So test for the slash.
+    case "$(cd "$work/a" && GOCACHE="$work/gocache" go tool buildid bin 2>/dev/null)" in
+    */*) fail "built with GOFLAGS alone, the binary has a build id" ;;
+    esac
     cgo_build a -ldflags=-s >/dev/null
-    [ -n "$(cd "$work/a" && GOCACHE="$work/gocache" go tool buildid bin)" ] ||
-      fail "built with its own -ldflags, the binary has no build id: go no longer replaces GOFLAGS' -ldflags"
+    case "$(cd "$work/a" && GOCACHE="$work/gocache" go tool buildid bin 2>/dev/null)" in
+    */*) ;;
+    *) fail "built with its own -ldflags, the binary has no build id: go no longer replaces GOFLAGS' -ldflags" ;;
+    esac
   fi
 }
 break_file=go-lib/release-cgo.sh
