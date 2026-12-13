@@ -130,7 +130,7 @@ REPO=<owner>/<name> REF= bash actions/verdict/own-ci.sh
 | `<file>: <job>: calls a workflow that is not birdtable/ci's` | a job-level `uses:` of another reusable workflow | Call birdtable/ci's. |
 | `<file>: <job>: calls birdtable/ci at a ref that is neither main nor a 40-hex commit` | a branch or tag, which no review stands behind | Call `@main` or a commit of main. |
 | `<file>: <job>: calls go-release.yml at a ref that is not a 40-hex commit` | `@main`, a tag or a branch, on the one call that may write | Call `go-release.yml` at a full commit of main. |
-| `<file>: <job>: passes secrets:, and only go-release.yml takes them: modules-app-id and modules-app-key` | `secrets: inherit`, another name, or secrets on another call | Take it out, or name only those two on the `go-release.yml` call. |
+| `<file>: <job>: passes secrets:, and only go-release.yml and go-lib.yml at a 40-hex commit take them: modules-app-id and modules-app-key` | `secrets: inherit`, another name, secrets on another call, or on `go-lib.yml@main` | Take it out, or name only those two on the `go-release.yml` or `go-lib.yml` call, at a full commit of main. |
 | `<file>: <job>: sets <keys>, which … does not take` · `<file>: sets <keys> at the top, which a caller does not take` | a key outside the lists above | Take it out. |
 | `<file>: <job>: runs on something other than ubuntu-latest` · `has a step with no with:` | the standard's job is changed | Copy it from the page of the workflow it follows. |
 | `<file>: runs on pull_request_target or workflow_run, …` | the file would run a fork's change with the repository's token | Run on `pull_request`. |
