@@ -103,25 +103,44 @@ extra_checks() {
   jq -c 'def str: type == "string";
     if type != "array" then error("shape") else . end
     | map(if str then {task: .} else . end
-        | if type == "object" and (keys - ["go-version-file", "node-version-file", "paths", "systems", "task", "timeout"]) == [] and (.task | str)
+        | if type == "object" and (keys - ["go-version-file", "node-version-file", "paths", "run", "systems", "task", "timeout"]) == [] and (has("task") != has("run")) and ((.task // .run) | str)
             and (if has("systems") then (.systems | type == "array" and length > 0 and all(.[]; str)) else true end)
             and ((.["go-version-file"] // "") | str) and ((.["node-version-file"] // "") | str)
-          then . as $e | (.systems // ["ubuntu-latest"])[] | {task: $e.task, runner: ., minutes: ($e.timeout // 10 | if type == "number" then floor else . end), paths: ($e.paths // []), go: ($e["go-version-file"] // ""), node: ($e["node-version-file"] // "")}
+          then . as $e | (.systems // ["ubuntu-latest"])[] | {task: ($e.task // $e.run), run: ($e.run // ""), runner: ., minutes: ($e.timeout // 10 | if type == "number" then floor else . end), paths: ($e.paths // []), go: ($e["go-version-file"] // ""), node: ($e["node-version-file"] // "")}
           else error("shape") end)' <<<"$1" 2>/dev/null
 }
 
 # extra_checks_refusal checks extra-checks, $1, and prints why not, returning 1, or prints nothing. $2 is
-# the JSON list of runners an entry may name as a system, $3 what that list is called in the message.
+# the JSON list of runners an entry may name as a system, $3 what that list is called in the message,
+# $5 the most minutes an entry's timeout may be (10 when absent; go-nightly passes 60).
 extra_checks_refusal() {
   local extra
+  { ! jq -e . <<<"$1" >/dev/null 2>&1 || jq -e 'type != "array" or ([.[] | objects | select(has("task") and has("run"))] == [])' <<<"$1" >/dev/null 2>&1; } || {
+    echo "extra-checks holds an entry with both task and run: name the check one way"
+    return 1
+  }
   extra=$(extra_checks "$1") || {
     echo 'extra-checks is not a JSON list of task names and {"task": name, "timeout": minutes, "systems": [runner]} objects'
     return 1
   }
-  jq -e 'all(.[]; .task | test("\\A[A-Za-z0-9_][A-Za-z0-9_:./-]*\\z"))' <<<"$extra" >/dev/null || {
+  jq -e 'all(.[] | select(.run == ""); .task | test("\\A[A-Za-z0-9_][A-Za-z0-9_:./-]*\\z"))' <<<"$extra" >/dev/null || {
     echo "extra-checks holds an entry that is not a task's name"
     return 1
   }
+  # run: content.yml's ($4 is toolchain) a script of the repository in place of a task, a path from its root,
+  # as the toolchain files are written; whether it is a tracked executable file is read in the job.
+  if [ "${4:-}" != toolchain ]; then
+    jq -e '[.[] | select(.run != "")] == []' <<<"$extra" >/dev/null || {
+      echo "extra-checks holds run, which only content.yml takes"
+      return 1
+    }
+  else
+    jq -e 'all(.[] | select(.run != "") | .run; test("\\A[A-Za-z0-9._/-]+\\z") and (startswith("/") or startswith("-") | not)
+      and (split("/") | all(.[]; . != "" and . != "." and . != "..")))' <<<"$extra" >/dev/null || {
+      echo "extra-checks holds a run that is not a path from the repository's root of [A-Za-z0-9._/-], with no . or .. part"
+      return 1
+    }
+  fi
   # go-version-file and node-version-file: content.yml's ($4 is toolchain). Each a path inside the
   # repository, written from its root as [A-Za-z0-9._/-]+, not absolute, with no . or .. part and no
   # leading -; whether it is a tracked file is read in the job (content/toolchain.sh).
@@ -145,9 +164,9 @@ extra_checks_refusal() {
     echo "extra-checks names a task twice on one system"
     return 1
   }
-  jq -e '[.[] | objects | select(has("timeout")) | .timeout
-    | select((type == "number" and . == floor and . >= 1 and . <= 10) | not)] == []' <<<"$1" >/dev/null || {
-    echo "extra-checks holds a timeout that is not a whole number of minutes from 1 to 10"
+  jq -e --arg max "${5:-10}" '[.[] | objects | select(has("timeout")) | .timeout
+    | select((type == "number" and . == floor and . >= 1 and . <= ($max | tonumber)) | not)] == []' <<<"$1" >/dev/null || {
+    echo "extra-checks holds a timeout that is not a whole number of minutes from 1 to ${5:-10}"
     return 1
   }
   jq -e '[.[] | objects | select(has("paths")) | .paths

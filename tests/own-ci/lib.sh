@@ -20,7 +20,7 @@ judge() {
   # none, no workflow is deferred.
   # The planted break runs from a copy elsewhere, so the standard concurrency block is named, not found
   # beside it.
-  out=$(CASE_DIR=$d WORKFLOWS_DIR=$d GITHUB_REPOSITORY=$(jq -r '.repo // ""' "$d/case.json") EXCEPTIONS_FILE=$d/exceptions \
+  out=$(CASE_DIR=$d WORKFLOWS_DIR=$d GITHUB_REPOSITORY=$(jq -r '.repo // ""' "$d/case.json") PRIVATE=$(jq -r '.private // false' "$d/case.json") EXCEPTIONS_FILE=$d/exceptions \
     CONCURRENCY_FILE=actions/verdict/concurrency.yml bash "$script" 2>&1) || status=$?
   want=$(jq -r '.exit // 0' "$d/case.json")
   says=$(jq -r '.says' "$d/case.json")

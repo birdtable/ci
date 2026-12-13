@@ -19,8 +19,8 @@ check() {
   ! grep -q 'check-gate' "$work/repo/Taskfile.yml" 2>/dev/null || fail "Taskfile.yml: want no task for the gate job, got check-gate"
   grep -qF -- '| `ci.yml` gate | written again: the verdict action at a commit |' "$work/notes.md" ||
     fail "the notes do not say the gate job was written again"
-  [ "$("${YQ:-yq}" -o=json -I=0 '.concurrency' "$w")" = "$("${YQ:-yq}" -o=json -I=0 '.concurrency' "$CI/actions/verdict/concurrency.yml")" ] ||
-    fail "ci.yml: want the standard concurrency block, whose group for a run on main is its own, got $(grep -A3 '^concurrency:' "$w" | tr '\n' '|')"
+  [ "$("${YQ:-yq}" -o=json -I=0 '.concurrency' "$w")" = "$("${YQ:-yq}" -o=json -I=0 '.concurrency | .group |= sub("@FILE@"; "ci")' "$CI/actions/verdict/concurrency.yml")" ] ||
+    fail "ci.yml: want the standard concurrency block named for ci, whose group for a run on main is its own, got $(grep -A3 '^concurrency:' "$w" | tr '\n' '|')"
   grep -qF -- "content.yml@$sha # main" "$w" || fail "ci.yml: want the pin to keep # main, got $(grep 'content.yml@' "$w")"
 }
 # The gate job, by a name the presets do not know, is moved to a task like any other.

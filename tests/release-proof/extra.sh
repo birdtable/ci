@@ -1,6 +1,6 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2154
 # extra-checks on a release proof: each task on each system, at the tag's commit, whole (an entry's
-# paths do not narrow a tag). A system an entry names is one of os, a timeout a whole 1 to 10 minutes.
+# paths do not narrow a tag). A system an entry names is one of os, a timeout a whole 1 to 60 minutes (the tag's budget).
 plan() { # $@ NAME=value over the defaults
   run go-lib/release-plan.sh OS_PROOF=report 'OS=["ubuntu-latest","windows-latest"]' \
     'OS_PROOF_PATHS=[".github/workflows/nightly.yml"]' 'BUILD_TARGETS=["linux/amd64"]' \
@@ -21,9 +21,11 @@ check() {
   plan 'EXTRA_CHECKS=["--bad"]'
   want_exit 1
   want_says "go-release-proof: refused: extra-checks holds an entry that is not a task's name"
-  plan 'EXTRA_CHECKS=[{"task":"a","timeout":11}]'
+  plan 'EXTRA_CHECKS=[{"task":"a","timeout":60}]'
+  want_jq extra 'map(.minutes) == [60]' 'a tag''s extra-check may take 60 minutes'
+  plan 'EXTRA_CHECKS=[{"task":"a","timeout":61}]'
   want_exit 1
-  want_says 'go-release-proof: refused: extra-checks holds a timeout'
+  want_says 'go-release-proof: refused: extra-checks holds a timeout that is not a whole number of minutes from 1 to 60'
 }
 break_file=go-lib/release-plan.sh
 break_from='|| refuse "$why"'
