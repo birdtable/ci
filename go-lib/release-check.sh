@@ -7,7 +7,8 @@
 # publish job takes: <stage>/assets (the assets and the checksums file) and <stage>/notes.md
 # (the version's change notes without their heading).
 #
-# In (environment): BUILT (build's files), REBUILT (rebuild's checksums file's folder), CHECKSUMS,
+# In (environment): BUILT (build's files), REBUILT (rebuild's checksums file's folder), ENGINES (empty,
+# or the folder of engine-<pass>-<target>/: each target's two passes are compared first), CHECKSUMS,
 # ASSETS (one glob a line), NOTES_DIR, VERSION, TAG, STAGE, DRY_RUN (true: no notes).
 # Out: asset-count and assets (a JSON list of file names, the checksums file with them) to
 # $GITHUB_OUTPUT; exit 1 on the first fault.
@@ -20,6 +21,26 @@ refuse() { red "go-release: check: $*"; }
 sum256() { # $1 file -> its sha256
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'; else shasum -a 256 "$1" | awk '{print $1}'; fi
 }
+
+# Each engine target, built twice: the same files (a cgo target's binary included), or the target
+# is named. ENGINES holds engine-<pass>-<target>/ for each pass and target.
+if [ -n "${ENGINES:-}" ]; then
+  tree_sum() { # $1 folder -> one digest of its files' names and bytes
+    local f
+    (cd "$1" && find . -type f | LC_ALL=C sort | while IFS= read -r f; do printf '%s %s\n' "$(sum256 "$f")" "$f"; done) |
+      if command -v sha256sum >/dev/null 2>&1; then sha256sum | awk '{print $1}'; else shasum -a 256 | awk '{print $1}'; fi
+  }
+  differ=()
+  for b in "$ENGINES"/engine-build-*/; do
+    [ -d "$b" ] || continue
+    t=${b%/}
+    t=${t##*/engine-build-}
+    [ -d "$ENGINES/engine-rebuild-$t" ] || refuse "engine $t: rebuild left no files"
+    [ "$(tree_sum "$b")" = "$(tree_sum "$ENGINES/engine-rebuild-$t")" ] || differ+=("$t")
+  done
+  [ "${#differ[@]}" -eq 0 ] ||
+    refuse "the two builds of $TAG differ in engine ${differ[*]}: that target's engine-command does not build to the same bytes"
+fi
 
 [ -f "$BUILT/$CHECKSUMS" ] || refuse "build made no $CHECKSUMS"
 [ -f "$REBUILT/$CHECKSUMS" ] || refuse "rebuild made no $CHECKSUMS"
