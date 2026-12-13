@@ -47,6 +47,16 @@ name: release
 on:
   push:
     tags: ['v*']
+# birdtable/ci's standard concurrency block: a pull request or a dispatch cancels this file's older run
+# on the same ref, and no other run is ever cancelled. What it reads: birdtable/ci docs/own-ci.md
+concurrency:
+  group: >-
+    ${{ (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
+    && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/drain-')
+    && !startsWith(github.head_ref, 'drain-') && !startsWith(github.ref, 'refs/tags/')
+    && !(github.event.action == 'synchronize' && github.event.pull_request.draft)
+    && github.workflow_ref || github.run_id }}
+  cancel-in-progress: true
 permissions:
   contents: read
   actions: read
@@ -85,6 +95,7 @@ ref, so that `api` knows the tag.
 | `build-targets` | JSON list | linux, darwin and windows, each amd64 and arm64 | GOOS/GOARCH pairs for build-matrix; `[]` builds nothing. |
 | `api` | `true` or `false` | `true` | `false` before a library's first tag. |
 | `extra-checks` | JSON list | `[]` | As go-lib.yml's ([go-lib.md](go-lib.md#extra-checks)): the repository's own tasks, run at the tag's commit. A system an entry names is a runner of `os`; `paths` are ignored, a tag being the whole tree. |
+| `extra-checks-history` | `true` or `false` | `false` | `true` has each `extra-check` job check out the whole history and its tags (`fetch-depth: 0`), for a task that runs `git describe` or scans the history; `false` checks out the tag's commit alone. No other depth is taken, and nothing else changes: the proof, the build and the API diff read what they read today. |
 | `prepare`, `cleanup` | path | empty | As go-lib.yml's: a script inside the repository that each `extra-check` job runs before its task (`prepare`) and after it, always (`cleanup`): a sysctl, a volume, a database, a second account. A path that leaves the repository is refused; one the tag's commit does not hold fails the job before the task. |
 
 ## os-proof

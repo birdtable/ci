@@ -13,7 +13,8 @@
 // work, a task that an input on this checkout's main runs, or a hand port. Where the preset or input a
 // file needs is not on main (a task nothing would run, a flake hunt, a release or publish, a trigger the
 // caller cannot carry), the file is left exactly as it is and the notes name what it waits for. Each
-// file keeps its own triggers and its own concurrency block. A pin is never moved: a call at a commit
+// file keeps its own triggers, and takes birdtable/ci's standard concurrency block (actions/verdict/
+// concurrency.yml) in place of its own, which the notes name where it differed. A pin is never moved: a call at a commit
 // keeps it, and a file written afresh takes the commit the repository's other birdtable/ci calls are
 // pinned at, or main where none is. --pending names an input that lands before the callers do: it counts as
 // present and is listed as owed. --private is for a private repository: its callers run only by
@@ -529,19 +530,25 @@ function verdictJob(pins, needs, proof) {
 // the same quoting, the same comments. A caller changes only what the move changes.
 const SOURCE = new WeakMap();
 
-// A file's own concurrency block, kept as it was written, with the comment lines just above it: a caller
-// never changes what a run cancels, nor how the file says it.
-function concurrencyOf(wf) {
-  if (wf?.concurrency === undefined) return '';
-  const lines = (SOURCE.get(wf) ?? '').split('\n');
-  const i = lines.findIndex((l) => /^concurrency:/.test(l));
-  if (i < 0) return emit(0, 'concurrency', wf.concurrency);
-  let top = i;
-  while (top > 0 && /^#/.test(lines[top - 1])) top--;
-  let end = i + 1;
-  while (end < lines.length && (/^\s+\S/.test(lines[end]) || lines[end] === '')) end++;
-  while (end > i + 1 && lines[end - 1].trim() === '') end--;
-  return `${lines.slice(top, end).join('\n')}\n`;
+// The standard concurrency block, from actions/verdict/concurrency.yml, the file own-ci
+// judges every caller's `concurrency:` by. A caller is written with it whatever the file had, so one
+// block, the same in every repository, says what a run cancels. A file's own block, where it differs, is
+// named in the notes as replaced.
+const STANDARD_FILE = join(ciRoot, 'actions', 'verdict', 'concurrency.yml');
+const STANDARD_TEXT = readFileSync(STANDARD_FILE, 'utf8');
+const CONCURRENCY =
+  "# birdtable/ci's standard concurrency block: a pull request or a dispatch cancels this file's older run\n" +
+  '# on the same ref, and no other run is ever cancelled. What it reads: birdtable/ci docs/own-ci.md\n' +
+  STANDARD_TEXT.slice(STANDARD_TEXT.search(/^concurrency:/m));
+
+// The note for a file whose own concurrency block the standard one replaces, or null.
+function concurrencyNote(file, wf) {
+  const own = wf?.concurrency;
+  if (own === undefined || JSON.stringify(own) === JSON.stringify(yamlToJSON(STANDARD_FILE).concurrency)) return null;
+  const was = own !== null && typeof own === 'object'
+    ? `group \`${own.group}\`, cancel-in-progress \`${own['cancel-in-progress'] ?? false}\``
+    : `group \`${own}\``;
+  return `concurrency: \`${file}\`'s own block (${was}) is replaced by birdtable/ci's standard one (docs/own-ci.md), which cancels an older run on the same ref only for a pull request or a dispatch`;
 }
 
 // The with: entries of the file's own call of `preset`, as written: key -> { value, comments, text },
@@ -586,12 +593,7 @@ const usesOf = (preset, ref) => `birdtable/ci/.github/workflows/${preset}.yml@${
 
 function goLibCaller(file, preset, wf, call, settings, pins, proof, on) {
   const name = wf.name ?? file.replace(/\.ya?ml$/, '');
-  const queued = on.includes('\n  push:') || on.includes('\n  merge_group:') || on.includes('\n  schedule:');
-  const cancel = queued ? "${{ github.event_name == 'pull_request' }}" : 'true';
-  // A run on main, the merge queue or a schedule keeps a group of its own: a pending one is never cancelled.
-  const group = cancel === 'true' ? '${{ github.ref }}' : "${{ github.event_name == 'pull_request' && github.ref || github.run_id }}";
-  return HEAD(file, preset) + `name: ${scalar(name)}\n` + on +
-    (concurrencyOf(wf) || `concurrency:\n  group: ${name}-${group}\n  cancel-in-progress: ${cancel}\n`) +
+  return HEAD(file, preset) + `name: ${scalar(name)}\n` + on + CONCURRENCY +
     'permissions:\n  contents: read\n' + (wf.permissions?.actions === 'read' ? '  actions: read\n' : '') +
     `jobs:\n  ci:\n    uses: ${usesOf(preset, call.ref)}\n` + withBlock(settings, writtenWith(wf, preset)) +
     verdictJob(pins, ['ci'], proof);
@@ -599,7 +601,7 @@ function goLibCaller(file, preset, wf, call, settings, pins, proof, on) {
 
 function nightlyCaller(file, wf, on, call, settings, pins) {
   const name = wf?.name ?? file.replace(/\.ya?ml$/, '');
-  return HEAD(file, 'go-nightly') + `name: ${scalar(name)}\n` + on + concurrencyOf(wf) +
+  return HEAD(file, 'go-nightly') + `name: ${scalar(name)}\n` + on + CONCURRENCY +
     'permissions:\n  contents: read\n  actions: read\n' +
     `jobs:\n  nightly:\n    uses: ${usesOf('go-nightly', call.ref)}\n` + withBlock(settings, writtenWith(wf, 'go-nightly')) +
     `  verdict:\n    if: always()\n    needs: nightly\n    runs-on: ubuntu-latest\n    steps:\n` +
@@ -612,14 +614,14 @@ function nightlyCaller(file, wf, on, call, settings, pins) {
 
 function proofCaller(file, wf, on, call, settings) {
   const name = wf.name ?? file.replace(/\.ya?ml$/, '');
-  return HEAD(file, 'go-release-proof') + `name: ${scalar(name)}\n` + on + concurrencyOf(wf) +
+  return HEAD(file, 'go-release-proof') + `name: ${scalar(name)}\n` + on + CONCURRENCY +
     'permissions:\n  contents: read\n  actions: read\n' +
     `jobs:\n  proof:\n    uses: ${usesOf('go-release-proof', call.ref)}\n` + withBlock(settings, writtenWith(wf, 'go-release-proof'));
 }
 
 function releaseCaller(file, wf, on, call, settings) {
   const name = wf.name ?? file.replace(/\.ya?ml$/, '');
-  return HEAD(file, 'go-release') + `name: ${scalar(name)}\n` + on + concurrencyOf(wf) +
+  return HEAD(file, 'go-release') + `name: ${scalar(name)}\n` + on + CONCURRENCY +
     'permissions:\n  contents: read\n  actions: read\n' +
     `jobs:\n  release:\n    uses: ${usesOf('go-release', call.ref)}\n` + withBlock(settings, writtenWith(wf, 'go-release'));
 }
@@ -627,11 +629,11 @@ function releaseCaller(file, wf, on, call, settings) {
 // A push to a draft, which a go-lib caller's tests skip, is skipped at this job and never in the
 // called workflow: a skip in there would report the required public-text / public-text as skipped,
 // which passes, where a skip here leaves it missing (birdtable/ci docs/public-text.md).
-const publicTextCaller = (on, concurrency, ref, settings, written) =>
+const publicTextCaller = (on, ref, settings, written) =>
   '# .github/workflows/public-text.yml: birdtable/ci\'s public-text check, when the pull request is opened,\n' +
   '# edited, reopened or marked ready, and on a push to it unless it is a draft.\n' +
   '# What it reads and why: birdtable/ci docs/public-text.md\n' +
-  `name: public-text\n${on}${concurrency}` +
+  `name: public-text\n${on}${CONCURRENCY}` +
   `permissions:\n  contents: read\njobs:\n  public-text:\n    if: \${{ github.event.action != 'synchronize' || !github.event.pull_request.draft }}\n    uses: ${usesOf('public-text', ref)}\n` + withBlock(settings, written);
 
 // ---- the Taskfile -----------------------------------------------------------------------------------
@@ -929,6 +931,8 @@ export function generate(dir, { leave = [], pending = [], private: priv = false,
       continue;
     }
     const acc = fresh();
+    const replaced = concurrencyNote(file, wf);
+    if (replaced) acc.lines.push(replaced);
     const on = triggersFor(file, kind, wf, priv);
     on.blocks.forEach((b) => block(acc, b));
     acc.lines.push(...on.lines);
@@ -940,7 +944,7 @@ export function generate(dir, { leave = [], pending = [], private: priv = false,
         if (name === 'public-text') acc.dropped.push({ file, job: name, why: "birdtable/ci's public-text check, which this caller runs" });
         else block(acc, `job \`${name}\` is not the public-text check`);
       }
-      finish(file, acc, publicTextCaller(on.text, concurrencyOf(wf), ptRef, { ...own?.with }, writtenWith(wf, 'public-text')), { file, was: describe(wf), now: `public-text.yml@${ptRef.length === 40 ? ptRef.slice(0, 8) : ptRef}` });
+      finish(file, acc, publicTextCaller(on.text, ptRef, { ...own?.with }, writtenWith(wf, 'public-text')), { file, was: describe(wf), now: `public-text.yml@${ptRef.length === 40 ? ptRef.slice(0, 8) : ptRef}` });
       continue;
     }
     if ((kind === 'go-lib' && !goMod && !prCall)) {

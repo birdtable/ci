@@ -18,7 +18,10 @@ judge() {
   local d=$1 script=$2 out status=0 want says
   # A case may name its repository ("repo" in case.json) and hold its own "exceptions" list; with
   # none, no workflow is deferred.
-  out=$(CASE_DIR=$d WORKFLOWS_DIR=$d GITHUB_REPOSITORY=$(jq -r '.repo // ""' "$d/case.json") EXCEPTIONS_FILE=$d/exceptions bash "$script" 2>&1) || status=$?
+  # The planted break runs from a copy elsewhere, so the standard concurrency block is named, not found
+  # beside it.
+  out=$(CASE_DIR=$d WORKFLOWS_DIR=$d GITHUB_REPOSITORY=$(jq -r '.repo // ""' "$d/case.json") EXCEPTIONS_FILE=$d/exceptions \
+    CONCURRENCY_FILE=actions/verdict/concurrency.yml bash "$script" 2>&1) || status=$?
   want=$(jq -r '.exit // 0' "$d/case.json")
   says=$(jq -r '.says' "$d/case.json")
   if [ "$status" != "$want" ]; then
