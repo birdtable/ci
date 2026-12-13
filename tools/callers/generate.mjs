@@ -659,12 +659,16 @@ function releaseCaller(file, wf, on, call, settings) {
 
 // Every push is read, a draft's too, so the job has no if and the required public-text / public-text is
 // always a run with a real result (birdtable/ci docs/public-text.md).
+// Every public repository's caller holds the private names list and requires it: a run
+// with no list is red. The secret is passed by name, never read here.
 const publicTextCaller = (file, on, ref, settings, written) =>
   '# .github/workflows/public-text.yml: birdtable/ci\'s public-text check, when the pull request is opened,\n' +
   '# edited, reopened or marked ready, and on every push to it, a draft\'s too.\n' +
   '# What it reads and why: birdtable/ci docs/public-text.md\n' +
   `name: public-text\n${on}${concurrency(file)}` +
-  `permissions:\n  contents: read\njobs:\n  public-text:\n    uses: ${usesOf('public-text', ref)}\n` + withBlock(settings, written);
+  `permissions:\n  contents: read\njobs:\n  public-text:\n    uses: ${usesOf('public-text', ref)}\n` +
+  withBlock({ ...settings, 'names-required': true }, written) +
+  '    secrets:\n      names: ${{ secrets.PUBLIC_TEXT_NAMES }}\n';
 
 // ---- the Taskfile -----------------------------------------------------------------------------------
 
