@@ -569,7 +569,7 @@ jobs:
   unit:
     name: unit ${{ matrix.domain }}${{ (matrix.parts > 1) && format(' {0}/{1}', matrix.part, matrix.parts) || '' }}
     needs: changes
-    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).unit
+    if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).unit }}
     strategy:
       fail-fast: false
       matrix:
@@ -695,7 +695,7 @@ jobs:
   os-leg:
     name: os-leg ${{ matrix.runner }} ${{ matrix.domain }}${{ (matrix.parts > 1) && format(' {0}/{1}', matrix.part, matrix.parts) || '' }}
     needs: changes
-    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).os-leg
+    if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).os-leg }}
     strategy:
       fail-fast: false
       matrix:
@@ -828,7 +828,7 @@ jobs:
   os-report:
     name: os-report ${{ matrix.runner }} ${{ matrix.domain }}${{ (matrix.parts > 1) && format(' {0}/{1}', matrix.part, matrix.parts) || '' }}
     needs: changes
-    if: needs.changes.result == 'success' && needs.changes.outputs.report != '[]' && needs.changes.outputs.report != ''
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.report != '[]' && needs.changes.outputs.report != '' }}
     continue-on-error: true
     strategy:
       fail-fast: false
@@ -941,7 +941,7 @@ jobs:
   race:
     name: race ${{ matrix.runner }} ${{ matrix.domain }}${{ matrix.part && format(' {0}/{1}', matrix.part, matrix.parts) || '' }}
     needs: changes
-    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).race
+    if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).race }}
     strategy:
       fail-fast: false
       matrix:
@@ -1110,7 +1110,7 @@ jobs:
   static:
     name: static ${{ matrix.runner }} ${{ matrix.domain }}
     needs: changes
-    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).static
+    if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).static }}
     strategy:
       fail-fast: false
       matrix:
@@ -1185,7 +1185,7 @@ jobs:
   gragas:
     name: gragas ${{ matrix.runner }}
     needs: changes
-    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).gragas
+    if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).gragas }}
     strategy:
       fail-fast: false
       matrix:
@@ -1244,7 +1244,7 @@ jobs:
   # workflows and actions be used by branch.
   workflow-lint:
     needs: changes
-    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).workflow-lint
+    if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).workflow-lint }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -1332,7 +1332,7 @@ jobs:
   # caller's before the scan, so only the caller's commits are read.
   leaks:
     needs: changes
-    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).leaks
+    if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).leaks }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -1376,7 +1376,7 @@ jobs:
   # Checksums, tidiness and known vulnerabilities of each module.
   deps:
     needs: changes
-    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).deps
+    if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).deps }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -1434,7 +1434,7 @@ jobs:
   # The relative links of the changed Markdown files. The docs-tests packages run in unit.
   docs:
     needs: changes
-    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).docs
+    if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).docs }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -1481,7 +1481,7 @@ jobs:
   # Each module's exported API against its newest tag.
   api:
     needs: changes
-    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).api
+    if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).api }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -1532,7 +1532,7 @@ jobs:
   build-matrix:
     name: build-matrix ${{ matrix.target }}
     needs: changes
-    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).build-matrix
+    if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).build-matrix }}
     strategy:
       fail-fast: false
       matrix:
@@ -1594,7 +1594,7 @@ jobs:
   # The tests that need a real system, built with live-tags, after prepare, over the whole of each module.
   live:
     needs: changes
-    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).live
+    if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).live }}
     strategy:
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.live-job) }}
@@ -1689,7 +1689,7 @@ jobs:
   extra-check:
     name: extra-check ${{ matrix.task }} ${{ matrix.runner }}
     needs: changes
-    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).extra-check
+    if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).extra-check }}
     strategy:
       fail-fast: false
       matrix:
@@ -1769,7 +1769,7 @@ jobs:
   hunt:
     name: hunt ${{ matrix.runner }}
     needs: changes
-    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).hunt
+    if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).hunt }}
     strategy:
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.hunt) }}

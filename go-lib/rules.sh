@@ -315,6 +315,8 @@ END {
     want = "needs." planner ".result == '\''success'\'' && fromJSON(needs." planner ".outputs.run)." j
     # parts follows the test jobs, and any of them may be skipped.
     if (j == "parts") want = "always() && " want
+    # In go-lib the changes job follows modules, which a default call skips: without !cancelled() the implicit success() skips every job after it.
+    if (profile == "go-lib" && j != "parts") want = "${{ !cancelled() && " want " }}"
     # The macOS chain: a job after the first runs when the one before it failed, unless the night is cancelled.
     if (profile == "go-nightly" && (j == "os-leg-macos" || j == "race-macos" || j == "extra-check-macos")) want = "${{ !cancelled() && " want " }}"
     if (ifs[j] != want) bad(ifline[j] ? ifline[j] : jobline[j], "job " j ": if: is not " want)
