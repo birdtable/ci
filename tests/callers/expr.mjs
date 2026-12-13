@@ -1,7 +1,8 @@
 // tests/callers/expr.mjs: evaluates one GitHub Actions expression, `${{ ... }}`, against a github context,
-// for tests/callers/standard.sh. It reads the subset the standard concurrency block is written in:
-// literals ('...', true, false, null, numbers), context paths (github.a.b), ( ), !, ==, !=, &&, || and
-// startsWith. Anything else is refused, so a block that leaves the subset is red, not guessed at.
+// for tests/callers/standard.sh. It reads the subset the standard concurrency block and the test caller's
+// if:s are written in: literals ('...', true, false, null, numbers), context paths (github.a.b, and
+// github.a.*.b, an object filter), ( ), !, ==, !=, &&, ||, startsWith, contains, format and always.
+// Anything else is refused, so a block that leaves the subset is red, not guessed at.
 //
 //   node tests/callers/expr.mjs '<expression>' '<github context as JSON>'   prints the value as JSON
 //
@@ -31,7 +32,7 @@ for (let i = 0; i < text.length;) {
     toks.push({ lit: s });
     continue;
   }
-  const w = /^[A-Za-z_][A-Za-z0-9_.-]*/.exec(text.slice(i));
+  const w = /^[A-Za-z_][A-Za-z0-9_.*-]*/.exec(text.slice(i));
   if (w) { toks.push({ word: w[0] }); i += w[0].length; continue; }
   const n = /^-?[0-9]+(\.[0-9]+)?/.exec(text.slice(i));
   if (n) { toks.push({ lit: Number(n[0]) }); i += n[0].length; continue; }
@@ -65,10 +66,37 @@ function atom() {
     take('('); const a = or(); take(','); const b = or(); take(')');
     return str(a).toLowerCase().startsWith(str(b).toLowerCase());
   }
+  if (t.word === 'always') { take('('); take(')'); return true; }
+  // contains: an array holds an item equal to the value (case ignored); a string holds the value.
+  if (t.word === 'contains') {
+    take('('); const a = or(); take(','); const b = or(); take(')');
+    if (Array.isArray(a)) return a.some((x) => eq(x, b));
+    return str(a).toLowerCase().includes(str(b).toLowerCase());
+  }
+  // format: {N} is the Nth argument after the string; {{ and }} are braces.
+  if (t.word === 'format') {
+    take('('); const f = or(); const args = [];
+    while (peek(',')) { p++; args.push(or()); }
+    take(')');
+    return str(f).replace(/\{\{|\}\}|\{(\d+)\}/g, (m, n) => {
+      if (m === '{{') return '{';
+      if (m === '}}') return '}';
+      if (Number(n) >= args.length) throw new Error(`expr: format has no argument ${n}`);
+      return str(args[Number(n)]);
+    });
+  }
   if (t.word?.startsWith('github.')) {
-    let v = github;
-    for (const k of t.word.split('.').slice(1)) v = v !== null && typeof v === 'object' && k in v ? v[k] : null;
-    return v;
+    // A * maps the rest of the path over each item of an array or value of an object, as GitHub's filter.
+    const walk = (v, keys) => {
+      if (!keys.length) return v;
+      const [k, ...rest] = keys;
+      if (k === '*') {
+        const items = Array.isArray(v) ? v : v !== null && typeof v === 'object' ? Object.values(v) : [];
+        return items.map((x) => walk(x, rest)).flat().filter((x) => x !== null);
+      }
+      return walk(v !== null && typeof v === 'object' && k in v ? v[k] : null, rest);
+    };
+    return walk(github, t.word.split('.').slice(1));
   }
   throw new Error(`expr: a word it does not read: ${t.word ?? t.op}`);
 }

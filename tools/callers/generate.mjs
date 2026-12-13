@@ -13,8 +13,10 @@
 // work, a task that an input on this checkout's main runs, or a hand port. Where the preset or input a
 // file needs is not on main (a task nothing would run, a flake hunt, a release or publish, a trigger the
 // caller cannot carry), the file is left exactly as it is and the notes name what it waits for. Each
-// file keeps its own triggers, and takes birdtable/ci's standard concurrency block (actions/verdict/
-// concurrency.yml) in place of its own, which the notes name where it differed. A pin is never moved: a call at a commit
+// file keeps its own triggers but the test caller (a call of go-lib or content), which takes skein's on: and
+// its ci and verdict jobs' if: (actions/verdict/test-caller.yml), dropping the rest by name; and each takes
+// birdtable/ci's standard concurrency block (actions/verdict/concurrency.yml), named for its file, in place
+// of its own, which the notes name where it differed. A pin is never moved: a call at a commit
 // keeps it, and a file written afresh takes the commit the repository's other birdtable/ci calls are
 // pinned at, or main where none is. --pending names an input that lands before the callers do: it counts as
 // present and is listed as owed. --private is for a private repository: its callers run only by
@@ -451,7 +453,8 @@ const CARRIED = {
 // A caller's on: block, from its file's own triggers: { text, blocks, lines }. A trigger the caller cannot
 // carry is a block, so the file stays as it is. A private repository's caller runs by workflow_dispatch
 // alone, with the file's inputs.
-// The preset's pull_request types, and any other type the file ran on: a caller never drops a trigger.
+// The preset's pull_request types, and any other type the file ran on: a caller but the test caller,
+// whose on: is skein's (actions/verdict/test-caller.yml), never drops a trigger.
 function prTypes(t, base) {
   const own = [t.pull_request?.types ?? []].flat().map(String);
   return `  pull_request:\n    types: [${[...base, ...own.filter((x) => !base.includes(x))].join(', ')}]\n`;
@@ -470,12 +473,15 @@ function triggersFor(file, kind, wf, priv) {
   const other = Object.keys(t).filter((k) => !CARRIED[kind].includes(k));
   if (other.length) out.blocks.push(`it also runs on ${list(other)}, which a ${kind} caller does not carry`);
   if (kind === 'go-lib' || kind === 'content') {
-    if ('push' in t) out.text += emit(2, 'push', t.push);
-    out.text += prTypes(t, ['opened', 'synchronize', 'reopened', 'ready_for_review', 'labeled']);
+    // The test caller's on:, skein's, whatever the file had (actions/verdict/test-caller.yml): its ci
+    // job's if: decides what runs, so a trigger the file had beyond these would run nothing.
+    out.text = TEST_ON;
     const filters = Object.keys(t.pull_request ?? {}).filter((k) => k !== 'types');
     if (filters.length) out.lines.push(`\`${file}\`: pull_request's ${list(filters)} ${filters.length === 1 ? 'filter is' : 'filters are'} not carried: the caller runs on every pull request, and ${kind}'s select picks what a change reaches.`);
-    if ('merge_group' in t) out.text += emit(2, 'merge_group', t.merge_group);
-    if ('schedule' in t) out.text += emit(2, 'schedule', t.schedule);
+    const gone = Object.keys(t).filter((k) => !['pull_request', 'merge_group', 'push'].includes(k));
+    if (gone.length) out.lines.push(`\`${file}\`: ${list(gone)} ${gone.length === 1 ? 'is' : 'are'} not carried: a test caller runs on skein's triggers alone, and its ci job runs only on the merge queue, a drain's ready pull request or one labelled ci:full (birdtable/ci docs/own-ci.md).`);
+    if (t.push && JSON.stringify(t.push) !== JSON.stringify({ branches: ['main'] })) out.lines.push(`\`${file}\`: its push trigger becomes a push to main, which runs nothing: a tag's release check is go-release's.`);
+    return out;
   } else if (kind === 'go-nightly') {
     out.text += emit(2, 'schedule', t.schedule);
   } else if (kind === 'go-release-proof' || kind === 'go-release') {
@@ -519,8 +525,18 @@ function extraChecksValue(entries) {
   return parts.length ? `[${parts.join(', ')}]` : '';
 }
 
-function verdictJob(pins, needs, proof) {
-  return `  verdict:\n    if: always()\n    needs: [${needs.join(', ')}]\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n` +
+// The test caller's shape, skein's: its on: as the file writes it, and the if: of its ci and verdict jobs.
+const TEST_CALLER_FILE = join(ciRoot, 'actions', 'verdict', 'test-caller.yml');
+// Read when a caller is written, once yq is found.
+let testCaller = null;
+const TEST_CALLER = (key) => (testCaller ??= yamlToJSON(TEST_CALLER_FILE))[key];
+const TEST_ON = (() => {
+  const text = readFileSync(TEST_CALLER_FILE, 'utf8');
+  return text.slice(text.search(/^on:$/m), text.search(/^on-tags:$/m));
+})();
+
+function verdictJob(pins, needs, proof, test = false) {
+  return `  verdict:\n    if: ${test ? TEST_CALLER('verdict-if') : 'always()'}\n    needs: [${needs.join(', ')}]\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n` +
     `      # A commit of birdtable/ci's main, which Dependabot moves on.\n` +
     `      - uses: birdtable/ci/actions/verdict@${pins.verdict} # main\n        with:\n          needs: \${{ toJSON(needs) }}\n` +
     (proof ? '          proof: true\n' : '');
@@ -536,19 +552,24 @@ const SOURCE = new WeakMap();
 // named in the notes as replaced.
 const STANDARD_FILE = join(ciRoot, 'actions', 'verdict', 'concurrency.yml');
 const STANDARD_TEXT = readFileSync(STANDARD_FILE, 'utf8');
-const CONCURRENCY =
-  "# birdtable/ci's standard concurrency block: a pull request or a dispatch cancels this file's older run\n" +
-  '# on the same ref, and no other run is ever cancelled. What it reads: birdtable/ci docs/own-ci.md\n' +
-  STANDARD_TEXT.slice(STANDARD_TEXT.search(/^concurrency:/m));
+// The block names its groups for the file: @FILE@ is the file's name without .yml or .yaml.
+const stemOf = (file) => file.replace(/\.ya?ml$/, '');
+const concurrency = (file) =>
+  "# birdtable/ci's standard concurrency block, skein's: a newer run of a drain's ready pull request, or of\n" +
+  '# a pull request labelled ci:full, cancels the older one; no other run is ever cancelled, and each\n' +
+  "# group starts with this file's name. What it reads: birdtable/ci docs/own-ci.md\n" +
+  STANDARD_TEXT.slice(STANDARD_TEXT.search(/^concurrency:/m)).split('@FILE@').join(stemOf(file));
 
 // The note for a file whose own concurrency block the standard one replaces, or null.
 function concurrencyNote(file, wf) {
   const own = wf?.concurrency;
-  if (own === undefined || JSON.stringify(own) === JSON.stringify(yamlToJSON(STANDARD_FILE).concurrency)) return null;
+  const std = yamlToJSON(STANDARD_FILE).concurrency;
+  const want = { ...std, group: std.group.split('@FILE@').join(stemOf(file)) };
+  if (own === undefined || JSON.stringify(own) === JSON.stringify(want)) return null;
   const was = own !== null && typeof own === 'object'
     ? `group \`${own.group}\`, cancel-in-progress \`${own['cancel-in-progress'] ?? false}\``
     : `group \`${own}\``;
-  return `concurrency: \`${file}\`'s own block (${was}) is replaced by birdtable/ci's standard one (docs/own-ci.md), which cancels an older run on the same ref only for a pull request or a dispatch`;
+  return `concurrency: \`${file}\`'s own block (${was}) is replaced by birdtable/ci's standard one (docs/own-ci.md), which cancels an older run only for a drain's ready pull request or one labelled ci:full, in groups named for the file`;
 }
 
 // The with: entries of the file's own call of `preset`, as written: key -> { value, comments, text },
@@ -591,17 +612,19 @@ function writtenWith(wf, preset) {
 // A preset's uses: line, with `# main` where it is pinned at a commit.
 const usesOf = (preset, ref) => `birdtable/ci/.github/workflows/${preset}.yml@${ref}${/^[0-9a-f]{40}$/.test(ref) ? ' # main' : ''}`;
 
-function goLibCaller(file, preset, wf, call, settings, pins, proof, on) {
+// A private repository's caller runs by hand, where skein's if: would run nothing, so it has none.
+function goLibCaller(file, preset, wf, call, settings, pins, proof, on, priv) {
   const name = wf.name ?? file.replace(/\.ya?ml$/, '');
-  return HEAD(file, preset) + `name: ${scalar(name)}\n` + on + CONCURRENCY +
+  return HEAD(file, preset) + `name: ${scalar(name)}\n` + on + concurrency(file) +
     'permissions:\n  contents: read\n' + (wf.permissions?.actions === 'read' ? '  actions: read\n' : '') +
-    `jobs:\n  ci:\n    uses: ${usesOf(preset, call.ref)}\n` + withBlock(settings, writtenWith(wf, preset)) +
-    verdictJob(pins, ['ci'], proof);
+    'jobs:\n  ci:\n' + (priv ? '' : '    if: ' + TEST_CALLER('ci-if') + '\n') +
+    `    uses: ${usesOf(preset, call.ref)}\n` + withBlock(settings, writtenWith(wf, preset)) +
+    verdictJob(pins, ['ci'], proof, !priv);
 }
 
 function nightlyCaller(file, wf, on, call, settings, pins) {
   const name = wf?.name ?? file.replace(/\.ya?ml$/, '');
-  return HEAD(file, 'go-nightly') + `name: ${scalar(name)}\n` + on + CONCURRENCY +
+  return HEAD(file, 'go-nightly') + `name: ${scalar(name)}\n` + on + concurrency(file) +
     'permissions:\n  contents: read\n  actions: read\n' +
     `jobs:\n  nightly:\n    uses: ${usesOf('go-nightly', call.ref)}\n` + withBlock(settings, writtenWith(wf, 'go-nightly')) +
     `  verdict:\n    if: always()\n    needs: nightly\n    runs-on: ubuntu-latest\n    steps:\n` +
@@ -614,14 +637,14 @@ function nightlyCaller(file, wf, on, call, settings, pins) {
 
 function proofCaller(file, wf, on, call, settings) {
   const name = wf.name ?? file.replace(/\.ya?ml$/, '');
-  return HEAD(file, 'go-release-proof') + `name: ${scalar(name)}\n` + on + CONCURRENCY +
+  return HEAD(file, 'go-release-proof') + `name: ${scalar(name)}\n` + on + concurrency(file) +
     'permissions:\n  contents: read\n  actions: read\n' +
     `jobs:\n  proof:\n    uses: ${usesOf('go-release-proof', call.ref)}\n` + withBlock(settings, writtenWith(wf, 'go-release-proof'));
 }
 
 function releaseCaller(file, wf, on, call, settings) {
   const name = wf.name ?? file.replace(/\.ya?ml$/, '');
-  return HEAD(file, 'go-release') + `name: ${scalar(name)}\n` + on + CONCURRENCY +
+  return HEAD(file, 'go-release') + `name: ${scalar(name)}\n` + on + concurrency(file) +
     'permissions:\n  contents: read\n  actions: read\n' +
     `jobs:\n  release:\n    uses: ${usesOf('go-release', call.ref)}\n` + withBlock(settings, writtenWith(wf, 'go-release'));
 }
@@ -629,11 +652,11 @@ function releaseCaller(file, wf, on, call, settings) {
 // A push to a draft, which a go-lib caller's tests skip, is skipped at this job and never in the
 // called workflow: a skip in there would report the required public-text / public-text as skipped,
 // which passes, where a skip here leaves it missing (birdtable/ci docs/public-text.md).
-const publicTextCaller = (on, ref, settings, written) =>
+const publicTextCaller = (file, on, ref, settings, written) =>
   '# .github/workflows/public-text.yml: birdtable/ci\'s public-text check, when the pull request is opened,\n' +
   '# edited, reopened or marked ready, and on a push to it unless it is a draft.\n' +
   '# What it reads and why: birdtable/ci docs/public-text.md\n' +
-  `name: public-text\n${on}${CONCURRENCY}` +
+  `name: public-text\n${on}${concurrency(file)}` +
   `permissions:\n  contents: read\njobs:\n  public-text:\n    if: \${{ github.event.action != 'synchronize' || !github.event.pull_request.draft }}\n    uses: ${usesOf('public-text', ref)}\n` + withBlock(settings, written);
 
 // ---- the Taskfile -----------------------------------------------------------------------------------
@@ -944,7 +967,7 @@ export function generate(dir, { leave = [], pending = [], private: priv = false,
         if (name === 'public-text') acc.dropped.push({ file, job: name, why: "birdtable/ci's public-text check, which this caller runs" });
         else block(acc, `job \`${name}\` is not the public-text check`);
       }
-      finish(file, acc, publicTextCaller(on.text, ptRef, { ...own?.with }, writtenWith(wf, 'public-text')), { file, was: describe(wf), now: `public-text.yml@${ptRef.length === 40 ? ptRef.slice(0, 8) : ptRef}` });
+      finish(file, acc, publicTextCaller(file, on.text, ptRef, { ...own?.with }, writtenWith(wf, 'public-text')), { file, was: describe(wf), now: `public-text.yml@${ptRef.length === 40 ? ptRef.slice(0, 8) : ptRef}` });
       continue;
     }
     if ((kind === 'go-lib' && !goMod && !prCall)) {
@@ -975,7 +998,7 @@ export function generate(dir, { leave = [], pending = [], private: priv = false,
       const proof = Object.values(wf.jobs ?? {}).some((j) => (j.steps ?? []).some((s) => /actions\/verdict@/.test(s.uses ?? '') && String(s.with?.proof) === 'true'));
       const ref = refFor(file, prCall?.repo === 'ci' ? prCall.ref : undefined, acc);
       if (/^[0-9a-f]{40}$/.test(call.ref) && !priv && entries.length) acc.lines.push(`${file} keeps its pin at \`${call.ref.slice(0, 8)}\`, which predates extra-checks: pin it at the commit extra-checks lands at.`);
-      finish(file, acc, goLibCaller(file, call.preset, wf, { ref }, settings, pins, proof, on.text),
+      finish(file, acc, goLibCaller(file, call.preset, wf, { ref }, settings, pins, proof, on.text, priv),
         { file, was: describe(wf), now: `${call.preset}.yml@${ref.length === 40 ? ref.slice(0, 8) : ref}` });
       continue;
     }

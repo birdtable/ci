@@ -1,45 +1,66 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2154
-# The standard concurrency block (actions/verdict/concurrency.yml) cancels what it says it
-# does. Its group, evaluated by tests/callers/expr.mjs for each event, is the file and its ref for a pull
-# request or a dispatch, so a newer one cancels the older; and the run's own id, a group no other run
-# shares, for a push, a schedule, the merge queue, main, a drain-* branch, a tag and a push to a draft.
+# The standard concurrency block (actions/verdict/concurrency.yml) and the test caller's if:s
+# (actions/verdict/test-caller.yml) do what they say, each evaluated by tests/callers/expr.mjs for each
+# event, with @FILE@ read as test:
+# - a builder's pull request without the ci:full label starts no job, and cancels nothing;
+# - a drain's pull request marked ready runs, in the group test-<ref>;
+# - a second push to a drain's pull request labelled ci:full has that group too, so it cancels the first;
+# - a push to main runs nothing, verdict included, and takes a group of its own run;
+# and the rest of skein's table: a labelled builder runs in test-ci-full-<branch>, the merge queue
+# runs in a group of its own, a tag, a schedule and a dispatch run nothing, a private repository
+# nothing at all.
 check() {
-  local std=$CI/actions/verdict/concurrency.yml group cancel row want ctx got
-  group=$("${YQ:-yq}" '.concurrency.group' "$std") || { fail "concurrency.yml: no group"; return; }
+  local std=$CI/actions/verdict/concurrency.yml shape=$CI/actions/verdict/test-caller.yml group cancel ciif vif
+  local row want_ci want_verdict want_group want_cancel event ref head action draft labels private ctx got
+  group=$("${YQ:-yq}" '.concurrency.group | sub("@FILE@"; "test")' "$std") || { fail "concurrency.yml: no group"; return; }
   cancel=$("${YQ:-yq}" '.concurrency["cancel-in-progress"]' "$std")
-  [ "$cancel" = true ] || fail "concurrency.yml: want cancel-in-progress: true, got $cancel"
-  # want|event_name|ref|head_ref|action|draft
+  ciif=$("${YQ:-yq}" '.["ci-if"]' "$shape") || { fail "test-caller.yml: no ci-if"; return; }
+  vif=$("${YQ:-yq}" '.["verdict-if"]' "$shape")
+  # ci|verdict|group|cancel|event_name|ref|head_ref|action|draft|labels (comma-separated)|private
+  # group: run is the run's own id, ref is test-<ref>, full is test-ci-full-<head_ref>. A drain's
+  # cancel-in-progress is true even in a group of its own run, where there is nothing to cancel.
   for row in \
-    'cancel|pull_request|refs/pull/7/merge|fix-1|synchronize|false' \
-    'cancel|pull_request|refs/pull/7/merge|fix-1|labeled|false' \
-    'cancel|pull_request|refs/pull/7/merge|fix-1|opened|true' \
-    'cancel|pull_request|refs/pull/7/merge|fix-1|edited|true' \
-    'cancel|workflow_dispatch|refs/heads/fix-1|||' \
-    'cancel|workflow_dispatch|refs/heads/main-notes|||' \
-    'keep|push|refs/heads/main|||' \
-    'keep|push|refs/heads/fix-1|||' \
-    'keep|schedule|refs/heads/main|||' \
-    'keep|merge_group|refs/heads/gh-readonly-queue/main/pr-7-abc|||' \
-    'keep|workflow_dispatch|refs/heads/main|||' \
-    'keep|workflow_dispatch|refs/heads/drain-0412|||' \
-    'keep|workflow_dispatch|refs/tags/v1.2.3|||' \
-    'keep|push|refs/tags/v1.2.3|||' \
-    'keep|pull_request|refs/pull/8/merge|drain-0412|synchronize|false' \
-    'keep|pull_request|refs/pull/7/merge|fix-1|synchronize|true'; do
-    IFS='|' read -r want event ref head action draft <<<"$row"
-    ctx=$(jq -cn --arg e "$event" --arg r "$ref" --arg h "$head" --arg a "$action" --arg d "$draft" '{
+    'false|true|run|false|pull_request|refs/pull/7/merge|fix-1|synchronize|false||false' \
+    'false|true|run|false|pull_request|refs/pull/7/merge|fix-1|ready_for_review|false||false' \
+    'false|true|run|false|pull_request|refs/pull/7/merge|fix-1|labeled|false|wip|false' \
+    'true|true|full|true|pull_request|refs/pull/7/merge|fix-1|labeled|false|ci:full|false' \
+    'true|true|full|true|pull_request|refs/pull/7/merge|fix-1|synchronize|true|ci:full|false' \
+    'true|true|ref|true|pull_request|refs/pull/8/merge|drain-0412|ready_for_review|false||false' \
+    'true|true|ref|true|pull_request|refs/pull/8/merge|drain-0412|synchronize|false|ci:full|false' \
+    'false|true|run|true|pull_request|refs/pull/8/merge|drain-0412|synchronize|false||false' \
+    'false|true|run|true|pull_request|refs/pull/8/merge|drain-0412|synchronize|true||false' \
+    'true|true|run|false|merge_group|refs/heads/gh-readonly-queue/main/pr-7-abc|||||false' \
+    'false|false|run|false|push|refs/heads/main|||||false' \
+    'false|false|run|false|push|refs/tags/v1.2.3|||||false' \
+    'false|true|run|false|schedule|refs/heads/main|||||false' \
+    'false|true|run|false|workflow_dispatch|refs/heads/fix-1|||||false' \
+    'false|false|ref|true|pull_request|refs/pull/8/merge|drain-0412|ready_for_review|false||true' \
+    'false|false|run|false|merge_group|refs/heads/gh-readonly-queue/main/pr-7-abc|||||true'; do
+    IFS='|' read -r want_ci want_verdict want_group want_cancel event ref head action draft labels private <<<"$row"
+    ctx=$(jq -cn --arg e "$event" --arg r "$ref" --arg h "$head" --arg a "$action" --arg d "$draft" \
+      --arg l "$labels" --arg p "$private" '{
       event_name: $e, ref: $r, head_ref: $h, run_id: "9001",
-      workflow_ref: "o/r/.github/workflows/test.yml@\($r)",
       event: ((if $a == "" then {} else {action: $a} end)
-        + (if $d == "" then {} else {pull_request: {draft: ($d == "true")}} end))}')
-    got=$(node "$root/tests/callers/expr.mjs" "$group" "$ctx" 2>&1) || { fail "$row: $got"; continue; }
-    case $want in
-    cancel) [ "$got" = "\"o/r/.github/workflows/test.yml@$ref\"" ] || fail "$event on $ref ($head $action draft=$draft): want the group of its file and ref, so it cancels the older run; got $got" ;;
-    keep) [ "$got" = '"9001"' ] || fail "$event on $ref ($head $action draft=$draft): want a group of its own, the run id, so it is never cancelled; got $got" ;;
+        + {repository: {private: ($p == "true")}}
+        + (if $d == "" then {} else {pull_request: {draft: ($d == "true"),
+            labels: [$l | split(",")[] | select(. != "") | {name: .}]}} end))}')
+    case $want_group in
+    run) want_group='"test-9001"' ;;
+    ref) want_group="\"test-$ref\"" ;;
+    full) want_group="\"test-ci-full-$head\"" ;;
     esac
+    got=$(node "$root/tests/callers/expr.mjs" "$group" "$ctx" 2>&1) || { fail "$row: $got"; continue; }
+    [ "$got" = "$want_group" ] || fail "$event on $ref ($head $action draft=$draft labels=$labels): want the group $want_group, got $got"
+    got=$(node "$root/tests/callers/expr.mjs" "$cancel" "$ctx" 2>&1) || { fail "$row: $got"; continue; }
+    [ "$got" = "$want_cancel" ] || fail "$event on $ref ($head $action draft=$draft labels=$labels): want cancel-in-progress $want_cancel, got $got"
+    got=$(node "$root/tests/callers/expr.mjs" "$ciif" "$ctx" 2>&1) || { fail "$row: $got"; continue; }
+    [ "$got" = "$want_ci" ] || fail "$event on $ref ($head $action draft=$draft labels=$labels private=$private): want ci to run: $want_ci, got $got"
+    got=$(node "$root/tests/callers/expr.mjs" "$vif" "$ctx" 2>&1) || { fail "$row: $got"; continue; }
+    [ "$got" = "$want_verdict" ] || fail "$event on $ref ($head $action draft=$draft private=$private): want verdict to run: $want_verdict, got $got"
   done
 }
-# A pull request from a drain-* branch is a batch: it must never be cancelled.
+# A drain's pushes to a ready pull request each run alone: the drain group is never taken, so the second
+# push no longer cancels the first.
 break_file=actions/verdict/concurrency.yml
-break_from="!startsWith(github.head_ref, 'drain-')"
-break_to="!startsWith(github.head_ref, 'never-')"
+break_from="&& format('@FILE@-{0}', github.ref)"
+break_to="&& format('@FILE@-{0}', github.run_id)"
