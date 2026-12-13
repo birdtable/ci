@@ -1,7 +1,8 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2154
 # A content caller with a push to main: an old verdict job, named gate here, is written again, not
-# moved to a task that content has no input to run (which would keep the file as it is); a run on main keeps a concurrency group of its own, so the next push never cancels
-# it while it waits; a sha pin keeps its `# main`.
+# moved to a task that content has no input to run (which would keep the file as it is); the file takes
+# the standard concurrency block, under which a run on main keeps a group of its own, so the next push
+# never cancels it while it waits (tests/callers/standard.sh); a sha pin keeps its `# main`.
 check() {
   local sha=abee660db6d86480e63d2519a4b0cd3f7f4935eb
   put repo/.github/workflows/ci.yml 'name: ci' 'on:' '  pull_request:' '  push:' '    branches: [main]' \
@@ -18,8 +19,8 @@ check() {
   ! grep -q 'check-gate' "$work/repo/Taskfile.yml" 2>/dev/null || fail "Taskfile.yml: want no task for the gate job, got check-gate"
   grep -qF -- '| `ci.yml` gate | written again: the verdict action at a commit |' "$work/notes.md" ||
     fail "the notes do not say the gate job was written again"
-  grep -qF -- "group: ci-\${{ github.event_name == 'pull_request' && github.ref || github.run_id }}" "$w" ||
-    fail "ci.yml: want a group of its own for a run on main, got $(grep 'group:' "$w")"
+  [ "$("${YQ:-yq}" -o=json -I=0 '.concurrency' "$w")" = "$("${YQ:-yq}" -o=json -I=0 '.concurrency' "$CI/actions/verdict/concurrency.yml")" ] ||
+    fail "ci.yml: want the standard concurrency block, whose group for a run on main is its own, got $(grep -A3 '^concurrency:' "$w" | tr '\n' '|')"
   grep -qF -- "content.yml@$sha # main" "$w" || fail "ci.yml: want the pin to keep # main, got $(grep 'content.yml@' "$w")"
 }
 # The gate job, by a name the presets do not know, is moved to a task like any other.

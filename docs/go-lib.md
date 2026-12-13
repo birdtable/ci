@@ -48,8 +48,15 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, labeled]
   workflow_dispatch:
+# birdtable/ci's standard concurrency block: a pull request or a dispatch cancels this file's older run
+# on the same ref, and no other run is ever cancelled. What it reads: birdtable/ci docs/own-ci.md
 concurrency:
-  group: test-${{ github.ref }}
+  group: >-
+    ${{ (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
+    && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/drain-')
+    && !startsWith(github.head_ref, 'drain-') && !startsWith(github.ref, 'refs/tags/')
+    && !(github.event.action == 'synchronize' && github.event.pull_request.draft)
+    && github.workflow_ref || github.run_id }}
   cancel-in-progress: true
 permissions:
   contents: read
@@ -102,7 +109,9 @@ jobs:
 
 - **The triggers and the concurrency group.** `go-lib.yml` declares no `concurrency:` of its own: inside a
   called workflow, `github.workflow` is the caller's name, so a group set there could cancel its own caller.
-  The caller sets `cancel-in-progress: true` so a newer push cancels the older run.
+  The caller sets birdtable/ci's standard block (`docs/own-ci.md`, "The concurrency block"), so a newer
+  push to a pull request, or a newer dispatch on a branch, cancels the older run, and a run on main, a
+  `drain-*` batch or a tag is never cancelled.
 - **`labeled` among the pull request types,** so adding `ci:full` or `ci:os` starts a run.
 - **`permissions: contents: read`.** Nothing more. `go-lib.yml` declares the same, asks for no secret, and
   takes no `contents: write`, `id-token: write` or `packages: write`. Labels are read from the event, not the
