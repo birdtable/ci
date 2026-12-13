@@ -5,7 +5,7 @@
     {
       "repo": "birdtable/gragas-plugins",
       "path": "plugins/eslint/1.1.0/plugin.wasm",
-      "sha256": "9a8bff17db876aada503b2f1420bb8e417577e03cbb52cc5773176c40e710c06",
+      "sha256": "2ef19ac23972fe72f6e564c626790a04bd3aea108773521254d8c1333a131b38",
       "reason": "a compiled Go program whose string table has three adjacent strings that read as an address; its sha256 is the one the plugin's manifest pins"
     }
   ]
