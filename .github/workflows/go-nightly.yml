@@ -87,6 +87,9 @@ on:
       tools-bin:
         type: string
         default: ''
+      tools-key-files:
+        type: string
+        default: ''
       test-timeout:
         type: string
         default: 30m
@@ -264,6 +267,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           shared-tools: ${{ inputs.tools-bin }}
+          shared-tools-key-files: ${{ inputs.tools-key-files }}
       - name: changes
         id: changes
         uses: ./../../_temp/birdtable-ci/actions/changes # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
@@ -378,6 +382,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           shared-tools: ${{ inputs.tools-bin }}
+          shared-tools-key-files: ${{ inputs.tools-key-files }}
       - name: prepare
         if: inputs.prepare != ''
         env:
@@ -506,6 +511,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           shared-tools: ${{ inputs.tools-bin }}
+          shared-tools-key-files: ${{ inputs.tools-key-files }}
       - name: prepare
         if: inputs.prepare != ''
         env:
@@ -643,6 +649,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           shared-tools: ${{ inputs.tools-bin }}
+          shared-tools-key-files: ${{ inputs.tools-key-files }}
       - name: prepare
         if: inputs.prepare != ''
         env:
@@ -784,6 +791,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           shared-tools: ${{ inputs.tools-bin }}
+          shared-tools-key-files: ${{ inputs.tools-key-files }}
       - name: prepare
         if: inputs.prepare != ''
         env:
@@ -889,6 +897,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           shared-tools: ${{ inputs.tools-bin }}
+          shared-tools-key-files: ${{ inputs.tools-key-files }}
       - name: prepare
         if: inputs.prepare != ''
         env:
@@ -1019,6 +1028,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           shared-tools: ${{ inputs.tools-bin }}
+          shared-tools-key-files: ${{ inputs.tools-key-files }}
       - name: prepare
         if: inputs.prepare != ''
         env:
@@ -1145,6 +1155,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           shared-tools: ${{ inputs.tools-bin }}
+          shared-tools-key-files: ${{ inputs.tools-key-files }}
       - name: prepare
         if: inputs.prepare != ''
         env:
@@ -1246,6 +1257,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           shared-tools: ${{ inputs.tools-bin }}
+          shared-tools-key-files: ${{ inputs.tools-key-files }}
           # The entry cache-write fills for this system's test jobs.
           scope: ${{ matrix.runner == 'ubuntu-latest' && 'unit' || 'os-leg' }}
       - name: prepare
@@ -1321,6 +1333,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           shared-tools: ${{ inputs.tools-bin }}
+          shared-tools-key-files: ${{ inputs.tools-key-files }}
           # The entry cache-write fills for this system's test jobs.
           scope: ${{ matrix.runner == 'ubuntu-latest' && 'unit' || 'os-leg' }}
       - name: prepare
@@ -1392,6 +1405,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           shared-tools: ${{ inputs.tools-bin }}
+          shared-tools-key-files: ${{ inputs.tools-key-files }}
       - name: prepare
         if: inputs.prepare != ''
         env:
@@ -1468,6 +1482,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           shared-tools: ${{ inputs.tools-bin }}
+          shared-tools-key-files: ${{ inputs.tools-key-files }}
       - name: go mod verify, go mod tidy and govulncheck
         id: deps
         env:
@@ -1550,6 +1565,15 @@ jobs:
           scope: ${{ matrix.scope }}
           cache: ${{ inputs.cache }}
           shared-tools: ${{ inputs.tools-bin }}
+          shared-tools-key-files: ${{ inputs.tools-key-files }}
+      # With tools-bin, the folder is saved as prepare leaves it (the tools the caller's prepare builds beside the
+      # release binaries), so a pull request's jobs that read it find them there and build nothing; prepare holds
+      # each tool to its pin on every run, so a folder that is not what the pins say is rebuilt, never trusted.
+      - name: prepare
+        if: inputs.prepare != '' && inputs.tools-bin != ''
+        env:
+          PREPARE: ${{ inputs.prepare }}
+        run: bash "$PREPARE"
       - name: build every package and its tests
         env:
           MODULES: ${{ inputs.modules }}
@@ -1618,6 +1642,15 @@ jobs:
           scope: ${{ matrix.scope }}
           cache: ${{ inputs.cache }}
           shared-tools: ${{ inputs.tools-bin }}
+          shared-tools-key-files: ${{ inputs.tools-key-files }}
+      # With tools-bin, the folder is saved as prepare leaves it (the tools the caller's prepare builds beside the
+      # release binaries), so a pull request's jobs that read it find them there and build nothing; prepare holds
+      # each tool to its pin on every run, so a folder that is not what the pins say is rebuilt, never trusted.
+      - name: prepare
+        if: inputs.prepare != '' && inputs.tools-bin != ''
+        env:
+          PREPARE: ${{ inputs.prepare }}
+        run: bash "$PREPARE"
       - name: build every package and its tests
         env:
           MODULES: ${{ inputs.modules }}
