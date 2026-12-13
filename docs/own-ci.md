@@ -37,8 +37,8 @@ differ from its pin is judged as a caller, which is red, and the line says its e
 a change to birdtable/ci, so every edit to a deferred workflow is reviewed here. The match is on
 `GITHUB_REPOSITORY` (which no job can set) and the file name together, so the same file name in
 another repository is red, and a caller has no input to extend the list. An entry leaves the list
-when its workflow becomes a call of birdtable/ci. Today: gragas `golden-update.yml` and
-`install-run.yml`, gragas-plugins `golden-update.yml` and `red-bundle.yml`.
+when its workflow becomes a call of birdtable/ci. Today: gragas `golden-update.yml`, and
+gragas-plugins `golden-update.yml` and `red-bundle.yml`.
 
 What a repository would keep as a job of its own is one of three things: something the standard
 already does, which it drops; something the standard lacks and more than one repository uses, which
