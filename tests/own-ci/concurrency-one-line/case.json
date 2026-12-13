@@ -1,0 +1,2 @@
+{"says": "own-ci: green",
+ "break": {"from": "std=$(yq -o=json -I=0 '.concurrency'", "to": "std=$(yq -o=json -I=0 '.concurrency | .[\"cancel-in-progress\"] = false'"}}

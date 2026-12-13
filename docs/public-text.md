@@ -44,8 +44,15 @@ name: public-text
 on:
   pull_request:
     types: [opened, edited, synchronize, reopened, ready_for_review]
+# birdtable/ci's standard concurrency block: a pull request or a dispatch cancels this file's older run
+# on the same ref, and no other run is ever cancelled. What it reads: birdtable/ci docs/own-ci.md
 concurrency:
-  group: public-text-${{ github.ref }}${{ github.event.action == 'synchronize' && github.event.pull_request.draft && format('-unread-{0}', github.run_id) || '' }}
+  group: >-
+    ${{ (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
+    && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/drain-')
+    && !startsWith(github.head_ref, 'drain-') && !startsWith(github.ref, 'refs/tags/')
+    && !(github.event.action == 'synchronize' && github.event.pull_request.draft)
+    && github.workflow_ref || github.run_id }}
   cancel-in-progress: true
 permissions:
   contents: read
@@ -64,8 +71,9 @@ this workflow. Its check is named `public-text`, so the required `public-text / 
 missing at that head, and the merge waits until a run reads it. A job skipped inside this workflow
 would report `public-text / public-text` as skipped, and a ruleset takes a skipped required check
 as passed: an unread head could merge. So this workflow's job has no `if` on the event. A skipped
-push also takes a group of its own (`-unread-<run id>`), because a newer run in the shared group
-cancels the one before it, and a run that reads nothing must not cancel one that reads.
+push also takes a group of its own, its run id, under the standard concurrency block
+(`docs/own-ci.md`, "The concurrency block"), because a newer run in the shared group cancels the
+one before it, and a run that reads nothing must not cancel one that reads.
 
 This repository calls it the same way, at `@main` and not from its own tree
 (`.github/workflows/public-text-pr.yml`). A pull request here that edits `public-text.yml` or

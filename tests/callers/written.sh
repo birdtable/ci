@@ -1,7 +1,7 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2154
-# The generator run again over a caller it wrote changes nothing: the comment lines above the
-# concurrency block and above a with: entry, an entry's trailing comment, and a value's own quoting
-# are all kept as written.
+# The generator run again over a caller it wrote changes nothing: the standard concurrency block and
+# its comment, the comment lines above a with: entry, an entry's trailing comment, and a value's own
+# quoting are all kept as written, and the notes name no block replaced.
 check() {
   local wf=(
     '# .github/workflows/test.yml: the go-lib preset, written by birdtable/ci tools/callers from this file'"'"'s'
@@ -11,9 +11,15 @@ check() {
     '  pull_request:'
     '    types: [opened, synchronize, reopened, ready_for_review, labeled]'
     '  workflow_dispatch:'
-    '# One run at a time for each ref.'
+    "# birdtable/ci's standard concurrency block: a pull request or a dispatch cancels this file's older run"
+    "# on the same ref, and no other run is ever cancelled. What it reads: birdtable/ci docs/own-ci.md"
     'concurrency:'
-    '  group: test-${{ github.ref }}'
+    '  group: >-'
+    "    \${{ (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')"
+    "    && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/drain-')"
+    "    && !startsWith(github.head_ref, 'drain-') && !startsWith(github.ref, 'refs/tags/')"
+    "    && !(github.event.action == 'synchronize' && github.event.pull_request.draft)"
+    '    && github.workflow_ref || github.run_id }}'
     '  cancel-in-progress: true'
     'permissions:'
     '  contents: read'
@@ -46,6 +52,7 @@ check() {
   [ "$status" = 0 ] || { fail "exit status: want 0, got $status: $(tr '\n' '|' <"$work/log")"; return; }
   diff "$work/was.yml" "$work/again/.github/workflows/test.yml" >"$work/diff" ||
     fail "again: want test.yml as it was, got $(tr '\n' '|' <"$work/diff")"
+  ! grep -q '^- concurrency:' "$work/again.md" || fail "again: the notes name the standard block as replaced"
 }
 # A with: entry the move leaves as it was is written afresh, so its quoting and trailing comment go.
 break_file=tools/callers/generate.mjs

@@ -1,0 +1,12 @@
+# The standard concurrency block: tools/callers writes it into every caller, and own-ci is red
+# on a caller whose `concurrency:` is not this value. Its page: docs/own-ci.md, "The concurrency block".
+# A pull request or a dispatch cancels this file's older run on the same ref; a push, a schedule, main, a
+# drain-* branch, a tag and a push to a draft each run in a group of their own, and are never cancelled.
+concurrency:
+  group: >-
+    ${{ (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
+    && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/drain-')
+    && !startsWith(github.head_ref, 'drain-') && !startsWith(github.ref, 'refs/tags/')
+    && !(github.event.action == 'synchronize' && github.event.pull_request.draft)
+    && github.workflow_ref || github.run_id }}
+  cancel-in-progress: true

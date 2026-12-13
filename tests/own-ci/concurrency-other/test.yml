@@ -1,0 +1,9 @@
+# A block of its own that cancels on every event, a push to main too: not the standard one.
+on: [pull_request, push]
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+permissions: {contents: read}
+jobs:
+  ci:
+    uses: birdtable/ci/.github/workflows/go-lib.yml@main
