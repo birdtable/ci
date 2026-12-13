@@ -9,6 +9,8 @@
 #                                                 the module against the Go checksum database,
 #                                                 into BUILT/<tool>@<version>, which the cache keeps
 #
+# With RELEASE_ONLY set (the shared tools folder, which the cache keeps), a build line is passed over and
+# SETUP_GO_LIB_BIN is left as it is; the release lines are read as always.
 # A blank line, or one whose first word starts with #, says nothing. Red: a download whose sha256 is
 # not the line's, a tool with download lines but none for this system and architecture, a line of
 # another shape, a url that is not https, and an archive with no file of the tool's name or more
@@ -51,6 +53,8 @@ while IFS= read -r line || [ -n "$line" ]; do
   if ! [[ $name =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then red "$LOCK:$n: $name is no tool's name"; fi
 
   if [ "${#w[@]}" -eq 3 ] && [ "${w[1]}" = build ]; then
+    # RELEASE_ONLY: the shared tools folder holds release binaries and nothing built from source.
+    if [ -n "${RELEASE_ONLY:-}" ]; then continue; fi
     pkg=${w[2]}
     version=${pkg##*@}
     if [ "$version" = "$pkg" ] || [ -z "$version" ]; then red "$LOCK:$n: $pkg names no version"; fi
@@ -101,5 +105,6 @@ for name in ${listed[@]+"${listed[@]}"}; do
 done
 
 native "$bin" >> "$GITHUB_PATH"
-echo "SETUP_GO_LIB_BIN=$(native "$bin")" >> "$GITHUB_ENV"
+# The shared tools folder is a second one: it does not take the place of the job's own SETUP_GO_LIB_BIN.
+if [ -z "${RELEASE_ONLY:-}" ]; then echo "SETUP_GO_LIB_BIN=$(native "$bin")" >> "$GITHUB_ENV"; fi
 echo "setup-go-lib: ${#got[@]} tools in $(native "$bin")"

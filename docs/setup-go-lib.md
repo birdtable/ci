@@ -59,6 +59,7 @@ release lines needs one for every system and architecture it runs on.
 | `tools-lock` | path | `tools.lock` | a lock file in `working-directory`; a missing file is no tools | the caller, when its lock has another name | `tools.lock` |
 | `scope` | string | empty (the job's id) | letters, digits, dot, dash, underscore | the caller, when two jobs should share an entry | `test` |
 | `cache` | string | `read` | `read` (restore the cache), `off` (restore nothing: a cold build). Neither writes; only `setup-go-lib/save` does | the caller; go-lib.yml passes its own `cache` input | `off` |
+| `shared-tools` | path | empty: none | a folder inside `working-directory`, no `..`, no drive letter | a caller whose tasks look for their tools in the repository (go-lib.yml passes its `tools-bin`) | `.tools/bin` |
 
 `scope` keeps each job's builds apart: without it, a library's jobs on one system would share one
 entry, and whichever saved first would leave the others its builds alone.
@@ -72,6 +73,7 @@ setup-go-lib/save has no inputs.
 | `go-version` | string | what `go env GOVERSION` prints | `go1.26.4` |
 | `cache-hit` | string | `exact`, `partial` (a restore-key's entry), `miss`, or `off` when `cache` is `off` | `partial` |
 | `tools-dir` | path | the folder that holds each tool, on PATH | `$RUNNER_TEMP/setup-go-lib/bin`, expanded |
+| `shared-tools-hit` | string | `exact` (the folder came whole from the cache), `miss` (the release binaries were installed), `off` (`shared-tools` is empty, or `cache` is `off`) | `exact` |
 | `saved` (save) | boolean | `true` when the save wrote the cache | `false` |
 
 The setup also sets `SETUP_GO_LIB_KEY`, `SETUP_GO_LIB_HIT` and `SETUP_GO_LIB_PATHS` in the job's
