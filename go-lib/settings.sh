@@ -6,7 +6,7 @@
 # In (environment): SELF_REPOSITORY (github.repository), TARGET_REPOSITORY, TARGET_REF, MODULES,
 # LINT_MODULES, LINT_NEW_FROM_REV, LINT_GOOS, LINT_TASK, VULN_GOOS, NO_TEST_PACKAGES, PACKAGE_LINE, ALLOWED_SKIPS, OS_PR, OS_LABEL,
 # MACOS (these two read for leg-script's runners), OS_EXTRA, UNIT, FUZZTIME,
-# ONLY_IF_MOVED (these three go-nightly.yml's), CHECKS_OS, RACE, LINT_SCOPE, GRAGAS, CACHE, DRAFT, API,
+# ONLY_IF_MOVED (these three go-nightly.yml's), CHECKS_OS, RACE, LINT_SCOPE, GRAGAS, CACHE, DRAFT, API, API_NEXT,
 # PROOF_FROM_LABEL, TEST_TIMEOUT, DEADLINE_SCALE, LIVE_TAGS, PREPARE, CLEANUP, LEG_SCRIPT, SPLIT, RUN, COUNT, HUNT_OS, UNTIL, TODAY (YYYY-MM-DD, the run's date).
 # PREPARE, CLEANUP and LEG_SCRIPT's scripts are checked against the working directory, the caller's checkout.
 # CI_BASE (a pull request's base commit, else empty), BASE_REF (its branch) and DOMAINS_FILE tell a head
@@ -38,6 +38,7 @@ one_of gragas "${GRAGAS:-advisory}" off advisory blocking
 one_of cache "${CACHE:-read}" read off
 one_of draft "${DRAFT:-public-text}" public-text full
 one_of api "${API:-true}" true false
+[[ ${API_NEXT:-} =~ ^(([A-Za-z0-9._-]+/)*v[0-9]+\.[0-9]+\.[0-9]+)?$ ]] || refuse "api-next is not empty or a tag such as v0.8.0 or tools/v0.8.0"
 one_of proof-from-label "${PROOF_FROM_LABEL:-false}" true false
 one_of only-if-moved "${ONLY_IF_MOVED:-true}" true false
 if [ -n "${FUZZTIME:-}" ] && [ "$FUZZTIME" != off ]; then

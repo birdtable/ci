@@ -3,7 +3,7 @@
 # object the tag checks' if: reads, and the build targets. Its page: docs/go-release-proof.md.
 #
 # In (environment): OS_PROOF (require, report or off), OS (JSON list of runners), OS_PROOF_PATHS (JSON
-# list of workflow files), BUILD_TARGETS (JSON list of GOOS/GOARCH), API (true or false), MODULES
+# list of workflow files), BUILD_TARGETS (JSON list of GOOS/GOARCH), API (true or false), API_NEXT (empty, or a tag such as v0.8.0 or tools/v0.8.0), MODULES
 # (JSON list of module folders), EXTRA_CHECKS (the extra-checks list; a system an entry names is one of OS),
 # PREPARE and CLEANUP (paths of scripts the extra-check jobs run before and after, inside the repository),
 # EXTRA_CHECKS_HISTORY (true or false: the extra-check jobs take the whole history and its tags).
@@ -20,6 +20,7 @@ refuse() { red "go-release-proof: refused: $*"; }
 
 case ${OS_PROOF:-report} in require | report | off) ;; *) refuse "os-proof is not one of require report off" ;; esac
 case ${API:-true} in true | false) ;; *) refuse "api is not true or false" ;; esac
+[[ ${API_NEXT:-} =~ ^(([A-Za-z0-9._-]+/)*v[0-9]+\.[0-9]+\.[0-9]+)?$ ]] || refuse "api-next is not empty or a tag such as v0.8.0 or tools/v0.8.0"
 case ${EXTRA_CHECKS_HISTORY:-false} in true | false) ;; *) refuse "extra-checks-history is not true or false" ;; esac
 [[ -z ${TAG:-} || $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || refuse "tag is not empty, vX.Y.Z or vX.Y.Z-rc.N"
 jq -e 'type == "array" and length > 0 and all(.[]; type == "string" and test("^[A-Za-z0-9_.-]+$"))' >/dev/null 2>&1 <<<"${OS:-}" ||

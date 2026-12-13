@@ -94,6 +94,7 @@ ref, so that `api` knows the tag.
 | `modules` | JSON list | `["."]` | Module folders, as in go-lib.yml. |
 | `build-targets` | JSON list | linux, darwin and windows, each amd64 and arm64 | GOOS/GOARCH pairs for build-matrix; `[]` builds nothing. |
 | `api` | `true` or `false` | `true` | `false` before a library's first tag. |
+| `api-next` | a tag, or empty | empty | As go-lib.yml's ([go-lib.md](go-lib.md)): the tag the next release carries. Set, it is the only tag of its module that `api` lets through: a release under another tag is red, and a release under it is new by design when it is a new major version or a new minor version of a v0 module. |
 | `extra-checks` | JSON list | `[]` | As go-lib.yml's ([go-lib.md](go-lib.md#extra-checks)): the repository's own tasks, run at the tag's commit. A system an entry names is a runner of `os`; a `timeout` is up to 60 minutes, as in go-nightly.yml; `paths` are ignored, a tag being the whole tree. |
 | `tag` | `vX.Y.Z` or `vX.Y.Z-rc.N` | empty | The release's tag, for an extra-check task that wants it. Any other form is refused before anything runs, as is a tag that GitHub does not hold or that is not at `tag-sha` (the proof job asks the remote). Every `extra-check` task then runs with `VERSION=<tag>` in its environment; with no `tag` it runs with no `VERSION`, as it did. |
 | `extra-checks-history` | `true` or `false` | `false` | `true` has each `extra-check` job check out the whole history and its tags (`fetch-depth: 0`), for a task that runs `git describe` or scans the history; `false` checks out the tag's commit alone. No other depth is taken, and nothing else changes: the proof, the build and the API diff read what they read today. |
@@ -153,6 +154,7 @@ validate-sha's ([validate-sha.md](validate-sha.md#failure-messages)), and these:
 |---|---|---|
 | `go-release-proof: refused: os-proof is not one of require report off` | the setting | Pass one of them. |
 | `go-release-proof: refused: api is not true or false` | the setting | Pass `true` or `false`. |
+| `go-release-proof: refused: api-next is not empty or a tag such as v0.8.0 or tools/v0.8.0` | the setting | Pass a tag of the form `vX.Y.Z`, with its module's folder before it for a module in a folder, or nothing. |
 | `go-release-proof: refused: prepare script <p> is not a path inside the repository` · `… cleanup script …` | the setting is absolute, climbs out with `..`, or holds a backslash | Name a script in the repository. |
 | `go-release-proof: refused: prepare script <p> does not exist` · `… cleanup script …` | the tag's commit holds no such file | Add the script, or fix the path. |
 | `go-release-proof: refused: os is not a JSON list of runner labels` | the setting | Pass a list such as `["ubuntu-latest"]`. |
