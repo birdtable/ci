@@ -16,15 +16,16 @@
 // check could not run, in which case nothing was checked.
 //
 //   node check.mjs --patterns <patterns.json> --repo <clone> [--gitleaks <gitleaks binary>] [--exceptions <exceptions.json>]
-//                  [--hatch <hatch binary> --names-list <hashed list>]
+//                  [--names-list <plain list>]
 //
-// --names-list is the private names list, in hatch's own format (one SHA-256 a line), and --hatch the hatch
-// binary that reads it: the names are matched by `hatch names`, not by a reader of this file's own, so CI and
-// a push agree by construction. With them hatch also reads every tracked file of the clone, whole, binaries
-// included (the clone is checked out at the head), each commit past the merge base, the title, the body, every
-// earlier revision and each commit's author and committer. A hit names its place and a line, never the text,
-// and a place that is itself a name is not printed. This file never reads the list. A list that cannot be
-// read, or one flag without the other, is exit 2: nothing was checked.
+// --names-list is the private names list, plain: one regular expression a line, `#` comments and blanks
+// ignored, matched without case, the format `hatch leak --names-list-env` and the fleet's names helper read.
+// `hatch leak` reads a push's patches and refuses (exit 2) a commit that adds a large binary, so this file
+// reads the list itself: every tracked file of the clone whole, binaries included (the clone is checked out at
+// the head), every path, the title, the body, every earlier revision and each commit's author, committer and
+// message. A hit names its place and a byte offset, never the text, and a path that is itself a name is not
+// printed. The list, a name and a line of either never reach the log; a list that cannot be read, one that
+// is no plain list, or a head that is not checked out, is exit 2: nothing was checked.
 //
 // --exceptions names the recorded exceptions (exceptions.json beside this file, in birdtable/ci, never
 // a file of the pull request's repository): a file of one repository at one sha256 whose content
@@ -40,7 +41,7 @@
 // executed.
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, mkdtempSync, readFileSync } from "node:fs";
+import { appendFileSync, lstatSync, mkdtempSync, readFileSync, readlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -400,38 +401,62 @@ function gitleaks(bin, input, config = gitleaksConfig) {
   return findings;
 }
 
-// hatchNames runs `hatch names` with the list, in an empty folder, and returns the places it found, each a
-// {place, line}: a clean run is none, a finding is exit 1, and anything else (a list that cannot be read, a
-// refusal of the scan, hatch missing) throws, so a read that did not run is never read as clean. hatch prints
-// a finding as <place>:<line>: <name> and never the name or the text around it. A place that is itself on the
-// list, a path or the like, is told apart by reading it as text, and is then never printed.
-function hatchNames(bin, list, argv, input) {
-  const run1 = (a, text) => {
-    // Every read runs in the clone, the folder --dir names: hatch starts git in its own working folder, and
-    // --dir alone leaves that folder no repository, for text on stdin as for a tree.
-    return spawnSync(bin, ["names", "--list", list, ...a], { cwd: a[a.indexOf("--dir") + 1], env: { PATH: process.env.PATH ?? "" }, input: text, encoding: "utf8", maxBuffer: 1 << 28 });
-  };
-  const r = run1(argv, input);
-  if (r.error || (r.status !== 0 && r.status !== 1)) {
-    // hatch says why on stderr, and never prints the list, a name or a path of its own.
-    throw new Error(`hatch names failed (${r.error ? r.error.code : `exit ${r.status}`}): ${(r.stderr ?? "").trim().split("\n").pop()}`);
+// plainNames reads the plain list (one regular expression a line, # comments and blanks ignored, matched
+// without case, as the fleet's names helper reads it) and returns the places it found, each a {place, line}
+// (a path is line 0, a file is read to its byte offset, text to its line). With --tree it reads every tracked file of the clone whole, as bytes,
+// and every path; with --stdin it reads the text. Nothing it throws holds a line of the list or of the text:
+// a line that is not an expression is named by its number alone.
+export function plainNames(list, argv, input) {
+  const dir = argv[argv.indexOf("--dir") + 1];
+  const text = readFileSync(list, "utf8");
+  const res = [];
+  const lines = text.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+  // A hashed list read as a plain one would match nothing and pass everything, so it is told apart and refused.
+  if (lines.length > 0 && lines.every((l) => /^[0-9a-f]{64}(\s|$)/.test(l))) {
+    throw new Error("the names list is a hashed list, not a plain one (one regular expression a line), so nothing was checked");
   }
-  if (r.status === 0) return [];
-  const out = [];
-  for (const l of r.stdout.split("\n")) {
-    // A name in a path is a finding of its own, which hatch prints with the name already left out.
-    const p = l.match(/^(.*): <name> in its path$/);
-    if (p) {
-      out.push({ place: p[1], line: 0 });
-      continue;
+  text.split("\n").forEach((raw, i) => {
+    const l = raw.trim();
+    if (!l || l.startsWith("#")) return;
+    let re;
+    try {
+      re = new RegExp(l, "i");
+    } catch {
+      throw new Error(`names list line ${i + 1} is not a regular expression, so nothing was checked`);
     }
-    const m = l.match(/^(.*):(\d+): <name>$/);
-    if (!m) continue;
-    const plain = m[1] === "stdin" || /^commit [0-9a-f]{12}: message$/.test(m[1]);
-    const named = !plain && run1(["--stdin", "--dir", argv[argv.indexOf("--dir") + 1]], m[1]).status === 1;
-    out.push({ place: named ? "a place whose own name is on the list" : m[1], line: Number(m[2]) });
+    // An entry that matches nothing at all would hit every line, and one that is only a flag-less empty group
+    // would say nothing: neither is a name.
+    if (re.test("")) throw new Error(`names list line ${i + 1} matches the empty text`);
+    res.push(re);
+  });
+  if (res.length === 0) throw new Error("the names list holds no entry, so nothing was checked");
+  // lineHits is each matching line's number and the byte offset of its start.
+  const lineHits = (s) => {
+    const out = [];
+    let at = 0;
+    s.split("\n").forEach((line, i) => {
+      if (res.some((re) => re.test(line))) out.push({ line: i + 1, byte: Buffer.byteLength(s.slice(0, at)) });
+      at += line.length + 1;
+    });
+    return out;
+  };
+  if (argv.includes("--stdin")) return lineHits(input ?? "").map((h) => ({ place: "stdin", line: h.line }));
+  const out = [];
+  const paths = execFileSync("git", ["ls-files", "-z"], { cwd: dir, maxBuffer: 1 << 28 }).toString("utf8").split("\0").filter(Boolean);
+  for (const p of paths) {
+    // A path that is itself a name is printed with the name left out, with `<name>` in its place.
+    const named = res.some((re) => re.test(p));
+    if (named) {
+      const cut = res.reduce((s, re) => s.replace(new RegExp(re.source, "gi"), "<name>"), p);
+      out.push({ place: cut === p ? "a path whose own name is on the list" : cut, line: 0 });
+    }
+    const full = join(dir, p);
+    // A link is read as its target text, never followed out of the clone; a folder (a submodule) holds no file.
+    const st = lstatSync(full);
+    if (st.isDirectory()) continue;
+    const body = st.isSymbolicLink() ? readlinkSync(full) : readFileSync(full, "utf8");
+    for (const h of lineHits(body)) out.push({ place: named ? "a place whose own name is on the list" : p, line: h.line, byte: h.byte });
   }
-  if (out.length === 0) throw new Error("hatch names refused and named no place");
   return out;
 }
 
@@ -461,8 +486,8 @@ export function pullRequest(env) {
 export function run(argv, env, out = console.log, revisions = undefined) {
   const args = {};
   for (let i = 0; i < argv.length; i += 2) {
-    if (!["--patterns", "--repo", "--gitleaks", "--exceptions", "--hatch", "--names-list"].includes(argv[i]) || argv[i + 1] === undefined) {
-      out(`::error title=public-text::usage: check.mjs --patterns <file> --repo <clone> [--gitleaks <binary>] [--exceptions <file>] [--hatch <binary> --names-list <file>]`);
+    if (!["--patterns", "--repo", "--gitleaks", "--exceptions", "--names-list"].includes(argv[i]) || argv[i + 1] === undefined) {
+      out(`::error title=public-text::usage: check.mjs --patterns <file> --repo <clone> [--gitleaks <binary>] [--exceptions <file>] [--names-list <file>]`);
       return 2;
     }
     args[argv[i].slice(2)] = argv[i + 1];
@@ -470,11 +495,6 @@ export function run(argv, env, out = console.log, revisions = undefined) {
   // gitleaks runs in a folder of its own, so a path to it is made absolute here; a bare name is
   // still looked up on PATH.
   if (args.gitleaks && args.gitleaks.includes("/")) args.gitleaks = resolve(args.gitleaks);
-  if (Boolean(args.hatch) !== Boolean(args["names-list"])) {
-    out(`::error title=public-text::usage: --hatch and --names-list are given together, or neither`);
-    return 2;
-  }
-  if (args.hatch && args.hatch.includes("/")) args.hatch = resolve(args.hatch);
   if (args["names-list"]) args["names-list"] = resolve(args["names-list"]);
   if (!args.patterns || !args.repo) {
     out(`::error title=public-text::usage: check.mjs --patterns <file> --repo <clone> [--gitleaks <binary>] [--exceptions <file>]`);
@@ -611,17 +631,16 @@ export function run(argv, env, out = console.log, revisions = undefined) {
       }
     }
 
-    // The private names list, read by hatch itself, whole files and binaries included. The clone must be
-    // checked out at the head and clean: hatch leaves a tracked file gone from disk out, which reads nothing.
+    // The private names list, read here, every file whole and binaries included. The clone must be checked
+    // out at the head: a tracked file gone from disk is an error, never a file read as empty.
     if (args["names-list"]) {
       if (git("rev-parse", "HEAD").trim() !== pr.head) throw new Error("the names read wants the clone checked out at the pull request's head");
-      // hatch refuses an empty stdin (a pull request with no body); text with nothing in it names no one.
-      const names = (a, text) => (a.includes("--stdin") && !(text ?? "").trim() ? [] : hatchNames(args.hatch, args["names-list"], [...a, "--dir", args.repo], text));
+      const names = (a, text) => (a.includes("--stdin") && !(text ?? "").trim() ? [] : plainNames(args["names-list"], [...a, "--dir", args.repo], text));
       const found = (place) => hits.push({ place, cls: "names", what: namesWhat });
       // --tree and not --base: --base reads each commit's patch through a capped pipe and refuses (exit 2) a
       // commit that adds a large binary, which would make a pull request that adds one unreadable. The
       // tree is read whole, and each commit's message and identities are read as text below.
-      for (const h of names(["--tree"])) found(h.line === 0 ? `${h.place}, its path` : `${h.place}, line ${h.line}`);
+      for (const h of names(["--tree"])) found(h.line === 0 ? `${h.place}, its path` : `${h.place}, byte ${h.byte}`);
       for (const h of names(["--stdin"], pr.title)) found("the pull request's title");
       for (const h of names(["--stdin"], pr.body)) found(`the pull request's body, line ${h.line}`);
       for (const e of titles) {

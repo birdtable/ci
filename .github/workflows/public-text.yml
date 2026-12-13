@@ -53,8 +53,10 @@ on:
         type: boolean
         default: false
     secrets:
-      # The private names list, in the format of hatch's `names --list` (one SHA-256 a line), passed by a
-      # caller from an organisation secret. A pull request from a fork gets no secret: its run has none.
+      # The private names list, plain (one regular expression a line), passed by a caller from the
+      # organisation secret PUBLIC_TEXT_NAMES as one line of base64, so the runner registers one mask for
+      # it and not one for each name (docs/public-text.md). A pull request from a fork or Dependabot gets
+      # no secret: its run has none.
       names:
         required: false
 
@@ -111,7 +113,6 @@ jobs:
           path: check
           sparse-checkout: |
             public-text
-            content
           persist-credentials: false
       # The whole history, so the merge base of the pull request's base and head is in the clone. It
       # is cloned by git itself and not by actions/checkout, which prints the head commit's subject in
@@ -141,49 +142,58 @@ jobs:
           echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum -c -
           tar -xzf gitleaks.tar.gz gitleaks
           ./gitleaks version
-      # The private names list, from the caller's secret, written to a file of mode 600 that nothing
-      # prints and the last step deletes. The runner's masking is not relied on: the list is never
-      # echoed, and check.mjs gives hatch the file's path alone. A run with no list is red when the caller
-      # requires one (a fork's pull request has no secrets, and says so here), and otherwise says it read
-      # no names. It is one list for every repository: the one hatch reads at a push.
+      # The private names list, from the caller's secret, decoded into a file of mode 600 that only the
+      # check step reads and its trap deletes. It reaches no other step's env, and makes no output, artifact
+      # or summary. This step holds the secret in its own env, which the runner prints in the step's header,
+      # so the runner's masking of that one line is relied on; a secret of more than one line is refused,
+      # since the runner masks each line of one separately (a bare name would then mask every log line, and
+      # a pull request could test a guess against it). No shell tracing is on. A run with no list is red
+      # when the caller requires one (a fork's or Dependabot's pull request has no secrets, and says so
+      # here), and otherwise says it read no names.
       - name: the private names list
         env:
           NAMES: ${{ secrets.names }}
           NAMES_REQUIRED: ${{ inputs.names-required }}
         run: |
+          set +x
           if [ -z "$NAMES" ]; then
             if [ "$NAMES_REQUIRED" = true ]; then
-              echo "::error title=public-text::this run has no private names list, which this repository requires, so the names were not read (a pull request from a fork has no secrets)"
+              echo "::error title=public-text::this run has no private names list, which this repository requires, so the names were not read (a pull request from a fork or from Dependabot has no secrets)"
               exit 1
             fi
             echo "public-text: no private names list on this run, so the names are not read"
             exit 0
           fi
+          case "$NAMES" in
+            *$'\n'*) echo "::error title=public-text::the private names list secret is more than one line: it must be the plain list as one line of base64"; exit 1 ;;
+          esac
           mkdir -m 700 "$RUNNER_TEMP/names"
-          (umask 077; printf '%s\n' "$NAMES" > "$RUNNER_TEMP/names/list")
-          echo "NAMES_LIST=$RUNNER_TEMP/names/list" >> "$GITHUB_ENV"
+          if ! (umask 077; printf '%s' "$NAMES" | base64 -d > "$RUNNER_TEMP/names/list") 2>/dev/null; then
+            rm -rf "$RUNNER_TEMP/names"
+            echo "::error title=public-text::the private names list secret is not base64, so the names were not read"
+            exit 1
+          fi
           echo "public-text: the private names list is on this run"
-      # hatch, the program that reads the list, from the same pinned file content.yml fetches it by, and its
-      # files read whole: git checks the pull request's head out (no hook runs, and no LFS fetch), which
-      # hatch needs, since it leaves a file gone from disk unread.
-      - name: fetch hatch and check out the pull request's files
-        if: env.NAMES_LIST != ''
+      # With a list, the pull request's head is checked out (no hook runs, and no LFS fetch), so its files
+      # are read whole. No step has an if: a run with no list does nothing here, and a failed step leaves
+      # no list behind.
+      - name: check out the pull request's files for the names
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           GIT_LFS_SKIP_SMUDGE: "1"
         run: |
-          bash check/content/tools.sh "$RUNNER_TEMP/tools" hatch
+          [ -e "$RUNNER_TEMP/names/list" ] || exit 0
+          trap 'rc=$?; [ "$rc" = 0 ] || rm -rf "$RUNNER_TEMP/names"' EXIT
           git -C pr -c core.hooksPath=/dev/null -c core.fsmonitor=false checkout --quiet --detach "$HEAD_SHA"
       # check.mjs reads the title, body and shas from the event's file, GITHUB_EVENT_PATH. They are not
       # passed in env, because the runner prints a step's env in the log. The token is: the runner
-      # masks it, and check.mjs sends it only to GITHUB_GRAPHQL_URL, over https.
+      # masks it, and check.mjs sends it only to GITHUB_GRAPHQL_URL, over https. The list is deleted when
+      # this step ends, red or green.
       - name: check
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
+          trap 'rm -rf "$RUNNER_TEMP/names"' EXIT
           names=()
-          if [ -n "${NAMES_LIST:-}" ]; then names=(--hatch "$RUNNER_TEMP/tools/bin/hatch" --names-list "$NAMES_LIST"); fi
+          if [ -e "$RUNNER_TEMP/names/list" ]; then names=(--names-list "$RUNNER_TEMP/names/list"); fi
           node check/public-text/check.mjs --patterns check/public-text/patterns.json --repo pr --gitleaks "$RUNNER_TEMP/gitleaks/gitleaks" --exceptions check/public-text/exceptions.json "${names[@]}"
-      - name: delete the private names list
-        if: always()
-        run: rm -rf "$RUNNER_TEMP/names"

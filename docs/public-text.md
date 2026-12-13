@@ -77,26 +77,21 @@ runs `check.test.mjs`, and by the canary, which runs the edited workflow on the 
 
 ## Inputs
 
-- `names-required` (boolean, default `false`): a caller that holds the private names list turns it on,
-  and a run with no list is then red, never a silent pass. Off, a run with no list says in its log that
-  it read no names, and reads the rest.
-- Secret `names` (optional): the private names list, passed by the caller from an organisation secret,
-  one list for every repository: `secrets: { names: ${{ secrets.<the org secret> }} }`. It is the list
-  `hatch names --list` reads, in hatch's own format (one SHA-256 a line, then an optional letter count and
-  a label), the list a push's `hatch leak` reads, and not the plain list `GRAGAS_NAMES_FILE` names
-  for the run-log helper. A pull request from a fork gets no secrets: with `names-required` its run is red
-  with one line saying why.
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `names-required` | boolean | `false` | A caller that holds the private names list turns it on, and a run with no list is then red, never a silent pass. Off, a run with no list says in its log that it read no names, and reads the rest, so a caller that doesn't pass the list is unchanged. |
 
-With the list, hatch reads it as a push does (`hatch names --list`), so CI and a push agree by
-construction: every tracked file of the pull request's head, whole and to its end, binaries included
-(no size cap, no skipped type), every path, the title, the body and each earlier revision, and each
-commit's message, author and committer. The list is written to a file of mode 600 under `RUNNER_TEMP`,
-never echoed, and deleted by the last step, which runs even when the check is red; the runner's masking
-is not relied on. A hit prints its place and a line, or a path with the name left out, never the name
-or the text around it. hatch reads the head's files, not each commit's own patch: its `--base` read
-refuses a commit that adds a large binary (exit 2), which would make that pull request unreadable. It is
-run at the pinned version `content/tools.sh` holds, so a bump there moves this check with content.yml.
-The check's `--exceptions` file applies to its own classes only, never to a name.
+| Secret | Required | Meaning |
+|---|---|---|
+| `names` | no | The private names list, **plain** (one regular expression a line, `#` comments and blanks ignored, matched without case: the file the fleet's names helper and `hatch leak --names-list-env` read), as **one line of base64**. A caller passes the organisation secret `PUBLIC_TEXT_NAMES`: `secrets: { names: ${{ secrets.PUBLIC_TEXT_NAMES }} }`. The operator sets it with `base64 < list \| tr -d '\n'`. |
+
+A pull request from a fork or from Dependabot gets no secrets: with `names-required` its run is red with one line saying so.
+
+**The names read.** With the list, the check reads every tracked file of the pull request's head whole and to its end, binaries included (no size cap, no skipped type, no chunks), every path, the title, the body, each earlier revision, and each commit's message, author and committer, against every entry. Main's check read a pull request's added lines (`git diff --text`, `check.mjs` `diffFlags`), which has no list; and a patch of a binary is `Binary files differ` unless it is forced to text, so the names read does not rely on a patch: it reads the files at the head, which is also where a name must not be. A name that an earlier commit added and a later one removed in a file is therefore not read (a squash merge publishes the same); the commit messages and identities are.
+
+**The reader is this check's own,** not `hatch leak`'s: that reads a push's patches and refuses (exit 2) a commit that adds a large binary, which would make a pull request that adds a wasm file unreadable. It uses the same format.
+
+**No name reaches the log.** The secret is one line of base64, so the runner registers one mask for it and not one for each name: with a plain multi-line secret, a bare name would become a mask on every log line, and a pull request could test a guess by a file named after it (the `***` in a hit's path). A secret of more than one line is refused. The step that decodes it holds it in its own env, which the runner prints in the step's header, so that one line's masking is relied on. The list is decoded to a file of mode 600 in `RUNNER_TEMP`, which only the check step reads and its trap deletes, red or green; it reaches no other step's env, no output, artifact or summary, and no shell tracing is on. A hit prints its place and a byte offset (a line, for the title, body and messages) and its class, never the name or the text around it; a path that is itself a name prints with `<name>` for it, and a file whose own path is a name prints no path. A list that cannot be read, is a hashed list, has a line that is no regular expression or matches the empty text, or holds no entry is exit 2 with one line that holds none of it. The check's `--exceptions` file applies to its own classes only, never to a name.
 
 ## Outputs
 
@@ -114,7 +109,7 @@ One run at a time for each caller's workflow and ref. The workflow sets its own 
 
 - `permissions: contents: read`, and nothing more. The job's own token reads the pull request's
   earlier titles and body revisions from GitHub's GraphQL API, which needs no other permission.
-- No secret, unless it holds the private names list: then `names` (above), and `names-required: true`.
+- No secret, unless it holds the private names list: then `names` (above), `names-required: true`, and `--allow-secret names` on its own `hatch workflows` step.
   A run that cannot read the earlier revisions is red, never read as clean.
 - A public repository: the pull request is cloned without a credential, so a private caller's run
   is red.
