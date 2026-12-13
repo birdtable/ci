@@ -1,0 +1,1 @@
+- go-nightly.yml's `extra-checks` take `repeat`, a whole number from 1 to 10: the entry's task runs that many times on each system, each its own job `extra-check <task> #n <runner>` under the entry's timeout, for a flake read from many runs of one task. go-lib.yml and go-release-proof.yml refuse it. Docs: `docs/go-nightly.md`.

@@ -180,14 +180,14 @@ checks=${CHECKS:-}
 [ -n "$checks" ] || checks='{}'
 test_said=false
 [ "${TEST:-false}" = true ] && test_said=true
-while IFS=$'\t' read -r task r minutes; do
+while IFS=$'\t' read -r task r minutes rep; do
   [ -n "$task" ] || continue
   extra="$extra$(entry "$r" extra-check |
-    jq -c --arg task "$task" --argjson minutes "$minutes" '. + {task: $task, minutes: $minutes}')$nl"
+    jq -c --arg task "$task" --argjson minutes "$minutes" --argjson rep "${rep:-0}" '. + {task: $task, minutes: $minutes, rep: $rep}')$nl"
 done < <(extra_checks "${EXTRA_CHECKS:-[]}" |
   jq -r --argjson test "$test_said" --argjson checks "$checks" '.[]
     | select(if .paths == [] then $test else $checks["extra-check:" + .task] != false end)
-    | "\(.task)\t\(.runner)\t\(.minutes)"' | tr -d '\r')
+    | "\(.task)\t\(.runner)\t\(.minutes)\t\(.rep)"' | tr -d '\r')
 
 nonempty() { [ -n "$1" ] && echo true || echo false; }
 on() { [ "${1:-false}" = true ] && echo true || echo false; }
