@@ -640,7 +640,7 @@ function nightlyCaller(file, wf, on, call, settings, pins) {
     `  report:\n    if: always()\n    needs: nightly\n    runs-on: ubuntu-latest\n    permissions:\n      issues: write\n      actions: write\n    steps:\n` +
     `      # The report writes, so it runs at a full commit, passed again as ref.\n` +
     `      - uses: birdtable/ci/actions/nightly-report@${pins.report} # main\n        with:\n          ref: ${pins.report}\n` +
-    '          result: ${{ needs.nightly.result }}\n          moved: ${{ needs.nightly.outputs.moved }}\n          vuln: ${{ needs.nightly.outputs.vuln }}\n';
+    '          result: ${{ needs.nightly.result }}\n          moved: ${{ needs.nightly.outputs.moved }}\n          unused-skips: ${{ needs.nightly.outputs.unused-skips }}\n          vuln: ${{ needs.nightly.outputs.vuln }}\n';
 }
 
 function proofCaller(file, wf, on, call, settings) {
