@@ -39,7 +39,7 @@
 #                     make-lib's over make-lib.yml's scripts and its own rules (tests/make-lib), with
 #                     the runner's own jq and the yq it fetches: every case green, each planted break red.
 #   go-lib-scripts    go-lib's scripts (tests/run.sh go-lib, deadline, proof, os, nightly,
-#                     release-proof, release, flake-hunt and module-live): every case green, and each
+#                     release-proof, release, flake-hunt, module-live, golden and tagpush): every case green, and each
 #                     case's planted break red. release's offline case and module-live's install and
 #                     fetch run the runner's own go and zip, offline.
 #   content           content.yml's scripts (tests/run.sh content), green and red, with lychee,
@@ -541,10 +541,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: tests/run.sh go-lib, deadline, proof, os, nightly, release-proof, release, flake-hunt, module-live and golden
+      - name: tests/run.sh go-lib, deadline, proof, os, nightly, release-proof, release, flake-hunt, module-live, golden and tagpush
         shell: bash
         run: |
-          for suite in go-lib deadline proof os nightly release-proof release flake-hunt module-live golden; do
+          for suite in go-lib deadline proof os nightly release-proof release flake-hunt module-live golden tagpush; do
             bash tests/run.sh "$suite"
           done
       - name: parts=N on the runner's go

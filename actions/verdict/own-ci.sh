@@ -4,7 +4,8 @@
 # Every job of every file in .github/workflows is a call (a job-level uses: of
 # birdtable/ci/.github/workflows/) or one of the standard's two jobs, whose steps are each a uses: of
 # birdtable/ci/actions/verdict or actions/nightly-report. Anything with steps of its own is red. So
-# is a permission to write, but for a call of go-release.yml at a commit (contents) and the
+# is a permission to write, but for a call of go-release.yml at a commit (contents), a call of
+# tag-push.yml at a commit (contents, pull-requests), which never runs on a pull_request, and the
 # nightly's report job (issues, actions). The two jobs hold no other key (an env: would reach the
 # action's shell), a file has no env: or defaults:, states its permissions, and has the standard
 # concurrency block of concurrency.yml, named for the file. A test caller (a call of go-lib.yml or
@@ -146,6 +147,7 @@ report=$(jq -r --argjson exc "$excepted" --argjson std "$std" --argjson tc "$tc"
   # which reads private modules with an app'\''s id and key, passed by those two names and no other.
   def call_more: (keys - ["concurrency", "if", "name", "needs", "permissions", "secrets", "strategy", "uses", "with"]) | map(named);
   def release: uses | test("^birdtable/ci/\\.github/workflows/go-release\\.yml@[0-9a-f]{40}\\z");
+  def tagpush: uses | test("^birdtable/ci/\\.github/workflows/tag-push\\.yml@[0-9a-f]{40}\\z");
   # go-lib.yml takes them too, for its private-modules, at a 40-hex commit as go-release.yml does.
   def lib: uses | test("^birdtable/ci/\\.github/workflows/go-lib\\.yml@[0-9a-f]{40}\\z");
   def module_secrets: (release or lib) and (.secrets | type == "object"
@@ -156,6 +158,8 @@ report=$(jq -r --argjson exc "$excepted" --argjson std "$std" --argjson tc "$tc"
         "calls a workflow that is not birdtable/ci'\''s"
       elif (uses | startswith("birdtable/ci/.github/workflows/go-release.yml@")) and (release | not) then
         "calls go-release.yml at a ref that is not a 40-hex commit"
+      elif (uses | startswith("birdtable/ci/.github/workflows/tag-push.yml@")) and (tagpush | not) then
+        "calls tag-push.yml at a ref that is not a 40-hex commit"
       # GitHub reads a ref case and all: main is read as written, not lowercased as the path is.
       elif (.uses | tostring | test("@main\\z") | not) and (uses | test("@[0-9a-f]{40}\\z") | not) then
         "calls birdtable/ci at a ref that is neither main nor a 40-hex commit"
@@ -179,6 +183,7 @@ report=$(jq -r --argjson exc "$excepted" --argjson std "$std" --argjson tc "$tc"
     writes as $w
     | if $w == [] then empty
       elif release and $w == ["contents"] then empty
+      elif tagpush and ($w - ["contents", "pull-requests"]) == [] then empty
       elif steps_all("^birdtable/ci/actions/nightly-report@[0-9a-f]{40}\\z") and ($w - ["issues", "actions"]) == [] then empty
       else "asks to write: \($w | join(", "))"
       end;
@@ -199,6 +204,12 @@ report=$(jq -r --argjson exc "$excepted" --argjson std "$std" --argjson tc "$tc"
     select(any(.jobs[]; long_call))
     | ([events[] | select(. != "schedule" and . != "workflow_dispatch")] | map(if test("^[a-z_]+\\z") then . else "?" end)) as $other
     | select($other != []) | "\(.file): calls a long run and runs on \($other | join(", ")): a long run starts on its schedule or by workflow_dispatch alone";
+  # tag-push.yml pushes tags and opens a pull request with the token its caller grants: it starts on a push,
+  # a dispatch, a schedule or a release, never on a pull request.
+  def tag_call: uses | test("^birdtable/ci/\\.github/workflows/tag-push\\.yml@");
+  def tag_runs:
+    select(any(.jobs[]; tag_call)) | select(events | any(. == "pull_request"))
+    | "\(.file): calls tag-push.yml and runs on pull_request: a call that pushes tags starts on a push, a dispatch, a schedule or a release, never on a pull request";
   .file as $file
   | ($file | sub("\\.ya?ml\\z"; "")) as $stem
   | ($std | .group |= (split("@FILE@") | join($stem))) as $want
@@ -212,6 +223,7 @@ report=$(jq -r --argjson exc "$excepted" --argjson std "$std" --argjson tc "$tc"
     (select(.concurrency != null and .concurrency != $want) | "\($file): its concurrency: is not birdtable/ci'\''s standard block (actions/verdict/concurrency.yml) with @FILE@ read as \($stem): write that block in its place"),
     shape,
     long_runs,
+    tag_runs,
     (select(events | any(. == "pull_request_target" or . == "workflow_run")) |
       "\($file): runs on pull_request_target or workflow_run, which would run a fork'\''s change with the repository'\''s token"),
     (select(writes != []) | "\($file): the top-level permissions ask to write: \(writes | join(", "))"),

@@ -1,0 +1,33 @@
+# .github/workflows/release-tags.yml: the tags a release's tasks make, pushed by birdtable/ci.
+# What each job does and every setting: birdtable/ci docs/tag-push.md
+name: release-tags
+on:
+  workflow_dispatch:
+# birdtable/ci's standard concurrency block, skein's: a newer run of a drain's ready pull request, or of
+# a pull request labelled ci:full, cancels the older one; no other run is ever cancelled, and each
+# group starts with this file's name. A run that pushes is never cancelled by it. What it reads:
+# birdtable/ci docs/own-ci.md
+concurrency:
+  group: >-
+    ${{ github.event_name != 'pull_request' && format('release-tags-{0}', github.run_id)
+    || startsWith(github.head_ref, 'drain-') && (github.event.pull_request.draft != true && github.event.action != 'synchronize' || contains(github.event.pull_request.labels.*.name, 'ci:full')) && format('release-tags-{0}', github.ref)
+    || !startsWith(github.head_ref, 'drain-') && contains(github.event.pull_request.labels.*.name, 'ci:full') && format('release-tags-ci-full-{0}', github.ref)
+    || format('release-tags-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && (startsWith(github.head_ref, 'drain-') || contains(github.event.pull_request.labels.*.name, 'ci:full')) }}
+permissions:
+  contents: read
+jobs:
+  # The one calling job, and the grant of contents: write and pull-requests: write: tag-push.yml's push
+  # job takes the first, its records-pr job both, each on its own job alone; make, which runs the
+  # tasks, holds contents: read. Pinned at a full commit, never @main.
+  tags:
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: birdtable/ci/.github/workflows/tag-push.yml@fe65c45e2e9ef68517c00b183e32e8c02be56541 # main
+    with:
+      tasks: |
+        release-tags
+      records: |
+        records/release.json
+      pr-title: Record the release's sources
