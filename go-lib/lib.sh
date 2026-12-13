@@ -103,10 +103,10 @@ extra_checks() {
   jq -c 'def str: type == "string";
     if type != "array" then error("shape") else . end
     | map(if str then {task: .} else . end
-        | if type == "object" and (keys - ["go-version-file", "node-version-file", "paths", "run", "systems", "task", "timeout"]) == [] and (has("task") != has("run")) and ((.task // .run) | str)
+        | if type == "object" and (keys - ["go-version-file", "node-version-file", "paths", "repeat", "run", "systems", "task", "timeout"]) == [] and (has("task") != has("run")) and ((.task // .run) | str)
             and (if has("systems") then (.systems | type == "array" and length > 0 and all(.[]; str)) else true end)
             and ((.["go-version-file"] // "") | str) and ((.["node-version-file"] // "") | str)
-          then . as $e | (.systems // ["ubuntu-latest"])[] | {task: ($e.task // $e.run), run: ($e.run // ""), runner: ., minutes: ($e.timeout // 10 | if type == "number" then floor else . end), paths: ($e.paths // []), go: ($e["go-version-file"] // ""), node: ($e["node-version-file"] // "")}
+          then . as $e | (.systems // ["ubuntu-latest"])[] as $r | (if (($e.repeat // 0) | type) == "number" and ($e.repeat // 0) >= 1 then range(1; ($e.repeat | floor) + 1) else 0 end) as $k | {task: ($e.task // $e.run), run: ($e.run // ""), runner: $r, rep: $k, repeat: ($e.repeat // 0), minutes: ($e.timeout // 10 | if type == "number" then floor else . end), paths: ($e.paths // []), go: ($e["go-version-file"] // ""), node: ($e["node-version-file"] // "")}
           else error("shape") end)' <<<"$1" 2>/dev/null
 }
 
@@ -160,10 +160,29 @@ extra_checks_refusal() {
     echo "extra-checks names a system that $3 does not list"
     return 1
   }
-  jq -e '(map([.task, .runner]) | unique | length) == length' <<<"$extra" >/dev/null || {
+  # A job is named by its task, its repeat number and its system: the names must differ, and a task on
+  # a system is either one job or repeated, not both.
+  jq -e '(map([.task, .runner, .rep]) | unique | length) == length
+    and (group_by([.task, .runner]) | all(.[]; (map(.rep > 0) | unique | length) == 1))' <<<"$extra" >/dev/null || {
     echo "extra-checks names a task twice on one system"
     return 1
   }
+  jq -e 'length <= 256' <<<"$extra" >/dev/null || {
+    echo "extra-checks makes more than 256 jobs, which is more than GitHub's matrix holds"
+    return 1
+  }
+  # repeat: go-nightly alone ($6 is repeat), a whole number from 1 to 10; each repeat is its own job.
+  if [ "${6:-}" != repeat ]; then
+    jq -e '[.[] | objects | has("repeat")] | any | not' <<<"$1" >/dev/null || {
+      echo "extra-checks holds repeat, which only go-nightly.yml takes"
+      return 1
+    }
+  else
+    jq -e '[.[] | objects | select(has("repeat")) | .repeat | select((type == "number" and . == floor and . >= 1 and . <= 10) | not)] == []' <<<"$1" >/dev/null || {
+      echo "extra-checks holds a repeat that is not a whole number from 1 to 10"
+      return 1
+    }
+  fi
   jq -e --arg max "${5:-10}" '[.[] | objects | select(has("timeout")) | .timeout
     | select((type == "number" and . == floor and . >= 1 and . <= ($max | tonumber)) | not)] == []' <<<"$1" >/dev/null || {
     echo "extra-checks holds a timeout that is not a whole number of minutes from 1 to ${5:-10}"
