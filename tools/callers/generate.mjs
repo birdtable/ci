@@ -747,7 +747,7 @@ function buildTargetsOf(taskfile, prWf) {
   return found;
 }
 
-// A workflow kept as it is whose every job already calls a birdtable/ci preset (or is the verdict step)
+// A workflow kept as it is, whatever kept it, whose every job already calls a birdtable/ci preset (or is the verdict step)
 // is a caller written by hand: it takes the standard concurrency block and nothing else changes, so
 // own-ci reads its block as the one every caller has. Its text is returned, or null where it is no such
 // caller or already has the block.
@@ -985,7 +985,7 @@ export function generate(dir, { leave = [], pending = [], private: priv = false,
     const wf = wfs[file];
     const kind = kinds[file];
     if (!kind) {
-      const own = /go-flake-hunt/.test(why[file] ?? '') ? standardBlockOnly(file, wf) : null;
+      const own = standardBlockOnly(file, wf);
       if (own) { written[file] = own; notes.lines.push(concurrencyNote(file, wf) ?? `concurrency: \`${file}\` takes birdtable/ci's standard block (docs/own-ci.md); nothing else of it changes`); }
       notes.left.push({ file, why: (why[file] ?? "no preset fits it (a dispatch tool or a reusable workflow of the repository's own)") + (own ? "; it takes the standard concurrency block" : "") });
       continue;
