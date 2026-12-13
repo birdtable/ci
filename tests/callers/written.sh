@@ -7,24 +7,27 @@ check() {
     '# .github/workflows/test.yml: the go-lib preset, written by birdtable/ci tools/callers from this file'"'"'s'
     '# earlier jobs. What each job does and every setting: birdtable/ci docs/go-lib.md'
     'name: test'
-    'on:'
-    '  pull_request:'
-    '    types: [opened, synchronize, reopened, ready_for_review, labeled]'
-    '  workflow_dispatch:'
-    "# birdtable/ci's standard concurrency block: a pull request or a dispatch cancels this file's older run"
-    "# on the same ref, and no other run is ever cancelled. What it reads: birdtable/ci docs/own-ci.md"
-    'concurrency:'
-    '  group: >-'
-    "    \${{ (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')"
-    "    && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/drain-')"
-    "    && !startsWith(github.head_ref, 'drain-') && !startsWith(github.ref, 'refs/tags/')"
-    "    && !(github.event.action == 'synchronize' && github.event.pull_request.draft)"
-    '    && github.workflow_ref || github.run_id }}'
-    '  cancel-in-progress: true'
+    "on:"
+    "  pull_request:"
+    "    types: [labeled, ready_for_review, synchronize]"
+    "  merge_group:"
+    "  push:"
+    "    branches: [main]"
+    "# birdtable/ci's standard concurrency block, skein's: a newer run of a drain's ready pull request, or of"
+    "# a pull request labelled ci:full, cancels the older one; no other run is ever cancelled, and each"
+    "# group starts with this file's name. What it reads: birdtable/ci docs/own-ci.md"
+    "concurrency:"
+    "  group: >-"
+    "    \${{ github.event_name != 'pull_request' && format('test-{0}', github.run_id)"
+    "    || startsWith(github.head_ref, 'drain-') && (github.event.pull_request.draft != true && github.event.action != 'synchronize' || contains(github.event.pull_request.labels.*.name, 'ci:full')) && format('test-{0}', github.ref)"
+    "    || !startsWith(github.head_ref, 'drain-') && contains(github.event.pull_request.labels.*.name, 'ci:full') && format('test-ci-full-{0}', github.ref)"
+    "    || format('test-{0}', github.run_id) }}"
+    "  cancel-in-progress: \${{ github.event_name == 'pull_request' && (startsWith(github.head_ref, 'drain-') || contains(github.event.pull_request.labels.*.name, 'ci:full')) }}"
     'permissions:'
     '  contents: read'
     'jobs:'
     '  ci:'
+    "    if: \${{ !github.event.repository.private && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && (contains(github.event.pull_request.labels.*.name, 'ci:full') || startsWith(github.head_ref, 'drain-') && github.event.pull_request.draft != true && github.event.action != 'synchronize')) }}"
     '    uses: birdtable/ci/.github/workflows/go-lib.yml@main'
     '    with:'
     '      select: "off"'
@@ -33,7 +36,7 @@ check() {
     '      fetch-depth: 0'
     "      build-targets: '[\"darwin/arm64\", \"windows/amd64\"]'"
     '  verdict:'
-    '    if: always()'
+    "    if: \${{ !github.event.repository.private && always() && github.event_name != 'push' }}"
     '    needs: [ci]'
     '    runs-on: ubuntu-latest'
     '    timeout-minutes: 5'
