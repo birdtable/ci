@@ -91,8 +91,8 @@ install)
     fi
     [ -f "$home/bin/$name$exe" ] || err "install: go install $p@$TAG left no program $name$exe"
     if [ -n "${VERSION_ARGS:-}" ]; then # the program says the tag it was installed at
-      # shellcheck disable=SC2086
       ran=0
+      # shellcheck disable=SC2086
       said=$(env -i HOME="$home" "$home/bin/$name$exe" $VERSION_ARGS 2>&1) || ran=$?
       said=${said//::/: :} # no workflow command from the program's output
       said=${said:0:2000}
