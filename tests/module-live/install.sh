@@ -10,6 +10,7 @@ fixture() { # the proxy folder and its module, in $work/proxy
   printf 'module example.com/livefix\n\ngo 1.21\n' | tee "$src/go.mod" >"$v/v1.0.0.mod"
   printf 'package main\n\nfunc main() {}\n' >"$src/cmd/tool/v2/main.go"
   printf 'package main\n\nimport "fmt"\n\nfunc main() { fmt.Println("livefix v1.0.0") }\n' >"$src/cmd/livefix/main.go"
+  mkdir -p "$src/cmd/stale" && printf 'package main\n\nimport "fmt"\n\nfunc main() { fmt.Println("stale v1.0.0.1") }\n' >"$src/cmd/stale/main.go"
   (cd "$work/src" && zip -qrD "$v/v1.0.0.zip" example.com)
   printf '{"Version":"v1.0.0","Time":"2026-01-01T00:00:00Z"}\n' >"$v/v1.0.0.info"
   echo v1.0.0 >"$v/list"
@@ -35,8 +36,10 @@ check() {
   install 'PACKAGES=["example.com/livefix/cmd/livefix"]' VERSION_ARGS=version
   want_exit 0
   want_summary 'livefix version names v1.0.0'
-  install 'PACKAGES=["example.com/livefix/cmd/livefix"]' VERSION_ARGS=version TAG=v1.0.1
+  # a program that says another version (v1.0.0.1 is not v1.0.0) is red at the tag check, not at go install
+  install 'PACKAGES=["example.com/livefix/cmd/stale"]' VERSION_ARGS=version
   want_exit 1
+  want_says "install: stale version says 'stale v1.0.0.1', which does not name v1.0.0"
 }
 break_file=go-lib/module-live.sh
 break_from='      name=${rest##*/}'

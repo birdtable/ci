@@ -92,8 +92,13 @@ install)
     [ -f "$home/bin/$name$exe" ] || err "install: go install $p@$TAG left no program $name$exe"
     if [ -n "${VERSION_ARGS:-}" ]; then # the program says the tag it was installed at
       # shellcheck disable=SC2086
-      said=$(env -i HOME="$home" "$home/bin/$name$exe" $VERSION_ARGS 2>&1) || err "install: $name $VERSION_ARGS failed: $said"
-      [[ $said == *"$TAG"* ]] || err "install: $name $VERSION_ARGS says '$said', which does not name $TAG"
+      ran=0
+      said=$(env -i HOME="$home" "$home/bin/$name$exe" $VERSION_ARGS 2>&1) || ran=$?
+      said=${said//::/: :} # no workflow command from the program's output
+      said=${said:0:2000}
+      [ "$ran" = 0 ] || err "install: $name $VERSION_ARGS failed: $said"
+      re=${TAG//./\\.}
+      [[ $said =~ (^|[^0-9A-Za-z.+-])$re($|[^0-9A-Za-z.+-]) ]] || err "install: $name $VERSION_ARGS says '$said', which does not name $TAG"
       echo "$name $VERSION_ARGS names $TAG" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
     fi
     echo "installed $p@$TAG from an empty home, with no token" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
