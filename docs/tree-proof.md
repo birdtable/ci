@@ -282,6 +282,12 @@ The other cases each cover one more rule:
   leaves `merge_group` out (`merge-group-left-out`); a pull request run from a branch that is not a
   batch proves the tree with `proof-sources: label` (`label`), and is passed over without it
   (`label-left-out`);
+- a `label` run refused: it holds no `proved-tree` artifact, as go-lib leaves an unlabelled run, a
+  run whose caller did not set `proof-from-label`, and a run whose changes answered a selection
+  (`label-no-artifact`); it holds the artifact and GitHub now lists a job red (`label-red-job`); it is
+  red in the listing (`label-not-green`); it is of another tree than sha's (`label-other-tree`).
+  go-lib's own side, that a `ci:full` run names no tree when unlabelled, without `proof-from-label`,
+  with a selection or with the gate red, is `tests/proof/full-label.sh`;
 - a dispatch: passed over when `proof-sources` leaves it out (`dispatch`); proves the tree in a private
   repository when a person with write access started a run of the tag's own commit
   (`dispatch-proved`); red in a public repository (`dispatch-public`); passed over for a run of another
