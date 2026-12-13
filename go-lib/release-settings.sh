@@ -5,10 +5,12 @@
 #
 # In (environment): TAG; NOTES_DIR; GO_VERSION_FILE; NODE_VERSION; ENGINE_TARGETS (JSON list of
 # {target, os}), ENGINE_COMMAND, ENGINE_PATH; BUILD_COMMAND; DIST, ASSETS (one glob a line, inside
-# DIST), CHECKSUMS (a file name inside DIST); INSTALL (JSON list of {os, archive}), INSTALL_COMMAND;
+# DIST), CHECKSUMS (a file name inside DIST); INSTALL (JSON list of {os, archive}, an archive holding
+# {version} for the tag without its v), INSTALL_COMMAND, INSTALL_DIGEST (JSON list of install's runners);
 # OS (JSON list of runner labels), OS_COMMAND, OS_TIMEOUT_MINUTES; PRIVATE_MODULES (JSON list of
 # repository names), VISIBILITY (the repository's: private-modules needs private).
-# Out: run={"modules", "engine", "install", "os"}, engine, install and os (each a matrix's include list), and
+# Out: run={"modules", "engine", "install", "os", "digest"}, engine, install (each row with archive filled
+# and digest true for a runner install-digest names) and os (each a matrix's include list), and
 # upload (the paths build uploads, one a line) to $GITHUB_OUTPUT; one line saying what runs; exit 1
 # on a setting it refuses.
 set -uo pipefail
@@ -54,11 +56,23 @@ done <<<"${ASSETS:-}"
 [ "${#globs[@]}" -gt 0 ] || refuse "assets names no file: give one glob a line, such as *.tar.gz"
 
 jq -e --arg l "$label" 'type == "array" and all(.[]; type == "object" and (keys == ["archive", "os"])
-  and (.os | type == "string" and test($l)) and (.archive | type == "string" and test("^[A-Za-z0-9_.-]+$")))' \
+  and (.os | type == "string" and test($l)) and (.archive | type == "string" and test("^([A-Za-z0-9_.-]|\\{version\\})+$")))' \
   >/dev/null 2>&1 <<<"${INSTALL:-}" ||
-  refuse "install is not a JSON list of {\"os\": \"<runner>\", \"archive\": \"<name>\"}"
+  refuse "install is not a JSON list of {\"os\": \"<runner>\", \"archive\": \"<name>\"}, a name of [A-Za-z0-9_.-] and {version}"
 installs=$(jq length <<<"$INSTALL")
 [ "$installs" -eq 0 ] || [ -n "${INSTALL_COMMAND//[[:space:]]/}" ] || refuse "install names runners but install-command is empty"
+# install-digest: runners of install, each with one row there, two or more, whose digests check compares.
+jq -e --arg l "$label" 'type == "array" and all(.[]; type == "string" and test($l)) and (length == (unique | length))' \
+  >/dev/null 2>&1 <<<"${INSTALL_DIGEST:-}" ||
+  refuse "install-digest is not a JSON list of runner labels, each once"
+digests=$(jq length <<<"$INSTALL_DIGEST")
+if [ "$digests" -gt 0 ]; then
+  [ "$digests" -ge 2 ] || refuse "install-digest names one runner: name two or more, whose install digests check compares"
+  while IFS= read -r r; do
+    [ "$(jq --arg r "$r" '[.[] | select(.os == $r)] | length' <<<"$INSTALL")" = 1 ] ||
+      refuse "install-digest names $r, which is not the os of exactly one row of install"
+  done < <(jq -r '.[]' <<<"$INSTALL_DIGEST")
+fi
 
 jq -e --arg l "$label" 'type == "array" and all(.[]; type == "string" and test($l))' >/dev/null 2>&1 <<<"${OS:-}" ||
   refuse "os is not a JSON list of runner labels"
@@ -75,10 +89,12 @@ modules=$(jq length <<<"$PRIVATE_MODULES")
   refuse "private-modules is set, but the repository is '${VISIBILITY:-}', not private: the modules' copy is a run artifact, and a public repository's run serves its artifacts to anyone"
 
 engine=$(jq -c '[.[] as $t | ("build", "rebuild") | {pass: ., target: $t.target, os: $t.os}]' <<<"$ENGINE_TARGETS")
-install=$(jq -c '.' <<<"$INSTALL")
+# {version} is the tag without its v, as GoReleaser's .Version names it in an archive's name.
+install=$(jq -c --arg v "${TAG#v}" --argjson d "$INSTALL_DIGEST" \
+  '[.[] | {os, archive: (.archive | gsub("\\{version\\}"; $v)), digest: (.os as $o | $d | index($o) != null)}]' <<<"$INSTALL")
 os=$(jq -c '[.[] | {os: .}]' <<<"$OS")
-run=$(jq -n -c --argjson m "$modules" --argjson e "$engines" --argjson i "$installs" --argjson o "$oses" \
-  '{modules: ($m > 0), engine: ($e > 0), install: ($i > 0), os: ($o > 0)}')
+run=$(jq -n -c --argjson m "$modules" --argjson e "$engines" --argjson i "$installs" --argjson o "$oses" --argjson g "$digests" \
+  '{modules: ($m > 0), engine: ($e > 0), install: ($i > 0), os: ($o > 0), digest: ($g > 0)}')
 out run "$run"
 out engine "$engine"
 out install "$install"
@@ -90,4 +106,4 @@ out os "$os"
   echo "$DIST/$CHECKSUMS"
   echo "RELEASE_UPLOAD_EOF"
 } >>"${GITHUB_OUTPUT:-/dev/stdout}"
-echo "release-settings: $TAG; private modules $(jq -r 'if length > 0 then join(" ") else "none" end' <<<"$PRIVATE_MODULES"); engine $(jq -r 'if length > 0 then [.[].target] | join(" ") else "off" end' <<<"$ENGINE_TARGETS"); install $(jq -r 'if length > 0 then [.[].os] | join(" ") else "off" end' <<<"$INSTALL"); os $(jq -r 'if length > 0 then join(" ") else "off" end' <<<"$OS"); assets ${globs[*]} and $CHECKSUMS in $DIST"
+echo "release-settings: $TAG; private modules $(jq -r 'if length > 0 then join(" ") else "none" end' <<<"$PRIVATE_MODULES"); engine $(jq -r 'if length > 0 then [.[].target] | join(" ") else "off" end' <<<"$ENGINE_TARGETS"); install $(jq -r 'if length > 0 then [.[].os] | join(" ") else "off" end' <<<"$INSTALL"); install digest $(jq -r 'if length > 0 then join(" ") else "off" end' <<<"$INSTALL_DIGEST"); os $(jq -r 'if length > 0 then join(" ") else "off" end' <<<"$OS"); assets ${globs[*]} and $CHECKSUMS in $DIST"

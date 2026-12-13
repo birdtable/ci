@@ -56,6 +56,7 @@ commit, never `@main`.
 - [A caller](#a-caller)
 - [Inputs](#inputs)
 - [Private modules](#private-modules)
+- [Install digests](#install-digests)
 - [The commands](#the-commands)
 - [Outputs](#outputs)
 - [Jobs](#jobs)
@@ -77,16 +78,16 @@ name: release
 on:
   push:
     tags: ['v*']
-# birdtable/ci's standard concurrency block: a pull request or a dispatch cancels this file's older run
-# on the same ref, and no other run is ever cancelled. What it reads: birdtable/ci docs/own-ci.md
+# birdtable/ci's standard concurrency block, skein's: a newer run of a drain's ready pull request, or of
+# a pull request labelled ci:full, cancels the older one; no other run is ever cancelled, and each
+# group starts with this file's name. What it reads: birdtable/ci docs/own-ci.md
 concurrency:
   group: >-
-    ${{ (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
-    && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/drain-')
-    && !startsWith(github.head_ref, 'drain-') && !startsWith(github.ref, 'refs/tags/')
-    && !(github.event.action == 'synchronize' && github.event.pull_request.draft)
-    && github.workflow_ref || github.run_id }}
-  cancel-in-progress: true
+    ${{ github.event_name != 'pull_request' && format('release-{0}', github.run_id)
+    || startsWith(github.head_ref, 'drain-') && (github.event.pull_request.draft != true && github.event.action != 'synchronize' || contains(github.event.pull_request.labels.*.name, 'ci:full')) && format('release-{0}', github.ref)
+    || !startsWith(github.head_ref, 'drain-') && contains(github.event.pull_request.labels.*.name, 'ci:full') && format('release-ci-full-{0}', github.ref)
+    || format('release-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && (startsWith(github.head_ref, 'drain-') || contains(github.event.pull_request.labels.*.name, 'ci:full')) }}
 permissions:
   contents: read
   actions: read
@@ -147,8 +148,9 @@ from a branch builds, checks and proves the release, and `publish` is skipped. A
 | `dist` | folder | `dist` | Where `build-command` writes. |
 | `assets` | globs, one a line | `*.tar.gz`, `*.zip`, `*.deb`, `*.rpm` | The files of `dist` that are released; each must be named in `checksums`. |
 | `checksums` | file name | `checksums.txt` | The checksums file in `dist`, `<sha256>  <file>` a line; released with the assets. |
-| `install` | JSON list | `[]` | `{"os": "<runner>", "archive": "<file>"}` for each system the archive is run on; `[]` runs no `install`. |
+| `install` | JSON list | `[]` | `{"os": "<runner>", "archive": "<file>"}` for each system the archive is run on; `[]` runs no `install`. The name is `[A-Za-z0-9_.-]`, and `{version}` in it is the tag without its `v` (`skein_{version}_linux_amd64.tar.gz`), as GoReleaser's `.Version`. |
 | `install-command` | command | empty | Runs the archive. |
+| `install-digest` | JSON list | `[]` | Two runners or more of `install`, each the `os` of one row: each one's `install-command` writes a digest of what it installed to `DIGEST_FILE`, and `check` is red unless they are all the same ([install digests](#install-digests)). `[]` compares nothing. |
 | `os` | JSON list | `[]` | Runners `os-command` runs on; `[]` runs no `os`. |
 | `os-command` | command | `go test -count=1 -timeout 45m ./...` | The tests for each runner of `os`. |
 | `os-timeout-minutes` | number | `60` | The `os` job's timeout. |
@@ -206,6 +208,29 @@ with no token, so no proxy and no checksum database is asked for a private modul
 exists. With `private-modules` empty, `modules` is skipped, no job reads a secret, and nothing else
 changes.
 
+## Install digests
+
+`install` runs the archive on each runner it names; `install-digest` also asks that those runners
+installed the same thing. Each runner it names runs `install-command` with `DIGEST_FILE`, and the
+command writes there one line, a digest of what it installed (`sha256:<64 hex>`, say, of the
+installed binary, or of what that binary reports of itself): 1 to 200 characters of
+`[A-Za-z0-9:_.+/=-]`, a carriage return and blank lines aside. `go-lib/release-digest.sh record`
+holds the leg to that line, prints it and puts it in the job summary, and the leg uploads it as
+`install-digest-<os>`. `check` downloads them, and `go-lib/release-digest.sh compare` is red unless
+each runner named left its line and every line is the same, naming the two that differ; `publish`
+needs `check`, so a release whose runners install different things is never published.
+
+```yaml
+      install: >-
+        [{"os": "ubuntu-latest", "archive": "skein_{version}_linux_amd64.tar.gz"},
+        {"os": "macos-latest", "archive": "skein_{version}_darwin_arm64.tar.gz"}]
+      install-command: .github/release/install-leg.sh
+      install-digest: '["ubuntu-latest", "macos-latest"]'
+```
+
+A runner of `install` that `install-digest` does not name runs as before, and its `DIGEST_FILE`
+is not read. With `install-digest` `[]`, nothing is recorded or compared.
+
 ## The commands
 
 Each `*-command` is a bash script, run with `bash -euo pipefail -c` at the tag's commit. It
@@ -219,7 +244,7 @@ an input as code. These are the settings, and the names each one's script is giv
 | `prebuild-command` | `build`, `rebuild` | `TAG`, `VERSION`; the script as `PREBUILD_COMMAND` |
 | `build-command` | `build`, `rebuild` | `TAG`, `VERSION`, `GORELEASER_CURRENT_TAG` (the tag); the script as `BUILD_COMMAND` |
 | `check-command` | `build` | `TAG`, `VERSION`, `DIST`; the script as `CHECK_COMMAND` |
-| `install-command` | `install` | `TAG`, `VERSION`, `DIST` (build's files), `ARCHIVE`; the script as `INSTALL_COMMAND` |
+| `install-command` | `install` | `TAG`, `VERSION`, `DIST` (build's files), `ARCHIVE`, `DIGEST_FILE` (where a runner of `install-digest` writes its digest); the script as `INSTALL_COMMAND` |
 | `os-command` | `os` | `TAG`, `VERSION`; the script as `OS_COMMAND` |
 
 `GORELEASER_CURRENT_TAG` names the tag the run builds: without it GoReleaser asks git which tag is
@@ -255,9 +280,9 @@ caller's code only through validate-sha at the tag's commit, with `on-main: true
 | `engine <pass> <target>` | `verdict` is green and `engine-targets` is not empty | setup-go with no cache, `engine-command`, and uploads `engine-path` as `engine-<pass>-<target>`. |
 | `build` | `verdict` and every `engine` are green | validate-sha with every commit and tag, setup-go (and setup-node) with no cache, the `engine-build-*` artifacts into `engine-path`, `prebuild-command`, `build-command`, `check-command`; uploads the assets and the checksums file as `release-build`. |
 | `rebuild` | as `build` | the same on a runner of its own, with the `engine-rebuild-*` artifacts and no `check-command`; uploads the checksums file as `release-rebuild`. |
-| `install <os>` | `build` is green and `install` is not empty | `release-build` into `dist`, then `install-command` with the matrix's `ARCHIVE`. |
+| `install <os>` | `build` is green and `install` is not empty | `release-build` into `dist`, then `install-command` with the matrix's `ARCHIVE`; on a runner of `install-digest`, `go-lib/release-digest.sh record` and the digest uploaded as `install-digest-<os>`. |
 | `os <os>` | `verdict` is green and `os` is not empty | setup-go with no cache, then `os-command`, within `os-timeout-minutes`. |
-| `check` | `build` and `rebuild` are green, and `install` and `os` are green or not asked for | `go-lib/release-check.sh`: the two checksums files the same, build's files held to it, each asset named in it; then `assets/` and `notes.md` (the notes without their heading) uploaded as `release-<tag>`. |
+| `check` | `build` and `rebuild` are green, and `install` and `os` are green or not asked for | with `install-digest` set, `go-lib/release-digest.sh compare` first; then `go-lib/release-check.sh`: the two checksums files the same, build's files held to it, each asset named in it; then `assets/` and `notes.md` (the notes without their heading) uploaded as `release-<tag>`. |
 | `publish` | the run is on the tag itself, and `guard`, `verdict` and `check` are green | with `contents: write` alone: `release-<tag>` downloaded, then `go-lib/release-publish.sh hold` (the proved commit on main, by validate-sha's check run again, and `<notes-dir>/<version>.md` a file at it; the tag still at that commit; no release of it yet, the files `check` staged, each held to the checksums file), `create` (`gh release create --verify-tag --draft`, a pre-release for a candidate), `read` (GitHub's draft read back) and `public` (a release tag's draft read back again and the tag checked, made public by its id, and read back not a draft; a test tag's stays a draft). |
 
 `engine`, `build`, `rebuild`, `install` and `os` each need `modules` green, or skipped with
@@ -301,6 +326,9 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 | `go-release: publish: gh release create <tag> failed: <GitHub's error>` | GitHub refused the release | Read GitHub's error; delete any half-made release, and run again. |
 | `go-release: publish: GitHub has <n> releases of <tag>, not 1` · `the release of <tag> is titled ...` · `has draft ...` · `has pre-release ...` · `does not hold the notes check staged` · `holds <files>, not the <files> check staged` · `holds assets not uploaded: <files>` | the release read back is not the one asked for; before `public` it is still a draft, which no one but the repository's writers sees | Delete the release, and run again; report it if it repeats. |
 | `go-release: publish: making the release of <tag> public failed: <GitHub's error>` · `GitHub's release of <tag> has no id` | GitHub refused to make the draft public | Read GitHub's error; the release is still a draft: delete it, and run again. |
+| `go-release: install digest: <os>: install-command wrote no digest file to $DIGEST_FILE` · `wrote <n> lines, not one` · `wrote '<line>', not 1 to 200 characters ...` | the runner is in `install-digest`, and its `install-command` wrote no digest, or not one line in form | Have `install-command` write one line to `$DIGEST_FILE`. |
+| `go-release: install digest: <os> installed <digest>, and <os> installed <digest>: the runners do not install the same release` | two runners of `install-digest` installed different things | Read each `install` leg's summary; nothing is published. Find why the archives install different binaries, and tag again. |
+| `go-release: install digest: <os>: the leg wrote no digest file` | `check` found no `install-digest-<os>` | Read that `install` leg's log. |
 
 ## The workflow's own rules
 
@@ -333,7 +361,10 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 ## Tests
 
 `tests/release` holds `settings` (skein's settings give each engine target twice and the install
-and os matrices; each bad setting is refused), `private` (`private-modules` is refused unless the repository is private), `modules` (with `go` and `curl` stubbed: `fetch` refuses a repository that is not private, gives `go mod download`
+and os matrices; `{version}` is filled in; each bad setting is refused, `install-digest` naming one
+runner or one not in `install` among them), `digest` (`record` holds a leg to one line in form and
+names its runner when it is not; `compare` passes the same digests, and is red on two that differ,
+naming both, and on a runner that left none), `private` (`private-modules` is refused unless the repository is private), `modules` (with `go` and `curl` stubbed: `fetch` refuses a repository that is not private, gives `go mod download`
 the token in git's extraheader alone, in `GIT_CONFIG_*` and never in an argument, and `GOPRIVATE` the listed repositories alone, revokes the token
 with its header on curl's stdin whether the download passed or not, on a refusal and on a TERM, copies only the listed repositories and never `cache/vcs`, writes
 no output, and is red on an unrevoked token, a failed download, a copy holding the token, a listed

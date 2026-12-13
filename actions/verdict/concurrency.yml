@@ -1,12 +1,18 @@
-# The standard concurrency block: tools/callers writes it into every caller, and own-ci is red
-# on a caller whose `concurrency:` is not this value. Its page: docs/own-ci.md, "The concurrency block".
-# A pull request or a dispatch cancels this file's older run on the same ref; a push, a schedule, main, a
-# drain-* branch, a tag and a push to a draft each run in a group of their own, and are never cancelled.
+# The standard concurrency block, skein's test.yml's (birdtable/skein#637): tools/callers writes it
+# into every caller with @FILE@ as the file's name without .yml, and own-ci is red on a caller whose
+# `concurrency:` is not this value for its own name. Its page: docs/own-ci.md, "The concurrency block".
+#
+# A drain's pull request has the group <file>-<ref> once it is marked ready or labelled, and a builder's
+# pull request labelled ci:full has <file>-ci-full-<ref>: a newer run in either cancels the older. Both
+# key on github.ref (refs/pull/<n>/merge), so a fork's pull request of the same branch name cancels only
+# its own runs.
+# Every other run (a push, main, a tag, a schedule, the merge queue, a dispatch, a pull request that
+# runs nothing) has a group of its own run, so it cancels nothing and nothing cancels it. Each group
+# starts with the file's name, so no two files of a repository share one.
 concurrency:
   group: >-
-    ${{ (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
-    && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/drain-')
-    && !startsWith(github.head_ref, 'drain-') && !startsWith(github.ref, 'refs/tags/')
-    && !(github.event.action == 'synchronize' && github.event.pull_request.draft)
-    && github.workflow_ref || github.run_id }}
-  cancel-in-progress: true
+    ${{ github.event_name != 'pull_request' && format('@FILE@-{0}', github.run_id)
+    || startsWith(github.head_ref, 'drain-') && (github.event.pull_request.draft != true && github.event.action != 'synchronize' || contains(github.event.pull_request.labels.*.name, 'ci:full')) && format('@FILE@-{0}', github.ref)
+    || !startsWith(github.head_ref, 'drain-') && contains(github.event.pull_request.labels.*.name, 'ci:full') && format('@FILE@-ci-full-{0}', github.ref)
+    || format('@FILE@-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && (startsWith(github.head_ref, 'drain-') || contains(github.event.pull_request.labels.*.name, 'ci:full')) }}

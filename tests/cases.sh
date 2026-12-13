@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2329 # the want_* helpers are called by the cases this file sources
-# The case runner of go-lib's suites (tests/go-lib, tests/deadline, tests/proof, tests/os). A suite's
+# The case runner of go-lib's suites (tests/go-lib, tests/deadline, tests/proof, tests/os) and
+# make-lib's (tests/make-lib). A suite's
 # lib.sh runs: bash tests/cases.sh <suite dir> [case]. Needs bash and jq.
 #
 # A case is tests/<suite>/<name>.sh, sourced, and sets:
@@ -8,7 +9,7 @@
 #   break_file   the file, from the repository's root, that the planted break edits
 #   break_from   text that is in break_file exactly once
 #   break_to     what it becomes
-# Each case runs against a copy of the repository's go-lib/, actions/, .github/ and docs/, and must be
+# Each case runs against a copy of the repository's go-lib/, make-lib/, actions/, .github/, docs/ and tools/, and must be
 # green; then against a copy with its planted break in place, and must be red. The line printed beside
 # "ok" is the first check the break turned red.
 set -euo pipefail
@@ -22,7 +23,7 @@ trap 'rm -rf "$tmp"' EXIT
 copy_repo() { # $1 destination
   mkdir -p "$1"
   local d
-  for d in go-lib actions .github docs tools; do
+  for d in go-lib make-lib actions .github docs tools; do
     [ -e "$root/$d" ] && cp -R "$root/$d" "$1/"
   done
   return 0

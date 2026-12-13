@@ -1,0 +1,2 @@
+{"exit": 1, "says": "test.yml: verdict: its if: is not the test caller's verdict-if",
+ "break": {"from": "select(verdict_job and .if != $tc[\"verdict-if\"])", "to": "select(false)"}}
