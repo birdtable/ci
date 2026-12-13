@@ -1246,3 +1246,88 @@ test("exceptions.json: the file this repository records is one loadExceptions re
   assert.ok(Array.isArray(list), "the file loads to a list, which may be empty");
   for (const e of list) assert.ok(!/[*?]/.test(e.path), `${e.path} is a glob: an exception names one path`);
 });
+
+// The private names list, read by hatch itself. These tests run the real hatch, from HATCH or PATH, and
+// skip without one, but fail rather than pass quietly when CI is set. Every name here is a fake one built at
+// run time, and the list is one line made from it by `hatch names hash`: never the real list.
+const hatchBin = process.env.HATCH || (() => { try { return execFileSync("which", ["hatch"], { encoding: "utf8" }).trim(); } catch { return ""; } })();
+const withHatch = (name, fn) =>
+  test(name, { skip: !hatchBin && !process.env.CI ? "no hatch: set HATCH" : false }, () => {
+    assert.ok(hatchBin, "CI is set and HATCH is not");
+    fn();
+  });
+const fakeName = j("zzfake", "namezz");
+// namesList writes the hashed list of the fake name into its own folder, outside every repository, mode 600.
+function namesList() {
+  const dir = mkdtempSync(join(tmpdir(), "public-text-names-"));
+  const line = execFileSync(hatchBin, ["names", "hash", "--letters"], { input: fakeName, encoding: "utf8" }).trim();
+  writeFileSync(join(dir, "list"), `${line} fake entry\n`, { mode: 0o600 });
+  return join(dir, "list");
+}
+const withNames = (r, env = {}, list = namesList()) => check(r, env, ["--hatch", hatchBin, "--names-list", list]);
+// big is a binary of the given size, lines of 255 filler bytes (NULs among them) and a newline, with the fake
+// name written at each offset.
+const big = (size, offsets) => {
+  const b = Buffer.alloc(size, Buffer.from([...Array(254).fill(65), 0, 10]));
+  for (const o of offsets) b.write(fakeName, o);
+  return b;
+};
+const MiB = 1 << 20;
+
+withHatch("names: a binary of 6.8 MiB with an entry past its first MiB, at a boundary or near its end, is 1; with none it is 0", () => {
+  const size = 6.8 * MiB | 0;
+  const list = namesList();
+  for (const at of [MiB - 5, MiB + 9, 3 * MiB + 3, 65536 - 6, size - 40]) {
+    const r = repo({ "plugin.wasm": big(size, [at]) }, "m");
+    const { code, out } = withNames(r, {}, list);
+    assert.equal(code, 1, `offset ${at}: ${out}`);
+    assert.match(out, /::error title=public-text names::plugin\.wasm, line \d+: a name on the private names list/);
+    assert.ok(!out.includes(fakeName), "the log holds the name");
+    assert.match(out, /, with the names list/);
+  }
+  const clean = withNames(repo({ "plugin.wasm": big(size, []) }, "m"), {}, list);
+  assert.equal(clean.code, 0, clean.out);
+});
+
+withHatch("names: a file the pull request changes is read whole, an entry in a line it leaves alone too", () => {
+  const dir = mkdtempSync(join(tmpdir(), "public-text-test-"));
+  const g = (...a) => execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a], { encoding: "utf8" });
+  g("init", "-q");
+  writeFileSync(join(dir, "a.bin"), big(2 * MiB, [1.5 * MiB | 0]));
+  g("add", "a.bin");
+  g("commit", "-q", "-m", "base");
+  const base = g("rev-parse", "HEAD").trim();
+  writeFileSync(join(dir, "a.bin"), Buffer.concat([Buffer.from("changed\n"), big(2 * MiB, [1.5 * MiB | 0])]));
+  g("commit", "-q", "-a", "-m", "m");
+  const { code, out } = withNames({ dir, base, head: g("rev-parse", "HEAD").trim() });
+  assert.equal(code, 1, out);
+  assert.match(out, /a\.bin, line \d+: a name on the private names list/);
+});
+
+withHatch("names: the title, the body, an earlier revision, a message and an identity are each read, and none is printed", () => {
+  const r = repo({ "a.txt": "x\n" }, `subject\n\nhas ${fakeName} in it`);
+  const env = { PR_TITLE: `t ${fakeName}`, PR_BODY: `fine\n${fakeName}` };
+  const { code, out } = withNames(r, env);
+  assert.equal(code, 1, out);
+  for (const w of [/the pull request's title: a name/, /the pull request's body, line 2: a name/, /commit [0-9a-f]{40}, message line 3: a name/]) assert.match(out, w);
+  assert.ok(!out.includes(fakeName), "the log holds the name");
+  const rev = withNames(repo({ "a.txt": "x\n" }, "m"), { PR_TITLE: "t", PR_BODY: "b" }, namesList());
+  assert.equal(rev.code, 0, rev.out);
+});
+
+withHatch("names: a path that is itself a name is a hit and is never printed", () => {
+  const r = repo({ [`dir/${fakeName}.txt`]: "x\n" }, "m");
+  const { code, out } = withNames(r);
+  assert.equal(code, 1, out);
+  assert.match(out, /::error title=public-text names::dir\/<name>\.txt, its path: a name on the private names list/);
+  assert.ok(!out.includes(fakeName), "the log holds the name");
+});
+
+withHatch("names: a list that cannot be read, a head that is not checked out, and one flag without the other are 2, never a pass", () => {
+  const r = repo({ "a.txt": "x\n" }, "m");
+  assert.equal(withNames(r, {}, join(tmpdir(), "no-such-names-list")).code, 2);
+  assert.equal(check(r, {}, ["--hatch", hatchBin]).code, 2);
+  assert.equal(check(r, {}, ["--names-list", namesList()]).code, 2);
+  execFileSync("git", ["-C", r.dir, "checkout", "-q", "--detach", r.base]);
+  assert.equal(withNames(r).code, 2, "the clone is at the base, not the head");
+});

@@ -77,7 +77,26 @@ runs `check.test.mjs`, and by the canary, which runs the edited workflow on the 
 
 ## Inputs
 
-None. It reads the pull request from the event, and its patterns from this repository.
+- `names-required` (boolean, default `false`): a caller that holds the private names list turns it on,
+  and a run with no list is then red, never a silent pass. Off, a run with no list says in its log that
+  it read no names, and reads the rest.
+- Secret `names` (optional): the private names list, passed by the caller from an organisation secret,
+  one list for every repository: `secrets: { names: ${{ secrets.<the org secret> }} }`. It is the list
+  `hatch names --list` reads, in hatch's own format (one SHA-256 a line, then an optional letter count and
+  a label), the list a push's `hatch leak` reads, and not the plain list `GRAGAS_NAMES_FILE` names
+  for the run-log helper. A pull request from a fork gets no secrets: with `names-required` its run is red
+  with one line saying why.
+
+With the list, hatch reads it as a push does (`hatch names --list`), so CI and a push agree by
+construction: every tracked file of the pull request's head, whole and to its end, binaries included
+(no size cap, no skipped type), every path, the title, the body and each earlier revision, and each
+commit's message, author and committer. The list is written to a file of mode 600 under `RUNNER_TEMP`,
+never echoed, and deleted by the last step, which runs even when the check is red; the runner's masking
+is not relied on. A hit prints its place and a line, or a path with the name left out, never the name
+or the text around it. hatch reads the head's files, not each commit's own patch: its `--base` read
+refuses a commit that adds a large binary (exit 2), which would make that pull request unreadable. It is
+run at the pinned version `content/tools.sh` holds, so a bump there moves this check with content.yml.
+The check's `--exceptions` file applies to its own classes only, never to a name.
 
 ## Outputs
 
@@ -95,7 +114,8 @@ One run at a time for each caller's workflow and ref. The workflow sets its own 
 
 - `permissions: contents: read`, and nothing more. The job's own token reads the pull request's
   earlier titles and body revisions from GitHub's GraphQL API, which needs no other permission.
-- No secret. A run that cannot read the earlier revisions is red, never read as clean.
+- No secret, unless it holds the private names list: then `names` (above), and `names-required: true`.
+  A run that cannot read the earlier revisions is red, never read as clean.
 - A public repository: the pull request is cloned without a credential, so a private caller's run
   is red.
 

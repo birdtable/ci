@@ -31,7 +31,8 @@
 # every run reports the same name with a real result.
 #
 # Never under pull_request_target: the second step refuses any event but pull_request. The workflow
-# holds no secret, its token reads contents alone, and it runs nothing from the pull request: git
+# holds no secret of its own (the private names list is the one a caller may pass, below), its token reads
+# contents alone, and it runs nothing from the pull request: git
 # reads the clone, and check.mjs and gitleaks read text. The check step is given the job's own token,
 # GITHUB_TOKEN, which the runner masks, to read the pull request's earlier titles and body revisions
 # from GitHub's GraphQL API; that read needs no permission beyond the contents: read above, so a
@@ -45,6 +46,17 @@ name: public-text
 
 on:
   workflow_call:
+    inputs:
+      # A caller that holds the private names list turns this on, and then a run with no list is red,
+      # never a silent pass. It is off by default, so a caller that doesn't hold the list is unchanged.
+      names-required:
+        type: boolean
+        default: false
+    secrets:
+      # The private names list, in the format of hatch's `names --list` (one SHA-256 a line), passed by a
+      # caller from an organisation secret. A pull request from a fork gets no secret: its run has none.
+      names:
+        required: false
 
 permissions:
   contents: read
@@ -97,7 +109,9 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: check
-          sparse-checkout: public-text
+          sparse-checkout: |
+            public-text
+            content
           persist-credentials: false
       # The whole history, so the merge base of the pull request's base and head is in the clone. It
       # is cloned by git itself and not by actions/checkout, which prints the head commit's subject in
@@ -127,10 +141,49 @@ jobs:
           echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum -c -
           tar -xzf gitleaks.tar.gz gitleaks
           ./gitleaks version
+      # The private names list, from the caller's secret, written to a file of mode 600 that nothing
+      # prints and the last step deletes. The runner's masking is not relied on: the list is never
+      # echoed, and check.mjs gives hatch the file's path alone. A run with no list is red when the caller
+      # requires one (a fork's pull request has no secrets, and says so here), and otherwise says it read
+      # no names. It is one list for every repository: the one hatch reads at a push.
+      - name: the private names list
+        env:
+          NAMES: ${{ secrets.names }}
+          NAMES_REQUIRED: ${{ inputs.names-required }}
+        run: |
+          if [ -z "$NAMES" ]; then
+            if [ "$NAMES_REQUIRED" = true ]; then
+              echo "::error title=public-text::this run has no private names list, which this repository requires, so the names were not read (a pull request from a fork has no secrets)"
+              exit 1
+            fi
+            echo "public-text: no private names list on this run, so the names are not read"
+            exit 0
+          fi
+          mkdir -m 700 "$RUNNER_TEMP/names"
+          (umask 077; printf '%s\n' "$NAMES" > "$RUNNER_TEMP/names/list")
+          echo "NAMES_LIST=$RUNNER_TEMP/names/list" >> "$GITHUB_ENV"
+          echo "public-text: the private names list is on this run"
+      # hatch, the program that reads the list, from the same pinned file content.yml fetches it by, and its
+      # files read whole: git checks the pull request's head out (no hook runs, and no LFS fetch), which
+      # hatch needs, since it leaves a file gone from disk unread.
+      - name: fetch hatch and check out the pull request's files
+        if: env.NAMES_LIST != ''
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GIT_LFS_SKIP_SMUDGE: "1"
+        run: |
+          bash check/content/tools.sh "$RUNNER_TEMP/tools" hatch
+          git -C pr -c core.hooksPath=/dev/null -c core.fsmonitor=false checkout --quiet --detach "$HEAD_SHA"
       # check.mjs reads the title, body and shas from the event's file, GITHUB_EVENT_PATH. They are not
       # passed in env, because the runner prints a step's env in the log. The token is: the runner
       # masks it, and check.mjs sends it only to GITHUB_GRAPHQL_URL, over https.
       - name: check
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: node check/public-text/check.mjs --patterns check/public-text/patterns.json --repo pr --gitleaks "$RUNNER_TEMP/gitleaks/gitleaks" --exceptions check/public-text/exceptions.json
+        run: |
+          names=()
+          if [ -n "${NAMES_LIST:-}" ]; then names=(--hatch "$RUNNER_TEMP/tools/bin/hatch" --names-list "$NAMES_LIST"); fi
+          node check/public-text/check.mjs --patterns check/public-text/patterns.json --repo pr --gitleaks "$RUNNER_TEMP/gitleaks/gitleaks" --exceptions check/public-text/exceptions.json "${names[@]}"
+      - name: delete the private names list
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/names"

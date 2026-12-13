@@ -16,6 +16,15 @@
 // check could not run, in which case nothing was checked.
 //
 //   node check.mjs --patterns <patterns.json> --repo <clone> [--gitleaks <gitleaks binary>] [--exceptions <exceptions.json>]
+//                  [--hatch <hatch binary> --names-list <hashed list>]
+//
+// --names-list is the private names list, in hatch's own format (one SHA-256 a line), and --hatch the hatch
+// binary that reads it: the names are matched by `hatch names`, not by a reader of this file's own, so CI and
+// a push agree by construction. With them hatch also reads every tracked file of the clone, whole, binaries
+// included (the clone is checked out at the head), each commit past the merge base, the title, the body, every
+// earlier revision and each commit's author and committer. A hit names its place and a line, never the text,
+// and a place that is itself a name is not printed. This file never reads the list. A list that cannot be
+// read, or one flag without the other, is exit 2: nothing was checked.
 //
 // --exceptions names the recorded exceptions (exceptions.json beside this file, in birdtable/ci, never
 // a file of the pull request's repository): a file of one repository at one sha256 whose content
@@ -230,6 +239,7 @@ function findings(classes, files, entries, bin) {
   return out;
 }
 
+const namesWhat = "a name on the private names list";
 const secret = (f) => `a secret (gitleaks rule ${f.RuleID})`;
 
 // The flags of every diff the check reads, the head diff and each commit's patch alike. --text: a
@@ -390,6 +400,41 @@ function gitleaks(bin, input, config = gitleaksConfig) {
   return findings;
 }
 
+// hatchNames runs `hatch names` with the list, in an empty folder, and returns the places it found, each a
+// {place, line}: a clean run is none, a finding is exit 1, and anything else (a list that cannot be read, a
+// refusal of the scan, hatch missing) throws, so a read that did not run is never read as clean. hatch prints
+// a finding as <place>:<line>: <name> and never the name or the text around it. A place that is itself on the
+// list, a path or the like, is told apart by reading it as text, and is then never printed.
+function hatchNames(bin, list, argv, input) {
+  const run1 = (a, text) => {
+    // Every read runs in the clone, the folder --dir names: hatch starts git in its own working folder, and
+    // --dir alone leaves that folder no repository, for text on stdin as for a tree.
+    return spawnSync(bin, ["names", "--list", list, ...a], { cwd: a[a.indexOf("--dir") + 1], env: { PATH: process.env.PATH ?? "" }, input: text, encoding: "utf8", maxBuffer: 1 << 28 });
+  };
+  const r = run1(argv, input);
+  if (r.error || (r.status !== 0 && r.status !== 1)) {
+    // hatch says why on stderr, and never prints the list, a name or a path of its own.
+    throw new Error(`hatch names failed (${r.error ? r.error.code : `exit ${r.status}`}): ${(r.stderr ?? "").trim().split("\n").pop()}`);
+  }
+  if (r.status === 0) return [];
+  const out = [];
+  for (const l of r.stdout.split("\n")) {
+    // A name in a path is a finding of its own, which hatch prints with the name already left out.
+    const p = l.match(/^(.*): <name> in its path$/);
+    if (p) {
+      out.push({ place: p[1], line: 0 });
+      continue;
+    }
+    const m = l.match(/^(.*):(\d+): <name>$/);
+    if (!m) continue;
+    const plain = m[1] === "stdin" || /^commit [0-9a-f]{12}: message$/.test(m[1]);
+    const named = !plain && run1(["--stdin", "--dir", argv[argv.indexOf("--dir") + 1]], m[1]).status === 1;
+    out.push({ place: named ? "a place whose own name is on the list" : m[1], line: Number(m[2]) });
+  }
+  if (out.length === 0) throw new Error("hatch names refused and named no place");
+  return out;
+}
+
 // pullRequest reads the pull request's base and head shas, title and body. In Actions it reads them
 // from the event's own file, GITHUB_EVENT_PATH, and never from the environment: the runner prints a
 // step's env block in the log, which would publish the title and body there a second time. Anywhere
@@ -416,8 +461,8 @@ export function pullRequest(env) {
 export function run(argv, env, out = console.log, revisions = undefined) {
   const args = {};
   for (let i = 0; i < argv.length; i += 2) {
-    if (!["--patterns", "--repo", "--gitleaks", "--exceptions"].includes(argv[i]) || argv[i + 1] === undefined) {
-      out(`::error title=public-text::usage: check.mjs --patterns <file> --repo <clone> [--gitleaks <binary>] [--exceptions <file>]`);
+    if (!["--patterns", "--repo", "--gitleaks", "--exceptions", "--hatch", "--names-list"].includes(argv[i]) || argv[i + 1] === undefined) {
+      out(`::error title=public-text::usage: check.mjs --patterns <file> --repo <clone> [--gitleaks <binary>] [--exceptions <file>] [--hatch <binary> --names-list <file>]`);
       return 2;
     }
     args[argv[i].slice(2)] = argv[i + 1];
@@ -425,6 +470,12 @@ export function run(argv, env, out = console.log, revisions = undefined) {
   // gitleaks runs in a folder of its own, so a path to it is made absolute here; a bare name is
   // still looked up on PATH.
   if (args.gitleaks && args.gitleaks.includes("/")) args.gitleaks = resolve(args.gitleaks);
+  if (Boolean(args.hatch) !== Boolean(args["names-list"])) {
+    out(`::error title=public-text::usage: --hatch and --names-list are given together, or neither`);
+    return 2;
+  }
+  if (args.hatch && args.hatch.includes("/")) args.hatch = resolve(args.hatch);
+  if (args["names-list"]) args["names-list"] = resolve(args["names-list"]);
   if (!args.patterns || !args.repo) {
     out(`::error title=public-text::usage: check.mjs --patterns <file> --repo <clone> [--gitleaks <binary>] [--exceptions <file>]`);
     return 2;
@@ -560,6 +611,33 @@ export function run(argv, env, out = console.log, revisions = undefined) {
       }
     }
 
+    // The private names list, read by hatch itself, whole files and binaries included. The clone must be
+    // checked out at the head and clean: hatch leaves a tracked file gone from disk out, which reads nothing.
+    if (args["names-list"]) {
+      if (git("rev-parse", "HEAD").trim() !== pr.head) throw new Error("the names read wants the clone checked out at the pull request's head");
+      // hatch refuses an empty stdin (a pull request with no body); text with nothing in it names no one.
+      const names = (a, text) => (a.includes("--stdin") && !(text ?? "").trim() ? [] : hatchNames(args.hatch, args["names-list"], [...a, "--dir", args.repo], text));
+      const found = (place) => hits.push({ place, cls: "names", what: namesWhat });
+      // --tree and not --base: --base reads each commit's patch through a capped pipe and refuses (exit 2) a
+      // commit that adds a large binary, which would make a pull request that adds one unreadable. The
+      // tree is read whole, and each commit's message and identities are read as text below.
+      for (const h of names(["--tree"])) found(h.line === 0 ? `${h.place}, its path` : `${h.place}, line ${h.line}`);
+      for (const h of names(["--stdin"], pr.title)) found("the pull request's title");
+      for (const h of names(["--stdin"], pr.body)) found(`the pull request's body, line ${h.line}`);
+      for (const e of titles) {
+        for (const h of names(["--stdin"], e.text)) found(`the pull request's title before ${e.at}`);
+      }
+      for (const e of earlier.body) {
+        for (const h of names(["--stdin"], e.text)) {
+          if (freshLine(e.text, h.line)) found(`the pull request's body as it was at ${e.at}, line ${h.line}`);
+        }
+      }
+      for (const c of commits) {
+        for (const h of names(["--stdin"], `${c.author}\n${c.committer}`)) found(`commit ${c.sha}, its author or committer`);
+        for (const h of names(["--stdin"], c.msg)) found(`commit ${c.sha}, message line ${h.line}`);
+      }
+    }
+
     if (args.gitleaks) {
       for (const f of gitleaks(args.gitleaks, pr.title)) hits.push({ place: "the pull request's title", cls: "secret", what: secret(f) });
       for (const f of gitleaks(args.gitleaks, pr.body)) {
@@ -589,7 +667,7 @@ export function run(argv, env, out = console.log, revisions = undefined) {
     out(`::error${at}title=public-text ${h.cls}::${escape(h.place)}: ${escape(h.what)}`);
   }
   const revs = earlier.title.length + earlier.body.length;
-  const scope = `${files.length} files, the title, the body and ${commits.length} commits' messages, identities and patches, and ${revs} earlier revisions of the title and body${args.gitleaks ? ", with gitleaks" : ", without gitleaks"}`;
+  const scope = `${files.length} files, the title, the body and ${commits.length} commits' messages, identities and patches, and ${revs} earlier revisions of the title and body${args.gitleaks ? ", with gitleaks" : ", without gitleaks"}${args["names-list"] ? ", with the names list" : ", without the names list"}`;
   const counts = {};
   for (const h of hits) counts[h.cls] = (counts[h.cls] ?? 0) + 1;
   const tally = Object.entries(counts)
