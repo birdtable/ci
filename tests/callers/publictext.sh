@@ -1,8 +1,7 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2154
-# The public-text caller has no job-level `if`, so a push to a draft pull request still calls the workflow
-# and the required check keeps its name, public-text / public-text: a caller's job skipped by an `if` is
-# reported as `public-text`, and the check reads as missing. The skip is the called workflow's own: its job
-# has no `if`, every step after the first notice reads READ, and a draft push takes a group of its own.
+# The public-text caller has no job-level `if`, and neither has the called workflow's job or any step of it:
+# every push is read, a draft's too. A caller's job skipped by an `if` is reported as `public-text`, so the
+# required public-text / public-text reads as missing, and a skipped job in the workflow reads as passed.
 check() {
   put repo/go.mod 'module example.com/publictext'
   put repo/.github/workflows/public-text.yml 'name: public-text' 'on: [pull_request]' 'jobs:' '  public-text:' \
@@ -18,10 +17,10 @@ check() {
   local wf=$CI/.github/workflows/public-text.yml
   got=$("${YQ:-yq}" '.jobs."public-text" | has("if")' "$wf")
   [ "$got" = false ] || fail "the called workflow's job has an if: want none, got has-if=$got"
-  got=$("${YQ:-yq}" '.jobs."public-text".steps | map(select(.if == null)) | length' "$wf")
-  [ "$got" = 0 ] || fail "want every step of the called workflow to read READ, got $got without an if"
+  got=$("${YQ:-yq}" '[.jobs."public-text".steps[] | select(has("if"))] | length' "$wf")
+  [ "$got" = 0 ] || fail "want no step of the called workflow to have an if, got $got"
   got=$("${YQ:-yq}" '.concurrency.group | contains("-unread-")' "$wf")
-  [ "$got" = true ] || fail "the called workflow's group has no group of its own for a draft push"
+  [ "$got" = false ] || fail "the called workflow's group has a group of its own for a draft push: every push is read"
 }
 # The caller written with the job's if, which reports the check as public-text and leaves public-text / public-text missing.
 break_file=tools/callers/generate.mjs

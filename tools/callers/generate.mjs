@@ -655,12 +655,11 @@ function releaseCaller(file, wf, on, call, settings) {
     `jobs:\n  release:\n    uses: ${usesOf('go-release', call.ref)}\n` + withBlock(settings, writtenWith(wf, 'go-release'));
 }
 
-// A push to a draft, which a go-lib caller's tests skip, is skipped at this job and never in the
-// called workflow: a skip in there would report the required public-text / public-text as skipped,
-// which passes, where a skip here leaves it missing (birdtable/ci docs/public-text.md).
+// Every push is read, a draft's too, so the job has no if and the required public-text / public-text is
+// always a run with a real result (birdtable/ci docs/public-text.md).
 const publicTextCaller = (file, on, ref, settings, written) =>
   '# .github/workflows/public-text.yml: birdtable/ci\'s public-text check, when the pull request is opened,\n' +
-  '# edited, reopened or marked ready, and on a push to it unless it is a draft.\n' +
+  '# edited, reopened or marked ready, and on every push to it, a draft\'s too.\n' +
   '# What it reads and why: birdtable/ci docs/public-text.md\n' +
   `name: public-text\n${on}${concurrency(file)}` +
   `permissions:\n  contents: read\njobs:\n  public-text:\n    uses: ${usesOf('public-text', ref)}\n` + withBlock(settings, written);
