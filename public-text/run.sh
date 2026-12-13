@@ -34,7 +34,11 @@ else
   fi
   echo "public-text: the private names list is on this run"
   # The head is checked out so its files are read whole: no hook runs, no LFS fetch.
-  GIT_LFS_SKIP_SMUDGE=1 git -C pr -c core.hooksPath=/dev/null -c core.fsmonitor=false checkout --quiet --detach "$HEAD_SHA"
+  # git's own errors name paths, so its stderr is dropped and one fixed line says what failed.
+  if ! GIT_LFS_SKIP_SMUDGE=1 git -C pr -c core.hooksPath=/dev/null -c core.fsmonitor=false checkout --quiet --detach "$HEAD_SHA" 2>/dev/null; then
+    echo "::error title=public-text::the pull request's head could not be checked out, so the names were not read"
+    exit 1
+  fi
   names=(--names-list "$dir/list")
 fi
 

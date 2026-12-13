@@ -461,7 +461,7 @@ export function plainNames(res, argv, input) {
   const out = [];
   let paths;
   try {
-    paths = execFileSync("git", ["ls-files", "-z"], { cwd: dir, maxBuffer: 1 << 28 }).toString("utf8").split("\0").filter(Boolean);
+    paths = execFileSync("git", ["ls-files", "-z"], { cwd: dir, maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "ignore"] }).toString("utf8").split("\0").filter(Boolean);
   } catch {
     throw new Error("the tracked files of the head could not be listed, so nothing was checked");
   }
@@ -569,7 +569,7 @@ export function run(argv, env, out0 = console.log, revisions = undefined) {
     earlier = revisions === undefined ? { title: [], body: [] } : readRevisions(revisions);
     const classes = load(readFileSync(args.patterns, "utf8"));
     const git = (...a) =>
-      execFileSync("git", ["-C", args.repo, "-c", "core.quotePath=false", ...a], { encoding: "utf8", maxBuffer: 1 << 30 });
+      execFileSync("git", ["-C", args.repo, "-c", "core.quotePath=false", ...a], { encoding: "utf8", maxBuffer: 1 << 30, stdio: ["ignore", "pipe", "ignore"] });
     const base = git("merge-base", pr.base, pr.head).trim();
     const range = `${base}..${pr.head}`;
 
@@ -584,7 +584,7 @@ export function run(argv, env, out0 = console.log, revisions = undefined) {
       if (!sums.has(k)) {
         let sum = "";
         try {
-          sum = createHash("sha256").update(execFileSync("git", ["-C", args.repo, "cat-file", "blob", `${rev}:${path}`], { maxBuffer: 1 << 30 })).digest("hex");
+          sum = createHash("sha256").update(execFileSync("git", ["-C", args.repo, "cat-file", "blob", `${rev}:${path}`], { maxBuffer: 1 << 30, stdio: ["ignore", "pipe", "ignore"] })).digest("hex");
         } catch {}
         sums.set(k, sum);
       }

@@ -5,7 +5,7 @@
 // than pass quietly when CI is set and GITLEAKS is not.
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
@@ -1439,4 +1439,56 @@ test("run.sh: no list is 0, or 1 when required; a longer or a non-base64 secret 
     assert.ok(!/ZZFAKE|zzother/i.test(out) && !out.includes(list), `a line of the list is printed: ${out}`);
     assert.ok(!existsSync(join(tmp, "names")), "the list's folder is left behind");
   }
+});
+
+// runShOn runs run.sh in a folder holding the clone as ./pr and a gitleaks that finds nothing.
+const runShOn = (r, list, extra = {}) => {
+  const tmp = mkdtempSync(join(tmpdir(), "public-text-runsh-"));
+  symlinkSync(r.dir, join(tmp, "pr"));
+  mkdirSync(join(tmp, "gitleaks"));
+  writeFileSync(join(tmp, "gitleaks", "gitleaks"), `#!/bin/bash\ncat > /dev/null\nwhile [ $# -gt 0 ]; do [ "$1" = --report-path ] && echo '[]' > "$2"; shift; done\n`, { mode: 0o755 });
+  const s = spawnSync("bash", [join(here, "run.sh")], {
+    cwd: tmp,
+    encoding: "utf8",
+    env: {
+      PATH: process.env.PATH,
+      RUNNER_TEMP: tmp,
+      NAMES: Buffer.from(list).toString("base64"),
+      NAMES_REQUIRED: "true",
+      HEAD_SHA: r.head,
+      BASE_SHA: r.base,
+      PR_TITLE: "t",
+      PR_BODY: "b",
+      ...extra,
+    },
+  });
+  return { code: s.status, out: `${s.stdout}${s.stderr}`, tmp };
+};
+const fakeList = `${j("ZZFAKE", "[a-z]*ZZ")}\nzzother[0-9]+zz\n`;
+
+test("run.sh: a valid list is decoded, read to the end, and its folder is gone after a green run and after a red one", () => {
+  const green = runShOn(repo({ "a.txt": "x\n" }, "m"), fakeList);
+  assert.equal(green.code, 0, green.out);
+  assert.match(green.out, /with the names list/);
+  noName(green.out);
+  assert.ok(!existsSync(join(green.tmp, "names")), "the list is left behind after a green run");
+  const red = runShOn(repo({ "p.wasm": big(2 * MiB, [MiB + 7]) }, "m"), fakeList);
+  assert.equal(red.code, 1, red.out);
+  assert.match(red.out, /p\.wasm, byte \d+: a name on the private names list/);
+  noName(red.out);
+  assert.ok(!existsSync(join(red.tmp, "names")), "the list is left behind after a red run");
+});
+
+test("run.sh: git's own checkout error, which names a path, never reaches the log", () => {
+  const r = repo({ "a.txt": "x\n" }, "m");
+  const g = (...a) => execFileSync("git", ["-C", r.dir, ...a], { encoding: "utf8", input: a[0] === "hash-object" ? "x\n" : undefined }).trim();
+  const blob = g("hash-object", "-w", "--stdin");
+  g("update-index", "--add", "--cacheinfo", `100644,${blob},${fakeName}${"a".repeat(260)}`);
+  const tree = g("write-tree");
+  const head = execFileSync("git", ["-C", r.dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit-tree", tree, "-p", r.head, "-m", "m"], { encoding: "utf8" }).trim();
+  g("reset", "-q", "--hard", r.base);
+  const { code, out } = runShOn({ ...r, head }, fakeList);
+  assert.equal(code, 1, out);
+  assert.match(out, /the pull request's head could not be checked out, so the names were not read/);
+  noName(out);
 });
