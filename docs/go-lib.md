@@ -169,6 +169,7 @@ as the first row says. The rest are go-lib.yml's own:
 | `proof-from-label` | boolean | `false` | `true` lets a green `ci:full` run name its tree as a proof; a release still accepts it only when its `proof-sources` lists `label` ([SPEC §8](../SPEC.md#8-batch-landing-and-the-release-proof)). | |
 | `batch-branch` | string | `''` | Space-separated globs of branch names whose pull requests are batches (`drain-*`): `changes` answers everything for one, and a green batch from the caller's own repository names its tree as a proof, unlabelled. A fork's branch is never a batch. Only a `pull_request` run is a batch. A release accepts it when its `proof-sources` lists `batch`, and its tree-proof reads its own `batch-branch`, one glob whose `*` crosses `/`: set both to the same single glob with no `?`, or a batch proved here is not one the release takes ([SPEC §8](../SPEC.md#8-batch-landing-and-the-release-proof)). | |
 | `run`, `count`, `hunt-os`, `until` | strings | empty | A flake hunt by dispatch: one test (`run`), many times (`count`), on one system (`hunt-os`), until a date (`until`, `YYYY-MM-DD`, after which the hunt refuses to start). A hunt's verdict is always red, so it is never taken for proof. | |
+| `private-modules` | JSON list | `[]` | The repositories of the caller's organization whose private modules `go.mod` requires, by name: [private modules](#private-modules). `[]` runs no `modules` and no job reads a secret. | `'["corelib"]'` |
 | `target-repository`, `target-ref` | string | the caller | Only this repository's own canary, which runs a candidate `go-lib.yml` against a library at its main. Refused from any other caller, so no verdict is ever green on another repository's tree. | |
 
 The commit of this repository that runs is written in the caller's `uses:` line: `@main` by default, or
@@ -184,6 +185,35 @@ nightly still runs every system. The platform's OS-abstraction libraries, the go
 keep all three systems on every pull request that reaches code: their own required checks hold them there,
 and the weekly sweep flags such a library whose caller narrows its list. Any other library sets the list
 its code needs.
+
+### Private modules
+
+A private repository whose `go.mod` requires modules of private repositories of its own organization
+names those repositories in `private-modules` and passes a GitHub App's id and key by name:
+
+```yaml
+    with:
+      private-modules: '["corelib"]'
+    secrets:
+      modules-app-id: ${{ secrets.BIRDTABLE_APP_ID }}
+      modules-app-key: ${{ secrets.BIRDTABLE_APP_KEY }}
+```
+
+It is go-release.yml's input exactly (its page: [private modules](go-release.md#private-modules): the
+app, the token's one use, the copy and why the repository must be private), with these differences:
+
+- The `modules` job runs first, at the commit the call tests, and `changes` needs it: every other job
+  runs after it, and none holds a token. A failed `modules` skips `changes`, and `gate` is red naming it.
+  A draft that `changes` skips skips `modules`.
+- The copy is the artifact `go-lib-private-modules`, one day's retention. `setup-go-lib` puts it into
+  each job's module cache, and the listed repositories are `GOPRIVATE`, `GONOPROXY` and `GONOSUMDB`.
+  One call per workflow run may set `private-modules`: a second upload of the name fails.
+- A job that saves the cache (`cache-write` in go-nightly) writes what `setup-go-lib` restored, the
+  private modules among it, to the repository's Actions cache: the repository is private.
+- The caller sets `secrets:` and is pinned by a full commit: own-ci refuses secrets on `@main`.
+- A pull request from a fork has no secrets: `modules` is red, saying so.
+- `modules` runs `go mod download` at the pull request's own `go.mod`: a pull request that changes
+  `go.mod` names what is fetched, the token holding `contents: read` on the listed repositories alone.
 
 ## Outputs
 

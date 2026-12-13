@@ -119,6 +119,8 @@ function endstep() {
   costep = 0; copath = 0; cocaller = 0; codepth = 0; gostep = 0; gonocache = 0; nodestep = 0; nodenocache = 0
 }
 BEGIN {
+  # The two workflows that take private-modules: job modules in each alone holds the app token.
+  app = profile == "go-release" || profile == "go-lib"
   rel = profile == "go-release-proof" || profile == "go-release"
   planner = profile == "go-release-proof" ? "proof" : profile == "go-flake-hunt" ? "plan" : "changes"
   # go-lib.yml and go-flake-hunt.yml read contents alone; the others read the runs of the caller too.
@@ -148,9 +150,9 @@ secblock && code !~ /^[ \t]*$/ && code !~ /^      / { secblock = 0 }
 secblock && code ~ /^      [a-z-]+:/ {
   if (code !~ /^      modules-app-(id|key):[ \t]*$/) bad(NR, "a secret declared besides modules-app-id and modules-app-key")
 }
-profile == "go-release" && !injobs && code ~ /^    secrets:[ \t]*$/ { secblock = 1; next }
+app && !injobs && code ~ /^    secrets:[ \t]*$/ { secblock = 1; next }
 code ~ /secrets\./ || code ~ /^[ \t]+secrets:/ {
-  if (profile != "go-release") bad(NR, "a secret is read; go-lib asks for none")
+  if (!app) bad(NR, "a secret is read; go-lib asks for none")
   else if (job != "modules" || code ~ /^[ \t]+secrets:/ || nonapp(code))
     bad(NR, "a secret is read outside job modules, or one besides modules-app-id and modules-app-key")
 }
@@ -159,17 +161,17 @@ code ~ /secrets\./ || code ~ /^[ \t]+secrets:/ {
 code ~ /\$\{\{[^}]*(^|[^A-Za-z0-9_.-])secrets[ \t]*[^ \t.A-Za-z0-9_-]/ || code ~ /^[ \t]*(- )?if:.*(^|[^A-Za-z0-9_.-])secrets[ \t]*[^ \t.A-Za-z0-9_-]/ {
   bad(NR, "secrets read by index or whole; name each one as secrets.<name>")
 }
-code ~ /steps\.[A-Za-z0-9_-]+\.outputs\.token/ && !(profile == "go-release" && job == "modules") { bad(NR, "an app token is read outside job modules") }
+code ~ /steps\.[A-Za-z0-9_-]+\.outputs\.token/ && !(app && job == "modules") { bad(NR, "an app token is read outside job modules") }
 # The app token: minted in job modules alone, contents: read on the repositories of private-modules.
-code ~ /create-github-app-token@/ { if (profile != "go-release" || job != "modules") bad(NR, "an app token is minted outside job modules"); else mints++ }
-profile == "go-release" && job == "modules" && code ~ /^[ \t]+permission-[a-z-]+:/ {
+code ~ /create-github-app-token@/ { if (!app || job != "modules") bad(NR, "an app token is minted outside job modules"); else mints++ }
+app && job == "modules" && code ~ /^[ \t]+permission-[a-z-]+:/ {
   if (code ~ /^[ \t]+permission-contents:[ \t]*read[ \t]*$/) scoperead = 1
   else bad(NR, "the app token asks for more than contents: read")
 }
-profile == "go-release" && job == "modules" && code ~ /^[ \t]+repositories:/ && index(code, "${{ join(fromJSON(inputs.private-modules), \047,\047) }}") { scoperepos = 1 }
-profile == "go-release" && job == "modules" && code ~ /^[ \t]+owner:[ \t]*\$\{\{ github\.repository_owner \}\}[ \t]*$/ { scopeowner = 1 }
+app && job == "modules" && code ~ /^[ \t]+repositories:/ && index(code, "${{ join(fromJSON(inputs.private-modules), \047,\047) }}") { scoperepos = 1 }
+app && job == "modules" && code ~ /^[ \t]+owner:[ \t]*\$\{\{ github\.repository_owner \}\}[ \t]*$/ { scopeowner = 1 }
 # private-modules needs a private repository: guard and modules each read its visibility.
-profile == "go-release" && (job == "guard" || job == "modules") && code ~ /^          VISIBILITY:[ \t]*\$\{\{ github\.event\.repository\.visibility \}\}[ \t]*$/ { vis[job] = 1 }
+app && (job == "guard" || job == "modules") && code ~ /^          VISIBILITY:[ \t]*\$\{\{ github\.event\.repository\.visibility \}\}[ \t]*$/ { vis[job] = 1 }
 injobperms && code !~ /^[ \t]*$/ && code !~ /^      / { injobperms = 0 }
 { pubgrant = profile == "go-release" && job == "publish" && injobperms && code ~ /^      contents:[ \t]*write[ \t]*$/ }
 code ~ /:[ \t]*write(-all)?[ \t]*$/ && !pubgrant {
@@ -285,9 +287,9 @@ END {
     if (validate && treeproof && validate > treeproof) bad(treeproof, "job " proofjob " runs tree-proof before validate-sha")
   }
   if (profile == "go-release") for (i = 1; i in relorder; i++) if (!(relorder[i] in jobline)) bad(1, "no job " relorder[i] "; the release has ten jobs")
-  if (profile == "go-release" && mints != 1) bad(jobline["modules"] + 0, "job modules does not mint the app token once")
-  if (profile == "go-release" && mints == 1 && !(scoperead && scoperepos && scopeowner)) bad(jobline["modules"], "job modules: the app token is not contents: read on the repositories of private-modules, of the caller organization")
-  if (profile == "go-release") for (j = 1; j <= 2; j++) { vj = j == 1 ? "guard" : "modules"; if (!vis[vj]) bad(jobline[vj] + 0, "job " vj " does not pass VISIBILITY: ${{ github.event.repository.visibility }}, which refuses private-modules in a repository that is not private") }
+  if (app && mints != 1) bad(jobline["modules"] + 0, "job modules does not mint the app token once")
+  if (app && mints == 1 && !(scoperead && scoperepos && scopeowner)) bad(jobline["modules"], "job modules: the app token is not contents: read on the repositories of private-modules, of the caller organization")
+  if (app) for (j = 1; j <= 2; j++) { vj = j == 1 ? "guard" : "modules"; if (profile == "go-lib" && vj == "guard") continue; if (!vis[vj]) bad(jobline[vj] + 0, "job " vj " does not pass VISIBILITY: ${{ github.event.repository.visibility }}, which refuses private-modules in a repository that is not private") }
   if (profile == "go-release" && ("publish" in jobline)) {
     if (!pubwrite) bad(jobline["publish"], "job publish: permissions is not contents: write")
     if (ifs["publish"] != pubif) bad(ifline["publish"] ? ifline["publish"] : jobline["publish"], "job publish: if: is not " pubif)
@@ -308,6 +310,7 @@ END {
       continue
     }
     if (j == planner || j == "gate" || j == "os-report") continue
+    if (profile == "go-lib" && j == "modules") continue
     if (j == "proof" && profile != "go-release-proof") continue
     want = "needs." planner ".result == '\''success'\'' && fromJSON(needs." planner ".outputs.run)." j
     # parts follows the test jobs, and any of them may be skipped.
@@ -321,7 +324,7 @@ END {
     if ("gate" in jobline) bad(jobline["gate"], "a gate job; the release proof has none")
     exit broken
   }
-  gatewant = "[" planner ", " gatewant "]"
+  gatewant = "[" (profile == "go-lib" ? "modules, " : "") planner ", " gatewant "]"
   if (!("gate" in jobline)) bad(1, "no gate job")
   else {
     if (ifs["gate"] != "always()") bad(jobline["gate"], "job gate: if: is not always()")

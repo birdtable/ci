@@ -186,6 +186,12 @@ on:
       target-ref:
         type: string
         default: ''
+      # As go-release.yml's: the repositories of the caller's organization whose private modules go.mod
+      # requires, a JSON list of names. The modules job fetches them with an app token and no other
+      # job holds one: docs/go-lib.md, "Private modules".
+      private-modules:
+        type: string
+        default: '[]'
     outputs:
       skip:
         value: ${{ jobs.changes.outputs.skip }}
@@ -232,6 +238,13 @@ on:
       proof-tree:
         description: The tree a green whole-tree run proved, for the verdict action's proof; empty otherwise.
         value: ${{ jobs.proof.outputs.proof-tree }}
+    # The app that reads private-modules, passed by name (never secrets: inherit). With none passed
+    # and private-modules empty, no job reads a secret.
+    secrets:
+      modules-app-id:
+        required: false
+      modules-app-key:
+        required: false
 
 permissions:
   contents: read
@@ -243,11 +256,94 @@ defaults:
 env:
   CI_STAGE: ${{ github.event_name == 'pull_request' && 'pr' || github.event_name == 'schedule' && 'nightly' || github.event_name == 'workflow_dispatch' && 'dispatch' || startsWith(github.ref, 'refs/tags/') && 'tag' || 'batch' }}
   CI_BASE: ${{ inputs.target-repository == '' && github.event.pull_request.base.sha || '' }}
+  # setup-go-lib puts the modules job's copy into each job's module cache when this is not empty.
+  CI_PRIVATE_MODULES: ${{ inputs.private-modules == '[]' && '' || inputs.private-modules }}
+  CI_OWNER: ${{ github.repository_owner }}
 
 jobs:
+  # The private modules, when private-modules names any, in a private repository alone: an app token
+  # with contents: read on those repositories alone, go mod download with it, the token revoked (on
+  # any exit, a cancel included), and the download folder uploaded as go-lib-private-modules. No
+  # caller command runs here, and no later job sees the token: setup-go-lib puts the upload into each
+  # job's module cache, so no proxy or checksum database is asked for those modules. A call that
+  # names private-modules uploads that name once: two such calls in one run fail on the second.
+  modules:
+    if: inputs.private-modules != '[]' && (github.event.pull_request.draft != true || inputs.draft == 'full')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+      - name: check out the caller
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.target-repository || github.repository }}
+          ref: ${{ inputs.target-ref || github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: ${{ inputs.fetch-depth }}
+          persist-credentials: false
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: move go-lib out of the caller's tree
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: set up Go, with no cache
+        # go mod download alone runs here: no setup-go-lib, which would put the cache in.
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      # Whether each is set, and never its value.
+      - name: the app's secrets are passed
+        env:
+          HAS_ID: ${{ secrets.modules-app-id != '' }}
+          HAS_KEY: ${{ secrets.modules-app-key != '' }}
+        run: |
+          [ "$HAS_ID" = true ] || { echo "::error title=go-lib::modules: private-modules is set but the secret modules-app-id is not passed: pass it by name in the caller's secrets:"; exit 1; }
+          [ "$HAS_KEY" = true ] || { echo "::error title=go-lib::modules: private-modules is set but the secret modules-app-key is not passed: pass it by name in the caller's secrets:"; exit 1; }
+      - name: the app token, contents read on the private modules' repositories alone
+        id: app
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          app-id: ${{ secrets.modules-app-id }}
+          private-key: ${{ secrets.modules-app-key }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ join(fromJSON(inputs.private-modules), ',') }}
+          permission-contents: read
+      - name: the modules fetched, the token revoked, and the modules copied out
+        env:
+          STEP: fetch
+          PRIVATE_MODULES: ${{ inputs.private-modules }}
+          VISIBILITY: ${{ github.event.repository.visibility }}
+          OWNER: ${{ github.repository_owner }}
+          TOKEN: ${{ steps.app.outputs.token }}
+          MODCACHE: ${{ runner.temp }}/modcache
+          OUT: ${{ runner.temp }}/private-modules
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-modules.sh"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-lib-private-modules
+          path: ${{ runner.temp }}/private-modules
+          if-no-files-found: error
+          retention-days: 1
+
   # Reads the diff and decides the rest. A draft skips it, and so everything else, unless draft: full.
   changes:
-    if: github.event.pull_request.draft != true || inputs.draft == 'full'
+    needs: modules
+    if: >-
+      !cancelled() && (needs.modules.result == 'success' || needs.modules.result == 'skipped')
+      && (github.event.pull_request.draft != true || inputs.draft == 'full')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -1760,7 +1856,7 @@ jobs:
   # it should run. os-report is not among its needs: an Intel macOS leg is report-only.
   gate:
     if: always()
-    needs: [changes, unit, os-leg, race, parts, static, gragas, workflow-lint, leaks, deps, docs, api, build-matrix, live, extra-check, hunt]
+    needs: [modules, changes, unit, os-leg, race, parts, static, gragas, workflow-lint, leaks, deps, docs, api, build-matrix, live, extra-check, hunt]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
