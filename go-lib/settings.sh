@@ -87,11 +87,11 @@ fi
 # changes action as the whole-tree check "extra-check:<task>" (the extra-paths output).
 if [ -n "${EXTRA_CHECKS:-}" ]; then
   if [ "${NIGHTLY:-false}" = true ]; then
-    allowed=$(jq -n -c --argjson a "${OS_PR:-[]}" --argjson b "${OS_EXTRA:-[]}" '$a + $b') what='os-pr and os-extra' max=60
+    allowed=$(jq -n -c --argjson a "${OS_PR:-[]}" --argjson b "${OS_EXTRA:-[]}" '$a + $b') what='os-pr and os-extra' max=60 rep=repeat
   else
-    allowed=${CHECKS_OS:-'["ubuntu-latest"]'} what=checks-os max=10
+    allowed=${CHECKS_OS:-'["ubuntu-latest"]'} what=checks-os max=10 rep=
   fi
-  why=$(extra_checks_refusal "$EXTRA_CHECKS" "$allowed" "$what" "" "$max") || refuse "$why"
+  why=$(extra_checks_refusal "$EXTRA_CHECKS" "$allowed" "$what" "" "$max" "$rep") || refuse "$why"
   extra=$(extra_checks "$EXTRA_CHECKS")
   lines=$(jq -r '[.[] | .task as $t | .paths[] | "extra-check:\($t) \(.)"] | unique | .[]' <<<"$extra" | tr -d '\r')
   [ -z "$lines" ] || printf 'extra-paths<<EXTRA_PATHS\n%s\nEXTRA_PATHS\n' "$lines" >>"${GITHUB_OUTPUT:-/dev/stdout}"
