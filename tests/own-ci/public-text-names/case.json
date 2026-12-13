@@ -1,0 +1,2 @@
+{"says": "own-ci: green",
+ "break": {"from": "and (names_secret | not)", "to": "and true"}}
