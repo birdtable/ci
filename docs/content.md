@@ -125,7 +125,7 @@ and the caller's `verdict` then needs `[ci, checkers]`, with `may-skip: '["check
 | `changes` | the pull request is not a draft | Reads the diff, and decides which checks run. | `ubuntu-latest` |
 | `validate` | `skip` is false | Checks the repository out at the commit under test, with its whole history; runs `prepare`, then `validate`. `CI_BASE` is the commit the change is read against (a pull request's base, a push's earlier commit, or empty) and `CI_FULL` whether `changes` ran everything. | `ubuntu-latest`, 30 minutes |
 | `links` | `skip` is false and `links` is true | lychee 0.24.2, `--offline --include-fragments`, over every Markdown file git tracks, each given as `./<path>` after `--`. A web link is not followed; a relative link must name a file that exists, and an anchor a heading or id in it. | `ubuntu-latest`, 10 minutes |
-| `secrets` | `secrets-range` is true, on every change, whatever `changes` answered | hatch v0.19.2's `secrets --range` with gitleaks 8.30.1, over a pull request's commits from its base to its head, or a push's from the earlier commit to the pushed one (the pushed commit alone when no earlier one is named). The rules are the `.gitleaks.toml` of the base the pull request goes into, or gitleaks's own when there is none. | `ubuntu-latest`, 15 minutes |
+| `secrets` | `secrets-range` is true, on every change, whatever `changes` answered | hatch v0.19.2's `secrets --range` with gitleaks 8.30.1, over a pull request's commits from its base to its head, or a push's from the earlier commit to the pushed one (the pushed commit alone when no earlier one is named). The rules are the `.gitleaks.toml` of the base the pull request goes into, or gitleaks's own less their allowances by path (`content/gitleaks-base.toml`) when there is none. | `ubuntu-latest`, 15 minutes |
 | `extra-check <task> ubuntu-latest` | `extra-checks` names a task, and `skip` is false (an entry with `paths`: a changed file matches one, `skip` or not) | The repository at the commit under test, the task runner from `tools.lock`, `prepare`, then the task; the job's minutes are the entry's `timeout` (at most 10, default 10). | `ubuntu-latest` |
 | `gate` | always | `actions/verdict` over the five: red unless each is green, or skipped where `changes` ordered it. On a draft, red with a message. | `ubuntu-latest`, 5 minutes |
 
@@ -142,7 +142,19 @@ ready runs everything again when the caller's types list `ready_for_review`.
 `.gitleaksignore` anywhere in what it scans, and on any path holding `gitleaks.toml`. So a pull
 request that changes `.gitleaks.toml` itself is red at `secrets`, whatever the change: the rules
 never change inside a range they scan. A repository whose base has no `.gitleaks.toml` is red when
-the pull request adds one, since gitleaks would take the new file's allow-list as its config.
+the pull request adds one, by the same rule.
+
+**No allowance by path but the repository's own.** gitleaks's own rules skip some paths unread:
+images, documents and binaries by extension, `go.mod` and `go.sum`, lockfiles, `vendor/` and
+`node_modules/`. A secret there is as public as anywhere else, so the scan's defaults are
+`content/gitleaks-base.toml`: gitleaks's own rules at the pinned version with every allowance by path
+taken out, and nothing else changed. They are the rules with no `.gitleaks.toml`, and a
+`.gitleaks.toml`'s `[extend] useDefault = true` takes them in place of gitleaks's own. A real
+`go.sum` or npm lockfile passes on its lines alone; a false positive is answered by an allowance on
+the rule or on the matched text, in the repository's `.gitleaks.toml`. An allowance by path that file
+names itself still applies. Any other way to take rules in is refused, as hatch refuses a rules file
+in the tree: outside comment lines, an `[extend]` table holding anything but `useDefault = true` or
+`false`, the word `extend` on any line but one that is exactly `[extend]`, and `\u`, `\U` or `\x`.
 
 ## What it needs from the caller
 
@@ -215,7 +227,8 @@ An entry names a script in place of a task: `{"run": "bin/check.sh", "paths": [.
 | `<sha> is not a commit in the clone` | `secrets` | The range's end is not in the history. Re-run; a force push can cause it. |
 | `hatch secrets: red: gitleaks exited 1: it found a secret, or failed`, after gitleaks's findings | `secrets` | A commit of the range adds a secret. Removing it in a later commit does not clear the range: revoke the secret, and open the change again from a branch no commit of which holds it. |
 | `hatch secrets: red: "<path>" holds gitleaks.toml, ...` or `... is a .gitleaksignore ...` | `secrets` | Rename or delete the file. A change of `.gitleaks.toml` itself cannot pass here. |
-| `hatch secrets: red: a .gitleaks.toml is in the work tree's root, and with no --config ...` | `secrets` | The pull request adds the first `.gitleaks.toml`, which, like any change of it, cannot pass here: see "What secrets refuses" above. |
+| `the .gitleaks.toml at <sha> is refused, line <n>: ...` | `secrets` | The base's rules take rules some way other than `[extend] useDefault = true`: see "No allowance by path but the repository's own" above. Reword the line; like any change of `.gitleaks.toml`, that change cannot pass here. |
+| a finding in an image, a lockfile, `vendor/` or `node_modules/` | `secrets` | gitleaks's own rules skipped that path; this scan does not. Revoke a real secret. For a false positive, add an allowance on the rule or the matched text to `.gitleaks.toml`, not a path. |
 | `tools.sh: ...` | `links`, `secrets` | A download did not match its pin, or failed: re-run, and if it stays, report it. Never move a pin to make it pass. |
 | `a draft pull request runs public-text alone, and nothing here: ...` | `gate` | Mark the pull request ready for review. |
 | `❌ <job> → 🔴 failure` (verdict) | `gate` | Read that job's log. |

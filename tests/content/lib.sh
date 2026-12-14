@@ -182,8 +182,8 @@ else
   commit looser
   expect secrets-rules-changed red "holds gitleaks.toml" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
 
-  # With no rules at the base, a .gitleaks.toml the head adds is refused, never taken as the config:
-  # its allow-list would drop the planted token.
+  # With no rules at the base, a .gitleaks.toml the head adds is refused: its allow-list would drop the
+  # planted token. secrets.sh always names a config, so hatch refuses it by its path.
   new_repo
   printf 'base\n' >"$r/a.txt"
   commit base
@@ -191,7 +191,7 @@ else
   printf '[allowlist]\npaths = ["b.txt"]\n' >"$r/.gitleaks.toml"
   printf 'token = "%s"\n' "$token" >"$r/b.txt"
   commit allow
-  expect secrets-rules-added red "with no --config" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
+  expect secrets-rules-added red '".gitleaks.toml" holds gitleaks.toml' -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
 
   # A change to CHANGELOG.md alone, which changes reads as non-code, is scanned like any other.
   new_repo
@@ -269,7 +269,102 @@ else
   cp "$scratch/rebuilt" "$r/f.txt"
   commit rebuilt
   expect secrets-magic-large-rebuilt 0 "" -- env EVENT=pull_request BASE="$large" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
+
+  # gitleaks's own rules allow by path: images, documents and binaries by extension, go.sum, lockfiles,
+  # vendor/ and node_modules/. secrets.sh scans with gitleaks-base.toml, the same rules less every
+  # allowance by path, so a token at each such path is red, with no .gitleaks.toml and with one that
+  # takes the defaults. Each path is first shown to be one gitleaks's own rules pass over (gitleaks dir
+  # gives no finding there, where it finds the same token in f.txt), so a path that stops being one
+  # fails here rather than passing a case that tests nothing.
+  allowed="f.bin f.png f.pdf go.sum package-lock.json node_modules/x/index.js vendor/github.com/x/y/z.go"
+  # dir_findings <path>: how many findings gitleaks dir, with its own rules, gives the token at <path>.
+  dir_findings() {
+    rm -rf "$scratch/dir" && mkdir -p "$scratch/dir/$(dirname "$1")"
+    printf 'token = "%s"\n' "$token" >"$scratch/dir/$1"
+    "$gitleaks" dir --no-banner --no-color --redact --exit-code 0 --log-level error \
+      --report-format json --report-path "$scratch/dir.json" "$scratch/dir" >/dev/null 2>&1 || { echo error; return; }
+    jq length "$scratch/dir.json"
+  }
+  if [ "$(dir_findings f.txt)" = 1 ]; then pass "content/secrets-path-fixture (f.txt)"; else fail "content/secrets-path-fixture (f.txt)" "gitleaks dir did not find the token in f.txt"; fi
+  for p in $allowed; do
+    got=$(dir_findings "$p")
+    if [ "$got" = 0 ]; then pass "content/secrets-path-fixture ($p)"; else fail "content/secrets-path-fixture ($p)" "gitleaks dir gave '$got' findings, not 0: gitleaks's own rules do not allow $p"; fi
+  done
+  for rules in none useDefault; do
+    new_repo
+    printf 'base\n' >"$r/a.txt"
+    if [ "$rules" = useDefault ]; then printf '[extend]\nuseDefault = true\n' >"$r/.gitleaks.toml"; fi
+    commit base
+    base=$c
+    for p in $allowed; do
+      git -C "$r" reset -q --hard "$base"
+      mkdir -p "$r/$(dirname "$p")"
+      printf 'token = "%s"\n' "$token" >"$r/$p"
+      commit "$p"
+      expect "secrets-path ($rules, $p)" red ":$p:github-pat:" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
+    done
+  done
+
+  # A repository's own allowance by path still applies, and brings none of gitleaks's back.
+  new_repo
+  printf 'base\n' >"$r/a.txt"
+  printf "[extend]\nuseDefault = true\n\n[allowlist]\ndescription = \"fixtures\"\npaths = ['''(^|/)fixtures/''']\n" >"$r/.gitleaks.toml"
+  commit base
+  base=$c
+  mkdir -p "$r/fixtures"
+  printf 'token = "%s"\n' "$token" >"$r/fixtures/t.txt"
+  commit own
+  expect secrets-path-own-allowance 0 "useDefault takes gitleaks's own rules less" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
+  printf 'token = "%s"\n' "$token" >"$r/f.bin"
+  commit own-and-bin
+  expect secrets-path-own-allowance-bin red ":f.bin:github-pat:" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
+
+  # Real lockfiles, which gitleaks's own rules pass over by path, pass on their lines alone: a go.sum
+  # added and then updated (a module's go.sum at two of its releases), and an npm lockfile added whole.
+  lockfiles="$here/tests/content/lockfiles"
+  for rules in none useDefault; do
+    new_repo
+    printf 'base\n' >"$r/a.txt"
+    if [ "$rules" = useDefault ]; then printf '[extend]\nuseDefault = true\n' >"$r/.gitleaks.toml"; fi
+    commit base
+    base=$c
+    cp "$lockfiles/go.sum.before" "$r/go.sum"
+    commit go.sum
+    cp "$lockfiles/go.sum.after" "$r/go.sum"
+    commit go.sum-update
+    expect "secrets-lockfile-go-sum-update ($rules)" 0 "" -- env EVENT=pull_request BASE="$(git -C "$r" rev-parse "$c~1")" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
+    cp "$lockfiles/package-lock.json.fixture" "$r/package-lock.json"
+    commit package-lock
+    expect "secrets-lockfile-all ($rules)" 0 "" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
+  done
+
+  # What could take gitleaks's own rules other than by `[extend] useDefault = true` is refused: an
+  # [extend] path, a dotted or inline extend key, a key spelled with an escape, and a key hidden
+  # behind a lone carriage return in a comment line.
+  refused_rules() { # refused_rules <name> <says> <.gitleaks.toml body, printf format>
+    new_repo
+    printf 'base\n' >"$r/a.txt"
+    # shellcheck disable=SC2059 # the body is the format
+    printf "$3" >"$r/.gitleaks.toml"
+    commit base
+    base=$c
+    printf 'more\n' >>"$r/a.txt"
+    commit more
+    expect "secrets-rules-refused ($1)" red "$2" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
+  }
+  refused_rules path "is not useDefault = true or false" '[extend]\npath = "other.toml"\n'
+  refused_rules dotted "the word extend" 'extend.useDefault = true\n'
+  refused_rules inline "the word extend" 'extend = { useDefault = true }\n'
+  refused_rules header "the word extend" '[ extend ]\nuseDefault = true\n'
+  refused_rules escape '\u, \U or \x' '[extend]\n"use\\u0044efault" = true\n'
+  refused_rules carriage-return "the word extend" '# rules\rextend.useDefault = true\n'
 fi
+
+# gitleaks-base.toml is gitleaks's own rules at tools.sh's pin, with no allowance by path left in it.
+base_toml="$here/content/gitleaks-base.toml"
+pin=$(sed -n 's/^GITLEAKS_VERSION=//p' "$here/content/tools.sh")
+if grep -qF "gitleaks v$pin's own config/gitleaks.toml" "$base_toml"; then pass content/secrets-base-pin; else fail content/secrets-base-pin "content/gitleaks-base.toml does not say it is gitleaks v$pin's own rules: move it with tools.sh's pin"; fi
+if awk '!/^#/ && /paths/ { found = 1 } END { exit !found }' "$base_toml"; then fail content/secrets-base-no-paths "content/gitleaks-base.toml holds a paths allowance"; else pass content/secrets-base-no-paths; fi
 
 # ---------------------------------------------------------------------------------------------------
 # plan.sh: secrets runs on every change, even when changes says skip; only secrets-range turns it off.
