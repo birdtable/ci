@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The canary's node-prepare: setup-node-npm set up the Node tests/node-fixture/.nvmrc names (node-version-file)
-# before it, from actions/setup-node's tool cache, and npm's cache folder is npm's own.
+# The canary's node-prepare: setup-node-npm set up the Node tests/node-fixture/.nvmrc names (given that file,
+# or node-version 24) before it, from actions/setup-node's tool cache, and npm's cache folder is npm's own.
 set -euo pipefail
 want=$(awk 'NF { print $1; exit }' tests/node-fixture/.nvmrc)
 want=${want#v}

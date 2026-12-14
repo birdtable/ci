@@ -154,11 +154,16 @@ function npmend(  t, need, i, j, miss) {
 # A step ends: the test times save and the npm save are checked; in the release proof and the release, an actions/checkout
 # step must have been of go-lib (.birdtable-ci); in the release, setup-go and setup-node must have been
 # given no cache.
-function endstep() {
+function endstep(  nt) {
   timesend()
   # The step that ends, if its id is node: it must use setup-node-npm, from go-lib at its own commit.
   if (nodeid) nodeok = stepuses ~ /^        uses: \.\/\.\.\/\.\.\/_temp\/birdtable-ci\/actions\/setup-node-npm([ \t]|$)/
-  nodeid = 0; stepuses = ""
+  # In go-lib, go-nightly and go-release-proof, a step that runs prepare follows that Node step at once,
+  # given the inputs node-version and node-version-file, whose if: is the prepare step\047s own && nodeif.
+  nt = stepif; gsub(/[ \t]+/, " ", nt); sub(/^ /, "", nt); sub(/ $/, "", nt)
+  if (prepstep && nodejobs && !(prevnode && nt != "" && prevnodeif == nt " && " nodeif)) bad(prepstep, "job " job ": prepare runs with no setup-node-npm step just before it: id node, given node-version and node-version-file, if: prepare\047s own if && " nodeif)
+  prevnode = nodeid && nodeok && nodev && nodef; prevnodeif = nt
+  nodeid = 0; stepuses = ""; nodev = 0; nodef = 0; prepstep = 0
   npmend()
   if (gd && costep && !copath && !coref) bad(costep, "job " job ": checks the caller out at another commit than steps.head.outputs.sha")
   if (gd && chstep && !index(stepif, "!cancelled()")) bad(chstep, "job " job ": the changed-goldens step does not run if: !cancelled(), so a failed test would leave no diff")
@@ -173,6 +178,8 @@ function endstep() {
 }
 BEGIN {
   gd = profile == "go-golden-update"
+  nodejobs = profile == "go-lib" || profile == "go-nightly" || profile == "go-release-proof"
+  nodeif = "(inputs.node-version != \047\047 || inputs.node-version-file != \047\047)"
   # The two workflows that take private-modules: job modules in each alone holds the app token.
   app = profile == "go-release" || profile == "go-lib"
   rel = profile == "go-release-proof" || profile == "go-release"
@@ -271,7 +278,7 @@ code ~ /^jobs:/ { injobs = 1; next }
 injobs && code ~ /^  [a-z][a-z0-9-]*:[ \t]*$/ {
   endstep()
   job = code; sub(/^  /, "", job); sub(/:.*/, "", job)
-  jobs[++njobs] = job; jobline[job] = NR; steps = 0; nodeok = 0; inrun = 0; ifcont = 0; ifblank = 0; next
+  jobs[++njobs] = job; jobline[job] = NR; steps = 0; nodeok = 0; prevnode = 0; inrun = 0; ifcont = 0; ifblank = 0; next
 }
 injobs && job != "" {
   # A run: script, in the release: it reads no ${{ }}.
@@ -348,6 +355,9 @@ injobs && job != "" {
     timeskey = 1
   }
   if (code ~ /^        id:[ \t]*node[ \t]*$/) nodeid = NR
+  if (code ~ /^          node-version: \$\{\{ inputs\.node-version \}\}[ \t]*$/) nodev = 1
+  if (code ~ /^          node-version-file: \$\{\{ inputs\.node-version-file \}\}[ \t]*$/) nodef = 1
+  if (nodejobs && index(code, "\"$PREPARE\"")) prepstep = NR
   if (code ~ /^        uses:/) stepuses = code
   if (npmsave && code ~ /^          key:/) npmkey = code ~ /^          key: \$\{\{ steps\.node\.outputs\.key \}\}[ \t]*$/
   if (npmsave && code ~ /^          path:/) npmpath = code ~ /^          path: \$\{\{ steps\.node\.outputs\.path \}\}[ \t]*$/

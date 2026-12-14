@@ -659,6 +659,10 @@ For `go-lib.yml`:
   checkout, and its `if` is exactly the five conditions of
   [Node before prepare](#node-before-prepare) (`steps.node.outcome == 'success'`, a hit that is not
   `exact`, no `target-repository`, a `push`, the default branch), joined by `&&` and nothing else;
+- in go-lib.yml, go-nightly.yml and go-release-proof.yml, every step that runs `prepare` follows at once
+  the setup-node-npm step (`id: node`, from go-lib's own checkout, given `node-version` and
+  `node-version-file`), whose `if` is the prepare step's own `&& (inputs.node-version != '' ||
+  inputs.node-version-file != '')`;
 - a job that runs the tests takes its `timeout-minutes` from its matrix entry, as the budget computes it;
 - a job that runs the tests runs `actions/test-counts` from go-lib's own checkout after them, and,
   but for `hunt`, gives it `package-line: ${{ inputs.package-line }}` and `runner: ${{ matrix.runner }}`;
