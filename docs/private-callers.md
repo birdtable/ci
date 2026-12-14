@@ -45,8 +45,13 @@ A push to `ci/**` (a builder asking for a run), a push to main (the full run), a
 `workflow_dispatch`; on a dispatch `changes` runs everything and the secrets scan reads the commit
 dispatched.
 
-`concurrency` is per ref with `cancel-in-progress: true`: a newer push to a ref cancels the older
-run of it.
+`concurrency` is per ref, and a newer push to a `ci/**` branch cancels the older run of it. A push to
+main is never cancelled (its group is the run's own): its run scans that push's commits for secrets, and a
+cancelled run would leave them unscanned, the next run reading from the later push alone.
+
+The secrets scan of a push reads the commits from the push's earlier commit to its tip. A push that creates a
+`ci/**` branch has no earlier commit, so the scan reads the tip alone: the branch's earlier commits are
+scanned when they reach main. Push a `ci/` branch from main, one commit at a time, to scan each.
 
 ## What is selected
 
@@ -103,6 +108,8 @@ A Wails app's Linux build needs system packages (the GTK and WebKitGTK headers):
 ```yaml caller=examples/seller-insights.yml
 # .github/workflows/ci.yml of a private repository of another organization: Go and a JS app, Linux only.
 # What each setting does: birdtable/ci docs/private-callers.md, docs/go-lib.md and docs/content.md
+# The workflow pins below name a commit of main that predates go-lib.yml's system-packages and content.yml's
+# js input: replace both with a commit of main that holds them before copying (docs/private-callers.md).
 name: ci
 on:
   # A builder asks for a run by pushing a ci/ branch; main gets the full run; a person can dispatch one.
@@ -110,10 +117,11 @@ on:
   push:
     branches: [main, 'ci/**']
   workflow_dispatch:
-# A newer run of the same ref cancels the older one.
+# A newer push to a ci/ branch cancels the older run of it. A push to main is never cancelled: its run
+# scans that push's commits for secrets, and a cancelled run would leave them unscanned.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 permissions:
   contents: read
 jobs:
