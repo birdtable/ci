@@ -41,7 +41,7 @@
 # declares contents: read and nothing more, takes no secret, and no checkout keeps a credential.
 # The caller's prepare script and validate command run in the validate job alone, on the caller's
 # own checkout: the links and secrets jobs run nothing from the repository, only read it. It runs
-# on pull_request and push and refuses any other event, pull_request_target above all.
+# on pull_request, push and workflow_dispatch and refuses any other event, pull_request_target above all.
 name: content
 
 on:
@@ -154,8 +154,8 @@ jobs:
           fi
           echo "birdtable/ci at $WORKFLOW_SHA"
           case $EVENT_NAME in
-            pull_request | push) ;;
-            *) echo "::error title=content::content.yml runs on pull_request and push, and this run is $EVENT_NAME"; exit 1 ;;
+            pull_request | push | workflow_dispatch) ;;
+            *) echo "::error title=content::content.yml runs on pull_request, push and workflow_dispatch, and this run is $EVENT_NAME"; exit 1 ;;
           esac
       # The repository at the commit under test, with its whole history, so changes reads the base
       # commit's settings; the workflow's own actions, at the workflow's commit, moved out of that tree.
@@ -346,7 +346,7 @@ jobs:
           bash "$RUNNER_TEMP/birdtable-ci/content/tools.sh" "$RUNNER_TEMP/tools" gitleaks hatch
       - name: secrets
         env:
-          EVENT: ${{ github.event_name }}
+          EVENT: ${{ github.event_name == 'workflow_dispatch' && 'push' || github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
           BEFORE: ${{ github.event.before }}
@@ -505,6 +505,14 @@ jobs:
           path: ~/.npm
           key: npm-${{ runner.os }}-${{ hashFiles(format('{0}/package-lock.json', matrix.dir)) }}
           restore-keys: npm-${{ runner.os }}-
+      - name: the Playwright browsers
+        id: pw-cache
+        if: matrix.playwright
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles(format('{0}/package-lock.json', matrix.dir)) }}
+          restore-keys: playwright-${{ runner.os }}-
       - name: ${{ matrix.leg }}
         env:
           LEG: ${{ matrix.leg }}
@@ -512,13 +520,30 @@ jobs:
           COMMAND: ${{ matrix.command }}
           BASE: ${{ github.event.pull_request.base.sha || (github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || '' }}
           FULL: ${{ needs.changes.outputs.full }}
-        run: bash "$RUNNER_TEMP/birdtable-ci/content/js-leg.sh"
+          NAME: ${{ matrix.name }}
+          PLAYWRIGHT: ${{ matrix.playwright }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/content/js-leg.sh" 2>&1 | tee "$RUNNER_TEMP/js-leg.log"
+      # The leg's output, kept three days when it fails: the log of a red run outlives the run's own view.
+      - name: the failed leg's log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: js-log-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/js-leg.log
+          retention-days: 3
+          if-no-files-found: ignore
       - name: save the npm cache, on the default branch alone
         if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.npm-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.npm
           key: npm-${{ runner.os }}-${{ hashFiles(format('{0}/package-lock.json', matrix.dir)) }}
+      - name: save the Playwright browsers, on the default branch alone
+        if: matrix.playwright && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.pw-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles(format('{0}/package-lock.json', matrix.dir)) }}
 
   # The one result of the call: the caller's verdict reads it as the ci job's. A job changes ordered
   # skipped may be skipped; any other skip, a failure or a cancel is red. A draft runs public-text

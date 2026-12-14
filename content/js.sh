@@ -29,14 +29,15 @@ js_path_ok() {
 js_refusal() {
   local s=$1 d n
   jq -e 'type == "object"' <<<"$s" >/dev/null 2>&1 || { echo "js is not a JSON object"; return 1; }
-  jq -e '(keys - ["dir", "node-test", "node-version-file", "storybook", "timeout", "vitest"]) == []' <<<"$s" >/dev/null ||
-    { echo "js holds a key it does not take: dir, node-test, node-version-file, storybook, timeout, vitest"; return 1; }
-  jq -e '(.vitest // false | type == "boolean") and ((.["node-test"] // []) | type == "array" and all(.[]; type == "string"))
-    and ((.storybook // {}) | type == "object" and (keys - ["command", "paths"]) == [])
+  jq -e '(keys - ["dir", "node-test", "node-version-file", "static", "storybook", "timeout", "vitest"]) == []' <<<"$s" >/dev/null ||
+    { echo "js holds a key it does not take: dir, node-test, node-version-file, static, storybook, timeout, vitest"; return 1; }
+  jq -e '((.vitest // false) | . == true or . == false or . == "whole") and ((.["node-test"] // []) | type == "array" and all(.[]; type == "string"))
+    and ((.storybook // {}) | type == "object" and (keys - ["command", "paths", "playwright"]) == [] and ((.playwright // false) | type == "boolean"))
+    and ((.static // {}) | type == "object" and all(to_entries[]; (.key | test("\\A[a-z0-9-]+\\z")) and (.value | type == "string" and test("\\S"))))
     and ((.dir // ".") | type == "string") and ((.["node-version-file"] // "") | type == "string")' <<<"$s" >/dev/null ||
     { echo "js holds a value of the wrong type"; return 1; }
-  jq -e '.vitest == true or ((.storybook // {}) != {}) or ((.["node-test"] // []) != [])' <<<"$s" >/dev/null ||
-    { echo "js names no leg: set vitest, storybook or node-test"; return 1; }
+  jq -e '(.vitest // false) != false or ((.storybook // {}) != {}) or ((.["node-test"] // []) != []) or ((.static // {}) != {})' <<<"$s" >/dev/null ||
+    { echo "js names no leg: set vitest, storybook, node-test or static"; return 1; }
   n=$(jq -r '.["node-version-file"] // ""' <<<"$s")
   js_path_ok "$n" && [ -n "$n" ] ||
     { echo "js needs node-version-file, a path from the repository's root of [A-Za-z0-9._/-], with no . or .. part"; return 1; }
@@ -61,17 +62,20 @@ js_legs() {
   [ -n "${s//[[:space:]]/}" ] && [ "$s" != '{}' ] && [ "$2" = false ] || { echo '[]'; return 0; }
   jq -c --argjson checks "$checks" '
     def on($k): $checks["extra-check:js:" + $k] != false;
-    (.dir // ".") as $dir | (.timeout // 15) as $m
-    | [ (if .vitest == true and on("vitest") then {leg: "vitest", name: "vitest", dir: $dir, command: "", minutes: $m} else empty end),
-        (if (.storybook // {}) != {} and on("storybook") then {leg: "storybook", name: "storybook", dir: $dir, command: (.storybook.command // "npm run build-storybook"), minutes: $m} else empty end),
-        ((.["node-test"] // [])[] as $d | if on("node-test:" + $d) then {leg: "node-test", name: ("node-test " + $d), dir: $d, command: "", minutes: $m} else empty end) ]' <<<"$s"
+    (.dir // ".") as $dir | (.timeout // 15) as $m |
+    def leg($l; $n; $d; $c; $p): {leg: $l, name: $n, dir: $d, command: $c, minutes: $m, playwright: $p};
+    [ (if (.vitest // false) != false and on("vitest") then leg("vitest"; "vitest"; $dir; (if .vitest == "whole" then "whole" else "" end); false) else empty end),
+        (if (.storybook // {}) != {} and on("storybook") then leg("storybook"; "storybook"; $dir; (.storybook.command // "npm run build-storybook"); (.storybook.playwright // false)) else empty end),
+        ((.["node-test"] // [])[] as $d | if on("node-test:" + $d) then leg("node-test"; "node-test " + $d; $d; ""; false) else empty end),
+        ((.static // {}) | to_entries[] | . as $e | if on("static:" + $e.key) then leg("static"; "static " + $e.key; $dir; $e.value; false) else empty end) ]' <<<"$s"
 }
 
 js_paths() { # <setting>: the whole-tree check lines
   jq -r '(.dir // ".") as $dir | (if $dir == "." then "**" else $dir + "/**" end) as $g
-    | [ (if .vitest == true then "extra-check:js:vitest \($g)" else empty end),
+    | [ (if (.vitest // false) != false then "extra-check:js:vitest \($g)" else empty end),
         ((.storybook // {}) | if . == {} then empty else .paths[] | "extra-check:js:storybook \(.)" end),
-        ((.["node-test"] // [])[] | "extra-check:js:node-test:\(.) \(.)/**") ] | unique | .[]' <<<"$1" | tr -d '\r'
+        ((.["node-test"] // [])[] | "extra-check:js:node-test:\(.) \(.)/**"),
+        ((.static // {}) | keys[] | "extra-check:js:static:\(.) \($g)") ] | unique | .[]' <<<"$1" | tr -d '\r'
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
