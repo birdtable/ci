@@ -142,7 +142,7 @@ differ or are the nightly's own:
 | `domains-file` | path | `.github/ci/domains.txt` | As go-lib.yml's. |
 | `race-file`, `live-paths` | path, JSON list | empty | As go-lib.yml's. |
 | `modules` | JSON list | `["."]` | Module folders, as in go-lib.yml. |
-| `modules-from` | a path: `go.work`, a file, or a glob | empty | The module folders read from the checked-out commit, as in go-lib.yml's [`modules-from`](go-lib.md#settings), by the same script: `modules-from: 'plugins/*/go.mod'`. Resolved once, in `changes`; set with `modules` it is refused. |
+| `modules-from` | a path: `go.work`, a file, or a glob | empty | The module folders read from the checked-out commit, as in go-lib.yml's [`modules-from`](go-lib.md#inputs), by the same script: `modules-from: 'plugins/*/go.mod'`. Resolved once, in `changes`; set with `modules` it is refused. |
 | `no-test-packages` | JSON list | empty | As go-lib.yml's. |
 | `allowed-skips` | JSON list | empty: every skip is red | As go-lib.yml's. |
 | `vuln-goos` | JSON list | empty | As go-lib.yml's: govulncheck once for each listed system. |

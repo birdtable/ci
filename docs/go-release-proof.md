@@ -95,7 +95,7 @@ ref, so that `api` knows the tag.
 | `os` | JSON list | the nightly's six runners | The runners os-proof looks for. |
 | `os-proof-paths` | JSON list | `[".github/workflows/nightly.yml"]` | The nightly's files, whose runs os-proof reads. |
 | `modules` | JSON list | `["."]` | Module folders, as in go-lib.yml. |
-| `modules-from` | a path: `go.work`, a file, or a glob | empty | The module folders read from the checked-out commit, as in go-lib.yml's [`modules-from`](go-lib.md#settings), by the same script: `modules-from: 'plugins/*/go.mod'`. Resolved once, in `proof`'s plan step; set with `modules` it is refused. |
+| `modules-from` | a path: `go.work`, a file, or a glob | empty | The module folders read from the checked-out commit, as in go-lib.yml's [`modules-from`](go-lib.md#inputs), by the same script: `modules-from: 'plugins/*/go.mod'`. Resolved once, in `proof`'s plan step; set with `modules` it is refused. |
 | `build-targets` | JSON list | linux, darwin and windows, each amd64 and arm64 | GOOS/GOARCH pairs for build-matrix; `[]` builds nothing. |
 | `api` | `true` or `false` | `true` | `false` before a library's first tag. |
 | `api-next` | a tag, or empty | empty | As go-lib.yml's ([go-lib.md](go-lib.md)): the tag the next release carries. Set, it is the only tag of its module that `api` lets through: a release under another tag is red, and a release under it is new by design when it is a new major version or a new minor version of a v0 module. |
