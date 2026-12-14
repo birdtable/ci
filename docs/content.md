@@ -105,7 +105,7 @@ and the caller's `verdict` then needs `[ci, checkers]`, with `may-skip: '["check
 | `secrets-config` | path | `.gitleaks.toml` | The rules file of the secrets scan, a slash path below the repository's top, read at the base alone ([secrets-config](#secrets-config)). A range that changes it is red. |
 | `extra-checks` | JSON list | `[]` | The repository's own tasks, each its own job ([extra-checks](#extra-checks)). |
 | `js` | JSON object | `{}` | JavaScript legs, each its own job and all off by default ([js](#js)). `{}` runs none, so no current caller changes. |
-| `runner` | string | `ubuntu-latest` | The Linux runner, one runs-on label, of every job here: an extra check's legs and the js legs too, with their names unchanged ([Runner and legs at once](#runner-and-legs-at-once)). Anything else is refused before a job runs. |
+| `runner` | string | `ubuntu-latest` | The Linux runner, one runs-on label, of every job here: an extra check's legs and the js legs too, with their names unchanged ([Runner and legs at once](#runner-and-legs-at-once)). A label no runner carries leaves the run queued, not red. |
 | `max-jobs` | number | `0` | The most extra-check or js legs that run at once; `1` runs them in turn and stops at the first red. `0` is no cap. |
 | `tools-file` | path | empty | A YAML file whose top-level `go` and `node` keys give the versions every extra-check installs ([tools-file](#tools-file)). Not with an entry's `go-version-file` or `node-version-file`. |
 | `select` | string | `paths` | How `changes` selects: `paths`, or `off` to run everything always ([selection.md](selection.md#the-grains)). |
@@ -263,8 +263,10 @@ Each leg writes the minutes it took, passed or failed, to its job summary, and a
 
 `runner` and `max-jobs` are go-lib.yml's settings of the same names ([go-lib.md](go-lib.md#runner-and-legs-at-once)):
 `runner` names the one Linux runner every job runs on, and `max-jobs` is the extra-check and js matrices'
-`max-parallel`, with `fail-fast` at `1`. content/runner.sh refuses anything but one label, or a whole number from 0 to 256, before a job
-runs. With neither set a run is as before.
+`max-parallel`, with `fail-fast` at `1`. In `changes`, content/runner.sh refuses a `max-jobs` that is not a whole number from 0 to 256
+before a matrix reads it. `changes` itself runs on `runner`, so a label no runner carries (a typo, a list, an expression) is never red:
+the run stays queued until GitHub drops it. Cancel it and fix the label. A public repository names GitHub-hosted labels only, as in
+go-lib.yml. With neither set a run is as before.
 
 ## Failure messages
 

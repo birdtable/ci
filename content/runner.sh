@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# content/runner.sh: content.yml's runner and max-jobs settings, refused before any job runs. runner is
-# one runs-on label, the Linux runner of every job (docs/content.md, "Runner and legs at once"); max-jobs
-# is a whole number of legs at once from 0 (no cap) to 256, a matrix's most.
+# content/runner.sh: content.yml's runner and max-jobs settings, refused in changes before a matrix reads
+# them. runner is one runs-on label, the Linux runner of every job (docs/content.md, "Runner and legs at
+# once"); max-jobs is a whole number of legs at once from 0 (no cap) to 256, a matrix's most. changes runs
+# on runner itself, so in a call a label no runner carries leaves the run queued and this never sees it:
+# the runner check holds for a run of this script on its own, and keeps a bad value out of the log line.
 #
 # In (environment): RUNNER, MAX_JOBS. Red on a setting it refuses, naming it.
 set -euo pipefail

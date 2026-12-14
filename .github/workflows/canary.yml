@@ -185,7 +185,8 @@ jobs:
   # Wails library's caller pins its own list. runner names a standard runner's own label, so every Linux job
   # runs on the runner input, and max-jobs 1 runs the legs in turn, stopping at the first red, as a small
   # runner does; the settings log says a failed test job keeps its events 3 days, as a private caller's do.
-  # The public calls above are go-lib's public callers, unchanged.
+  # The public calls above are go-lib's public callers, unchanged. target-repository must stay a public
+  # repository: this repository is public, so a red test leg's kept events are served to anyone.
   go-lib-private:
     uses: ./.github/workflows/go-lib.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
     with:

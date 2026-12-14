@@ -42,7 +42,9 @@ one_of gragas "${GRAGAS:-advisory}" off advisory blocking
 one_of cache "${CACHE:-read}" read off
 [ -z "${CANARY_VISIBILITY:-}" ] || one_of canary-visibility "$CANARY_VISIBILITY" public private internal
 # runner: one runs-on label, the Linux runner of every job that names no system; max-jobs: a whole number
-# of legs at once, 0 for no cap, at most a matrix's 256.
+# of legs at once, 0 for no cap, at most a matrix's 256. changes runs on runner, so in a call a label no
+# runner carries leaves the run queued and never reaches this check (docs/go-lib.md, "Runner and legs at
+# once"); it holds for a run of settings.sh on its own, before split.sh and plan.sh read RUNNER.
 [[ ${RUNNER:-ubuntu-latest} =~ ^[A-Za-z0-9._-]+$ ]] || refuse "runner is '${RUNNER:-}', which is not a runs-on label"
 [[ ${MAX_JOBS:-0} =~ ^[0-9]+$ ]] && [ "${MAX_JOBS:-0}" -le 256 ] || refuse "max-jobs is '${MAX_JOBS:-}', which is not a whole number from 0 to 256"
 one_of draft "${DRAFT:-public-text}" public-text full
