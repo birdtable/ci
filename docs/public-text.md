@@ -143,6 +143,13 @@ another. Before it reads any text, the commit of a pin is masked: the 40 hex dig
 line that is `uses: owner/repo@<sha>`, with or without a path or a list dash, and nothing else on
 that line. A pin with any other ref, and 40 hex digits anywhere else, are read as they are.
 
+gitleaks is given every text between two fixed lines of the check's own: a first line, `public-text: the
+input begins on the next line`, and a last one, `public-text canary, the last line of every input`.
+Each of the three configs holds the rule `public-text-canary`, which finds that last line. Its finding
+on the last line is the proof that gitleaks read the text to its end, so a text without it is never
+read as clean: the check fails closed, naming it. Line numbers are the text's own, and the canary's
+findings are never hits, wherever its line is.
+
 A class has a `pattern`, its `flags`, and an optional `allow` pattern for the matches it lets by.
 It may also have `allowLine`: whole lines, anchored by `^` and `$` and matched with case, on
 which the class finds nothing. `email` has one: Dependabot's sign-off trailer, as one whole
@@ -212,6 +219,7 @@ printed, so the log does not publish it a second time.
 | `public-text runs on pull_request only, and this run is <event>` | the caller's file runs it on another event | Run it on `pull_request` alone. |
 | `the check could not run, so nothing was checked: <reason>` | git, gitleaks or GitHub's API failed | Re-run the job; if it stays red, read the reason. Nothing was checked, so it is never passed. |
 | `the check could not run, so nothing was checked: the pull request's earlier revisions were not read` | the GraphQL read failed | Re-run the job. |
+| `the check could not run, so nothing was checked: gitleaks did not read <text> to its end, so it was not checked` | gitleaks gave no canary finding on that text's last line: a file by its number in the diff or a commit's patch, the title, the body, the branch name or a message | Nothing was checked, so it is never passed. Tell the owners of birdtable/ci, with the run's url. |
 | `the pull request's <base or head> is not a full commit sha` | the event's file is not a pull request's | Run it on `pull_request` alone. |
 
 ## Tests

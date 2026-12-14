@@ -11,7 +11,7 @@ import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
-import { binaryPaths, fetchRevisions, gosumPath, load, loadExceptions, readRevisions, run, scan, scanDiff, testdataPath, unquote } from "./check.mjs";
+import { binaryPaths, canaryRule, fetchRevisions, gitleaksCanary, gitleaksHead, gosumPath, load, loadExceptions, readRevisions, run, scan, scanDiff, testdataPath, unquote } from "./check.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const patterns = join(here, "patterns.json");
@@ -502,7 +502,9 @@ test("run: anything but a pull_request event, a bad sha, a bad patterns file or 
 
 // fake writes a stand-in for gitleaks that checks how it was called, and reports each line of its
 // input that holds FAKE-SECRET, as rule fake-rule under gitleaks.toml and fake-testdata-rule under
-// gitleaks-testdata.toml, or exits 3 when its input holds FAIL.
+// gitleaks-testdata.toml, or exits 3 when its input holds FAIL. Like the real one, it finds the canary on
+// the line that is the canary, and it passes over an input that holds SKIPPED, unread, as gitleaks
+// passes over one it takes for a binary file.
 function fake() {
   const dir = mkdtempSync(join(tmpdir(), "public-text-fake-"));
   const bin = join(dir, "gitleaks");
@@ -521,7 +523,10 @@ if (fs.realpathSync(at("--gitleaks-ignore-path")) !== fs.realpathSync(process.cw
 if (Object.keys(process.env).some((k) => k.startsWith("GITLEAKS"))) { console.error("env"); process.exit(4); }
 const input = fs.readFileSync(0, "utf8");
 if (input.includes("FAIL")) { console.error("it failed"); process.exit(3); }
+if (input.includes("SKIPPED")) { fs.writeFileSync(at("--report-path"), "[]"); process.exit(0); }
+if (!input.startsWith(${JSON.stringify(gitleaksHead + "\n")})) { console.error("head"); process.exit(4); }
 const found = [];
+input.split("\\n").forEach((l, i) => { if (l === ${JSON.stringify(gitleaksCanary)}) found.push({ RuleID: ${JSON.stringify(canaryRule)}, StartLine: i + 1, Secret: "REDACTED" }); });
 input.split("\\n").forEach((l, i) => { if (l.includes("FAKE-SECRET")) found.push({ RuleID: rule, StartLine: i + 1, Secret: "REDACTED" }); });
 fs.writeFileSync(at("--report-path"), JSON.stringify(found));
 `,
@@ -1458,7 +1463,7 @@ const runShOn = (r, list, extra = {}) => {
   const tmp = mkdtempSync(join(tmpdir(), "public-text-runsh-"));
   symlinkSync(r.dir, join(tmp, "pr"));
   mkdirSync(join(tmp, "gitleaks"));
-  writeFileSync(join(tmp, "gitleaks", "gitleaks"), `#!/bin/bash\ncat > /dev/null\nwhile [ $# -gt 0 ]; do [ "$1" = --report-path ] && echo '[]' > "$2"; shift; done\n`, { mode: 0o755 });
+  writeFileSync(join(tmp, "gitleaks", "gitleaks"), `#!/bin/bash\nn=$(wc -l | tr -d " ")\nwhile [ $# -gt 0 ]; do [ "$1" = --report-path ] && echo "[{\\"RuleID\\":\\"${canaryRule}\\",\\"StartLine\\":$n}]" > "$2"; shift; done\n`, { mode: 0o755 });
   const s = spawnSync("bash", [join(here, "run.sh")], {
     cwd: tmp,
     encoding: "utf8",
@@ -1776,4 +1781,101 @@ test("patterns: this repository's own tree holds no hit of the plan, milestone o
     for (const h of scan(mine, text)) found.push(`${p}:${h.line} ${h.cls.name}`);
   }
   assert.deepEqual(found, []);
+});
+
+test("run: an input gitleaks passes over unread is 2, named, and the canary's line is never a hit", () => {
+  const bin = fake();
+  const skipped = check(repo({ "a.txt": "SKIPPED\n" }, "m"), {}, ["--gitleaks", bin]);
+  assert.equal(skipped.code, 2, skipped.out);
+  assert.match(skipped.out, /::error title=public-text::the check could not run, so nothing was checked: gitleaks did not read file 1 of the diff to its end, so it was not checked/);
+  const title = check(repo({ "a.txt": "x\n" }, "m"), { PR_TITLE: "SKIPPED" }, ["--gitleaks", bin]);
+  assert.equal(title.code, 2, title.out);
+  assert.match(title.out, /gitleaks did not read the pull request's title to its end/);
+  // The canary's own line, in a file, the title and a message, is the canary's finding and no hit.
+  const r = repo({ "a.txt": `x\n${gitleaksCanary}\n` }, `m\n\n${gitleaksCanary}`);
+  const quiet = check(r, { PR_TITLE: gitleaksCanary }, ["--gitleaks", bin]);
+  assert.equal(quiet.code, 0, quiet.out);
+});
+
+// stacked is repo with a commit for each map of files, in order, each written over the one before:
+// a text or a Buffer for each path.
+function stacked(commits) {
+  const dir = mkdtempSync(join(tmpdir(), "public-text-test-"));
+  const git = (...a) => execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a], { encoding: "utf8" });
+  git("init", "-q");
+  writeFileSync(join(dir, "README"), "base\n");
+  git("add", "README");
+  git("commit", "-q", "-m", "base");
+  const base = git("rev-parse", "HEAD").trim();
+  const shas = [];
+  for (const [i, files] of commits.entries()) {
+    for (const [p, data] of Object.entries(files)) {
+      mkdirSync(dirname(join(dir, p)), { recursive: true });
+      writeFileSync(join(dir, p), data);
+      git("add", p);
+    }
+    git("commit", "-q", "--allow-empty", "-m", `commit ${i + 1}`);
+    shas.push(git("rev-parse", "HEAD").trim());
+  }
+  return { dir, base, head: shas[shas.length - 1], shas };
+}
+
+test("run: the real gitleaks reads an input whatever it begins with, and the check fails closed on one it passes over", (t) => {
+  const bin = process.env.GITLEAKS;
+  if (!bin) {
+    assert.ok(!process.env.CI, "CI is set and GITLEAKS is not, so this test cannot run");
+    t.diagnostic("GITLEAKS is not set, so the real gitleaks was not run");
+    return;
+  }
+  // A fixed token of github-pat's shape, derived so it is never a literal here.
+  const tok = j("gh", "p_", createHash("sha512").update("public-text fixture 82").digest("base64").replace(/[^A-Za-z0-9]/g, "").slice(0, 36));
+  const pat = /a secret \(gitleaks rule github-pat\)/;
+  const td = "plugins/golangci-lint/9.9.9/testdata";
+  // Each first line gitleaks once took for a binary file's, and passed over the input it began.
+  const magics = { pdf: "%PDF-1.7", rtf: "{\\rtf1", wasm: "\0asm\x01\0\0\0" };
+  for (const [k, m] of Object.entries(magics)) {
+    // The secret after the first line: in a testdata JSON and a go.sum, whose inputs hold no path, and in
+    // a file the head diff also holds, so its first commit's patch is read without its path. A file
+    // named by the first line begins its input with it.
+    const r = stacked([
+      { [`${td}/${k}.json`]: `${m}\n{"token":"${tok}"}\n`, "go.sum": `${m}\n${tok}\n`, "notes.txt": `${m}\n${tok}\n`, ...(k === "pdf" ? { [m]: `${tok}\n` } : {}) },
+      { "notes.txt": "clean\n" },
+    ]);
+    const { code, out } = check(r, {}, ["--gitleaks", bin]);
+    assert.equal(code, 1, `${k}: ${out}`);
+    for (const place of [`${td}/${k}.json, line 2: `, "go.sum, line 2: ", `commit ${r.shas[0]}, notes.txt, line 2: `, ...(k === "pdf" ? [`${m.replace("%", "%25")}, line 1: `] : [])]) {
+      assert.match(out, new RegExp(place.replace(/[.%{\\]/g, "\\$&") + pat.source), `${k}: ${place}`);
+    }
+  }
+  // A tar's magic is at byte 257, past any first line: gitleaks still passes over that input, and
+  // the check fails closed on it, naming it.
+  const path = "x.txt";
+  const pad = "0".repeat(257 - (gitleaksHead.length + 1) - (path.length + 1));
+  const tar = check(repo({ [path]: `${pad}ustar\n${tok}\n` }, "m"), {}, ["--gitleaks", bin]);
+  assert.equal(tar.code, 2, tar.out);
+  assert.match(tar.out, /gitleaks did not read file 1 of the diff to its end, so it was not checked/);
+  // A plain file is still clean.
+  const plain = check(repo({ "a.txt": "nothing here\n" }, "m"), {}, ["--gitleaks", bin]);
+  assert.equal(plain.code, 0, plain.out);
+  // A binary larger than a pipe's buffer, rebuilt in a later commit: the first commit's patch is
+  // read without its path, beginning with the binary's own first line, and is read whole.
+  const blob = (seed) => {
+    const b = Buffer.alloc(200000);
+    for (let i = 0; i < b.length; i++) b[i] = i % 997 === 996 ? 10 : (i * 7 + seed) % 9;
+    return Buffer.concat([Buffer.from("\0asm\x01\0\0\0"), b]);
+  };
+  const wasm = stacked([{ "plugin.wasm": blob(1) }, { "plugin.wasm": blob(2) }]);
+  const rebuilt = check(wasm, {}, ["--gitleaks", bin]);
+  assert.equal(rebuilt.code, 0, rebuilt.out);
+});
+
+test("run: the real gitleaks finds nothing in check.mjs itself, which callers keep a copy of", (t) => {
+  const bin = process.env.GITLEAKS;
+  if (!bin) {
+    assert.ok(!process.env.CI, "CI is set and GITLEAKS is not, so this test cannot run");
+    t.diagnostic("GITLEAKS is not set, so the real gitleaks was not run");
+    return;
+  }
+  const { code, out } = check(repo({ "check.mjs": readFileSync(join(here, "check.mjs"), "utf8") }, "m"), {}, ["--gitleaks", bin]);
+  assert.equal(code, 0, out);
 });
