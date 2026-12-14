@@ -57,9 +57,22 @@ All on `pull_request`, every pull request, and again when a draft is marked read
 
 Each go-run job prints the go-run commit it ran on, as `canary: go-run at <sha>`.
 
-## Inputs and outputs
+## Inputs
 
-None. It is not called: it runs on this repository's pull requests. go-run is always its main.
+canary.yml has none. It is not called: it runs on this repository's pull requests. go-run is always its main.
+canary-publish-if.yml, the [publish fixture](#the-publish-fixture) canary.yml calls, has one:
+
+| Input | Type | Default | Notes |
+|---|---|---|---|
+| `check-red` | boolean | `false` | Turns the fixture's `check` red, so its `publish` must be skipped. |
+
+## Outputs
+
+canary.yml has none. canary-publish-if.yml has one:
+
+| Output | Notes |
+|---|---|
+| `published` | `true` when the fixture's `publish` ran, else empty. |
 
 ## What it needs
 
