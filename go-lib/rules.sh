@@ -63,8 +63,11 @@
 #                           each *-command reaches it through env:. Each job that runs
 #                           build-command sets GORELEASER_CURRENT_TAG to inputs.tag. publish runs
 #                           only on the tag and when guard, verdict and check are green (its if:,
-#                           word for word), and runs release-publish.sh, which no other job runs;
-#                           the file itself runs no gh release.
+#                           word for word, starting with !cancelled()), and runs release-publish.sh,
+#                           which no other job runs; the file itself runs no gh release. A job with
+#                           an if: whose needs, however far back, hold a job with an if: starts its
+#                           own with !cancelled() or always(). canary-publish-if.yml, beside it, has
+#                           publish's needs: and if: word for word.
 #   the golden update       go-golden-update.yml has one job, update: contents: read at the top and nothing
 #                           else, no secret, no `git push`, no ${{ }} in a run: script, setup-go with
 #                           cache: false. The caller's code is checked out at steps.head.outputs.sha alone, the
@@ -167,10 +170,12 @@ BEGIN {
   relneeds["os"] = "[guard, verdict, modules]"
   relneeds["check"] = "[guard, build, rebuild, install, os]"
   relneeds["publish"] = "[guard, verdict, check]"
-  pubif = "needs.guard.outputs.publish == \047true\047 && needs.guard.result == \047success\047 && needs.verdict.result == \047success\047 && needs.check.result == \047success\047"
+  pubif = "${{ !cancelled() && needs.guard.outputs.publish == \047true\047 && needs.guard.result == \047success\047 && needs.verdict.result == \047success\047 && needs.check.result == \047success\047 }}"
   cachewant = profile == "go-release-proof" ? "off" : "${{ inputs.cache }}"
 }
 { line = $0 }
+# A line all # that is indented past a folded if: is part of it, never a comment (see ifcont).
+line ~ /^[ \t]*#/ && ifcont && line ~ /^     / { bad(NR, "job " job ": its folded if: holds a #, which YAML keeps as text in it") }
 line ~ /^[ \t]*#/ { if (NR <= 5 && index(line, "docs/" profile ".md")) header = 1; next }
 { code = strip(line) }
 code ~ /(^|[ \t])concurrency:/ { bad(NR, "concurrency: is set; a called workflow sets none") }
@@ -241,7 +246,7 @@ code ~ /^jobs:/ { injobs = 1; next }
 injobs && code ~ /^  [a-z][a-z0-9-]*:[ \t]*$/ {
   endstep()
   job = code; sub(/^  /, "", job); sub(/:.*/, "", job)
-  jobs[++njobs] = job; jobline[job] = NR; steps = 0; inrun = 0; next
+  jobs[++njobs] = job; jobline[job] = NR; steps = 0; inrun = 0; ifcont = 0; ifblank = 0; next
 }
 injobs && job != "" {
   # A run: script, in the release: it reads no ${{ }}.
@@ -278,7 +283,22 @@ injobs && job != "" {
     n = split("tasks:make push:push records:records-pr verify:verify", tpx, " ")
     for (k = 1; k <= n; k++) { split(tpx[k], tpy, ":"); if (index(code, "tag-push-" tpy[1] ".sh")) { if (job == tpy[2] || (tpy[1] == "tasks" && job == "verify")) tpran[tpy[1] ":" job] = 1; else bad(NR, "job " job ": runs tag-push-" tpy[1] ".sh; " tpy[2] " alone does") } }
   }
-  if (code ~ /^    if:/) { v = code; sub(/^    if:[ \t]*/, "", v); ifs[job] = v; ifline[job] = NR }
+  # A folded or literal if: (>-, |) is read whole: each line after if: that is indented past it,
+  # joined to the one before with one space, as >- folds them. A blank line among them is kept as
+  # <blank>, so the text never equals a rule; blank lines after the last are no part of it. These
+  # lines are read raw: in a block YAML keeps a # as text, so GitHub would read the if: as a string
+  # that is never empty, and no # is let in one.
+  if (ifcont) {
+    match(line, /^ */)
+    if (line ~ /^[ \t]*$/) ifblank++
+    else if (RLENGTH > 4) {
+      if (index(line, "#")) bad(NR, "job " job ": its folded if: holds a #, which YAML keeps as text in it")
+      v = line; sub(/^[ \t]+/, "", v); sub(/[ \t]+$/, "", v)
+      for (; ifblank > 0; ifblank--) ifs[job] = ifs[job] " <blank>"
+      ifs[job] = ifs[job] == "" ? v : ifs[job] " " v
+    } else { ifcont = 0; ifblank = 0 }
+  }
+  if (code ~ /^    if:/) { v = code; sub(/^    if:[ \t]*/, "", v); ifs[job] = v; ifline[job] = NR; if (v ~ /^[>|][-+]?$/) { ifs[job] = ""; ifcont = 1; ifblank = 0 } }
   if (code ~ /^    needs:/) { v = code; sub(/^    needs:[ \t]*/, "", v); needs[job] = v }
   if (code ~ /^    timeout-minutes:/) { v = code; sub(/^    timeout-minutes:[ \t]*/, "", v); tmo[job] = v }
   if (steps == 1 && code ~ /echo "birdtable\/ci at \$WORKFLOW_SHA"/) first[job] = 1
@@ -360,6 +380,22 @@ END {
     if (!pubwrite) bad(jobline["publish"], "job publish: permissions is not contents: write")
     if (ifs["publish"] != pubif) bad(ifline["publish"] ? ifline["publish"] : jobline["publish"], "job publish: if: is not " pubif)
     if (!publishes) bad(jobline["publish"], "job publish does not run release-publish.sh")
+  }
+  # A job with an if: after a job that can be skipped starts its if: with !cancelled() or always():
+  # with no status function GitHub adds success(), which skips it whenever any job before it, however
+  # far back, was skipped.
+  if (profile == "go-release") for (i = 1; i <= njobs; i++) {
+    j = jobs[i]
+    if (ifs[j] == "" || ifs[j] ~ /^(\$\{\{ *)?(!cancelled\(\)|always\(\))/) continue
+    delete seen; nq = 0; q[++nq] = j; skip = ""
+    for (k = 1; k <= nq && skip == ""; k++) {
+      v = needs[q[k]]; gsub(/[][ \t]/, "", v); m = split(v, up, ",")
+      for (u = 1; u <= m; u++) if (up[u] != "" && !(up[u] in seen)) {
+        seen[up[u]] = 1; q[++nq] = up[u]
+        if (ifs[up[u]] != "") { skip = up[u]; break }
+      }
+    }
+    if (skip != "") bad(ifline[j], "job " j ": its if: does not start with !cancelled() or always(), so a skipped " skip " before it would skip it")
   }
   for (i = 1; i <= njobs; i++) {
     j = jobs[i]
@@ -493,6 +529,23 @@ if [ "$profile" = go-flake-hunt ]; then
     if (keys["hunt-macos"] != keys["hunt"]) bad(line["hunt-macos"], "job hunt-macos: its name, runs-on and timeout-minutes are not hunt\047s")
     exit broken
   }' "$f" || broken=1
+fi
+
+# The publish fixture, beside go-release.yml: canary.yml calls canary-publish-if.yml, whose publish job
+# has go-release's publish needs: and if: word for word, so the canary's two calls prove that if: as
+# GitHub reads it: with modules skipped, publish runs; with check red, it does not.
+if [ "$profile" = go-release ]; then
+  fx="$(dirname "$f")/canary-publish-if.yml"
+  # publishif prints publish's needs: and if: lines, and the lines of each that are indented past it
+  # (a folded or block one), blank lines among them too.
+  publishif() { awk '/^jobs:/ { j = 1; next } j && /^  [a-z][a-z0-9-]*:[ \t]*$/ { p = $0 ~ /^  publish:/; c = 0; next } p && c && (/^     / || /^[ \t]*$/) { print; next } { c = 0 } p && /^    (needs|if):/ { print; c = 1 }' "$1"; }
+  if [ ! -f "$fx" ]; then
+    echo "rules: $f:1: no canary-publish-if.yml beside it, the fixture that proves publish's if:"
+    broken=1
+  elif [ "$(publishif "$fx")" != "$(publishif "$f")" ] || [ -z "$(publishif "$f")" ]; then
+    echo "rules: $fx:1: job publish: its needs: and if: are not go-release.yml's, word for word"
+    broken=1
+  fi
 fi
 
 # The checkouts, in every shared workflow: each .yml beside the file, itself included.

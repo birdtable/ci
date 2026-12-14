@@ -22,6 +22,10 @@
 #                 repository's commits: main's (validate-sha passes, tree-proof finds no proof) and
 #                 this pull request's head (validate-sha refuses it before tree-proof)
 #   release-proof each of the two red, and for its own reason
+#   publish-if-modules-skipped, publish-if-check-red  canary-publish-if.yml, which has go-release.yml's
+#                 publish needs: and if: word for word: after a skipped modules publish runs, and
+#                 after a red check it is skipped
+#   publish-if    each call as it should be
 #   golden-update-refused, golden-update  this head's go-golden-update.yml called with a branch it
 #                 refuses (refs/heads/x): red at its inputs step, with no artifact and no sha
 #   content-workflow  this head's content.yml, called on this pull request as a content
@@ -289,6 +293,46 @@ jobs:
           fi
           exit "$red"
 
+  # go-release.yml's publish if:, word for word in canary-publish-if.yml (rules.sh holds the text), as
+  # GitHub reads it: after a skipped modules publish runs, and after a red check it does not. The red
+  # call is not a need of canary; the publish-if job below is.
+  publish-if-modules-skipped:
+    permissions: {}
+    uses: ./.github/workflows/canary-publish-if.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+
+  publish-if-check-red:
+    name: publish-if-check-red, red by design
+    permissions: {}
+    uses: ./.github/workflows/canary-publish-if.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+    with:
+      check-red: true
+
+  publish-if:
+    if: ${{ always() }}
+    needs: [publish-if-modules-skipped, publish-if-check-red]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: publish after a skipped modules, and not after a red check
+        env:
+          SKIPPED_RESULT: ${{ needs.publish-if-modules-skipped.result }}
+          SKIPPED_PUBLISHED: ${{ needs.publish-if-modules-skipped.outputs.published }}
+          RED_RESULT: ${{ needs.publish-if-check-red.result }}
+          RED_PUBLISHED: ${{ needs.publish-if-check-red.outputs.published }}
+        run: |
+          echo "canary: modules skipped: $SKIPPED_RESULT, published '$SKIPPED_PUBLISHED'"
+          echo "canary: check red: $RED_RESULT, published '$RED_PUBLISHED'"
+          red=0
+          if [ "$SKIPPED_RESULT" != success ] || [ "$SKIPPED_PUBLISHED" != true ]; then
+            echo "::error title=canary::go-release's publish if: after a skipped modules: want publish run (success, published 'true')"
+            red=1
+          fi
+          if [ "$RED_RESULT" != failure ] || [ -n "$RED_PUBLISHED" ]; then
+            echo "::error title=canary::go-release's publish if: after a red check: want publish skipped (failure, published '')"
+            red=1
+          fi
+          exit "$red"
+
   # This head's go-golden-update.yml, as a library's golden-update.yml calls it, with a branch it refuses:
   # refs/heads/x is a ref's full name, not a branch's. The call is red at its first input step, before any
   # of the caller's code is fetched, so it needs no real branch; the job below says it was red for that.
@@ -353,7 +397,7 @@ jobs:
   # The check a ruleset requires, by this name: red unless every job above is green.
   canary:
     if: ${{ always() }}
-    needs: [public-text-workflow, public-text-go-run, cgo, go-run, go-lib, go-lib-lint-task, go-nightly, go-flake-hunt, release-proof, golden-update, content-workflow, make-lib-workflow]
+    needs: [public-text-workflow, public-text-go-run, cgo, go-run, go-lib, go-lib-lint-task, go-nightly, go-flake-hunt, release-proof, publish-if, golden-update, content-workflow, make-lib-workflow]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
