@@ -7,6 +7,9 @@
 # API_NEXT, the tag the next release will carry, is the same for a change not yet released: a module
 # whose tag it is, with a major version above the earlier tag's, or, in a v0 module, a minor version
 # above it, has a new API by design. A release of that module with any other tag is red.
+# A package main is left out: its exported names cannot be imported, so removing or changing one is no
+# API break. Which packages are main is read from the earlier tag's tree, so a library that became a
+# main still reports what it removed.
 # The root module's tags are v*, a module in a folder's are <folder>/v*. Its page: docs/go-lib.md,
 # "Jobs" and "Failure messages".
 #
@@ -99,11 +102,38 @@ while IFS= read -r m; do
     bad "api: module $m: apidiff could not read $tag"
   elif ! report=$(cd "$m" && $apidiff -m -incompatible "$tmp/$i.export" "$path"); then
     bad "api: module $m: apidiff could not read the tree"
+  elif ! mains=$(cd "$old/$m" && go list -e -f '{{if eq .Name "main"}}{{.ImportPath}}{{end}}' ./...); then
+    bad "api: module $m: go list could not read $tag"
   else
+    # apidiff names a package by its folder in the module ("./cmd/tool.Name: removed"), and the root
+    # package's names bare ("Name: removed"). main_dirs holds the folders that were package main at $tag.
+    main_dirs=()
+    while IFS= read -r ip; do
+      ip=${ip%$'\r'}
+      [ -n "$ip" ] || continue
+      if [ "$ip" = "$path" ]; then main_dirs+=(.); else main_dirs+=("./${ip#"$path"/}"); fi
+    done <<<"$mains"
     [ -z "$report" ] || printf '%s\n' "$report"
     while IFS= read -r line; do
       line=${line%$'\r'}
-      case $line in "- "*) bad "api: ${line#- }" ;; esac
+      case $line in
+      "- "*)
+        body=${line#- }
+        is_main=
+        for d in ${main_dirs[@]+"${main_dirs[@]}"}; do
+          if [ "$d" = . ]; then
+            [[ $body == ./* ]] || is_main=1
+          elif [[ $body == "$d".* ]]; then
+            is_main=1
+          fi
+        done
+        if [ -n "$is_main" ]; then
+          echo "api: module $m: $body is in a package main, which has no API"
+        else
+          bad "api: $body"
+        fi
+        ;;
+      esac
     done <<<"$report"
   fi
   git worktree remove --force "$old"
