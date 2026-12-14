@@ -177,6 +177,8 @@ as the first row says. The rest are go-lib.yml's own:
 | `fetch-depth` | number of commits, `0` for all | `1` | A library whose tests read history: tags, a merge base, commits past main. It applies to every checkout of the caller that does not already take the whole history (`changes`, `static`, `docs` and `api` always do). At `0`, a job that checks that checkout refuses a shallow one. | `fetch-depth: 0` |
 | `prepare` | path to a script in the caller's repository | empty | A library whose tests need set-up first: accounts, a sysctl, a mounted volume, a web install. It runs before every job that runs the repository's tests (unit, os-leg, race, live, a hunt and each `extra-check`). | `prepare: .github/ci/prepare.sh` |
 | `cleanup` | path to a script | empty | Undoes `prepare` where a runner is reused. | `cleanup: .github/ci/cleanup.sh` |
+| `node-version` | a Node release: `24`, `24.11` or `24.11.1` | empty | A library whose `prepare` runs npm, such as a Wails library that builds its frontend before `go:embed` reads it: every job that runs `prepare` first sets up this Node with [setup-node-npm](setup-node-npm.md) and restores npm's cache. Never a range or an alias. Not with `node-version-file`, which the settings refuse. Both empty, the default, sets up no Node. See [Node before prepare](#node-before-prepare). | `node-version: 24` |
+| `node-version-file` | a path in the caller's repository | empty | As `node-version`, the release read from the first word of a file git tracks (`.nvmrc`, `.node-version`; a `v` allowed). | `node-version-file: .nvmrc` |
 | `leg-script` | JSON object: runner -> path to a script in the caller's repository | empty | A library with a step of its own on one system, such as memory tests under Rosetta on macOS, that would otherwise be a second caller job on that runner. The script runs in the first of that runner's os legs, after the suite and its counts are green, so once per run on the leg's runner. Only a runner with an os leg that gate reads: not `ubuntu-latest`, nor an Intel macOS runner. It must also be a runner that some run of this call gives an os leg: one in `os-pr` or `os-label`, or `macos-latest` unless `macos` is `never`. Where `os` leaves the runner out, its script does not run either. With `macos: auto` or `label`, a macOS script runs only on the pull requests whose `os` holds macOS. A job moved here that ran on every pull request keeps that coverage only with `macos: always`. | `leg-script: '{"macos-latest": ".github/ci/rosetta.sh"}'` |
 | `gragas` | `off` · `advisory` · `blocking` | `advisory` | Whether the repository's rule checks fail the run (`blocking`) or only report (`advisory`). A rulebook whose lint preset needs gragas's lint plugin names it in `.gragas/plugins`, one `golangci-lint@<version> sha256:<digest>` a line: it is added from the gragas module `tools/gragas.mod` pins and approved at that digest before the check, and gragas is given the golangci-lint `tools/golangci-lint.mod` pins. | `gragas: blocking` |
 | `cache` | `read` · `off` | `read` | A pull request reads the module and build caches and never writes them; the merge to main or the nightly is the only writer. `off` builds cold. See [the cache](#the-cache). | `cache: off` |
@@ -287,6 +289,31 @@ The list lives in the caller, so the library pins what it needs and go-lib holds
 A pinned version (`libwebkit2gtk-4.1-dev=2.48.1-0ubuntu0.24.04.1`) installs that version or is red.
 Each name is held to a Debian package name, with or without `=version`, so the input can pass no
 option or file to apt. The install runs `apt-get update` first and `--no-install-recommends`.
+
+### Node before prepare
+
+A library whose tests read what npm builds, such as a Wails library whose `go:embed` reads its
+frontend's `dist`, builds it in `prepare` and names its Node:
+
+```yaml
+    with:
+      prepare: .github/ci/prepare.sh   # npm ci, then npm run build, in frontend/
+      node-version-file: .nvmrc
+```
+
+Every job that runs `prepare` (unit, os-leg, os-report, race, live, each `extra-check` and a hunt) then
+runs [setup-node-npm](setup-node-npm.md) just before it: Node at the release `.nvmrc` names, and npm's
+download cache restored, keyed by the system and the hash of every `package-lock.json` outside
+`node_modules`. `cache: off` restores nothing. The jobs that run no `prepare` (changes, static, deps,
+api, build, gragas, parts) set up no Node. With `node-version` and `node-version-file` both empty, the
+default, no job sets up Node, as before; the image's own Node, if any, is what `prepare` finds.
+
+npm's cache is the one cache go-lib.yml writes. Each of those jobs saves it after `prepare`, from
+setup-node-npm's own path and key, only on a push of the caller's default branch, in its own run (not
+the canary's `target-repository`), and only when the entry read was not already that key's. A pull
+request reads it and never writes it, as for Go's caches. `go-lib/rules.sh` holds that save to exactly
+that condition. go-nightly.yml and go-release-proof.yml take the same two inputs and never save
+npm's cache; a release proof reads none.
 
 ### Private and internal callers
 
@@ -404,7 +431,8 @@ first test, and on a small change that step is most of the run.
 This default is part of the design under review. Until it is confirmed it stays as stated here, and the
 `cache-write` job is built so it can be switched off in this repository without changing any caller: it has
 no caller setting. `cache` is the only cache setting a caller has, and it is the reader's. No run of
-`go-lib.yml` writes the cache.
+`go-lib.yml` writes Go's caches; npm's download cache is the one it writes, on a push of the default
+branch alone ([Node before prepare](#node-before-prepare)).
 
 ## The 10-minute job budget, and how a caller meets it
 
@@ -541,6 +569,10 @@ Every message starts with the job's name, so a search of the log finds it.
 | `go-lib: refused: target-repository is only for birdtable/ci's own canary` | A caller other than this repository set `target-repository` or `target-ref`. | Remove both. A caller tests its own tree. |
 | `go-lib: refused: canary-visibility is only for birdtable/ci's own canary` | A caller other than this repository set `canary-visibility`, the canary's seam for a private caller. | Remove it. go-lib reads the repository's own visibility. |
 | `go-lib: refused: runner is '<value>', which is not a runs-on label` | `runner` is not one label: a list, an expression, or words with spaces. A call of go-lib.yml never shows it: `changes` runs on `runner`, so the run stays queued instead (see `runner`). `go-lib/settings.sh` run on its own refuses it. | Name one label, such as `ubuntu-latest` or a larger runner's own. |
+| `go-lib: refused: node-version and node-version-file are both set: set one` | Both Node inputs are set. | Keep one. |
+| `go-lib: refused: node-version is '<value>', which is not a release such as 24 or 24.11.1` | A range (`24.x`), an alias (`lts/*`), a `v` or a word. | Name the release, or point `node-version-file` at a file that holds it. |
+| `go-lib: refused: node-version-file, <path>, is not a path inside the repository` | An absolute path, a `..` or a `\`. | Write it from the repository's root. |
+| `setup-node-npm: node-version-file, <path>, ...` | The file is untracked, a link, or holds no release on its first line ([setup-node-npm.md](setup-node-npm.md#failures)). | Commit the file, holding the release. |
 | `go-lib: refused: max-jobs is '<value>', which is not a whole number from 0 to 256` | `max-jobs` is negative, a fraction or above a matrix's most legs. | Use 0 for no cap, or the legs at once. |
 | `go-lib: refused: failure-log-days is <n>, but the repository is public: its run serves its artifacts to anyone` | A public repository asked to keep a failed job's test events. | Remove it: a public run keeps none. |
 | `go-lib: refused: failure-log-days is '<value>', which is not a whole number from 0 to 90` | The days are not a whole number, or past GitHub's 90. | Use 0 to 90, or leave it empty for the default. |
@@ -622,7 +654,11 @@ For `go-lib.yml`:
 - `permissions: contents: read`, once, at the top; no job sets its own, nothing is `write`, no secret is read (the text `secrets.` or a `secrets:` key, anywhere in the file: so the leak scan's job is `leaks` and its step runs `go-lib/leaks.sh`, which names `content/secrets.sh` where this rule does not read);
 - each job's first step refuses a commit it cannot name (its `if` line and `exit 1`) and prints
   `birdtable/ci at <sha>`, and each checkout of go-lib is at `job.workflow_sha`;
-- no cache save, and every setup-go-lib is given `cache: ${{ inputs.cache }}`;
+- no cache save but npm's, and every setup-go-lib is given `cache: ${{ inputs.cache }}`. npm's save takes
+  `steps.node.outputs.path` and `.key`, where its job's `id: node` step is setup-node-npm from go-lib's own
+  checkout, and its `if` is exactly the five conditions of
+  [Node before prepare](#node-before-prepare) (`steps.node.outcome == 'success'`, a hit that is not
+  `exact`, no `target-repository`, a `push`, the default branch), joined by `&&` and nothing else;
 - a job that runs the tests takes its `timeout-minutes` from its matrix entry, as the budget computes it;
 - a job that runs the tests runs `actions/test-counts` from go-lib's own checkout after them, and,
   but for `hunt`, gives it `package-line: ${{ inputs.package-line }}` and `runner: ${{ matrix.runner }}`;

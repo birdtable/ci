@@ -20,7 +20,10 @@
 #                           line and exit 1) and prints "birdtable/ci at", and each checkout of
 #                           go-lib is at job.workflow_sha.
 #   the cache               go-lib.yml reads it only: no cache save, and every setup-go-lib passes
-#                           cache: inputs.cache. go-nightly.yml likewise, but for its cache-write
+#                           cache: inputs.cache; but for npm's download cache, saved from
+#                           setup-node-npm's steps.node path and key, its if exactly the five
+#                           conditions npmend names (a push of the default branch, its own run,
+#                           no exact hit), joined by && alone. go-nightly.yml likewise, but for its cache-write
 #                           job (and cache-write-macos), which saves and must, and its parts job, whose one save keeps the
 #                           test times: under go-lib-times-v1- alone, and only when the check passed,
 #                           on main's own commit by schedule or dispatch, unit, os-leg and os-leg-macos did not
@@ -130,11 +133,33 @@ function timesend(  t, need, i, miss, p, pair) {
   if (miss || t ~ /\|\|/ || t ~ /![^=]/) bad(timessave, "job parts: the test times are saved on another run than a passed check of main\047s own commit by schedule or dispatch, with unit, os-leg and os-leg-macos not failed and a time written")
   timessave = 0; timeskey = 0
 }
-# A step ends: the test times save is checked; in the release proof and the release, an actions/checkout
+# The npm save of go-lib.yml ends: the npm cache, from the setup-node-npm step (id node) of its own job, only
+# on a push of the default branch of the caller, in its own run, when setup-node-npm read no exact entry.
+# The if: is those five conditions joined by && and nothing else.
+function npmend(  t, need, i, j, miss) {
+  if (!npmsave) return
+  if (!nodeok) bad(npmsave, "job " job ": npm\047s cache is saved from steps.node, which is not the job\047s actions/setup-node-npm, from go-lib\047s own checkout")
+  if (!npmkey || !npmpath) bad(npmsave, "job " job ": a cache save; the call reads the cache and never writes it, but for the npm cache of setup-node-npm (steps.node, its path and key)")
+  t = stepif; gsub(/[ \t]+/, " ", t)
+  split("steps.node.outcome == \047success\047;steps.node.outputs.hit != \047exact\047;inputs.target-repository == \047\047;github.event_name == \047push\047;github.ref == format(\047refs/heads/{0}\047, github.event.repository.default_branch)", need, ";")
+  for (i = 1; i in need; i++) {
+    j = index(t, need[i])
+    if (!j) miss = 1
+    else t = substr(t, 1, j - 1) substr(t, j + length(need[i]))
+  }
+  gsub(/&&/, "", t); gsub(/ /, "", t)
+  if (miss || t != "") bad(npmsave, "job " job ": npm\047s cache is saved on another run than a push of the caller\047s default branch, in its own run, when setup-node-npm read no exact entry")
+  npmsave = 0; npmkey = 0; npmpath = 0
+}
+# A step ends: the test times save and the npm save are checked; in the release proof and the release, an actions/checkout
 # step must have been of go-lib (.birdtable-ci); in the release, setup-go and setup-node must have been
 # given no cache.
 function endstep() {
   timesend()
+  # The step that ends, if its id is node: it must use setup-node-npm, from go-lib at its own commit.
+  if (nodeid) nodeok = stepuses ~ /^        uses: \.\/\.\.\/\.\.\/_temp\/birdtable-ci\/actions\/setup-node-npm([ \t]|$)/
+  nodeid = 0; stepuses = ""
+  npmend()
   if (gd && costep && !copath && !coref) bad(costep, "job " job ": checks the caller out at another commit than steps.head.outputs.sha")
   if (gd && chstep && !index(stepif, "!cancelled()")) bad(chstep, "job " job ": the changed-goldens step does not run if: !cancelled(), so a failed test would leave no diff")
   if (gd && upstep && !(upfiles && index(stepif, "!cancelled()"))) bad(upstep, "job " job ": the upload does not run if: !cancelled() with if-no-files-found: error")
@@ -246,7 +271,7 @@ code ~ /^jobs:/ { injobs = 1; next }
 injobs && code ~ /^  [a-z][a-z0-9-]*:[ \t]*$/ {
   endstep()
   job = code; sub(/^  /, "", job); sub(/:.*/, "", job)
-  jobs[++njobs] = job; jobline[job] = NR; steps = 0; inrun = 0; ifcont = 0; ifblank = 0; next
+  jobs[++njobs] = job; jobline[job] = NR; steps = 0; nodeok = 0; inrun = 0; ifcont = 0; ifblank = 0; next
 }
 injobs && job != "" {
   # A run: script, in the release: it reads no ${{ }}.
@@ -322,7 +347,12 @@ injobs && job != "" {
     if (code !~ /^          key:[ \t]*go-lib-times-v1-/) bad(NR, "job parts: a cache save whose key is not go-lib-times-v1-, the test times")
     timeskey = 1
   }
+  if (code ~ /^        id:[ \t]*node[ \t]*$/) nodeid = NR
+  if (code ~ /^        uses:/) stepuses = code
+  if (npmsave && code ~ /^          key:/) npmkey = code ~ /^          key: \$\{\{ steps\.node\.outputs\.key \}\}[ \t]*$/
+  if (npmsave && code ~ /^          path:/) npmpath = code ~ /^          path: \$\{\{ steps\.node\.outputs\.path \}\}[ \t]*$/
   if (profile == "go-nightly" && job == "parts" && code ~ /uses:[ \t]*actions\/cache\/save@/) timessave = NR
+  else if (profile == "go-lib" && code ~ /uses:[ \t]*actions\/cache\/save@/) npmsave = NR
   else if (code ~ /uses:.*\/save([@ ]|$)/ || code ~ /uses:.*cache\/save/) {
     if (profile == "go-nightly" && (job == "cache-write" || job == "cache-write-macos")) saves[job] = 1
     else bad(NR,profile == "go-nightly" ? "a cache save outside cache-write and cache-write-macos, the jobs that write the cache" : "a cache save; the call reads the cache and never writes it")

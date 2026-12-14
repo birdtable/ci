@@ -103,6 +103,7 @@ ref, so that `api` knows the tag.
 | `tag` | `vX.Y.Z` or `vX.Y.Z-rc.N` | empty | The release's tag, for an extra-check task that wants it. Any other form is refused before anything runs, as is a tag that GitHub does not hold or that is not at `tag-sha` (the proof job asks the remote). Every `extra-check` task then runs with `VERSION=<tag>` in its environment; with no `tag` it runs with no `VERSION`, as it did. |
 | `extra-checks-history` | `true` or `false` | `false` | `true` has each `extra-check` job check out the whole history and its tags (`fetch-depth: 0`), for a task that runs `git describe` or scans the history; `false` checks out the tag's commit alone. No other depth is taken, and nothing else changes: the proof, the build and the API diff read what they read today. |
 | `prepare`, `cleanup` | path | empty | As go-lib.yml's: a script inside the repository that each `extra-check` job runs before its task (`prepare`) and after it, always (`cleanup`): a sysctl, a volume, a database, a second account. A path that leaves the repository is refused; one the tag's commit does not hold fails the job before the task. |
+| `node-version`, `node-version-file` | a Node release; a path | empty | As go-lib.yml's ([go-lib.md](go-lib.md#node-before-prepare)): the Node each `extra-check` job sets up before `prepare`. One or neither, refused in the plan otherwise. A release proof reads no cache, npm's included. |
 
 ## os-proof
 

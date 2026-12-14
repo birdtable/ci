@@ -110,6 +110,26 @@ extra_checks() {
           else error("shape") end)' <<<"$1" 2>/dev/null
 }
 
+# node_refusal checks node-version, $1, and node-version-file, $2, the Node every job that runs prepare
+# sets up (actions/setup-node-npm), and prints why not, returning 1, or prints nothing. One or neither:
+# a release as go-release's node-version takes it, or a path inside the repository. The file's text is
+# read where Node is set up, in each job, at the commit under test.
+node_refusal() {
+  if [ -n "$1" ] && [ -n "$2" ]; then
+    echo "node-version and node-version-file are both set: set one"
+    return 1
+  fi
+  if [ -n "$1" ] && ! [[ $1 =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]; then
+    echo "node-version is '$1', which is not a release such as 24 or 24.11.1"
+    return 1
+  fi
+  case $2 in /* | ../* | */../* | *\\* | .. | */..)
+    echo "node-version-file, $2, is not a path inside the repository"
+    return 1
+    ;;
+  esac
+}
+
 # extra_checks_refusal checks extra-checks, $1, and prints why not, returning 1, or prints nothing. $2 is
 # the JSON list of runners an entry may name as a system, $3 what that list is called in the message,
 # $5 the most minutes an entry's timeout may be (10 when absent; go-nightly passes 60).

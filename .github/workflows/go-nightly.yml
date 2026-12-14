@@ -81,6 +81,15 @@ on:
       prepare:
         type: string
         default: ''
+      # Node for prepare, a release (24, 24.11.1) or a file of the repository that names one (.nvmrc):
+      # every job that runs prepare sets it up first and reads npm's cache. One or neither; empty: no
+      # Node is set up (docs/setup-node-npm.md).
+      node-version:
+        type: string
+        default: ''
+      node-version-file:
+        type: string
+        default: ''
       cleanup:
         type: string
         default: ''
@@ -239,6 +248,8 @@ jobs:
           DEADLINE_SCALE: ${{ inputs.deadline-scale }}
           LIVE_TAGS: ${{ inputs.live-tags }}
           PREPARE: ${{ inputs.prepare }}
+          NODE_VERSION: ${{ inputs.node-version }}
+          NODE_VERSION_FILE: ${{ inputs.node-version-file }}
           CLEANUP: ${{ inputs.cleanup }}
           LEG_SCRIPT: ${{ inputs.leg-script }}
           FUZZTIME: ${{ inputs.fuzztime }}
@@ -394,6 +405,15 @@ jobs:
           cgo: ${{ inputs.cgo }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
+      # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
+      - name: set up Node and read npm's cache
+        id: node
+        if: inputs.prepare != '' && (inputs.node-version != '' || inputs.node-version-file != '')
+        uses: ./../../_temp/birdtable-ci/actions/setup-node-npm # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version-file }}
+          cache: ${{ inputs.cache }}
       - name: prepare
         if: inputs.prepare != ''
         env:
@@ -524,6 +544,15 @@ jobs:
           cgo: ${{ inputs.cgo }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
+      # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
+      - name: set up Node and read npm's cache
+        id: node
+        if: inputs.prepare != '' && (inputs.node-version != '' || inputs.node-version-file != '')
+        uses: ./../../_temp/birdtable-ci/actions/setup-node-npm # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version-file }}
+          cache: ${{ inputs.cache }}
       - name: prepare
         if: inputs.prepare != ''
         env:
@@ -663,6 +692,15 @@ jobs:
           cgo: ${{ inputs.cgo }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
+      # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
+      - name: set up Node and read npm's cache
+        id: node
+        if: inputs.prepare != '' && (inputs.node-version != '' || inputs.node-version-file != '')
+        uses: ./../../_temp/birdtable-ci/actions/setup-node-npm # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version-file }}
+          cache: ${{ inputs.cache }}
       - name: prepare
         if: inputs.prepare != ''
         env:
@@ -806,6 +844,15 @@ jobs:
           cgo: ${{ inputs.cgo }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
+      # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
+      - name: set up Node and read npm's cache
+        id: node
+        if: inputs.prepare != '' && (inputs.node-version != '' || inputs.node-version-file != '')
+        uses: ./../../_temp/birdtable-ci/actions/setup-node-npm # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version-file }}
+          cache: ${{ inputs.cache }}
       - name: prepare
         if: inputs.prepare != ''
         env:
@@ -913,6 +960,15 @@ jobs:
           cgo: ${{ inputs.cgo }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
+      # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
+      - name: set up Node and read npm's cache
+        id: node
+        if: inputs.prepare != '' && (inputs.node-version != '' || inputs.node-version-file != '')
+        uses: ./../../_temp/birdtable-ci/actions/setup-node-npm # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version-file }}
+          cache: ${{ inputs.cache }}
       - name: prepare
         if: inputs.prepare != ''
         env:
@@ -1045,6 +1101,15 @@ jobs:
           cgo: ${{ inputs.cgo }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
+      # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
+      - name: set up Node and read npm's cache
+        id: node
+        if: inputs.prepare != '' && (inputs.node-version != '' || inputs.node-version-file != '')
+        uses: ./../../_temp/birdtable-ci/actions/setup-node-npm # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version-file }}
+          cache: ${{ inputs.cache }}
       - name: prepare
         if: inputs.prepare != ''
         env:
@@ -1173,6 +1238,15 @@ jobs:
           cgo: ${{ inputs.cgo }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
+      # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
+      - name: set up Node and read npm's cache
+        id: node
+        if: inputs.prepare != '' && (inputs.node-version != '' || inputs.node-version-file != '')
+        uses: ./../../_temp/birdtable-ci/actions/setup-node-npm # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version-file }}
+          cache: ${{ inputs.cache }}
       - name: prepare
         if: inputs.prepare != ''
         env:
@@ -1288,6 +1362,15 @@ jobs:
           shared-tools-key-files: ${{ inputs.tools-key-files }}
           # The entry cache-write fills for this system's test jobs.
           scope: ${{ matrix.runner == 'ubuntu-latest' && 'unit' || 'os-leg' }}
+      # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
+      - name: set up Node and read npm's cache
+        id: node
+        if: inputs.prepare != '' && (inputs.node-version != '' || inputs.node-version-file != '')
+        uses: ./../../_temp/birdtable-ci/actions/setup-node-npm # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version-file }}
+          cache: ${{ inputs.cache }}
       - name: prepare
         if: inputs.prepare != ''
         env:
@@ -1375,6 +1458,15 @@ jobs:
           shared-tools-key-files: ${{ inputs.tools-key-files }}
           # The entry cache-write fills for this system's test jobs.
           scope: ${{ matrix.runner == 'ubuntu-latest' && 'unit' || 'os-leg' }}
+      # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
+      - name: set up Node and read npm's cache
+        id: node
+        if: inputs.prepare != '' && (inputs.node-version != '' || inputs.node-version-file != '')
+        uses: ./../../_temp/birdtable-ci/actions/setup-node-npm # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version-file }}
+          cache: ${{ inputs.cache }}
       - name: prepare
         if: inputs.prepare != ''
         env:
@@ -1446,6 +1538,15 @@ jobs:
           cgo: ${{ inputs.cgo }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
+      # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
+      - name: set up Node and read npm's cache
+        id: node
+        if: inputs.prepare != '' && (inputs.node-version != '' || inputs.node-version-file != '')
+        uses: ./../../_temp/birdtable-ci/actions/setup-node-npm # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version-file }}
+          cache: ${{ inputs.cache }}
       - name: prepare
         if: inputs.prepare != ''
         env:
@@ -1611,6 +1712,15 @@ jobs:
       # With tools-bin, the folder is saved as prepare leaves it (the tools the caller's prepare builds beside the
       # release binaries), so a pull request's jobs that read it find them there and build nothing; prepare holds
       # each tool to its pin on every run, so a folder that is not what the pins say is rebuilt, never trusted.
+      # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
+      - name: set up Node and read npm's cache
+        id: node
+        if: inputs.prepare != '' && inputs.tools-bin != '' && (inputs.node-version != '' || inputs.node-version-file != '')
+        uses: ./../../_temp/birdtable-ci/actions/setup-node-npm # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version-file }}
+          cache: ${{ inputs.cache }}
       - name: prepare
         if: inputs.prepare != '' && inputs.tools-bin != ''
         env:
@@ -1689,6 +1799,15 @@ jobs:
       # With tools-bin, the folder is saved as prepare leaves it (the tools the caller's prepare builds beside the
       # release binaries), so a pull request's jobs that read it find them there and build nothing; prepare holds
       # each tool to its pin on every run, so a folder that is not what the pins say is rebuilt, never trusted.
+      # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
+      - name: set up Node and read npm's cache
+        id: node
+        if: inputs.prepare != '' && inputs.tools-bin != '' && (inputs.node-version != '' || inputs.node-version-file != '')
+        uses: ./../../_temp/birdtable-ci/actions/setup-node-npm # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version-file }}
+          cache: ${{ inputs.cache }}
       - name: prepare
         if: inputs.prepare != '' && inputs.tools-bin != ''
         env:

@@ -147,6 +147,15 @@ on:
       prepare:
         type: string
         default: ''
+      # Node for prepare, a release (24, 24.11.1) or a file of the repository that names one (.nvmrc):
+      # every job that runs prepare sets it up first and reads npm's cache. One or neither; empty: no
+      # Node is set up (docs/setup-node-npm.md).
+      node-version:
+        type: string
+        default: ''
+      node-version-file:
+        type: string
+        default: ''
       cleanup:
         type: string
         default: ''
@@ -506,6 +515,8 @@ jobs:
           DEADLINE_SCALE: ${{ inputs.deadline-scale }}
           LIVE_TAGS: ${{ inputs.live-tags }}
           PREPARE: ${{ inputs.prepare }}
+          NODE_VERSION: ${{ inputs.node-version }}
+          NODE_VERSION_FILE: ${{ inputs.node-version-file }}
           CLEANUP: ${{ inputs.cleanup }}
           LEG_SCRIPT: ${{ inputs.leg-script }}
           BASE_REF: ${{ github.base_ref }}
@@ -683,11 +694,27 @@ jobs:
       - name: the tree holds the caller's files alone
         if: inputs.target-repository != ''
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/tree.sh"
+      # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
+      - name: set up Node and read npm's cache
+        id: node
+        if: inputs.prepare != '' && (inputs.node-version != '' || inputs.node-version-file != '')
+        uses: ./../../_temp/birdtable-ci/actions/setup-node-npm # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version-file }}
+          cache: ${{ inputs.cache }}
       - name: prepare
         if: inputs.prepare != ''
         env:
           PREPARE: ${{ inputs.prepare }}
         run: bash "$PREPARE"
+      # npm's cache, as prepare's install leaves it: on a push of the caller's default branch alone, the one save of go-lib.yml (go-lib/rules.sh).
+      - name: save npm's cache, on a push to the default branch alone
+        if: steps.node.outcome == 'success' && steps.node.outputs.hit != 'exact' && inputs.target-repository == '' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.node.outputs.path }}
+          key: ${{ steps.node.outputs.key }}
       - name: the domain's packages
         env:
           DOMAIN: ${{ matrix.domain }}
@@ -824,11 +851,27 @@ jobs:
       - name: the tree holds the caller's files alone
         if: inputs.target-repository != ''
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/tree.sh"
+      # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
+      - name: set up Node and read npm's cache
+        id: node
+        if: inputs.prepare != '' && (inputs.node-version != '' || inputs.node-version-file != '')
+        uses: ./../../_temp/birdtable-ci/actions/setup-node-npm # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version-file }}
+          cache: ${{ inputs.cache }}
       - name: prepare
         if: inputs.prepare != ''
         env:
           PREPARE: ${{ inputs.prepare }}
         run: bash "$PREPARE"
+      # npm's cache, as prepare's install leaves it: on a push of the caller's default branch alone, the one save of go-lib.yml (go-lib/rules.sh).
+      - name: save npm's cache, on a push to the default branch alone
+        if: steps.node.outcome == 'success' && steps.node.outputs.hit != 'exact' && inputs.target-repository == '' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.node.outputs.path }}
+          key: ${{ steps.node.outputs.key }}
       - name: the domain's packages
         env:
           DOMAIN: ${{ matrix.domain }}
@@ -972,11 +1015,27 @@ jobs:
           system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
+      # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
+      - name: set up Node and read npm's cache
+        id: node
+        if: inputs.prepare != '' && (inputs.node-version != '' || inputs.node-version-file != '')
+        uses: ./../../_temp/birdtable-ci/actions/setup-node-npm # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version-file }}
+          cache: ${{ inputs.cache }}
       - name: prepare
         if: inputs.prepare != ''
         env:
           PREPARE: ${{ inputs.prepare }}
         run: bash "$PREPARE"
+      # npm's cache, as prepare's install leaves it: on a push of the caller's default branch alone, the one save of go-lib.yml (go-lib/rules.sh).
+      - name: save npm's cache, on a push to the default branch alone
+        if: steps.node.outcome == 'success' && steps.node.outputs.hit != 'exact' && inputs.target-repository == '' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.node.outputs.path }}
+          key: ${{ steps.node.outputs.key }}
       - name: the domain's packages
         env:
           DOMAIN: ${{ matrix.domain }}
@@ -1097,11 +1156,27 @@ jobs:
           system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
+      # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
+      - name: set up Node and read npm's cache
+        id: node
+        if: inputs.prepare != '' && (inputs.node-version != '' || inputs.node-version-file != '')
+        uses: ./../../_temp/birdtable-ci/actions/setup-node-npm # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version-file }}
+          cache: ${{ inputs.cache }}
       - name: prepare
         if: inputs.prepare != ''
         env:
           PREPARE: ${{ inputs.prepare }}
         run: bash "$PREPARE"
+      # npm's cache, as prepare's install leaves it: on a push of the caller's default branch alone, the one save of go-lib.yml (go-lib/rules.sh).
+      - name: save npm's cache, on a push to the default branch alone
+        if: steps.node.outcome == 'success' && steps.node.outputs.hit != 'exact' && inputs.target-repository == '' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.node.outputs.path }}
+          key: ${{ steps.node.outputs.key }}
       - name: the domain's packages
         env:
           DOMAIN: ${{ matrix.domain }}
@@ -1796,11 +1871,27 @@ jobs:
           system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
+      # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
+      - name: set up Node and read npm's cache
+        id: node
+        if: inputs.prepare != '' && (inputs.node-version != '' || inputs.node-version-file != '')
+        uses: ./../../_temp/birdtable-ci/actions/setup-node-npm # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version-file }}
+          cache: ${{ inputs.cache }}
       - name: prepare
         if: inputs.prepare != ''
         env:
           PREPARE: ${{ inputs.prepare }}
         run: bash "$PREPARE"
+      # npm's cache, as prepare's install leaves it: on a push of the caller's default branch alone, the one save of go-lib.yml (go-lib/rules.sh).
+      - name: save npm's cache, on a push to the default branch alone
+        if: steps.node.outcome == 'success' && steps.node.outputs.hit != 'exact' && inputs.target-repository == '' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.node.outputs.path }}
+          key: ${{ steps.node.outputs.key }}
       - name: test
         id: test
         env:
@@ -1922,11 +2013,27 @@ jobs:
       - name: the tree holds the caller's files alone
         if: inputs.target-repository != ''
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/tree.sh"
+      # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
+      - name: set up Node and read npm's cache
+        id: node
+        if: inputs.prepare != '' && (inputs.node-version != '' || inputs.node-version-file != '')
+        uses: ./../../_temp/birdtable-ci/actions/setup-node-npm # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version-file }}
+          cache: ${{ inputs.cache }}
       - name: prepare
         if: inputs.prepare != ''
         env:
           PREPARE: ${{ inputs.prepare }}
         run: bash "$PREPARE"
+      # npm's cache, as prepare's install leaves it: on a push of the caller's default branch alone, the one save of go-lib.yml (go-lib/rules.sh).
+      - name: save npm's cache, on a push to the default branch alone
+        if: steps.node.outcome == 'success' && steps.node.outputs.hit != 'exact' && inputs.target-repository == '' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.node.outputs.path }}
+          key: ${{ steps.node.outputs.key }}
       - name: the check
         env:
           JOB: extra-check ${{ matrix.task }} ${{ matrix.runner }}
@@ -2001,11 +2108,27 @@ jobs:
           system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
+      # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
+      - name: set up Node and read npm's cache
+        id: node
+        if: inputs.prepare != '' && (inputs.node-version != '' || inputs.node-version-file != '')
+        uses: ./../../_temp/birdtable-ci/actions/setup-node-npm # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version-file }}
+          cache: ${{ inputs.cache }}
       - name: prepare
         if: inputs.prepare != ''
         env:
           PREPARE: ${{ inputs.prepare }}
         run: bash "$PREPARE"
+      # npm's cache, as prepare's install leaves it: on a push of the caller's default branch alone, the one save of go-lib.yml (go-lib/rules.sh).
+      - name: save npm's cache, on a push to the default branch alone
+        if: steps.node.outcome == 'success' && steps.node.outputs.hit != 'exact' && inputs.target-repository == '' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.node.outputs.path }}
+          key: ${{ steps.node.outputs.key }}
       - name: test
         id: test
         env:

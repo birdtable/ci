@@ -6,6 +6,7 @@
 # list of workflow files), BUILD_TARGETS (JSON list of GOOS/GOARCH), API (true or false), API_NEXT (empty, or a tag such as v0.8.0 or tools/v0.8.0), MODULES
 # (JSON list of module folders), EXTRA_CHECKS (the extra-checks list; a system an entry names is one of OS),
 # PREPARE and CLEANUP (paths of scripts the extra-check jobs run before and after, inside the repository),
+# NODE_VERSION and NODE_VERSION_FILE (the Node set up before prepare: one or neither, lib.sh's node_refusal),
 # EXTRA_CHECKS_HISTORY (true or false: the extra-check jobs take the whole history and its tags).
 # Out: run={"build-matrix": <any target>, "api": <api>, "extra-check": <any entry>}, targets=[{"target": ...}],
 # depth (0 when EXTRA_CHECKS_HISTORY is true, else 1: the extra-check jobs' fetch-depth), version (TAG,
@@ -45,6 +46,7 @@ for s in prepare:PREPARE cleanup:CLEANUP; do
   [ -n "$p" ] || continue
   case $p in /* | ../* | */../* | *\\*) refuse "${s%%:*} script $p is not a path inside the repository" ;; esac
 done
+node_why=$(node_refusal "${NODE_VERSION:-}" "${NODE_VERSION_FILE:-}") || refuse "$node_why"
 
 why=$(extra_checks_refusal "${EXTRA_CHECKS:-[]}" "$OS" os "" 60) || refuse "$why"
 # A tag is the whole tree, so an entry's paths do not narrow it.
