@@ -91,6 +91,12 @@ on:
           docs/content.md, "extra-checks"). The task runner is pinned in the repository's tools.lock.
         type: string
         default: '[]'
+      js:
+        description: >-
+          JavaScript legs, each its own job and off by default: a JSON object {"node-version-file", "dir", "vitest": true,
+          "storybook": {"command", "paths"}, "node-test": [directory], "timeout"} (docs/content.md, "js"). {} for none.
+        type: string
+        default: '{}'
     outputs:
       skip:
         description: true when only non-code files changed and nothing here ran but changes and gate.
@@ -132,6 +138,8 @@ jobs:
       secrets: ${{ steps.plan.outputs.secrets }}
       extra-check: ${{ steps.plan.outputs.extra-check }}
       extra: ${{ steps.plan.outputs.extra }}
+      js-check: ${{ steps.plan.outputs.js-check }}
+      js: ${{ steps.plan.outputs.js }}
       skipped: ${{ steps.plan.outputs.skipped }}
     steps:
       - name: name the workflow's own commit
@@ -175,12 +183,20 @@ jobs:
           EXTRA_CHECKS: ${{ inputs.extra-checks }}
           TOOLS_FILE: ${{ inputs.tools-file }}
         run: bash "$RUNNER_TEMP/birdtable-ci/content/extra.sh"
+      # The js setting, refused here before a job runs, and the globs of its legs.
+      - id: js
+        name: js
+        env:
+          JS: ${{ inputs.js }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/content/js.sh"
       - id: changes
         uses: ./../../_temp/birdtable-ci/actions/changes # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
         with:
           select: ${{ inputs.select }}
           domains-file: ${{ inputs.domains-file }}
-          whole-tree-checks: ${{ steps.extra.outputs.extra-paths }}
+          whole-tree-checks: |
+            ${{ steps.extra.outputs.extra-paths }}
+            ${{ steps.js.outputs.js-paths }}
           os-pr: '["ubuntu-latest"]'
           macos: never
       # One switch for each job, and the list of jobs changes ordered skipped, which gate's verdict
@@ -193,6 +209,7 @@ jobs:
           SECRETS: ${{ inputs.secrets-range }}
           VALIDATE: ${{ inputs.validate }}
           EXTRA_CHECKS: ${{ inputs.extra-checks }}
+          JS: ${{ inputs.js }}
           CHECKS: ${{ steps.changes.outputs.checks }}
         run: bash "$RUNNER_TEMP/birdtable-ci/content/plan.sh"
 
@@ -428,6 +445,81 @@ jobs:
           CI_FULL: ${{ needs.changes.outputs.full }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/extra-check.sh"
 
+  # The js setting's legs (docs/content.md, "js"): one job each, on ubuntu-latest, from the lockfile with
+  # the npm cache. The cache is restored on every run and written on a push to the default branch alone,
+  # so a pull request never fills it and a cache miss costs one install.
+  js:
+    name: js ${{ matrix.name }}
+    needs: [changes]
+    if: needs.changes.outputs.js-check == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.js) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ matrix.minutes }}
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: name the workflow's own commit
+        env:
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=content::the workflow cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          sparse-checkout: |
+            content
+            go-lib
+          persist-credentials: false
+      - name: move the workflow out of the caller's tree
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: the toolchain file
+        env:
+          NODE_FILE: ${{ fromJSON(inputs.js)['node-version-file'] }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/content/toolchain.sh"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: ${{ fromJSON(inputs.js)['node-version-file'] }}
+          package-manager-cache: false
+      - name: the npm cache
+        id: npm-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles(format('{0}/package-lock.json', matrix.dir)) }}
+          restore-keys: npm-${{ runner.os }}-
+      - name: ${{ matrix.leg }}
+        env:
+          LEG: ${{ matrix.leg }}
+          DIR: ${{ matrix.dir }}
+          COMMAND: ${{ matrix.command }}
+          BASE: ${{ github.event.pull_request.base.sha || (github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || '' }}
+          FULL: ${{ needs.changes.outputs.full }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/content/js-leg.sh"
+      - name: save the npm cache, on the default branch alone
+        if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.npm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles(format('{0}/package-lock.json', matrix.dir)) }}
+
   # The one result of the call: the caller's verdict reads it as the ci job's. A job changes ordered
   # skipped may be skipped; any other skip, a failure or a cancel is red. A draft runs public-text
   # alone (docs/presets.md, draft): changes and every check are skipped, and gate is red, saying so,
@@ -435,7 +527,7 @@ jobs:
   # this again when the caller's pull_request types list ready_for_review.
   gate:
     if: always()
-    needs: [changes, validate, links, secrets, extra-check]
+    needs: [changes, validate, links, secrets, extra-check, js]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -468,5 +560,5 @@ jobs:
       - uses: ./../../_temp/birdtable-ci/actions/verdict # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
         with:
           needs: ${{ toJSON(needs) }}
-          may-skip: '["validate", "links", "secrets", "extra-check"]'
+          may-skip: '["validate", "links", "secrets", "extra-check", "js"]'
           skip: ${{ needs.changes.outputs.skipped }}
