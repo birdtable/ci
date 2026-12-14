@@ -201,6 +201,74 @@ else
   printf -- '- deploy with token %s\n' "$token" >>"$r/CHANGELOG.md"
   commit changelog
   expect secrets-changelog-only red ":CHANGELOG.md:github-pat:" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
+
+  # A file whose first bytes are a file type's magic, then the token: the range scan finds it. Each
+  # fixture is first shown to be a file gitleaks's file reader takes for binary (gitleaks stdin gives
+  # no finding, where it finds the same token after a plain first line), so a fixture that stops being
+  # one fails here rather than passing a case that tests nothing. The name is .txt: gitleaks's own
+  # rules allow some binary extensions by path, which is not what these cases test.
+  # magic_file <kind> <file> [<filler bytes before the token>]: the file, its magic first.
+  magic_file() {
+    case $1 in
+    plain) printf 'x' ;;
+    pdf) printf '%%PDF-1.7' ;;
+    rtf) printf '{\\rtf1' ;;
+    wasm) printf '\0asm\1\0\0\0' ;;
+    tar) printf '%0257d' 0 | tr 0 x && printf 'ustar' ;; # a tar's magic is at byte 257
+    esac >"$2"
+    printf '\n' >>"$2"
+    if [ -n "${3:-}" ]; then head -c "$3" /dev/zero | tr '\0' 'a' | fold -w 79 >>"$2" && printf '\n' >>"$2"; fi
+    printf 'token = "%s"\n' "$token" >>"$2"
+  }
+  # stdin_findings <file>: how many findings gitleaks stdin gives the file.
+  stdin_findings() {
+    "$gitleaks" stdin --no-banner --no-color --redact --exit-code 0 --log-level error \
+      --report-format json --report-path "$scratch/stdin.json" <"$1" >/dev/null 2>&1 || { echo error; return; }
+    jq length "$scratch/stdin.json"
+  }
+  magic_file plain "$scratch/magic"
+  if [ "$(stdin_findings "$scratch/magic")" = 1 ]; then pass "content/secrets-magic-fixture (plain)"; else fail "content/secrets-magic-fixture (plain)" "gitleaks stdin did not find the token after a plain first line"; fi
+  for kind in pdf rtf wasm tar; do
+    magic_file "$kind" "$scratch/magic"
+    got=$(stdin_findings "$scratch/magic")
+    if [ "$got" = 0 ]; then pass "content/secrets-magic-fixture ($kind)"; else fail "content/secrets-magic-fixture ($kind)" "gitleaks stdin gave '$got' findings, not 0: the fixture is not a file it passes over"; fi
+
+    # Added alone; added beside a clean change in another file, so the commit is scanned and counted
+    # whatever gitleaks does with the one file; added, then replaced by a later commit of the range.
+    new_repo
+    printf 'base\n' >"$r/a.txt"
+    commit base
+    base=$c
+    magic_file "$kind" "$r/f.txt"
+    commit alone
+    expect "secrets-magic-alone ($kind)" red ":f.txt:github-pat:" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
+    git -C "$r" reset -q --hard "$base"
+    magic_file "$kind" "$r/f.txt"
+    printf 'more\n' >>"$r/a.txt"
+    commit beside
+    expect "secrets-magic-beside ($kind)" red ":f.txt:github-pat:" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
+    expect "secrets-magic-push ($kind)" red ":f.txt:github-pat:" -- env EVENT=push BEFORE="$base" SHA="$c" bash "$sec" "$hatch" "$gitleaks"
+    printf 'clean\n' >"$r/f.txt"
+    commit replaced
+    expect "secrets-magic-replaced ($kind)" red ":f.txt:github-pat:" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
+    expect "secrets-magic-after ($kind)" 0 "" -- env EVENT=pull_request BASE="$(git -C "$r" rev-parse "$c~1")" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
+  done
+
+  # Past gitleaks's first read of a file (100 kB) and a pipe's buffer: the token at the end of a large
+  # magic-headed file is found, and the same file rebuilt clean in a later commit passes.
+  new_repo
+  printf 'base\n' >"$r/a.txt"
+  commit base
+  base=$c
+  magic_file wasm "$r/f.txt" 300000
+  commit large
+  expect secrets-magic-large red ":f.txt:github-pat:" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
+  large=$c
+  sed '$d' "$r/f.txt" >"$scratch/rebuilt"
+  printf 'rebuilt\n' >>"$scratch/rebuilt"
+  cp "$scratch/rebuilt" "$r/f.txt"
+  commit rebuilt
+  expect secrets-magic-large-rebuilt 0 "" -- env EVENT=pull_request BASE="$large" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
 fi
 
 # ---------------------------------------------------------------------------------------------------
