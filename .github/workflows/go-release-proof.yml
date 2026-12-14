@@ -354,6 +354,16 @@ jobs:
       - name: name the tag's commit
         run: |
           echo "go-release-proof: $(git rev-parse HEAD), tree $(git rev-parse 'HEAD^{tree}')"
+      # In a repository that is not public, the lint's base commit (new-from-rev), fetched with the job's token
+      # before any of the caller's code runs, in this step alone; a public one is fetched by the check, without
+      # a credential, as before (go-lib/lint-base.sh).
+      - name: the lint's base, in a repository that is not public
+        if: github.event.repository.visibility != 'public'
+        env:
+          JOB: extra-check ${{ matrix.task }} ${{ matrix.runner }}
+          GH_TOKEN: ${{ github.token }}
+          SERVER_URL: ${{ github.server_url }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/lint-base.sh"
       - name: set up Go and the tools, with no cache
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:

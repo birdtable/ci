@@ -54,6 +54,13 @@ inputs:
       true sets CGO_ENABLED=1 for the job's later steps and, on a Windows runner whose image has no
       gcc, installs MinGW and puts it on PATH. false changes nothing.
     default: 'false'
+  system-packages:
+    description: >-
+      Debian packages a build needs, each with an optional =version, separated by spaces or new
+      lines, installed with apt-get on a Linux runner before the C toolchain is checked (a Wails
+      app's GTK and WebKit headers). The list is the caller's own; on another runner nothing is
+      installed. Empty: nothing.
+    default: ''
 
 outputs:
   go-version:
@@ -84,6 +91,13 @@ runs:
         DIR: ${{ inputs.working-directory }}
         FILE: ${{ inputs.go-version-file }}
       run: bash "$GITHUB_ACTION_PATH/version-file.sh"
+
+    - name: the system packages
+      shell: bash
+      env:
+        SYSTEM_PACKAGES: ${{ inputs.system-packages }}
+        RUNNER_OS_NAME: ${{ runner.os }}
+      run: bash "$GITHUB_ACTION_PATH/packages.sh"
 
     - name: the C toolchain
       shell: bash

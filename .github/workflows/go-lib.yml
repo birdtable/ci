@@ -162,6 +162,11 @@ on:
       cgo:
         type: boolean
         default: false
+      # Debian packages each Go job installs on Linux before building, pinned in the caller: a Wails
+      # app's GTK and WebKit headers. Empty: none (docs/go-lib.md, "System packages").
+      system-packages:
+        type: string
+        default: ''
       tools-bin:
         type: string
         default: ''
@@ -202,6 +207,11 @@ on:
         type: string
         default: ''
       target-ref:
+        type: string
+        default: ''
+      # birdtable/ci's canary alone (settings refuses it elsewhere): the visibility the jobs act on, in place
+      # of the repository's, so the canary runs go-lib as a private caller. The modules job never reads it.
+      canary-visibility:
         type: string
         default: ''
       # As go-release.yml's: the repositories of the caller's organization whose private modules go.mod
@@ -446,6 +456,7 @@ jobs:
           SELF_REPOSITORY: ${{ github.repository }}
           TARGET_REPOSITORY: ${{ inputs.target-repository }}
           TARGET_REF: ${{ inputs.target-ref }}
+          CANARY_VISIBILITY: ${{ inputs.canary-visibility }}
           MODULES: ${{ inputs.modules }}
           MODULES_FROM: ${{ inputs.modules-from }}
           LINT_MODULES: ${{ inputs.lint-modules }}
@@ -489,6 +500,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       # The canary runs another repository's tree, which this run's event does not describe: it is read
@@ -641,6 +653,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       - name: the tree holds the caller's files alone
@@ -770,6 +783,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       - name: the tree holds the caller's files alone
@@ -909,6 +923,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       - name: prepare
@@ -1022,6 +1037,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       - name: prepare
@@ -1188,6 +1204,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       - name: the domain's packages
@@ -1267,6 +1284,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       - name: gragas
@@ -1464,6 +1482,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       - name: go mod verify, go mod tidy and govulncheck
@@ -1566,6 +1585,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       - name: apidiff against the newest tag
@@ -1631,6 +1651,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       - name: go vet and go build
@@ -1695,6 +1716,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       - name: prepare
@@ -1789,11 +1811,22 @@ jobs:
             echo "::error title=go-lib::fetch-depth is 0 and this checkout is shallow"
             exit 1
           fi
+      # In a repository that is not public, the lint's base commit (new-from-rev), fetched with the job's token
+      # before any of the caller's code runs, in this step alone; a public one is fetched by the check, without
+      # a credential, as before (go-lib/lint-base.sh).
+      - name: the lint's base, in a repository that is not public
+        if: (github.repository == 'birdtable/ci' && inputs.canary-visibility || github.event.repository.visibility) != 'public'
+        env:
+          JOB: extra-check ${{ matrix.task }} ${{ matrix.runner }}
+          GH_TOKEN: ${{ github.token }}
+          SERVER_URL: ${{ github.server_url }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/lint-base.sh"
       - name: set up Go, the cache (read) and the tools
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
           # The entry the nightly's cache-write fills for this system's test jobs.
@@ -1876,6 +1909,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       - name: prepare

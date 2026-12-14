@@ -117,7 +117,10 @@ One run at a time for each caller's workflow and ref. The workflow sets its own 
 - No secret, unless it holds the private names list: then `names` (above), `names-required: true`, and `--allow-secret names` on its own `hatch workflows` step.
   A run that cannot read the earlier revisions is red, never read as clean.
 - A public repository: the pull request is cloned without a credential, so a private caller's run
-  is red.
+  is red. A private or internal repository does not call it: its text is not published, and the job
+  keeps no `if`, as a required check reads a skip as passed. A repository made public after it was
+  private was never checked while private: read its history, branch names and pull requests before
+  the visibility changes.
 
 It runs nothing from the pull request: git reads the clone, and check.mjs and gitleaks read text.
 The title and body reach the check through the event's file, never through an expression in a

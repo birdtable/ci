@@ -178,6 +178,26 @@ jobs:
       lint-task: lint
       extra-checks: '["lint"]'
 
+  # go-lib.yml as a private caller calls it, over go-run's main: canary-visibility is the seam for a
+  # private repository's visibility, so each job takes a private repository's path. go-run's lint config names
+  # no new-from-rev, so no token fetch runs here: tests/go-lib/lint-base.sh, tests/golden/head-private.sh and
+  # tests/actions/changes-base.sh prove those. system-packages installs one small package on Linux, as a
+  # Wails library's caller pins its own list. The public calls above are go-lib's public callers, unchanged.
+  go-lib-private:
+    uses: ./.github/workflows/go-lib.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+    with:
+      target-repository: birdtable/go-run
+      target-ref: main
+      canary-visibility: private
+      modules: '[".", "tools/gate"]'
+      os-pr: '["ubuntu-latest"]'
+      race: off
+      api: false
+      gragas: off
+      lint-task: lint
+      extra-checks: '["lint"]'
+      system-packages: pkgconf
+
   # This head's content.yml, as a content repository calls it, on this pull request: tests/content/
   # prepare.sh installs gragas v0.1.0 by its sha256, as a caller's prepare script installs its
   # checker, and validate runs it; links checks this repository's Markdown. The secret scan is off
@@ -397,7 +417,7 @@ jobs:
   # The check a ruleset requires, by this name: red unless every job above is green.
   canary:
     if: ${{ always() }}
-    needs: [public-text-workflow, public-text-go-run, cgo, go-run, go-lib, go-lib-lint-task, go-nightly, go-flake-hunt, release-proof, publish-if, golden-update, content-workflow, make-lib-workflow]
+    needs: [public-text-workflow, public-text-go-run, go-lib-private, cgo, go-run, go-lib, go-lib-lint-task, go-nightly, go-flake-hunt, release-proof, publish-if, golden-update, content-workflow, make-lib-workflow]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
