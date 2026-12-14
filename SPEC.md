@@ -131,7 +131,7 @@ off or wider through its settings.
 | Job type | What it does | Stages | Settings |
 |---|---|---|---|
 | `changes` | Reads the diff; names the jobs that run, the packages each tests and the systems, and prints the reason for each. | Ready PR, batch | the selection settings ([selection.md](docs/selection.md#inputs)) |
-| `public-text` | Private names, secrets and public wording in the title, the body and the diff. | Draft and ready PR, batch | none |
+| `public-text` | Private names, secrets and public wording in the branch name, the title, the body and the diff. | Draft and ready PR, batch | none |
 | `unit` | `go test -json` over the packages `changes` names, one job per domain, or the repository's task when `task` names one, which appends its events to `CI_TEST_JSON`. A failed or skipped test, a package with no passing test (one with no test files included), or no test at all is red. | Ready PR (the selection), batch and nightly (the whole tree) | `task` (empty: go test itself), `modules`, `no-test-packages`, `prepare`, `test-timeout` |
 | `race` | The same packages under the race detector, or those on the race list. | Ready PR, batch; every package nightly | `race`, `race-file` |
 | `static` | gofmt, go vet, golangci-lint. On a pull request, new findings in the changed code; over the whole tree when the lint configuration changed. | Ready PR, batch (everything) | `lint-scope`, `lint-modules`, `checks-os`, `whole-tree-checks` |

@@ -1,11 +1,11 @@
 # public-text: a check that every public Birdtable library's CI calls on each pull request. It reads
-# the text the pull request would publish: the lines its diff adds and the paths it touches, its title
-# and body and every earlier title and body revision GitHub keeps, and the message, identities and own
-# patch of every commit from the merge base to the head, so a line a later commit or edit removes is
-# still read where it stays public. It is red when any of
-# them holds a home folder path, an email address that is neither a no-reply one nor a reserved name,
-# a decision id, a session link, an agent name, a private tracker's issue or a private repository's
-# url, or a secret that gitleaks finds. The patterns are public-text/patterns.json in this
+# the text the pull request would publish: the lines its diff adds and the paths it touches, its
+# branch name, its title and body and every earlier title and body revision GitHub keeps, and the
+# message, identities and own patch of every commit from the merge base to the head, so a line a
+# later commit or edit removes is still read where it stays public. It is red when any of them holds
+# a home folder path, an email address that is neither a no-reply one nor a reserved name, a
+# decision id, a plan, milestone or bare decision id, a session link, an agent name, a private
+# tracker's issue or a private repository's url, or a secret that gitleaks finds. The patterns are public-text/patterns.json in this
 # repository, read at the commit this file was loaded from, so the workflow and the files it reads
 # are always one commit, and the log names that commit first.
 #
@@ -38,7 +38,7 @@
 # from GitHub's GraphQL API; that read needs no permission beyond the contents: read above, so a
 # caller grants nothing more. A run that cannot read them is red, never one read as clean. The title and body reach the check through
 # the event's file, never through an expression in a script and never through env, which the runner
-# prints. A hit names its place (a file and line, the title, a line of the body, or a commit) and its
+# prints. A hit names its place (a file and line, the branch name, the title, a line of the body, or a commit) and its
 # class, never the text it matched, so the log doesn't publish that text a second time. The public
 # repository is cloned without a credential, so a private caller's run goes red.
 # Its page: docs/public-text.md.
@@ -149,7 +149,7 @@ jobs:
       # of base64 (the runner masks each line of a longer secret separately, so a bare name would mask every
       # log line and a pull request could test a guess); a longer one is refused. A run with no list is red
       # when the caller requires one (a fork's or Dependabot's pull request has no secrets), and otherwise
-      # says it read no names. check.mjs reads the title, body and shas from the event's file, not from env,
+      # says it read no names. check.mjs reads the branch name, title, body and shas from the event's file, not from env,
       # because the runner prints a step's env in the log. The token is masked, and check.mjs sends it only
       # to GITHUB_GRAPHQL_URL, over https.
       - name: check

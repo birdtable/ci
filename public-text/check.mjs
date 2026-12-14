@@ -2,8 +2,8 @@
 // public repository. It reads the text the pull request would publish:
 //
 //   - the lines its diff adds, and the paths of the files it adds, changes or renames;
-//   - its title and its body, and in Actions every earlier title and every earlier revision of
-//     the body, which GitHub keeps public in the pull request's history;
+//   - its branch name, its title and its body, and in Actions every earlier title and every
+//     earlier revision of the body, which GitHub keeps public in the pull request's history;
 //   - the message, author and committer of every commit from the merge base to the head, and each
 //     one's own patch, read as the diff is: a line a later commit removes is still public on the
 //     commit that added it. A merge's patch is its own lines alone (git's remerge diff), so what
@@ -17,6 +17,17 @@
 //
 //   node check.mjs --patterns <patterns.json> --repo <clone> [--gitleaks <gitleaks binary>] [--exceptions <exceptions.json>]
 //                  [--names-list <plain list>]
+//   node check.mjs --patterns <patterns.json> --texts <texts.json>
+//
+// --texts is a reader for another check (gragas's push check), which hands it the texts it would
+// publish: <texts.json> is a list of one or more entries, [{"place": "...", "text": "..."}], and each
+// text is read line by line with scan, as the title and body are. One line is printed per hit,
+// `<place>, line <n>: <class>, <what>`, never the text it matched; a place that itself holds text of a
+// class is printed as `entry <n>'s place`, and is a hit of its own. Exit 0 when nothing is hit, 1 when
+// something is, and 2 for a usage, parse or patterns error: a file that is not JSON, not a list, an
+// empty list, or an entry with no place or no text, and a place that holds a line break or another
+// control character. It reads no clone, no pull request and no names list, so --repo, --gitleaks,
+// --exceptions and --names-list are each refused beside it (2).
 //
 // --names-list is the private names list, plain: one regular expression a line, `#` comments and blanks
 // ignored, matched without case, the format `hatch leak --names-list-env` and the fleet's names helper read.
@@ -489,14 +500,15 @@ export function plainNames(res, argv, input, stat) {
   return out;
 }
 
-// pullRequest reads the pull request's base and head shas, title and body. In Actions it reads them
-// from the event's own file, GITHUB_EVENT_PATH, and never from the environment: the runner prints a
-// step's env block in the log, which would publish the title and body there a second time. Anywhere
-// else, it reads BASE_SHA, HEAD_SHA, PR_TITLE and PR_BODY.
+// pullRequest reads the pull request's base and head shas, branch name, title and body. In Actions it
+// reads them from the event's own file, GITHUB_EVENT_PATH (the branch is pull_request.head.ref), and
+// never from the environment: the runner prints a step's env block in the log, which would publish
+// the title and body there a second time. Anywhere else, it reads BASE_SHA, HEAD_SHA, PR_BRANCH,
+// PR_TITLE and PR_BODY.
 export function pullRequest(env) {
   if (env.GITHUB_ACTIONS === "true" && !env.GITHUB_EVENT_PATH) throw new Error("GITHUB_EVENT_PATH is not set");
   if (!env.GITHUB_EVENT_PATH) {
-    return { base: env.BASE_SHA ?? "", head: env.HEAD_SHA ?? "", title: env.PR_TITLE ?? "", body: env.PR_BODY ?? "" };
+    return { base: env.BASE_SHA ?? "", head: env.HEAD_SHA ?? "", branch: env.PR_BRANCH ?? "", title: env.PR_TITLE ?? "", body: env.PR_BODY ?? "" };
   }
   const p = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, "utf8")).pull_request;
   if (p === null || typeof p !== "object") throw new Error("the event holds no pull request");
@@ -506,7 +518,56 @@ export function pullRequest(env) {
     return v;
   };
   const sha = (v) => (typeof v === "string" ? v : "");
-  return { base: sha(p.base?.sha), head: sha(p.head?.sha), title: text(p.title, "title"), body: text(p.body, "body") };
+  return { base: sha(p.base?.sha), head: sha(p.head?.sha), branch: text(p.head?.ref, "branch name"), title: text(p.title, "title"), body: text(p.body, "body") };
+}
+
+// The --texts mode's usage line, and the characters a place may not hold: a line break of any kind or
+// another control character would let a place print a line of its own.
+const textsUsage = "public-text: usage: check.mjs --patterns <file> --texts <file>, and none of --repo, --gitleaks, --exceptions or --names-list";
+const badPlace = /[\x00-\x1f\x7f\x85\u2028\u2029]/;
+
+// runTexts is the --texts mode (the header above): the patterns' classes over each entry of the texts
+// file, one line per hit, its place, line, class and what, never the text. Every error is a fixed line
+// that holds nothing of the texts file: JSON.parse's own message quotes the input, so it is never
+// printed. It returns the exit status.
+export function runTexts(args, out) {
+  const fail = (why) => {
+    out(`public-text: ${why}, so nothing was checked`);
+    return 2;
+  };
+  let classes;
+  try {
+    classes = load(readFileSync(args.patterns, "utf8"));
+  } catch (e) {
+    return fail(`the patterns cannot be read: ${e.message.split("\n")[0]}`);
+  }
+  let entries;
+  try {
+    entries = JSON.parse(readFileSync(args.texts, "utf8"));
+  } catch {
+    return fail("the texts file cannot be read as JSON");
+  }
+  if (!Array.isArray(entries) || entries.length === 0) return fail("the texts file is not a list of one or more entries");
+  for (const [i, e] of entries.entries()) {
+    if (e === null || typeof e !== "object" || Array.isArray(e)) return fail(`entry ${i + 1} is not an object`);
+    if (typeof e.place !== "string" || !/\S/.test(e.place)) return fail(`entry ${i + 1} has no place`);
+    if (badPlace.test(e.place)) return fail(`entry ${i + 1}'s place holds a line break or a control character`);
+    if (typeof e.text !== "string") return fail(`entry ${i + 1} has no text`);
+  }
+  let hits = 0;
+  for (const [i, e] of entries.entries()) {
+    const own = scan(classes, e.place);
+    const place = own.length ? `entry ${i + 1}'s place` : e.place;
+    for (const h of own) {
+      out(`${place}, line 1: ${h.cls.name}, ${h.cls.what}`);
+      hits++;
+    }
+    for (const h of scan(classes, e.text)) {
+      out(`${place}, line ${h.line}: ${h.cls.name}, ${h.cls.what}`);
+      hits++;
+    }
+  }
+  return hits ? 1 : 0;
 }
 
 // run is the check: it prints each hit and a summary, and returns the exit status. revisions is the
@@ -520,11 +581,20 @@ export function run(argv, env, out0 = console.log, revisions = undefined) {
   const out = (s) => out0(secretRes.length ? redactNames(secretRes, s) : s);
   const args = {};
   for (let i = 0; i < argv.length; i += 2) {
-    if (!["--patterns", "--repo", "--gitleaks", "--exceptions", "--names-list"].includes(argv[i]) || argv[i + 1] === undefined) {
+    if (!["--patterns", "--repo", "--gitleaks", "--exceptions", "--names-list", "--texts"].includes(argv[i]) || argv[i + 1] === undefined) {
       out(`::error title=public-text::usage: check.mjs --patterns <file> --repo <clone> [--gitleaks <binary>] [--exceptions <file>] [--names-list <file>]`);
       return 2;
     }
     args[argv[i].slice(2)] = argv[i + 1];
+  }
+  // --texts reads the texts it is given and nothing else: it is decided here, before the names list
+  // is read, so a list beside it is refused unread.
+  if (args.texts !== undefined) {
+    if (!args.patterns || ["repo", "gitleaks", "exceptions", "names-list"].some((k) => args[k] !== undefined)) {
+      out(textsUsage);
+      return 2;
+    }
+    return runTexts(args, out);
   }
   // gitleaks runs in a folder of its own, so a path to it is made absolute here; a bare name is
   // still looked up on PATH.
@@ -614,6 +684,7 @@ export function run(argv, env, out0 = console.log, revisions = undefined) {
       else hits.push({ place: `${files[h.file]}, line ${h.line}`, file: files[h.file], line: h.line, cls: h.cls, what: h.what });
     }
 
+    for (const h of scan(classes, pr.branch)) hits.push({ place: "the pull request's branch name", cls: h.cls.name, what: h.cls.what });
     for (const h of scan(classes, pr.title)) hits.push({ place: "the pull request's title", cls: h.cls.name, what: h.cls.what });
     for (const h of scan(classes, pr.body)) hits.push({ place: `the pull request's body, line ${h.line}`, cls: h.cls.name, what: h.cls.what });
 
@@ -684,6 +755,7 @@ export function run(argv, env, out0 = console.log, revisions = undefined) {
       // commit that adds a large binary, which would make a pull request that adds one unreadable. The
       // tree is read whole, and each commit's message and identities are read as text below.
       for (const h of names(["--tree"])) found(h.line === 0 ? `${h.place}, its path` : `${h.place}, byte ${h.byte}`);
+      for (const h of names(["--stdin"], pr.branch)) found("the pull request's branch name");
       for (const h of names(["--stdin"], pr.title)) found("the pull request's title");
       for (const h of names(["--stdin"], pr.body)) found(`the pull request's body, line ${h.line}`);
       for (const e of titles) {
@@ -701,6 +773,7 @@ export function run(argv, env, out0 = console.log, revisions = undefined) {
     }
 
     if (args.gitleaks) {
+      for (const f of gitleaks(args.gitleaks, pr.branch)) hits.push({ place: "the pull request's branch name", cls: "secret", what: secret(f) });
       for (const f of gitleaks(args.gitleaks, pr.title)) hits.push({ place: "the pull request's title", cls: "secret", what: secret(f) });
       for (const f of gitleaks(args.gitleaks, pr.body)) {
         hits.push({ place: `the pull request's body, line ${f.StartLine}`, cls: "secret", what: secret(f) });
@@ -729,7 +802,7 @@ export function run(argv, env, out0 = console.log, revisions = undefined) {
     out(`::error${at}title=public-text ${h.cls}::${escape(h.place)}: ${escape(h.what)}`);
   }
   const revs = earlier.title.length + earlier.body.length;
-  const scope = `${files.length} files, the title, the body and ${commits.length} commits' messages, identities and patches, and ${revs} earlier revisions of the title and body${args.gitleaks ? ", with gitleaks" : ", without gitleaks"}${args["names-list"] ? ", with the names list" : ", without the names list"}`;
+  const scope = `${files.length} files, the branch name, the title, the body and ${commits.length} commits' messages, identities and patches, and ${revs} earlier revisions of the title and body${args.gitleaks ? ", with gitleaks" : ", without gitleaks"}${args["names-list"] ? ", with the names list" : ", without the names list"}`;
   const counts = {};
   for (const h of hits) counts[h.cls] = (counts[h.cls] ?? 0) + 1;
   const tally = Object.entries(counts)

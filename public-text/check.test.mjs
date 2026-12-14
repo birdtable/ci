@@ -131,6 +131,18 @@ const cases = {
       j("github.com/birdtable/private", "-notes"),
     ],
   },
+  plan: {
+    hit: [j("g", "4.2"), j("see g", "12.30,"), j("plan/g", "4.2-x"), j("(g", "1.1)")],
+    miss: ["go1.22", j("g", "4"), j("G", "4.2"), j("xg", "4.2"), j("g", "4.2x"), j("g", "4."), "g<n>.<n>"],
+  },
+  milestone: {
+    hit: [j("G", "1"), j("(G", "12)"), j("as G", "99 says"), j("G", "712"), j("G", "1000"), j("G", "100", "0")],
+    miss: [j("G", "101"), j("G", "304"), j("G", "699"), j("G", "701"), j("G", "706"), "G<n>", j("5G", "2"), j("xG", "12"), j("G", "12a"), j("g", "12")],
+  },
+  "bare-decision": {
+    hit: [j("D", "1"), j("as D", "23 says"), j("(D", "7)"), j("D", "10.")],
+    miss: [j("D", "-1"), j("3D", "1"), j("D", "1x"), j("d", "1"), j("P", "D-1"), "D<n>", j("xD", "7")],
+  },
 };
 
 for (const [name, { hit, miss }] of Object.entries(cases)) {
@@ -309,7 +321,7 @@ test("run: a clean pull request is 0", () => {
   const r = repo({ "a.txt": "nothing here\n" }, "add a.txt");
   const { code, out } = check(r, { PR_TITLE: "Add a.txt", PR_BODY: "Adds it.", GITHUB_EVENT_NAME: "pull_request" });
   assert.equal(code, 0, out);
-  assert.match(out, /public-text: no hits over 1 files, the title, the body and 1 commits' messages, identities and patches, and 0 earlier revisions of the title and body, without gitleaks/);
+  assert.match(out, /public-text: no hits over 1 files, the branch name, the title, the body and 1 commits' messages, identities and patches, and 0 earlier revisions of the title and body, without gitleaks/);
 });
 
 test("run: hits in a file, the title, the body and a message are 1, each named by place and class, never by text", () => {
@@ -399,7 +411,7 @@ test("run: each commit's author and committer are checked, and named by place, n
   assert.equal(code, 1, out);
   assert.match(out, new RegExp(`::error title=public-text email::commit ${r.head}, author: an email address`));
   assert.match(out, new RegExp(`::error title=public-text agent::commit ${r.head}, committer: an agent name`));
-  assert.match(out, /public-text: 2 hits \(email 1, agent 1\) over 1 files, the title, the body and 1 commits' messages, identities and patches/);
+  assert.match(out, /public-text: 2 hits \(email 1, agent 1\) over 1 files, the branch name, the title, the body and 1 commits' messages, identities and patches/);
   for (const t of [mail, agent]) assert.ok(!out.includes(t), `the log holds ${t}`);
   // A no-reply author and committer are clean.
   assert.equal(check(repo({ "a.txt": "x\n" }, "m", { GIT_AUTHOR_EMAIL: "noreply@github.com" }), {}).code, 0);
@@ -528,7 +540,7 @@ test("run: gitleaks's findings in the diff, the title, the body and a message ar
     /::error title=public-text secret::the pull request's title: a secret/,
     /::error title=public-text secret::the pull request's body, line 2: a secret/,
     new RegExp(`::error title=public-text secret::commit ${r.head}, message line 3: a secret`),
-    /public-text: 4 hits \(secret 4\) over 2 files, the title, the body and 1 commits' messages, identities and patches, and 0 earlier revisions of the title and body, with gitleaks/,
+    /public-text: 4 hits \(secret 4\) over 2 files, the branch name, the title, the body and 1 commits' messages, identities and patches, and 0 earlier revisions of the title and body, with gitleaks/,
   ]) {
     assert.match(out, w);
   }
@@ -793,7 +805,7 @@ test("run: a planted name a later commit removes is 1, read in the commit that a
     new RegExp(`::error title=public-text home::commit ${one}, a\\.txt, line 2: a home folder path`),
     new RegExp(`::error title=public-text agent::commit ${two}, the path of file 2 of its patch: an agent name`),
     new RegExp(`::error title=public-text home::commit ${two}, file 2 of its patch, line 1: a home folder path`),
-    /public-text: 3 hits \(home 2, agent 1\) over 2 files, the title, the body and 3 commits' messages, identities and patches/,
+    /public-text: 3 hits \(home 2, agent 1\) over 2 files, the branch name, the title, the body and 3 commits' messages, identities and patches/,
   ]) {
     assert.match(out, w);
   }
@@ -831,7 +843,7 @@ test("run: a merge's own lines are read, and the base's commits a merge brings i
   const { code, out } = check({ dir, base, head: git("rev-parse", "HEAD") }, {});
   assert.equal(code, 1, out);
   assert.match(out, new RegExp(`::error title=public-text agent::commit ${merge}, c\\.txt, line 1: an agent name`));
-  assert.match(out, /public-text: 1 hits \(agent 1\) over 1 files, the title, the body and 3 commits' messages, identities and patches/);
+  assert.match(out, /public-text: 1 hits \(agent 1\) over 1 files, the branch name, the title, the body and 3 commits' messages, identities and patches/);
   assert.ok(!out.includes(agent), "the log holds the name");
 });
 
@@ -857,7 +869,7 @@ test("run: an earlier title or body revision that held a planted name is 1, name
     /::error title=public-text decision::the pull request's body, line 3: a decision id/,
     /::error title=public-text agent::the pull request's title before 2026-12-07T08:00:00Z: an agent name/,
     /::error title=public-text session::the pull request's body as it was at 2026-12-07T08:00:00Z, line 2: a session link or id/,
-    /public-text: 3 hits \(decision 1, agent 1, session 1\) over 1 files, the title, the body and 1 commits' messages, identities and patches, and 4 earlier revisions of the title and body, without gitleaks/,
+    /public-text: 3 hits \(decision 1, agent 1, session 1\) over 1 files, the branch name, the title, the body and 1 commits' messages, identities and patches, and 4 earlier revisions of the title and body, without gitleaks/,
   ]) {
     assert.match(out, w);
   }
@@ -1510,4 +1522,169 @@ test("names: the log's one line says the read ran, a count and fixed text only",
   // with no list there is no such line
   const none = check(r, {});
   assert.ok(!/names read/.test(none.out), none.out);
+});
+
+// The plan, milestone and bare decision classes let by a line that holds a byte text never has (a
+// binary file's line, read by git's --text diff) and a Go checksum line, and nothing more: the same id
+// on a text line, or on a checksum line with anything beside it, is a hit. The older classes read
+// a binary line as before.
+test("plan, milestone and bare-decision: a binary line and a Go checksum line pass, and the same id beside them is a hit", () => {
+  const ids = { plan: j("g", "4.2"), milestone: j("G", "12"), "bare-decision": j("D", "4") };
+  for (const [name, id] of Object.entries(ids)) {
+    for (const b of ["\x00", "\x01", "\x1b", "\x7f", "�"]) {
+      assert.deepEqual(classesOf(`x${b} ${id} y`), [], `${name} on a line with ${JSON.stringify(b)}`);
+    }
+    assert.deepEqual(classesOf(`x\t ${id} y`), [name], `${name} on a line with a tab`);
+  }
+  const sum = (id) => j("golang.org/x/mod v0.1.0 h1:abc/", id, "+", "a".repeat(43 - 5 - id.length), "=");
+  for (const name of ["milestone", "bare-decision"]) {
+    const line = sum(ids[name]);
+    assert.equal(line.split("h1:")[1].length, 44);
+    assert.deepEqual(classesOf(line), [], `${name} in a checksum line`);
+    assert.deepEqual(classesOf(j(line, " x")), [name], `${name} in a checksum line with more on it`);
+    assert.deepEqual(classesOf(line.replace(" h1:", " h2:")), [name], `${name} in a line of another hash`);
+  }
+  assert.deepEqual(classesOf(j("x\x00 P", "D-3")), ["decision"]);
+});
+
+test("run: the branch name is read, from PR_BRANCH and in Actions from the event's head.ref, named by place, never by text", () => {
+  const r = repo({ "a.txt": "x\n" }, "m");
+  const plan = j("g", "4.2");
+  const agent = j("console", "-99");
+  const off = check(r, { PR_BRANCH: j(plan, "-fix"), PR_TITLE: "t", PR_BODY: "b" });
+  assert.equal(off.code, 1, off.out);
+  assert.match(off.out, /::error title=public-text plan::the pull request's branch name: a plan id/);
+  assert.match(off.out, /over 1 files, the branch name, the title, the body and/);
+  assert.ok(!off.out.includes(plan));
+  assert.equal(check(r, { PR_BRANCH: "fix-a", PR_TITLE: "t", PR_BODY: "b" }).code, 0);
+  const dir = mkdtempSync(join(tmpdir(), "public-text-test-"));
+  const event = (head) => {
+    const f = join(dir, `e${Math.random()}.json`);
+    writeFileSync(f, JSON.stringify({ pull_request: { base: { sha: r.base }, head: { sha: r.head, ...head }, title: "t", body: "b" } }));
+    return { GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: "pull_request", GITHUB_EVENT_PATH: f };
+  };
+  const none = { title: [], body: [] };
+  // The event's branch is read, and the environment's clean one is not.
+  const hit = check(r, { ...event({ ref: j("skein/", agent) }), PR_BRANCH: "clean" }, [], none);
+  assert.equal(hit.code, 1, hit.out);
+  assert.match(hit.out, /::error title=public-text agent::the pull request's branch name: an agent name/);
+  assert.ok(!hit.out.includes(agent));
+  assert.equal(check(r, event({ ref: "fix-a" }), [], none).code, 0);
+  assert.equal(check(r, event({}), [], none).code, 0);
+  assert.equal(check(r, event({ ref: 7 }), [], none).code, 2);
+});
+
+// texts writes a texts file of entries, and runs --texts on it with the arguments given after it.
+function texts(entries, extra = []) {
+  const f = join(mkdtempSync(join(tmpdir(), "public-text-texts-")), "texts.json");
+  writeFileSync(f, typeof entries === "string" ? entries : JSON.stringify(entries));
+  const lines = [];
+  const code = run(["--patterns", patterns, "--texts", f, ...extra], {}, (l) => lines.push(l));
+  return { code, out: lines.join("\n"), lines };
+}
+
+test("texts: a clean entry is 0 and prints nothing", () => {
+  const { code, out } = texts([{ place: "commit abc, message", text: "fix the reader\n\nIt reads go1.22 and gosec G304." }, { place: "branch", text: "" }]);
+  assert.equal(code, 0, out);
+  assert.equal(out, "");
+});
+
+test("texts: a hit of each class is 1, one line each, its place, line, class and what, never the text", () => {
+  const entries = Object.entries(cases).map(([name, { hit }]) => ({ place: `the ${name} entry`, text: `clean line\n${hit[0]}` }));
+  const { code, lines } = texts(entries);
+  assert.equal(code, 1, lines.join("\n"));
+  assert.deepEqual(
+    lines,
+    entries.map((e, i) => {
+      const name = Object.keys(cases)[i];
+      return `the ${name} entry, line 2: ${name}, ${classes.find((c) => c.name === name).what}`;
+    }),
+  );
+  for (const { hit } of Object.values(cases)) assert.ok(!lines.join("\n").includes(hit[0]), `the output holds ${hit[0]}`);
+});
+
+test("texts: an allow-listed id, a binary line and a checksum line are 0; a place that holds an id is named by its entry", () => {
+  const sum = j("golang.org/x/mod v0.1.0 h1:abc/", "D", "4+", "a".repeat(36), "=");
+  assert.equal(texts([{ place: "body", text: j("gosec G", "702 and G", "304\n", "x\x00 G", "12\n", sum) }]).code, 0);
+  const id = j("g", "4.2");
+  const { code, lines } = texts([{ place: "clean", text: "x" }, { place: j("branch ", id), text: j("as D", "7 says") }]);
+  assert.equal(code, 1);
+  assert.deepEqual(lines, ["entry 2's place, line 1: plan, a plan id", "entry 2's place, line 1: bare-decision, a bare decision id"]);
+  assert.ok(!lines.join("\n").includes(id));
+});
+
+test("texts: a usage, parse or patterns error is 2 with a fixed line, and no text of the file is printed", () => {
+  const id = j("g", "4.2");
+  const usage = /^public-text: usage: check\.mjs --patterns <file> --texts <file>/;
+  for (const [entries, why] of [
+    ["[", /cannot be read as JSON/],
+    // JSON.parse's own message quotes the input: [1, <id>] would print the id.
+    [`[1, ${id}]`, /cannot be read as JSON/],
+    [`{"place": "p", "text": "${id}"}`, /not a list of one or more entries/],
+    [[], /not a list of one or more entries/],
+    [[null], /entry 1 is not an object/],
+    [[["p", id]], /entry 1 is not an object/],
+    [[{ place: "p", text: "x" }, { text: id }], /entry 2 has no place/],
+    [[{ place: " ", text: id }], /entry 1 has no place/],
+    [[{ place: "p" }], /entry 1 has no text/],
+    [[{ place: "p", text: 7 }], /entry 1 has no text/],
+    [[{ place: "p\nq", text: id }], /entry 1's place holds a line break/],
+    [[{ place: "p q", text: id }], /entry 1's place holds a line break/],
+    [[{ place: "p\x1bq", text: id }], /entry 1's place holds a line break or a control character/],
+  ]) {
+    const { code, out } = texts(entries);
+    assert.equal(code, 2, `${JSON.stringify(entries)}: ${out}`);
+    assert.match(out, why);
+    assert.match(out, /so nothing was checked$/);
+    assert.ok(!out.includes(id), `the output holds the text: ${out}`);
+  }
+  const ok = [{ place: "p", text: id }];
+  // --texts takes no clone, gitleaks, exceptions or names list: each beside it is 2, the list unread.
+  for (const extra of [["--repo", "."], ["--gitleaks", "gitleaks"], ["--exceptions", join(here, "exceptions.json")], ["--names-list", join(here, "no-such-list")]]) {
+    const { code, out } = texts(ok, extra);
+    assert.equal(code, 2, `${extra[0]}: ${out}`);
+    assert.match(out, usage);
+    assert.ok(!/names list/.test(out), out);
+  }
+  assert.equal(run(["--texts", join(here, "patterns.json")], {}, () => {}), 2);
+  assert.equal(run(["--patterns", patterns, "--texts"], {}, () => {}), 2);
+  const lines = [];
+  assert.equal(run(["--patterns", patterns, "--texts", join(here, "no-such-texts.json")], {}, (l) => lines.push(l)), 2);
+  assert.match(lines.join("\n"), /cannot be read as JSON/);
+  const bad = join(mkdtempSync(join(tmpdir(), "public-text-test-")), "p.json");
+  writeFileSync(bad, "{");
+  const f = join(mkdtempSync(join(tmpdir(), "public-text-texts-")), "texts.json");
+  writeFileSync(f, JSON.stringify(ok));
+  const out = [];
+  assert.equal(run(["--patterns", bad, "--texts", f], {}, (l) => out.push(l)), 2);
+  assert.match(out.join("\n"), /the patterns cannot be read/);
+});
+
+test("texts: run as a program, the exit codes are 0, 1 and 2", () => {
+  const dir = mkdtempSync(join(tmpdir(), "public-text-texts-"));
+  const exit = (entries) => {
+    const f = join(dir, `t${Math.random()}.json`);
+    writeFileSync(f, JSON.stringify(entries));
+    const env = { PATH: process.env.PATH ?? "" };
+    return spawnSync(process.execPath, [join(here, "check.mjs"), "--patterns", patterns, "--texts", f], { encoding: "utf8", env }).status;
+  };
+  assert.equal(exit([{ place: "p", text: "clean" }]), 0);
+  assert.equal(exit([{ place: "p", text: j("G", "12") }]), 1);
+  assert.equal(exit([]), 2);
+});
+
+test("patterns: this repository's own tree holds no hit of the plan, milestone or bare decision class", () => {
+  const files = execFileSync("git", ["-C", join(here, ".."), "ls-files", "-z"], { encoding: "utf8" }).split("\0").filter(Boolean);
+  const mine = classes.filter((c) => ["plan", "milestone", "bare-decision"].includes(c.name));
+  const found = [];
+  for (const p of files) {
+    let text;
+    try {
+      text = readFileSync(join(here, "..", p), "utf8");
+    } catch {
+      continue;
+    }
+    for (const h of scan(mine, text)) found.push(`${p}:${h.line} ${h.cls.name}`);
+  }
+  assert.deepEqual(found, []);
 });

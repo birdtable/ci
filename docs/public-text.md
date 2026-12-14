@@ -2,9 +2,9 @@
 
 `.github/workflows/public-text.yml` is a check every public Birdtable repository runs on each pull
 request. It reads the text the pull request would publish and is red when any of it holds text
-that must stay private: a home folder path, a personal email address, a decision id, a session
-link, an agent name, a private tracker's issue or a private repository's url, or a secret that
-gitleaks finds.
+that must stay private: a home folder path, a personal email address, a decision id, a plan,
+milestone or bare decision id, a session link, an agent name, a private tracker's issue or a private
+repository's url, or a secret that gitleaks finds.
 
 ```
   caller's pull request ──► caller's public-text.yml ──► birdtable/ci public-text.yml@main
@@ -15,7 +15,7 @@ gitleaks finds.
      4 · clone the pull request, no credential                │
      5 · fetch gitleaks, checked by sha256                    │
      6 · check.mjs: patterns.json + gitleaks over ────────────┘
-           added lines, paths, title, body and their earlier revisions,
+           added lines, paths, branch name, title, body and their earlier revisions,
            each commit's message, identities and own patch
                      │
                      ▼
@@ -25,6 +25,7 @@ gitleaks finds.
 What it reads, from the merge base to the head:
 
 - the lines the diff adds, and the paths of the files it adds, changes or renames;
+- the pull request's branch name (the event's `head.ref`);
 - the title and the body, and every earlier title and body revision GitHub keeps;
 - each commit's message, author and committer, and the commit's own patch, so a line a later
   commit removes is still read where it stays public. A merge's patch is its own lines alone.
@@ -89,7 +90,7 @@ runs `check.test.mjs`, and by the canary, which runs the edited workflow on the 
 
 A pull request from a fork or from Dependabot gets no secrets: with `names-required` its run is red with one line saying so.
 
-**The names read.** With the list, the check reads every tracked file of the pull request's head whole and to its end, binaries included (no size cap, no skipped type, no chunks), every path, the title, the body, each earlier revision, and each commit's message, author and committer, against every entry. Main's check read a pull request's added lines (`git diff --text`, `check.mjs` `diffFlags`), which has no list; and a patch of a binary is `Binary files differ` unless it is forced to text, so the names read does not rely on a patch: it reads the files at the head, which is also where a name must not be. A name that an earlier commit added and a later one removed in a file is therefore not read (a squash merge publishes the same); the commit messages and identities are.
+**The names read.** With the list, the check reads every tracked file of the pull request's head whole and to its end, binaries included (no size cap, no skipped type, no chunks), every path, the branch name, the title, the body, each earlier revision, and each commit's message, author and committer, against every entry. Main's check read a pull request's added lines (`git diff --text`, `check.mjs` `diffFlags`), which has no list; and a patch of a binary is `Binary files differ` unless it is forced to text, so the names read does not rely on a patch: it reads the files at the head, which is also where a name must not be. A name that an earlier commit added and a later one removed in a file is therefore not read (a squash merge publishes the same); the commit messages and identities are.
 
 **The reader is this check's own,** not `hatch leak`'s: that reads a push's patches and refuses (exit 2) a commit that adds a large binary, which would make a pull request that adds a wasm file unreadable. It uses the same format.
 
@@ -132,6 +133,9 @@ script and never through env, which the runner prints.
 | `session` | a session link or id | the same |
 | `agent` | an agent name | the same |
 | `private` | a private tracker's issue or a private repository's url | the same |
+| `plan` | a plan id, `g<n>.<n>` | the same |
+| `milestone` | a milestone id, `G<n>`, but not a gosec rule id (`G` and 101 to 699, or 700 to 709) | the same |
+| `bare-decision` | a bare decision id, `D<n>` | the same |
 | `secret` | what gitleaks 8.30.1 finds | the gitleaks pin, in `public-text.yml` and standard-test.yml together |
 
 gitleaks reads each file of a diff on its own, so a rule's keyword in one file never arms it on
@@ -141,12 +145,36 @@ that line. A pin with any other ref, and 40 hex digits anywhere else, are read a
 
 A class has a `pattern`, its `flags`, and an optional `allow` pattern for the matches it lets by.
 It may also have `allowLine`: whole lines, anchored by `^` and `$` and matched with case, on
-which the class finds nothing. Only `email` has one: Dependabot's sign-off trailer, as one whole
+which the class finds nothing. `email` has one: Dependabot's sign-off trailer, as one whole
 line, `Signed-off-by: dependabot[bot] <...>` with GitHub's public support address between the
 brackets (the exact line is in `patterns.json`), so a Dependabot pull request is not red on it.
 That address anywhere else, under another name, or with anything more on the line, stays a hit.
+`plan`, `milestone` and `bare-decision` let by a line that holds a byte text never has: a C0
+control other than tab and the line breaks, DEL, or U+FFFD, which is how the diff's `--text` reads
+a binary file such as a PNG. `milestone` and `bare-decision` also let by a Go checksum line, a
+module, a version, an optional `/go.mod` and an `h1:` hash, with nothing more on the line, where
+the base64 of a hash can hold one. The same id on any other line stays a hit, and the older classes
+read a binary line as before.
 Each new allow entry is asked for and ruled before it lands.
 A new pattern lands with a test that it is red on what it is for and green on a near miss.
+
+## Texts mode
+
+`check.mjs --patterns <patterns.json> --texts <texts.json>` checks texts that are not a pull
+request's: a JSON list of one or more entries, `[{"place": "...", "text": "..."}]`. Each text is read
+line by line by the classes of `patterns.json`, gitleaks aside, with each class's `allow` and
+`allowLine`. A hit prints one line, `<place>, line <n>: <class>, <what>`, and never the text it
+matched. A place that itself holds a hit is printed as `entry <n>'s place`.
+
+| Exit | When |
+|---|---|
+| 0 | no entry holds a hit, and nothing is printed |
+| 1 | an entry holds a hit |
+| 2 | a usage, parse or patterns error: no `--patterns`; `--repo`, `--gitleaks`, `--exceptions` or `--names-list` beside `--texts`; a file that is not JSON; an empty list or no list; an entry that is not an object, has no place or no text, or whose place holds a line break or a control character |
+
+An error is one fixed line that ends `so nothing was checked` and quotes none of the file, so a
+texts file that cannot be parsed is never echoed. `--texts` reads no names list: it is refused, not
+read, beside it.
 
 ## Exceptions
 
@@ -165,12 +193,12 @@ at the commit and, where a manifest pins the file's digest, checked against it.
 ## Failure messages
 
 A hit is printed as `public-text <class>::<place>: <what>`: its place is a file and line, the
-title, a line of the body, an earlier revision, or a commit and line. The text it matched is never
+branch name, the title, a line of the body, an earlier revision, or a commit and line. The text it matched is never
 printed, so the log does not publish it a second time.
 
 | Message | Why | What to do |
 |---|---|---|
-| `public-text <class>::<place>: <what>` | the place holds text of that class | Remove it from the place: a new commit for a file, an edit for the title or body. A hit in a commit's message or patch, or in an earlier revision, stays public: rewrite the branch's history only if the repository allows it, else close the pull request and open a new one. |
+| `public-text <class>::<place>: <what>` | the place holds text of that class | Remove it from the place: a new commit for a file, an edit for the title or body, a new branch (and pull request) for the branch name. A hit in a commit's message or patch, or in an earlier revision, stays public: rewrite the branch's history only if the repository allows it, else close the pull request and open a new one. |
 | `the check cannot name its own commit: ...` | the workflow was not loaded from birdtable/ci at a full sha | Call it as `birdtable/ci/.github/workflows/public-text.yml@<ref>`, never from a copy. |
 | `public-text runs on pull_request only, and this run is <event>` | the caller's file runs it on another event | Run it on `pull_request` alone. |
 | `the check could not run, so nothing was checked: <reason>` | git, gitleaks or GitHub's API failed | Re-run the job; if it stays red, read the reason. Nothing was checked, so it is never passed. |
