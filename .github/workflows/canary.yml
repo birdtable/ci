@@ -14,6 +14,8 @@
 #   cgo           this head's setup-go-lib with cgo: true, then tests/cgo-fixture tested on each system
 #   go-lib        this head's go-lib.yml, called on go-run's main, the whole tree, both modules
 #   go-lib-lint-task  the same, with lint-task and extra-checks naming go-run's own lint task
+#   go-lib-node, go-lib-node-default  this head's go-lib.yml on this pull request's tests/node-fixture:
+#                 node-version-file gives prepare the Node .nvmrc names; with no node input, none
 #   go-nightly    this head's go-nightly.yml, called on go-run's main: every runner of os-pr and one
 #                 of os-extra, race, fuzz for 10s, deps
 #   go-flake-hunt this head's go-flake-hunt.yml, called on go-run's main: two of its exit package's
@@ -203,6 +205,34 @@ jobs:
       system-packages: pkgconf
       runner: ubuntu-24.04
       max-jobs: 1
+
+  # node-version-file on go-lib.yml, over this pull request's own tree and its tests/node-fixture module:
+  # go-lib-node names tests/node-fixture/.nvmrc, and its prepare is red unless node on PATH is that major,
+  # from actions/setup-node; go-lib-node-default sets neither node input, and its prepare is red if any Node
+  # was set up. The other calls above set no node input either: their jobs are as they were.
+  go-lib-node:
+    uses: ./.github/workflows/go-lib.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+    with:
+      target-repository: birdtable/ci
+      target-ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      modules: '["tests/node-fixture"]'
+      os-pr: '["ubuntu-latest"]'
+      race: off
+      api: false
+      gragas: off
+      prepare: tests/node-fixture/prepare.sh
+      node-version-file: tests/node-fixture/.nvmrc
+  go-lib-node-default:
+    uses: ./.github/workflows/go-lib.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+    with:
+      target-repository: birdtable/ci
+      target-ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      modules: '["tests/node-fixture"]'
+      os-pr: '["ubuntu-latest"]'
+      race: off
+      api: false
+      gragas: off
+      prepare: tests/node-fixture/prepare-default.sh
 
   # This head's content.yml, as a content repository calls it, on this pull request: tests/content/
   # prepare.sh installs gragas v0.1.0 by its sha256, as a caller's prepare script installs its
@@ -423,7 +453,7 @@ jobs:
   # The check a ruleset requires, by this name: red unless every job above is green.
   canary:
     if: ${{ always() }}
-    needs: [public-text-workflow, public-text-go-run, go-lib-private, cgo, go-run, go-lib, go-lib-lint-task, go-nightly, go-flake-hunt, release-proof, publish-if, golden-update, content-workflow, make-lib-workflow]
+    needs: [public-text-workflow, public-text-go-run, go-lib-private, cgo, go-run, go-lib, go-lib-lint-task, go-lib-node, go-lib-node-default, go-nightly, go-flake-hunt, release-proof, publish-if, golden-update, content-workflow, make-lib-workflow]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

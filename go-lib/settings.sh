@@ -7,7 +7,7 @@
 # LINT_MODULES, LINT_NEW_FROM_REV, LINT_GOOS, LINT_TASK, VULN_GOOS, NO_TEST_PACKAGES, PACKAGE_LINE, ALLOWED_SKIPS, OS_PR, OS_LABEL,
 # MACOS (these two read for leg-script's runners), OS_EXTRA, UNIT, FUZZTIME,
 # ONLY_IF_MOVED (these three go-nightly.yml's), CHECKS_OS, RACE, LINT_SCOPE, GRAGAS, CACHE, DRAFT, API, API_NEXT,
-# PROOF_FROM_LABEL, TEST_TIMEOUT, DEADLINE_SCALE, LIVE_TAGS, PREPARE, CLEANUP, LEG_SCRIPT, SPLIT, RUN, COUNT, HUNT_OS, UNTIL, TODAY (YYYY-MM-DD, the run's date).
+# PROOF_FROM_LABEL, TEST_TIMEOUT, DEADLINE_SCALE, LIVE_TAGS, PREPARE, CLEANUP, NODE_VERSION, NODE_VERSION_FILE, LEG_SCRIPT, SPLIT, RUN, COUNT, HUNT_OS, UNTIL, TODAY (YYYY-MM-DD, the run's date).
 # PREPARE, CLEANUP and LEG_SCRIPT's scripts are checked against the working directory, the caller's checkout.
 # CI_BASE (a pull request's base commit, else empty), BASE_REF (its branch) and DOMAINS_FILE tell a head
 # cut before the repository's move from a missing file.
@@ -189,6 +189,7 @@ for s in prepare:PREPARE cleanup:CLEANUP; do
   predates "$p"
   [ -f "$p" ] || refuse "${s%%:*} script $p does not exist"
 done
+why=$(node_refusal "${NODE_VERSION:-}" "${NODE_VERSION_FILE:-}") || refuse "$why"
 
 # leg-script: runner -> a script in the repository, run in that runner's first os leg. Only a runner
 # with a gating leg: not the Linux runner (the unit job is not a leg) nor an Intel macOS one (report-only).

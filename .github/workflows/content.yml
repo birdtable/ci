@@ -505,26 +505,19 @@ jobs:
           ref: ${{ job.workflow_sha }}
           path: .birdtable-ci
           sparse-checkout: |
+            actions/setup-node-npm
             content
             go-lib
           persist-credentials: false
       - name: move the workflow out of the caller's tree
         run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
-      - name: the toolchain file
-        env:
-          NODE_FILE: ${{ fromJSON(inputs.js)['node-version-file'] }}
-        run: bash "$RUNNER_TEMP/birdtable-ci/content/toolchain.sh"
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      # Node from the js setting's file, and npm's cache read: the setup go-lib's prepare jobs share (docs/setup-node-npm.md).
+      - name: set up Node and read npm's cache
+        id: node
+        uses: ./../../_temp/birdtable-ci/actions/setup-node-npm # zizmor: ignore[self-repository] the workflow's own checkout, at job.workflow_sha
         with:
           node-version-file: ${{ fromJSON(inputs.js)['node-version-file'] }}
-          package-manager-cache: false
-      - name: the npm cache
-        id: npm-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.npm
-          key: npm-${{ runner.os }}-${{ hashFiles(format('{0}/package-lock.json', matrix.dir)) }}
-          restore-keys: npm-${{ runner.os }}-
+          lockfiles: ${{ format('{0}/package-lock.json', matrix.dir) }}
       - name: the Playwright browsers
         id: pw-cache
         if: matrix.playwright
@@ -553,11 +546,11 @@ jobs:
           retention-days: 3
           if-no-files-found: ignore
       - name: save the npm cache, on the default branch alone
-        if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.npm-cache.outputs.cache-hit != 'true'
+        if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.node.outputs.hit != 'exact'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.npm
-          key: npm-${{ runner.os }}-${{ hashFiles(format('{0}/package-lock.json', matrix.dir)) }}
+          path: ${{ steps.node.outputs.path }}
+          key: ${{ steps.node.outputs.key }}
       - name: save the Playwright browsers, on the default branch alone
         if: matrix.playwright && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.pw-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
