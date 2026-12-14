@@ -21,6 +21,10 @@ tool() { # $1 env value, $2 name -> the path, or empty
 lychee=$(tool "${LYCHEE:-}" lychee)
 hatch=$(tool "${HATCH:-}" hatch)
 gitleaks=$(tool "${GITLEAKS:-}" gitleaks)
+# The rules secrets.sh scans with, as tools.sh writes them beside the tools: GITLEAKS_RULES, or
+# CONTENT_TOOLS/gitleaks-base.toml, with gitleaks's own config/gitleaks.toml beside it.
+base_rules=${GITLEAKS_RULES:-}
+if [ -z "$base_rules" ] && [ -n "${CONTENT_TOOLS:-}" ]; then base_rules=$CONTENT_TOOLS/gitleaks-base.toml; fi
 
 scratch=$(mktemp -d)
 trap 'rm -rf "${scratch:?}"' EXIT
@@ -137,8 +141,8 @@ sec="$here/content/secrets.sh"
 token="gh""p_$(printf 'content canary' | git hash-object --stdin | cut -c1-36)"
 [ "${#token}" = 40 ] || fail "content/secrets" "the planted token is ${#token} characters, not 40"
 
-if [ -z "$hatch" ] || [ ! -x "$hatch" ] || [ -z "$gitleaks" ] || [ ! -x "$gitleaks" ]; then
-  fail "content/secrets" "no hatch or gitleaks: set HATCH and GITLEAKS, or CONTENT_TOOLS with bin/hatch and bin/gitleaks"
+if [ -z "$hatch" ] || [ ! -x "$hatch" ] || [ -z "$gitleaks" ] || [ ! -x "$gitleaks" ] || [ -z "$base_rules" ] || [ ! -f "$base_rules" ]; then
+  fail "content/secrets" "no hatch, gitleaks or gitleaks-base.toml: set HATCH, GITLEAKS and GITLEAKS_RULES, or CONTENT_TOOLS as content/tools.sh fills it"
 else
   new_repo
   printf 'base\n' >"$r/a.txt"
@@ -146,24 +150,24 @@ else
   base=$c
   printf 'clean\n' >>"$r/a.txt"
   commit clean
-  expect secrets-clean 0 "with gitleaks's own rules" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
+  expect secrets-clean 0 "with gitleaks's own rules" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
 
   printf 'token = "%s"\n' "$token" >"$r/b.txt"
   commit planted
   planted=$c
-  expect secrets-planted red ":b.txt:github-pat:" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
+  expect secrets-planted red ":b.txt:github-pat:" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
   # Removing it in a later commit does not clear the range: the commit that added it is scanned.
   git -C "$r" rm -q b.txt
   commit removed
-  expect secrets-planted-then-removed red ":b.txt:github-pat:" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
-  expect secrets-push red ":b.txt:github-pat:" -- env EVENT=push BEFORE="$base" SHA="$planted" bash "$sec" "$hatch" "$gitleaks"
+  expect secrets-planted-then-removed red ":b.txt:github-pat:" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  expect secrets-push red ":b.txt:github-pat:" -- env EVENT=push BEFORE="$base" SHA="$planted" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
   # A push of several commits is scanned whole, not only the commit pushed last.
-  expect secrets-push-then-removed red ":b.txt:github-pat:" -- env EVENT=push BEFORE="$base" SHA="$c" bash "$sec" "$hatch" "$gitleaks"
-  expect secrets-push-no-before red ":b.txt:github-pat:" -- env EVENT=push BEFORE=0000000000000000000000000000000000000000 SHA="$planted" bash "$sec" "$hatch" "$gitleaks"
-  expect secrets-push-clean 0 "" -- env EVENT=push BEFORE="$planted" SHA="$c" bash "$sec" "$hatch" "$gitleaks"
-  expect secrets-event red "this run is 'pull_request_target'" -- env EVENT=pull_request_target BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
-  expect secrets-short-sha red "is not a full commit sha" -- env EVENT=pull_request BASE="${base:0:12}" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
-  expect secrets-not-in-clone red "is not a commit in the clone" -- env EVENT=pull_request BASE=0123456789abcdef0123456789abcdef01234567 HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
+  expect secrets-push-then-removed red ":b.txt:github-pat:" -- env EVENT=push BEFORE="$base" SHA="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  expect secrets-push-no-before red ":b.txt:github-pat:" -- env EVENT=push BEFORE=0000000000000000000000000000000000000000 SHA="$planted" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  expect secrets-push-clean 0 "" -- env EVENT=push BEFORE="$planted" SHA="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  expect secrets-event red "this run is 'pull_request_target'" -- env EVENT=pull_request_target BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  expect secrets-short-sha red "is not a full commit sha" -- env EVENT=pull_request BASE="${base:0:12}" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  expect secrets-not-in-clone red "is not a commit in the clone" -- env EVENT=pull_request BASE=0123456789abcdef0123456789abcdef01234567 HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
 
   # The base's .gitleaks.toml is the rules: a rule only it holds finds what the head adds.
   new_repo
@@ -173,14 +177,14 @@ else
   base=$c
   printf '%s12345678\n' "$word" >"$r/a.txt"
   commit word
-  expect secrets-base-rules red ":a.txt:content-canary:" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
+  expect secrets-base-rules red ":a.txt:content-canary:" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
 
   # A pull request that changes the rules is red, whatever the change: hatch refuses a scan of commits
   # that change the rules file, as it would be scanned by rules it brings.
   git -C "$r" reset -q --hard "$base"
   printf '# looser\n' >>"$r/.gitleaks.toml"
   commit looser
-  expect secrets-rules-changed red "holds gitleaks.toml" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
+  expect secrets-rules-changed red "holds gitleaks.toml" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
 
   # With no rules at the base, a .gitleaks.toml the head adds is refused: its allow-list would drop the
   # planted token. secrets.sh always names a config, so hatch refuses it by its path.
@@ -191,7 +195,7 @@ else
   printf '[allowlist]\npaths = ["b.txt"]\n' >"$r/.gitleaks.toml"
   printf 'token = "%s"\n' "$token" >"$r/b.txt"
   commit allow
-  expect secrets-rules-added red '".gitleaks.toml" holds gitleaks.toml' -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
+  expect secrets-rules-added red '".gitleaks.toml" holds gitleaks.toml' -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
 
   # A change to CHANGELOG.md alone, which changes reads as non-code, is scanned like any other.
   new_repo
@@ -200,7 +204,7 @@ else
   base=$c
   printf -- '- deploy with token %s\n' "$token" >>"$r/CHANGELOG.md"
   commit changelog
-  expect secrets-changelog-only red ":CHANGELOG.md:github-pat:" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
+  expect secrets-changelog-only red ":CHANGELOG.md:github-pat:" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
 
   # A file whose first bytes are a file type's magic, then the token: the range scan finds it. Each
   # fixture is first shown to be a file gitleaks's file reader takes for binary (gitleaks stdin gives
@@ -241,17 +245,17 @@ else
     base=$c
     magic_file "$kind" "$r/f.txt"
     commit alone
-    expect "secrets-magic-alone ($kind)" red ":f.txt:github-pat:" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
+    expect "secrets-magic-alone ($kind)" red ":f.txt:github-pat:" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
     git -C "$r" reset -q --hard "$base"
     magic_file "$kind" "$r/f.txt"
     printf 'more\n' >>"$r/a.txt"
     commit beside
-    expect "secrets-magic-beside ($kind)" red ":f.txt:github-pat:" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
-    expect "secrets-magic-push ($kind)" red ":f.txt:github-pat:" -- env EVENT=push BEFORE="$base" SHA="$c" bash "$sec" "$hatch" "$gitleaks"
+    expect "secrets-magic-beside ($kind)" red ":f.txt:github-pat:" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+    expect "secrets-magic-push ($kind)" red ":f.txt:github-pat:" -- env EVENT=push BEFORE="$base" SHA="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
     printf 'clean\n' >"$r/f.txt"
     commit replaced
-    expect "secrets-magic-replaced ($kind)" red ":f.txt:github-pat:" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
-    expect "secrets-magic-after ($kind)" 0 "" -- env EVENT=pull_request BASE="$(git -C "$r" rev-parse "$c~1")" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
+    expect "secrets-magic-replaced ($kind)" red ":f.txt:github-pat:" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+    expect "secrets-magic-after ($kind)" 0 "" -- env EVENT=pull_request BASE="$(git -C "$r" rev-parse "$c~1")" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
   done
 
   # Past gitleaks's first read of a file (100 kB) and a pipe's buffer: the token at the end of a large
@@ -262,13 +266,13 @@ else
   base=$c
   magic_file wasm "$r/f.txt" 300000
   commit large
-  expect secrets-magic-large red ":f.txt:github-pat:" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
+  expect secrets-magic-large red ":f.txt:github-pat:" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
   large=$c
   sed '$d' "$r/f.txt" >"$scratch/rebuilt"
   printf 'rebuilt\n' >>"$scratch/rebuilt"
   cp "$scratch/rebuilt" "$r/f.txt"
   commit rebuilt
-  expect secrets-magic-large-rebuilt 0 "" -- env EVENT=pull_request BASE="$large" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
+  expect secrets-magic-large-rebuilt 0 "" -- env EVENT=pull_request BASE="$large" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
 
   # gitleaks's own rules allow by path: images, documents and binaries by extension, go.sum, lockfiles,
   # vendor/ and node_modules/. secrets.sh scans with gitleaks-base.toml, the same rules less every
@@ -301,7 +305,7 @@ else
       mkdir -p "$r/$(dirname "$p")"
       printf 'token = "%s"\n' "$token" >"$r/$p"
       commit "$p"
-      expect "secrets-path ($rules, $p)" red ":$p:github-pat:" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
+      expect "secrets-path ($rules, $p)" red ":$p:github-pat:" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
     done
   done
 
@@ -314,10 +318,10 @@ else
   mkdir -p "$r/fixtures"
   printf 'token = "%s"\n' "$token" >"$r/fixtures/t.txt"
   commit own
-  expect secrets-path-own-allowance 0 "useDefault takes gitleaks's own rules less" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
+  expect secrets-path-own-allowance 0 "useDefault takes gitleaks's own rules less" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
   printf 'token = "%s"\n' "$token" >"$r/f.bin"
   commit own-and-bin
-  expect secrets-path-own-allowance-bin red ":f.bin:github-pat:" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
+  expect secrets-path-own-allowance-bin red ":f.bin:github-pat:" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
 
   # Real lockfiles, which gitleaks's own rules pass over by path, pass on their lines alone: a go.sum
   # added and then updated (a module's go.sum at two of its releases), and an npm lockfile added whole.
@@ -332,10 +336,10 @@ else
     commit go.sum
     cp "$lockfiles/go.sum.after" "$r/go.sum"
     commit go.sum-update
-    expect "secrets-lockfile-go-sum-update ($rules)" 0 "" -- env EVENT=pull_request BASE="$(git -C "$r" rev-parse "$c~1")" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
+    expect "secrets-lockfile-go-sum-update ($rules)" 0 "" -- env EVENT=pull_request BASE="$(git -C "$r" rev-parse "$c~1")" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
     cp "$lockfiles/package-lock.json.fixture" "$r/package-lock.json"
     commit package-lock
-    expect "secrets-lockfile-all ($rules)" 0 "" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
+    expect "secrets-lockfile-all ($rules)" 0 "" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
   done
 
   # What could take gitleaks's own rules other than by `[extend] useDefault = true` is refused: an
@@ -350,7 +354,7 @@ else
     base=$c
     printf 'more\n' >>"$r/a.txt"
     commit more
-    expect "secrets-rules-refused ($1)" red "$2" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks"
+    expect "secrets-rules-refused ($1)" red "$2" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
   }
   refused_rules path "is not useDefault = true or false" '[extend]\npath = "other.toml"\n'
   refused_rules dotted "the word extend" 'extend.useDefault = true\n'
@@ -360,11 +364,24 @@ else
   refused_rules carriage-return "the word extend" '# rules\rextend.useDefault = true\n'
 fi
 
-# gitleaks-base.toml is gitleaks's own rules at tools.sh's pin, with no allowance by path left in it.
-base_toml="$here/content/gitleaks-base.toml"
-pin=$(sed -n 's/^GITLEAKS_VERSION=//p' "$here/content/tools.sh")
-if grep -qF "gitleaks v$pin's own config/gitleaks.toml" "$base_toml"; then pass content/secrets-base-pin; else fail content/secrets-base-pin "content/gitleaks-base.toml does not say it is gitleaks v$pin's own rules: move it with tools.sh's pin"; fi
-if awk '!/^#/ && /paths/ { found = 1 } END { exit !found }' "$base_toml"; then fail content/secrets-base-no-paths "content/gitleaks-base.toml holds a paths allowance"; else pass content/secrets-base-no-paths; fi
+# gitleaks-base.toml is gitleaks's own config/gitleaks.toml, as tools.sh fetched it beside, with lines
+# only taken out: every rule still there, and no allowance by path left outside a comment.
+default_rules="$(dirname "${base_rules:-.}")/gitleaks-default.toml"
+if [ -z "$base_rules" ] || [ ! -f "$base_rules" ] || [ ! -f "$default_rules" ]; then
+  fail content/secrets-base "no gitleaks-base.toml with gitleaks-default.toml beside it: run content/tools.sh <dir> gitleaks"
+else
+  # diff to a file: diff is 1 when the two differ, which they do, and grep -q on a pipe can end it early.
+  diff "$default_rules" "$base_rules" >"$scratch/base.diff" || true
+  if grep -q '^>' "$scratch/base.diff"; then
+    fail content/secrets-base-deletions "gitleaks-base.toml holds a line gitleaks's own rules do not"
+  else pass content/secrets-base-deletions; fi
+  if [ "$(grep -c '^\[\[rules\]\]$' "$base_rules")" = "$(grep -c '^\[\[rules\]\]$' "$default_rules")" ] && [ "$(grep -c '^\[\[rules\]\]$' "$base_rules")" -gt 0 ]; then
+    pass content/secrets-base-all-rules
+  else fail content/secrets-base-all-rules "gitleaks-base.toml does not hold each of gitleaks's own rules"; fi
+  if awk '!/^#/ && /paths/ { found = 1 } END { exit !found }' "$base_rules"; then
+    fail content/secrets-base-no-paths "gitleaks-base.toml holds a paths allowance"
+  else pass content/secrets-base-no-paths; fi
+fi
 
 # ---------------------------------------------------------------------------------------------------
 # plan.sh: secrets runs on every change, even when changes says skip; only secrets-range turns it off.
