@@ -255,7 +255,7 @@ version, and a result that changed with no change in the library can be traced t
 
 | Job | Runs when | What it does | Runner |
 |---|---|---|---|
-| `public-text` | always, from the caller's own public-text workflow | Private names, secrets and wording in the title, the body and the diff. | Linux |
+| `public-text` | always, from the caller's own public-text workflow | Private names, secrets and wording in the branch name, the title, the body and the diff. | Linux |
 | `changes` | the pull request is ready (or `draft: full`) | Reads the diff and decides the rest: [selection.md](selection.md). | Linux, under a minute |
 | `unit <domain>` | `test`, one job per entry of `domains` | `go test -json -shuffle=on` over the domain's reached packages of each module (`domain-pkgs`), or the `task` target when one is named. Then `actions/test-counts`, at `job.workflow_sha`, over its events and exit status: a failed or skipped test, a package with no passing test, a package that failed with no test failed, a non-zero exit with every package green, or no test at all is red. | Linux |
 | `os-leg <runner> <domain>` | `test`, for each runner of `os` other than Linux | The unit job on that system, over the same packages (under `-race` with `race: all` or `legs`, a `windows` arm runner apart). The first leg of a runner that `leg-script` names then runs that script. | Windows, macOS, and any runner added to `os-pr` |
