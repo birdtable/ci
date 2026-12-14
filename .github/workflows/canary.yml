@@ -14,6 +14,9 @@
 #   cgo           this head's setup-go-lib with cgo: true, then tests/cgo-fixture tested on each system
 #   go-lib        this head's go-lib.yml, called on go-run's main, the whole tree, both modules
 #   go-lib-lint-task  the same, with lint-task and extra-checks naming go-run's own lint task
+#   node-prepare  this head's setup-node-npm, as go-lib's prepare jobs run it, on this pull request, on
+#                 Linux, Windows and macOS: node-version 24 and node-version-file
+#                 tests/node-fixture/.nvmrc, then a prepare that is red on another Node
 #   go-nightly    this head's go-nightly.yml, called on go-run's main: every runner of os-pr and one
 #                 of os-extra, race, fuzz for 10s, deps
 #   go-flake-hunt this head's go-flake-hunt.yml, called on go-run's main: two of its exit package's
@@ -203,6 +206,39 @@ jobs:
       system-packages: pkgconf
       runner: ubuntu-24.04
       max-jobs: 1
+
+  # node-version and node-version-file, as go-lib.yml's jobs that run prepare take them: this head's
+  # setup-node-npm, one leg given node-version 24 and one tests/node-fixture/.nvmrc, then go-lib's prepare
+  # step word for word, whose script is red unless node on PATH is that major, from actions/setup-node
+  # (so red with setup-node gone), on each system go-lib's os-leg runs. Not a call of
+  # go-lib.yml: its jobs set up Go from the target's root go.mod, which this repository has none of. The
+  # go-lib calls above set no node input, so their jobs skip the Node step and run as they did.
+  node-prepare:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        # Each input of setup-node-npm, to the same release: 24, the major tests/node-fixture/.nvmrc names.
+        input: [node-version, node-version-file]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: set up Node and read npm's cache
+        id: node
+        uses: ./actions/setup-node-npm # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+        with:
+          node-version: ${{ matrix.input == 'node-version' && '24' || '' }}
+          node-version-file: ${{ matrix.input == 'node-version-file' && 'tests/node-fixture/.nvmrc' || '' }}
+      - name: prepare
+        env:
+          PREPARE: tests/node-fixture/prepare.sh
+        run: bash "$PREPARE"
 
   # This head's content.yml, as a content repository calls it, on this pull request: tests/content/
   # prepare.sh installs gragas v0.1.0 by its sha256, as a caller's prepare script installs its
@@ -423,7 +459,7 @@ jobs:
   # The check a ruleset requires, by this name: red unless every job above is green.
   canary:
     if: ${{ always() }}
-    needs: [public-text-workflow, public-text-go-run, go-lib-private, cgo, go-run, go-lib, go-lib-lint-task, go-nightly, go-flake-hunt, release-proof, publish-if, golden-update, content-workflow, make-lib-workflow]
+    needs: [public-text-workflow, public-text-go-run, go-lib-private, cgo, go-run, go-lib, go-lib-lint-task, node-prepare, go-nightly, go-flake-hunt, release-proof, publish-if, golden-update, content-workflow, make-lib-workflow]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
