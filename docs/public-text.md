@@ -116,8 +116,9 @@ One run at a time for each caller's workflow and ref. The workflow sets its own 
   earlier titles and body revisions from GitHub's GraphQL API, which needs no other permission.
 - No secret, unless it holds the private names list: then `names` (above), `names-required: true`, and `--allow-secret names` on its own `hatch workflows` step.
   A run that cannot read the earlier revisions is red, never read as clean.
-- A public repository: the pull request is cloned without a credential, so a private caller's run
-  is red.
+- A public repository: the pull request is cloned without a credential, and the job runs only for a
+  public caller. In a private or internal caller it is skipped, which a required check reads as passed:
+  its text is not published, so there is nothing to guard. An event that names no repository runs it.
 
 It runs nothing from the pull request: git reads the clone, and check.mjs and gitleaks read text.
 The title and body reach the check through the event's file, never through an expression in a

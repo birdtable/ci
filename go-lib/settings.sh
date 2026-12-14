@@ -23,6 +23,10 @@ refuse() { red "go-lib: refused: $*"; }
 if [ -n "${TARGET_REPOSITORY:-}${TARGET_REF:-}" ] && [ "${SELF_REPOSITORY:-}" != birdtable/ci ]; then
   refuse "target-repository is only for birdtable/ci's own canary"
 fi
+# canary-visibility too: anywhere else a run could claim a visibility its repository lacks.
+if [ "${SELF_REPOSITORY:-}" != birdtable/ci ] && [ -n "${CANARY_VISIBILITY:-}" ]; then
+  refuse "canary-visibility is only for birdtable/ci's own canary"
+fi
 
 one_of() { # $1 setting, $2 value, $3... allowed
   local name=$1 v=$2 a
@@ -36,6 +40,7 @@ one_of lint-scope "${LINT_SCOPE:-changed}" changed all
 [[ ${LINT_NEW_FROM_REV:-} =~ ^([0-9a-f]{40})?$ ]] || refuse "lint-new-from-rev is not a full commit sha"
 one_of gragas "${GRAGAS:-advisory}" off advisory blocking
 one_of cache "${CACHE:-read}" read off
+[ -z "${CANARY_VISIBILITY:-}" ] || one_of canary-visibility "$CANARY_VISIBILITY" public private internal
 one_of draft "${DRAFT:-public-text}" public-text full
 one_of api "${API:-true}" true false
 [[ ${API_NEXT:-} =~ ^(([A-Za-z0-9._-]+/)*v[0-9]+\.[0-9]+\.[0-9]+)?$ ]] || refuse "api-next is not empty or a tag such as v0.8.0 or tools/v0.8.0"

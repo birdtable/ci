@@ -106,12 +106,16 @@ jobs:
           OWN_MODULE: ${{ inputs.own-module }}
           TIMEOUT_MINUTES: ${{ inputs.timeout-minutes }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/golden-inputs.sh"
-      # The branch's head on the caller's repository, read anonymously: exactly one commit, or nothing runs.
+      # The branch's head on the caller's repository: exactly one commit, or nothing runs. A public one is
+      # read anonymously; a private or internal one with the job's token, in this step alone, before any of
+      # the caller's code runs (go-lib/golden-head.sh).
       - name: the branch's head on the caller's repository
         id: head
         env:
           BRANCH: ${{ inputs.branch }}
           REPO_URL: ${{ github.server_url }}/${{ github.repository }}.git
+          GH_TOKEN: ${{ github.event.repository.visibility != 'public' && github.token || '' }}
+          SERVER_URL: ${{ github.server_url }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/golden-head.sh"
       - name: check out the branch's head
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

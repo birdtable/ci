@@ -153,13 +153,24 @@ runs:
   steps:
     # A shallow checkout may lack the base commit. One fetch is tried; whether it worked decides
     # nothing here: run.sh reads the diff itself, and a diff it cannot read runs everything (rule 1).
+    # A public repository is fetched without a credential. A private or internal one, which refuses
+    # that, is fetched with the job's token, in git's environment alone, as GitHub's checkout sends it,
+    # and in this step alone, which runs nothing of the caller's.
     - name: fetch the base commit
       shell: bash
       env:
         INPUT_BASE: ${{ inputs.base }}
+        GH_TOKEN: ${{ github.event.repository.visibility != 'public' && github.token || '' }}
+        SERVER_URL: ${{ github.server_url }}
       run: |
         if [[ $INPUT_BASE =~ ^[0-9a-f]{40}$ ]] && ! git cat-file -e "$INPUT_BASE^{commit}" 2>/dev/null; then
-          git fetch --no-tags --depth=1 origin "$INPUT_BASE" || echo "changes: the base commit could not be fetched"
+          if [ -n "$GH_TOKEN" ]; then
+            GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.$SERVER_URL/.extraheader" \
+              GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')" \
+              git fetch --no-tags --depth=1 origin "$INPUT_BASE" || echo "changes: the base commit could not be fetched"
+          else
+            git fetch --no-tags --depth=1 origin "$INPUT_BASE" || echo "changes: the base commit could not be fetched"
+          fi
         fi
     - id: run
       name: changes

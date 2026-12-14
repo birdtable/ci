@@ -178,6 +178,47 @@ jobs:
       lint-task: lint
       extra-checks: '["lint"]'
 
+  # This head's public-text.yml as a private caller calls it: canary-private, the seam for a private
+  # repository's visibility, skips the check, which public-text-visibility shows.
+  public-text-private:
+    uses: ./.github/workflows/public-text.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+    with:
+      canary-private: true
+
+  # The check ran for this public caller and was skipped for the private one: neither is red.
+  public-text-visibility:
+    needs: [public-text-workflow, public-text-private]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: public ran, private skipped
+        env:
+          PUBLIC_RAN: ${{ needs.public-text-workflow.outputs.ran }}
+          PRIVATE_RAN: ${{ needs.public-text-private.outputs.ran }}
+        run: |
+          [ "$PUBLIC_RAN" = true ] || { echo "::error title=canary::public-text did not run for a public caller"; exit 1; }
+          [ -z "$PRIVATE_RAN" ] || { echo "::error title=canary::public-text ran for a private caller"; exit 1; }
+          echo "canary: public-text ran for the public caller and was skipped for the private one"
+
+  # go-lib.yml as a private caller calls it, over go-run's main: canary-visibility is the seam for a
+  # private repository's visibility, so each job takes a private repository's path (the lint's base fetched
+  # with the job's token). system-packages installs one small package on Linux, as a Wails library's
+  # caller pins its own list. The public calls above are go-lib's public callers, unchanged.
+  go-lib-private:
+    uses: ./.github/workflows/go-lib.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+    with:
+      target-repository: birdtable/go-run
+      target-ref: main
+      canary-visibility: private
+      modules: '[".", "tools/gate"]'
+      os-pr: '["ubuntu-latest"]'
+      race: off
+      api: false
+      gragas: off
+      lint-task: lint
+      extra-checks: '["lint"]'
+      system-packages: pkgconf
+
   # This head's content.yml, as a content repository calls it, on this pull request: tests/content/
   # prepare.sh installs gragas v0.1.0 by its sha256, as a caller's prepare script installs its
   # checker, and validate runs it; links checks this repository's Markdown. The secret scan is off
@@ -397,7 +438,7 @@ jobs:
   # The check a ruleset requires, by this name: red unless every job above is green.
   canary:
     if: ${{ always() }}
-    needs: [public-text-workflow, public-text-go-run, cgo, go-run, go-lib, go-lib-lint-task, go-nightly, go-flake-hunt, release-proof, publish-if, golden-update, content-workflow, make-lib-workflow]
+    needs: [public-text-workflow, public-text-go-run, public-text-private, public-text-visibility, go-lib-private, cgo, go-run, go-lib, go-lib-lint-task, go-nightly, go-flake-hunt, release-proof, publish-if, golden-update, content-workflow, make-lib-workflow]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -407,3 +448,5 @@ jobs:
       - uses: ./actions/verdict # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
         with:
           needs: ${{ toJSON(needs) }}
+          # A private caller's public-text call has its one job skipped.
+          may-skip: '["public-text-private"]'

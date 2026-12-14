@@ -12,6 +12,7 @@ as every rewrite made with `-update` is. No gate passes `-update`, and this is n
                 │ red: a refused input, before the caller's code is fetched
                 ▼
      head:    git ls-remote refs/heads/<branch> on the caller's repository: exactly one commit
+              (anonymous in a public repository; with the job's token, in that step alone, in another)
                 ▼
      checkout of that commit (no credential kept) ─► tree: go-version-file, prepare, the package's go.mod
                 ▼ set up Go ─► prepare ─► go test -update

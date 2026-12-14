@@ -40,18 +40,28 @@
 # the event's file, never through an expression in a script and never through env, which the runner
 # prints. A hit names its place (a file and line, the branch name, the title, a line of the body, or a commit) and its
 # class, never the text it matched, so the log doesn't publish that text a second time. The public
-# repository is cloned without a credential, so a private caller's run goes red.
+# repository is cloned without a credential, and only a public repository runs the check: in a private or
+# internal caller the job is skipped, never red, as the check guards what the world can read.
 # Its page: docs/public-text.md.
 name: public-text
 
 on:
   workflow_call:
     inputs:
+      # birdtable/ci's canary alone: true runs this as a private caller would, so the job is skipped. Any
+      # other caller's value is ignored, so no caller can skip its own check with it.
+      canary-private:
+        type: boolean
+        default: false
       # A caller that holds the private names list turns this on, and then a run with no list is red,
       # never a silent pass. It is off by default, so a caller that doesn't hold the list is unchanged.
       names-required:
         type: boolean
         default: false
+    outputs:
+      ran:
+        description: true when the check ran, empty when it was skipped (a private or internal caller).
+        value: ${{ jobs.public-text.outputs.ran }}
     secrets:
       # The private names list, plain (one regular expression a line), passed by a caller from the
       # organisation secret PUBLIC_TEXT_NAMES as one line of base64, so the runner registers one mask for
@@ -70,11 +80,18 @@ permissions:
 # canary, both on one pull request's ref), and makes the group never a caller's own
 # public-text-<ref>, which would hold a run waiting on itself.
 concurrency:
-  group: public-text-${{ github.repository }}-${{ github.workflow }}-${{ github.ref }}
+  group: public-text-${{ github.repository }}-${{ github.workflow }}-${{ github.ref }}${{ inputs.canary-private && github.repository == 'birdtable/ci' && '-private' || '' }}
   cancel-in-progress: true
 
 jobs:
   public-text:
+    # A private or internal caller's text is not public: skipped there, which a required check reads as
+    # passed. An event that names no repository runs it, as before; so does any caller but birdtable/ci
+    # that sets canary-private.
+    if: ${{ !github.event.repository.private && !(inputs.canary-private && github.repository == 'birdtable/ci') }}
+    # The canary reads it: set when the check ran, empty when it was skipped.
+    outputs:
+      ran: ${{ 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
