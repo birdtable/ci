@@ -5,6 +5,12 @@
 #
 #   bash content/tools.sh <dir> <tool>...     tools: lychee, gitleaks, hatch
 #
+# gitleaks also writes <dir>/gitleaks-base.toml, the rules content/secrets.sh scans with: gitleaks's
+# own config/gitleaks.toml at the pinned tag, refused unless its sha256 is GITLEAKS_RULES_SHA256,
+# less every allowance by path (gitleaks-base.awk). It is fetched, not kept here, as the file holds
+# lines a scan of this repository's text would take for a home folder and a key. Moving the gitleaks
+# pin moves this one: take the new tag's config/gitleaks.toml's sha256.
+#
 # lychee and gitleaks are release archives, refused unless their sha256 is the pinned one. To move
 # one, take the linux x86_64 archive's line from the new release's checksums (lychee publishes a
 # .sha256 file beside each archive; gitleaks a gitleaks_<version>_checksums.txt). hatch has no
@@ -24,6 +30,7 @@ LYCHEE_VERSION=0.24.2
 LYCHEE_SHA256=1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a
 GITLEAKS_VERSION=8.30.1
 GITLEAKS_SHA256=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+GITLEAKS_RULES_SHA256=e163e53b9e7e8a8511e77271e2b323ed057759542a6d988258afe3a1fa329caf
 GO_VERSION=1.27.5
 GO_SHA256_LINUX_AMD64=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
 GO_SHA256_DARWIN_ARM64=fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0
@@ -38,6 +45,7 @@ refuse() {
 [ "$#" -ge 2 ] || refuse "usage: tools.sh <dir> <tool>..."
 dir=$1
 shift
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 mkdir -p "$dir/bin"
 dir=$(cd "$dir" && pwd)
 cd "$dir"
@@ -69,6 +77,15 @@ for tool in "$@"; do
 			"$GITLEAKS_SHA256" gitleaks.tar.gz
 		tar -xzf gitleaks.tar.gz -C bin gitleaks
 		bin/gitleaks version
+		fetch "https://raw.githubusercontent.com/gitleaks/gitleaks/v${GITLEAKS_VERSION}/config/gitleaks.toml" \
+			"$GITLEAKS_RULES_SHA256" gitleaks-default.toml
+		awk -f "$here/gitleaks-base.awk" gitleaks-default.toml >gitleaks-base.toml
+		# The rules are all there, and no paths list is left outside a comment.
+		[ "$(grep -c '^\[\[rules\]\]$' gitleaks-base.toml)" = "$(grep -c '^\[\[rules\]\]$' gitleaks-default.toml)" ] ||
+			refuse "gitleaks-base.toml lost rules gitleaks's own config holds"
+		! awk '!/^#/ && /paths/ { found = 1 } END { exit !found }' gitleaks-base.toml ||
+			refuse "gitleaks-base.toml still holds an allowance by path"
+		echo "gitleaks-base.toml: gitleaks v$GITLEAKS_VERSION's own rules, less every allowance by path"
 		;;
 	hatch)
 		case $(uname -s)/$(uname -m) in

@@ -2,7 +2,10 @@
 # content/secrets.sh: content.yml's secrets job. Run from the root of a full clone of the repository
 # it scans, checked out at the commit under test:
 #
-#   bash content/secrets.sh <hatch> <gitleaks>
+#   bash content/secrets.sh <hatch> <gitleaks> <gitleaks-base.toml>
+#
+# The third is the file content/tools.sh writes beside the tools it fetches: gitleaks's own rules
+# less every allowance by path.
 #
 # It reads the event from env: EVENT (pull_request or push), and BASE and HEAD for a pull request,
 # BEFORE and SHA for a push. hatch secrets runs the pinned gitleaks over the commits the run brings:
@@ -10,7 +13,7 @@
 # one pushed (the pushed commit alone when no earlier one is named). The rules are the
 # .gitleaks.toml of the base a pull request goes into, or of the pushed commit, so a pull request
 # cannot loosen its own scan; with none there, gitleaks's own rules less their allowances by path
-# (gitleaks-base.toml), which a .gitleaks.toml's useDefault takes too. hatch is red unless gitleaks
+# (the third argument), which a .gitleaks.toml's useDefault takes too. hatch is red unless gitleaks
 # scanned what git says the range adds, reads gitleaks:allow as any line, and refuses a
 # .gitleaksignore and any path holding gitleaks.toml in what it scans: a range that changes the
 # .gitleaks.toml itself is red whatever the change, so the rules never change in a range scanned.
@@ -21,8 +24,8 @@ refuse() {
 	exit 1
 }
 
-[ "$#" -eq 2 ] || refuse "usage: secrets.sh <hatch> <gitleaks>"
-hatch=$1 gitleaks=$2
+[ "$#" -eq 3 ] || refuse "usage: secrets.sh <hatch> <gitleaks> <gitleaks-base.toml>"
+hatch=$1 gitleaks=$2 defaults_src=$3
 sha_re='^[0-9a-f]{40}$'
 zero=0000000000000000000000000000000000000000
 
@@ -51,11 +54,10 @@ for c in "${from%^}" "$to"; do
 	git cat-file -e "$c^{commit}" 2>/dev/null || refuse "$c is not a commit in the clone"
 done
 
-# gitleaks's own rules are gitleaks-base.toml beside this script: gitleaks's default rules with every
+# gitleaks's own rules are gitleaks-base.toml, tools.sh's: gitleaks's default rules with every
 # allowance by path taken out, so a secret in an image, a lockfile, vendor/ or node_modules/ is found
 # like one anywhere else. Both files gitleaks reads are written outside the tree, where hatch holds
 # them and a range cannot change them, and are named .toml, which gitleaks reads an [extend] path by.
-defaults_src=$(dirname "${BASH_SOURCE[0]}")/gitleaks-base.toml
 [ -f "$defaults_src" ] || refuse "$defaults_src, the rules with no allowance by path, is missing"
 dir=$(mktemp -d "${RUNNER_TEMP:-/tmp}/secrets.XXXXXX")
 trap 'rm -rf "$dir"' EXIT

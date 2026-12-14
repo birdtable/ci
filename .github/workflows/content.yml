@@ -328,7 +328,7 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha }}
           BEFORE: ${{ github.event.before }}
           SHA: ${{ github.sha }}
-        run: bash "$RUNNER_TEMP/birdtable-ci/content/secrets.sh" "$RUNNER_TEMP/tools/bin/hatch" "$RUNNER_TEMP/tools/bin/gitleaks"
+        run: bash "$RUNNER_TEMP/birdtable-ci/content/secrets.sh" "$RUNNER_TEMP/tools/bin/hatch" "$RUNNER_TEMP/tools/bin/gitleaks" "$RUNNER_TEMP/tools/gitleaks-base.toml"
 
   # The repository's own tasks, extra-checks: each on ubuntu-latest, after prepare, with the task runner
   # from the repository's tools.lock (a release binary, checked against its sha256; no Go here). An
