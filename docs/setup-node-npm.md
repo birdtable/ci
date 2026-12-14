@@ -59,7 +59,7 @@ A Go library's caller names its Node on go-lib.yml (`node-version-file: .nvmrc`)
 |---|---|---|---|
 | `node-version` | string | the release set up, without `v` | `24.11.1` |
 | `key` | string | npm's cache key, `npm-<runner.os>-<hash>` | `npm-Linux-3f1c…` |
-| `path` | path | npm's cache folder on this runner, as `npm config get cache` prints it | `/home/runner/.npm` |
+| `path` | path | npm's cache folder on this runner, as `npm config get cache` prints it | `~/.npm` on Linux and macOS, expanded |
 | `hit` | string | `exact`, `partial` (a restore-key's entry), `miss`, or `off` when `cache` is `off` | `partial` |
 
 ## Failures

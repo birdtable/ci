@@ -14,8 +14,8 @@
 #   cgo           this head's setup-go-lib with cgo: true, then tests/cgo-fixture tested on each system
 #   go-lib        this head's go-lib.yml, called on go-run's main, the whole tree, both modules
 #   go-lib-lint-task  the same, with lint-task and extra-checks naming go-run's own lint task
-#   go-lib-node, go-lib-node-default  this head's go-lib.yml on this pull request's tests/node-fixture:
-#                 node-version-file gives prepare the Node .nvmrc names; with no node input, none
+#   node-prepare  this head's setup-node-npm, as go-lib's prepare jobs run it, on this pull request:
+#                 node-version-file tests/node-fixture/.nvmrc, then a prepare that is red on another Node
 #   go-nightly    this head's go-nightly.yml, called on go-run's main: every runner of os-pr and one
 #                 of os-extra, race, fuzz for 10s, deps
 #   go-flake-hunt this head's go-flake-hunt.yml, called on go-run's main: two of its exit package's
@@ -206,33 +206,30 @@ jobs:
       runner: ubuntu-24.04
       max-jobs: 1
 
-  # node-version-file on go-lib.yml, over this pull request's own tree and its tests/node-fixture module:
-  # go-lib-node names tests/node-fixture/.nvmrc, and its prepare is red unless node on PATH is that major,
-  # from actions/setup-node; go-lib-node-default sets neither node input, and its prepare is red if any Node
-  # was set up. The other calls above set no node input either: their jobs are as they were.
-  go-lib-node:
-    uses: ./.github/workflows/go-lib.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
-    with:
-      target-repository: birdtable/ci
-      target-ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      modules: '["tests/node-fixture"]'
-      os-pr: '["ubuntu-latest"]'
-      race: off
-      api: false
-      gragas: off
-      prepare: tests/node-fixture/prepare.sh
-      node-version-file: tests/node-fixture/.nvmrc
-  go-lib-node-default:
-    uses: ./.github/workflows/go-lib.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
-    with:
-      target-repository: birdtable/ci
-      target-ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      modules: '["tests/node-fixture"]'
-      os-pr: '["ubuntu-latest"]'
-      race: off
-      api: false
-      gragas: off
-      prepare: tests/node-fixture/prepare-default.sh
+  # node-version-file, as go-lib.yml's jobs that run prepare take it: this head's setup-node-npm with
+  # tests/node-fixture/.nvmrc, then go-lib's prepare step word for word, whose script is red unless node on
+  # PATH is that major, from actions/setup-node. Not a call of go-lib.yml: its jobs set up Go from the
+  # target's root go.mod, which this repository has none of. The go-lib calls above set no node input, so
+  # their jobs skip the Node step and run as they did.
+  node-prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: set up Node and read npm's cache
+        id: node
+        uses: ./actions/setup-node-npm # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+        with:
+          node-version-file: tests/node-fixture/.nvmrc
+      - name: prepare
+        env:
+          PREPARE: tests/node-fixture/prepare.sh
+        run: bash "$PREPARE"
 
   # This head's content.yml, as a content repository calls it, on this pull request: tests/content/
   # prepare.sh installs gragas v0.1.0 by its sha256, as a caller's prepare script installs its
@@ -453,7 +450,7 @@ jobs:
   # The check a ruleset requires, by this name: red unless every job above is green.
   canary:
     if: ${{ always() }}
-    needs: [public-text-workflow, public-text-go-run, go-lib-private, cgo, go-run, go-lib, go-lib-lint-task, go-lib-node, go-lib-node-default, go-nightly, go-flake-hunt, release-proof, publish-if, golden-update, content-workflow, make-lib-workflow]
+    needs: [public-text-workflow, public-text-go-run, go-lib-private, cgo, go-run, go-lib, go-lib-lint-task, node-prepare, go-nightly, go-flake-hunt, release-proof, publish-if, golden-update, content-workflow, make-lib-workflow]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
