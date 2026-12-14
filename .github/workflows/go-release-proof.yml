@@ -46,7 +46,10 @@ on:
         default: '[".github/workflows/nightly.yml"]'
       modules:
         type: string
-        default: '["."]'
+        default: ''
+      modules-from:
+        type: string
+        default: ''
       build-targets:
         type: string
         default: '["linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64", "windows/amd64", "windows/arm64"]'
@@ -111,6 +114,7 @@ jobs:
     timeout-minutes: 15
     outputs:
       ci-sha: ${{ steps.commit.outputs.sha }}
+      modules: ${{ steps.plan.outputs.modules }}
       run: ${{ steps.plan.outputs.run }}
       targets: ${{ steps.plan.outputs.targets }}
       extra: ${{ steps.plan.outputs.extra }}
@@ -154,7 +158,8 @@ jobs:
           API: ${{ inputs.api }}
           API_NEXT: ${{ inputs.api-next }}
           MODULES: ${{ inputs.modules }}
-          EXTRA_CHECKS: ${{ inputs.extra-checks }}
+          MODULES_FROM: ${{ inputs.modules-from }}
+          EXTRA_CHECKS:${{ inputs.extra-checks }}
           EXTRA_CHECKS_HISTORY: ${{ inputs.extra-checks-history }}
           TAG: ${{ inputs.tag }}
           PREPARE: ${{ inputs.prepare }}
@@ -249,7 +254,7 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
           CI_PKGS: ''
-          MODULES: ${{ inputs.modules }}
+          MODULES: ${{ needs.proof.outputs.modules }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/build.sh"
 
   # apidiff of each module against its tag before this one: red on an incompatible change, unless
@@ -295,7 +300,7 @@ jobs:
           cache: off
       - name: apidiff against the tag before
         env:
-          MODULES: ${{ inputs.modules }}
+          MODULES: ${{ needs.proof.outputs.modules }}
           API_NEXT: ${{ inputs.api-next }}
           RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/api.sh"

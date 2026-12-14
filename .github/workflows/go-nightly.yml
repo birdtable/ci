@@ -38,7 +38,10 @@ on:
       # Settings: docs/go-nightly.md, "Settings". Those go-lib.yml also has mean the same here.
       modules:
         type: string
-        default: '["."]'
+        default: ''
+      modules-from:
+        type: string
+        default: ''
       os-pr:
         type: string
         default: '["ubuntu-latest", "windows-latest"]'
@@ -161,6 +164,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
+      modules: ${{ steps.settings.outputs.modules }}
       full: ${{ steps.changes.outputs.full }}
       domain-pkgs: ${{ steps.changes.outputs.domain-pkgs }}
       parts-id: ${{ steps.plan.outputs.parts-id }}
@@ -217,11 +221,13 @@ jobs:
           echo "go-lib: testing $(git rev-parse HEAD)"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: go-lib's settings
+        id: settings
         env:
           SELF_REPOSITORY: ${{ github.repository }}
           TARGET_REPOSITORY: ${{ inputs.target-repository }}
           TARGET_REF: ${{ inputs.target-ref }}
           MODULES: ${{ inputs.modules }}
+          MODULES_FROM: ${{ inputs.modules-from }}
           NO_TEST_PACKAGES: ${{ inputs.no-test-packages }}
           ALLOWED_SKIPS: ${{ inputs.allowed-skips }}
           VULN_GOOS: ${{ inputs.vuln-goos }}
@@ -278,7 +284,7 @@ jobs:
         with:
           domains-file: ${{ inputs.domains-file }}
           race-file: ${{ inputs.race-file }}
-          modules: ${{ inputs.modules }}
+          modules: ${{ steps.settings.outputs.modules }}
           live-paths: ${{ inputs.live-paths }}
           os-pr: ${{ steps.runners.outputs.os }}
           macos: never
@@ -305,7 +311,7 @@ jobs:
           DOMAIN_PKGS: ${{ steps.changes.outputs.domain-pkgs }}
           PARTS: ${{ steps.changes.outputs.domain-parts }}
           DOMAINS_FILE: ${{ inputs.domains-file }}
-          MODULES: ${{ inputs.modules }}
+          MODULES: ${{ steps.settings.outputs.modules }}
           TASK: ${{ inputs.task }}
           TIMES: ${{ runner.temp }}/go-lib-times/times.json
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/split.sh"
@@ -399,7 +405,7 @@ jobs:
           DOMAIN_PKGS: ${{ needs.changes.outputs.domain-pkgs }}
           PLANNED: ${{ matrix.pkgs }}
           DOMAINS_FILE: ${{ inputs.domains-file }}
-          MODULES: ${{ inputs.modules }}
+          MODULES: ${{ needs.changes.outputs.modules }}
         run: |
           pkgs=$(bash "$RUNNER_TEMP/birdtable-ci/go-lib/pkgs.sh")
           echo "go-lib: $DOMAIN: ${pkgs:-the whole of each module}"
@@ -420,7 +426,7 @@ jobs:
           LABEL: ${{ matrix.label }}
           TIMEOUT: ${{ matrix.timeout }}
           MINUTES: ${{ matrix.minutes }}
-          MODULES: ${{ inputs.modules }}
+          MODULES: ${{ needs.changes.outputs.modules }}
           RACE: ${{ matrix.race }}
           TASK: ${{ inputs.task }}
           CI_DOMAIN: ${{ matrix.domain }}
@@ -529,7 +535,7 @@ jobs:
           DOMAIN_PKGS: ${{ needs.changes.outputs.domain-pkgs }}
           PLANNED: ${{ matrix.pkgs }}
           DOMAINS_FILE: ${{ inputs.domains-file }}
-          MODULES: ${{ inputs.modules }}
+          MODULES: ${{ needs.changes.outputs.modules }}
         run: |
           pkgs=$(bash "$RUNNER_TEMP/birdtable-ci/go-lib/pkgs.sh")
           echo "go-lib: $DOMAIN: ${pkgs:-the whole of each module}"
@@ -550,7 +556,7 @@ jobs:
           LABEL: ${{ matrix.label }}
           TIMEOUT: ${{ matrix.timeout }}
           MINUTES: ${{ matrix.minutes }}
-          MODULES: ${{ inputs.modules }}
+          MODULES: ${{ needs.changes.outputs.modules }}
           RACE: ${{ matrix.race }}
           TASK: ${{ inputs.task }}
           CI_DOMAIN: ${{ matrix.domain }}
@@ -668,7 +674,7 @@ jobs:
           DOMAIN_PKGS: ${{ needs.changes.outputs.domain-pkgs }}
           PLANNED: ${{ matrix.pkgs }}
           DOMAINS_FILE: ${{ inputs.domains-file }}
-          MODULES: ${{ inputs.modules }}
+          MODULES: ${{ needs.changes.outputs.modules }}
         run: |
           pkgs=$(bash "$RUNNER_TEMP/birdtable-ci/go-lib/pkgs.sh")
           echo "go-lib: $DOMAIN: ${pkgs:-the whole of each module}"
@@ -689,7 +695,7 @@ jobs:
           LABEL: ${{ matrix.label }}
           TIMEOUT: ${{ matrix.timeout }}
           MINUTES: ${{ matrix.minutes }}
-          MODULES: ${{ inputs.modules }}
+          MODULES: ${{ needs.changes.outputs.modules }}
           RACE: ${{ matrix.race }}
           TASK: ${{ inputs.task }}
           CI_DOMAIN: ${{ matrix.domain }}
@@ -811,7 +817,7 @@ jobs:
           DOMAIN_PKGS: ${{ needs.changes.outputs.domain-pkgs }}
           PLANNED: ${{ matrix.pkgs }}
           DOMAINS_FILE: ${{ inputs.domains-file }}
-          MODULES: ${{ inputs.modules }}
+          MODULES: ${{ needs.changes.outputs.modules }}
         run: |
           pkgs=$(bash "$RUNNER_TEMP/birdtable-ci/go-lib/pkgs.sh")
           echo "go-lib: $DOMAIN: ${pkgs:-the whole of each module}"
@@ -829,7 +835,7 @@ jobs:
           LABEL: ${{ matrix.label }}
           TIMEOUT: ${{ matrix.timeout }}
           MINUTES: ${{ matrix.minutes }}
-          MODULES: ${{ inputs.modules }}
+          MODULES: ${{ needs.changes.outputs.modules }}
           RACE: 'false'
           TASK: ${{ inputs.task }}
           CI_DOMAIN: ${{ matrix.domain }}
@@ -918,7 +924,7 @@ jobs:
           DOMAIN_PKGS: ${{ needs.changes.outputs.domain-pkgs }}
           PLANNED: ${{ matrix.pkgs }}
           DOMAINS_FILE: ${{ inputs.domains-file }}
-          MODULES: ${{ inputs.modules }}
+          MODULES: ${{ needs.changes.outputs.modules }}
         run: |
           pkgs=$(bash "$RUNNER_TEMP/birdtable-ci/go-lib/pkgs.sh")
           echo "go-lib: $DOMAIN: ${pkgs:-the whole of each module}"
@@ -939,7 +945,7 @@ jobs:
           LABEL: ${{ matrix.label }}
           TIMEOUT: ${{ matrix.timeout }}
           MINUTES: ${{ matrix.minutes }}
-          MODULES: ${{ inputs.modules }}
+          MODULES: ${{ needs.changes.outputs.modules }}
           RACE: 'true'
           TASK: ${{ inputs.task }}
           CI_DOMAIN: ${{ matrix.domain }}
@@ -1050,7 +1056,7 @@ jobs:
           DOMAIN_PKGS: ${{ needs.changes.outputs.domain-pkgs }}
           PLANNED: ${{ matrix.pkgs }}
           DOMAINS_FILE: ${{ inputs.domains-file }}
-          MODULES: ${{ inputs.modules }}
+          MODULES: ${{ needs.changes.outputs.modules }}
         run: |
           pkgs=$(bash "$RUNNER_TEMP/birdtable-ci/go-lib/pkgs.sh")
           echo "go-lib: $DOMAIN: ${pkgs:-the whole of each module}"
@@ -1071,7 +1077,7 @@ jobs:
           LABEL: ${{ matrix.label }}
           TIMEOUT: ${{ matrix.timeout }}
           MINUTES: ${{ matrix.minutes }}
-          MODULES: ${{ inputs.modules }}
+          MODULES: ${{ needs.changes.outputs.modules }}
           RACE: 'true'
           TASK: ${{ inputs.task }}
           CI_DOMAIN: ${{ matrix.domain }}
@@ -1180,7 +1186,7 @@ jobs:
           LABEL: ${{ matrix.label }}
           TIMEOUT: ${{ matrix.timeout }}
           MINUTES: ${{ matrix.minutes }}
-          MODULES: ${{ inputs.modules }}
+          MODULES: ${{ needs.changes.outputs.modules }}
           RACE: 'false'
           TAGS: ${{ inputs.live-tags }}
           TASK: ${{ inputs.task }}
@@ -1427,7 +1433,7 @@ jobs:
         run: bash "$PREPARE"
       - name: fuzz
         env:
-          MODULES: ${{ inputs.modules }}
+          MODULES: ${{ needs.changes.outputs.modules }}
           FUZZTIME: ${{ matrix.fuzztime }}
           MINUTES: ${{ matrix.minutes }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/fuzz.sh"
@@ -1501,7 +1507,7 @@ jobs:
       - name: go mod verify, go mod tidy and govulncheck
         id: deps
         env:
-          MODULES: ${{ inputs.modules }}
+          MODULES: ${{ needs.changes.outputs.modules }}
           VULN_GOOS: ${{ inputs.vuln-goos }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/deps.sh"
       # The scan's two outputs for another run to read, such as a tag's release: a run reads only its
@@ -1592,7 +1598,7 @@ jobs:
         run: bash "$PREPARE"
       - name: build every package and its tests
         env:
-          MODULES: ${{ inputs.modules }}
+          MODULES: ${{ needs.changes.outputs.modules }}
           RACE: ${{ matrix.race }}
         run: |
           flags=()
@@ -1670,7 +1676,7 @@ jobs:
         run: bash "$PREPARE"
       - name: build every package and its tests
         env:
-          MODULES: ${{ inputs.modules }}
+          MODULES: ${{ needs.changes.outputs.modules }}
           RACE: ${{ matrix.race }}
         run: |
           flags=()
