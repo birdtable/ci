@@ -149,6 +149,29 @@ check() {
   rules folded-fixture.yml
   want_exit 1
   want_says "canary-publish-if.yml:1: job publish: its needs: and if: are not go-release.yml's, word for word"
+  # In a folded if: YAML keeps a # as text: a # x line, and # x after }}, are each refused.
+  hashline="    if: >-
+      $first
+      $rest }}
+      # x"
+  mutate "$one" "$hashline" folded-hash-line.yml
+  fold_fixture "$one" "$hashline"
+  rules folded-hash-line.yml
+  want_exit 1
+  want_says "folded-hash-line.yml:997: job publish: its folded if: holds a #, which YAML keeps as text in it"
+  hashafter="    if: >-
+      $first
+      $rest }} # x"
+  mutate "$one" "$hashafter" folded-hash-after.yml
+  fold_fixture "$one" "$hashafter"
+  rules folded-hash-after.yml
+  want_exit 1
+  want_says "folded-hash-after.yml:996: job publish: its folded if: holds a #, which YAML keeps as text in it"
+  # A one-line if: with a YAML comment after it is still read without the comment.
+  mutate "$one" "$one # x" oneline-comment.yml
+  fold_fixture "$one" "$one # x"
+  rules oneline-comment.yml
+  want_exit 0
 
   mutate "      !cancelled() && needs.guard.result == 'success' && (needs.verdict.result == 'success' || (needs.verdict.result == 'skipped' && inputs.dry-run)) && fromJSON(needs.guard.outputs.run).os" "      needs.guard.result == 'success' && (needs.verdict.result == 'success' || (needs.verdict.result == 'skipped' && inputs.dry-run)) && fromJSON(needs.guard.outputs.run).os" os-cancelled.yml
   rules os-cancelled.yml

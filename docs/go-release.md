@@ -468,7 +468,7 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
   `success()`, which skips the job whenever any job before it was skipped. A job with no `if:` is not
   checked: every job but `guard` has one;
 - an `if:` folded over lines (`>-`, `|`) is read whole, its lines joined by one space, so each of these
-  rules reads all of it;
+  rules reads all of it, and a `#` in one is refused: YAML keeps it as text there, so it is no comment;
 - nothing runs `gh release` in the file, and only `publish` runs `go-lib/release-publish.sh`;
 - `verdict` runs validate-sha before tree-proof, and no job checks out the caller's code but
   through validate-sha (go-lib's own checkout at `job.workflow_sha` aside);

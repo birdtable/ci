@@ -174,6 +174,8 @@ BEGIN {
   cachewant = profile == "go-release-proof" ? "off" : "${{ inputs.cache }}"
 }
 { line = $0 }
+# A line all # that is indented past a folded if: is part of it, never a comment (see ifcont).
+line ~ /^[ \t]*#/ && ifcont && line ~ /^     / { bad(NR, "job " job ": its folded if: holds a #, which YAML keeps as text in it") }
 line ~ /^[ \t]*#/ { if (NR <= 5 && index(line, "docs/" profile ".md")) header = 1; next }
 { code = strip(line) }
 code ~ /(^|[ \t])concurrency:/ { bad(NR, "concurrency: is set; a called workflow sets none") }
@@ -283,12 +285,15 @@ injobs && job != "" {
   }
   # A folded or literal if: (>-, |) is read whole: each line after if: that is indented past it,
   # joined to the one before with one space, as >- folds them. A blank line among them is kept as
-  # <blank>, so the text never equals a rule; blank lines after the last are no part of it.
+  # <blank>, so the text never equals a rule; blank lines after the last are no part of it. These
+  # lines are read raw: in a block YAML keeps a # as text, so GitHub would read the if: as a string
+  # that is never empty, and no # is let in one.
   if (ifcont) {
     match(line, /^ */)
-    if (code ~ /^[ \t]*$/) ifblank++
+    if (line ~ /^[ \t]*$/) ifblank++
     else if (RLENGTH > 4) {
-      v = code; sub(/^[ \t]+/, "", v); sub(/[ \t]+$/, "", v)
+      if (index(line, "#")) bad(NR, "job " job ": its folded if: holds a #, which YAML keeps as text in it")
+      v = line; sub(/^[ \t]+/, "", v); sub(/[ \t]+$/, "", v)
       for (; ifblank > 0; ifblank--) ifs[job] = ifs[job] " <blank>"
       ifs[job] = ifs[job] == "" ? v : ifs[job] " " v
     } else { ifcont = 0; ifblank = 0 }
