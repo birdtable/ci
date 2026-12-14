@@ -163,7 +163,7 @@ as the first row says. The rest are go-lib.yml's own:
 | `allowed-skips` | JSON list of `{"package", "test", "system", "why"}`, `system` one of `linux`, `darwin`, `windows` | empty: every skip is red | A test that has nothing to run on one system, as [test-counts.md](test-counts.md) describes. Every other skip stays red, and the weekly sweep lists every entry. | `allowed-skips: '[{"package": "example.com/lib/x", "test": "TestUnixSocket", "system": "windows", "why": "unix sockets only"}]'` |
 | `lint-new-from-rev` | a full commit sha of the library | empty: every line | A library whose own lint reports from a baseline commit, older findings standing. Where `golangci-lint` would report every finding (a whole-tree run, or `lint-scope: all`), it reports only those newer than this commit. The weekly sweep lists every caller that sets it. | `lint-new-from-rev: 965ff36b5a5e4d88508b2211d3e67c72a6fd65b7` |
 | `lint-modules` | JSON list of module folders, each listed in `modules` | empty: every module | A module that golangci-lint does not read, such as a tool module of its own that is vetted and tidied but held to no lint configuration. `go vet` and `gofmt` still read it. | `lint-modules: '["."]'` |
-| `lint-task` | a Taskfile target's name, or empty | empty | Empty: the static job runs `golangci-lint` itself. A library that lints with a golangci-lint it builds, or with steps of its own, names its target; the target replaces the `golangci-lint` step and runs once in each static job, while `gofmt` and `go vet` still run. It reads `CI_PKGS` and `CI_LINT_NEW_FROM_REV`. `prepare` does not run in a static job, so the target builds what it needs. `lint-modules` and `lint-goos` cannot be set with it. | `lint-task: lint` |
+| `lint-task` | a Taskfile target's name, or empty | empty | Empty: the static job runs `golangci-lint` itself. A library that lints with a golangci-lint it builds, or with steps of its own, names its target; the target replaces the `golangci-lint` step and runs once in each static job, while `gofmt` and `go vet` still run. It reads `CI_PKGS` and `CI_LINT_NEW_FROM_REV`. `prepare` runs before it in each static job, as in every job that loads the packages. `lint-modules` and `lint-goos` cannot be set with it. | `lint-task: lint` |
 | `lint-goos` | JSON list of GOOS values go knows, each once | empty: the runner's own system | A library with code for more than one system: the Linux static job runs `golangci-lint` once for each listed system, with `CGO_ENABLED=0` for all but `linux`, so a finding in a `_windows.go` or `_darwin.go` file is red on the pull request. A static job on another runner of `checks-os` lints its own system only. | `lint-goos: '["linux", "darwin", "windows"]'` |
 | `lint-summary` | boolean | `false` | `true`: the static job also runs `golangci-lint` over the whole of each linted module, on each system `lint-goos` lists, with no `new-from-rev`, and its summary counts the findings by linter, in one table with an `all` row. A finding that several systems or modules report counts once. The run gates nothing, since findings (exit 1) leave the job green, and it is separate from the gating lint; any other exit is red. Nothing is counted when `lint-task` lints. | `lint-summary: true` |
 | `vuln-goos` | JSON list of GOOS values go knows, each once | empty: the runner's own system | A library with code for more than one system: the `deps` job runs govulncheck in each module once for each listed system, from Linux, with `CGO_ENABLED=0` for all but `linux`, since govulncheck reads only the files the GOOS selects and a standard-library advisory can reach one system alone. A govulncheck run through `go tool` or `go run` is built for the runner first, so the GOOS reaches the scan alone. go-nightly.yml takes it too. | `vuln-goos: '["linux", "darwin", "windows"]'` |
@@ -175,7 +175,7 @@ as the first row says. The rest are go-lib.yml's own:
 | `task` | string: a Taskfile target, or empty | empty | Empty: each test job runs `go test -json` itself. A library whose tests need its own steps names its target; the target tests `CI_PKGS` and appends its `go test -json` events to `CI_TEST_JSON`. | `task: ci` |
 | `checks-os` | JSON list of runners | `["ubuntu-latest"]` | A library whose static checks must also run on Windows. | `checks-os: '["ubuntu-latest", "windows-latest"]'` |
 | `fetch-depth` | number of commits, `0` for all | `1` | A library whose tests read history: tags, a merge base, commits past main. It applies to every checkout of the caller that does not already take the whole history (`changes`, `static`, `docs` and `api` always do). At `0`, a job that checks that checkout refuses a shallow one. | `fetch-depth: 0` |
-| `prepare` | path to a script in the caller's repository | empty | A library whose tests need set-up first: accounts, a sysctl, a mounted volume, a web install. It runs before every job that runs the repository's tests (unit, os-leg, race, live, a hunt and each `extra-check`). | `prepare: .github/ci/prepare.sh` |
+| `prepare` | path to a script in the caller's repository | empty | A library whose tests need set-up first: accounts, a sysctl, a mounted volume, a web install. It runs after Go is set up in every job that loads or builds the repository's packages: unit, os-leg, os-report, race, live, a hunt, each `extra-check`, static, gragas, deps, api and build-matrix, so a package that `go:embed`s a file `prepare` writes loads in each. `changes` runs none: a package that does not load there makes it test everything. `api` runs it on the head's tree alone, not on the tag it compares against. | `prepare: .github/ci/prepare.sh` |
 | `cleanup` | path to a script | empty | Undoes `prepare` where a runner is reused. | `cleanup: .github/ci/cleanup.sh` |
 | `node-version` | a Node release: `24`, `24.11` or `24.11.1` | empty | A library whose `prepare` runs npm, such as a Wails library that builds its frontend before `go:embed` reads it: every job that runs `prepare` first sets up this Node with [setup-node-npm](setup-node-npm.md) and restores npm's cache. Never a range or an alias. Not with `node-version-file`, which the settings refuse. Both empty, the default, sets up no Node. See [Node before prepare](#node-before-prepare). | `node-version: 24` |
 | `node-version-file` | a path in the caller's repository | empty | As `node-version`, the release read from the first word of a file git tracks (`.nvmrc`, `.node-version`; a `v` allowed). | `node-version-file: .nvmrc` |
@@ -301,11 +301,11 @@ frontend's `dist`, builds it in `prepare` and names its Node:
       node-version-file: .nvmrc
 ```
 
-Every job that runs `prepare` (unit, os-leg, os-report, race, live, each `extra-check` and a hunt) then
-runs [setup-node-npm](setup-node-npm.md) just before it: Node at the release `.nvmrc` names, and npm's
-download cache restored, keyed by the system and the hash of every `package-lock.json` outside
-`node_modules`. `cache: off` restores nothing. The jobs that run no `prepare` (changes, static, deps,
-api, build, gragas, parts) set up no Node. With `node-version` and `node-version-file` both empty, the
+Every job that runs `prepare` (unit, os-leg, os-report, race, live, each `extra-check`, a hunt, static,
+gragas, deps, api and build-matrix) then runs [setup-node-npm](setup-node-npm.md) just before it: Node
+at the release `.nvmrc` names, and npm's download cache restored, keyed by the system and the hash of
+every `package-lock.json` outside `node_modules`. `cache: off` restores nothing. The jobs that run no
+`prepare` (changes, and the jobs that set up no Go) set up no Node. With `node-version` and `node-version-file` both empty, the
 default, no job sets up Node, as before; the image's own Node, if any, is what `prepare` finds.
 
 npm's cache is the one cache go-lib.yml writes. Each of those jobs saves it after `prepare`, from
@@ -314,6 +314,34 @@ the canary's `target-repository`), and only when the entry read was not already 
 request reads it and never writes it, as for Go's caches. `go-lib/rules.sh` holds that save to exactly
 that condition. go-nightly.yml and go-release-proof.yml take the same two inputs and never save
 npm's cache; a release proof reads none.
+
+### User namespaces on Ubuntu
+
+Ubuntu 24.04 refuses an unprivileged account a user namespace in which it maps itself
+(`kernel.apparmor_restrict_unprivileged_userns=1`, AppArmor's rule), which a stock Linux allows. A test
+that makes one, as go-testkit's `NoNetwork` does to hold a test to loopback, cannot run there. So every
+job that runs the caller's tests (unit, os-leg, os-report, race, live, each `extra-check`, a hunt; in
+go-nightly.yml fuzz too, and go-flake-hunt.yml's hunt) runs `go-lib/userns.sh` just before them, and it
+runs `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` only when all three hold:
+
+- the job runs on Linux;
+- `RUNNER_ENVIRONMENT` is `github-hosted`: GitHub made the machine for this job and throws it away after;
+- the job's `runs-on` label is one of GitHub's standard Ubuntu labels with the setting: `ubuntu-latest`,
+  `ubuntu-24.04`, `ubuntu-24.04-arm`.
+
+Anywhere else, a self-hosted runner or a `runner` label of the caller's own (even a larger runner GitHub
+hosts), it changes nothing and says so: there the setting may be a real machine's, and its owner decides.
+Where it does change it, it reads the setting back and makes a user and network namespace with
+`unshare`; a failure of any of the three is red, never skipped, as the tests after it would fail on it.
+There is no setting to turn it off: the tests still run as the runner's own account, with no root, and
+the change ends with the machine.
+
+Why go-lib does it and not each caller's `prepare`: every library's tests on Ubuntu meet the same rule,
+and a `prepare` that sets a sysctl runs on whatever runner the caller names, a self-hosted one included;
+go-lib can tell a GitHub-hosted runner from another, and does it once. `go-lib/rules.sh` holds each test
+job to the step. The canary runs a real `NoNetwork` test on `ubuntu-latest` after it (canary.md,
+`userns`). go-golden-update.yml and go-release.yml do not run it: the first takes the caller's own
+`prepare`, and the second runs its `os-command` as the caller wrote it.
 
 ### Private and internal callers
 
@@ -663,6 +691,13 @@ For `go-lib.yml`:
   the setup-node-npm step (`id: node`, from go-lib's own checkout, given `node-version` and
   `node-version-file`), whose `if` is the prepare step's own `&& (inputs.node-version != '' ||
   inputs.node-version-file != '')`;
+- in those three, every job that sets up Go with setup-go-lib but the planner (`changes`; `proof` in
+  go-release-proof.yml) runs `prepare` after it, `if: inputs.prepare != ''` alone (go-nightly's
+  `cache-write` and `cache-write-macos`, `&& inputs.tools-bin != ''` too), so a package that `go:embed`s
+  what `prepare` writes loads in each;
+- in go-lib.yml, go-nightly.yml and go-flake-hunt.yml, every job that runs `test.sh`, `extra-check.sh` or
+  `fuzz.sh` runs `go-lib/userns.sh` in a step before it, with no `if` and `LABEL` its job's own `runs-on`
+  ([User namespaces on Ubuntu](#user-namespaces-on-ubuntu));
 - a job that runs the tests takes its `timeout-minutes` from its matrix entry, as the budget computes it;
 - a job that runs the tests runs `actions/test-counts` from go-lib's own checkout after them, and,
   but for `hunt`, gives it `package-line: ${{ inputs.package-line }}` and `runner: ${{ matrix.runner }}`;

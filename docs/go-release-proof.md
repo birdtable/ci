@@ -102,8 +102,8 @@ ref, so that `api` knows the tag.
 | `extra-checks` | JSON list | `[]` | As go-lib.yml's ([go-lib.md](go-lib.md#extra-checks)): the repository's own tasks, run at the tag's commit. A system an entry names is a runner of `os`; a `timeout` is up to 60 minutes, as in go-nightly.yml; `paths` are ignored, a tag being the whole tree. |
 | `tag` | `vX.Y.Z` or `vX.Y.Z-rc.N` | empty | The release's tag, for an extra-check task that wants it. Any other form is refused before anything runs, as is a tag that GitHub does not hold or that is not at `tag-sha` (the proof job asks the remote). Every `extra-check` task then runs with `VERSION=<tag>` in its environment; with no `tag` it runs with no `VERSION`, as it did. |
 | `extra-checks-history` | `true` or `false` | `false` | `true` has each `extra-check` job check out the whole history and its tags (`fetch-depth: 0`), for a task that runs `git describe` or scans the history; `false` checks out the tag's commit alone. No other depth is taken, and nothing else changes: the proof, the build and the API diff read what they read today. |
-| `prepare`, `cleanup` | path | empty | As go-lib.yml's: a script inside the repository that each `extra-check` job runs before its task (`prepare`) and after it, always (`cleanup`): a sysctl, a volume, a database, a second account. A path that leaves the repository is refused; one the tag's commit does not hold fails the job before the task. |
-| `node-version`, `node-version-file` | a Node release; a path | empty | As go-lib.yml's ([go-lib.md](go-lib.md#node-before-prepare)): the Node each `extra-check` job sets up before `prepare`. One or neither, refused in the plan otherwise. A release proof reads no cache, npm's included. |
+| `prepare`, `cleanup` | path | empty | As go-lib.yml's: a script inside the repository that each `extra-check` job runs before its task, and `build-matrix` and `api` before they load the packages (`prepare`), and each `extra-check` after its task, always (`cleanup`): a sysctl, a volume, a database, a second account. A path that leaves the repository is refused; one the tag's commit does not hold fails the job before the task. |
+| `node-version`, `node-version-file` | a Node release; a path | empty | As go-lib.yml's ([go-lib.md](go-lib.md#node-before-prepare)): the Node each job that runs `prepare` (`extra-check`, `build-matrix`, `api`) sets up before it. One or neither, refused in the plan otherwise. A release proof reads no cache, npm's included. |
 
 ## os-proof
 
@@ -144,8 +144,8 @@ never makes `require` red. Under `report`, an error from GitHub is a warning; un
 | Job | Runs when | What it does |
 |---|---|---|
 | `proof` | always | `go-lib/release-plan.sh` (the settings, and the plan), validate-sha with `on-main: true`, tree-proof, `go-lib/os-proof.sh`. |
-| `build-matrix <target>` | `proof` is green and `build-targets` is not empty | validate-sha, setup-go-lib with `cache: off`, then go vet and go build of every package of each module for the target, with cgo off. |
-| `api` | `proof` is green and `api` is true | validate-sha with every commit and tag, setup-go-lib with `cache: off`, then apidiff of each module against its tag before this one. A tag of a new major version (`v2.0.0` after `v1.x`) passes: its API is new by design. |
+| `build-matrix <target>` | `proof` is green and `build-targets` is not empty | validate-sha, setup-go-lib with `cache: off`, `prepare` (when set), then go vet and go build of every package of each module for the target, with cgo off. |
+| `api` | `proof` is green and `api` is true | validate-sha with every commit and tag, setup-go-lib with `cache: off`, `prepare` (when set, on this tag's tree alone), then apidiff of each module against its tag before this one. A tag of a new major version (`v2.0.0` after `v1.x`) passes: its API is new by design. |
 | `extra-check <task> <runner>` | `proof` is green and `extra-checks` names a task | validate-sha with every commit and tag, setup-go-lib with `cache: off`, then `prepare` (when set), the task, for each task and system of `extra-checks`, under the entry's `timeout`, and `cleanup` (when set, always). A release's tag commit is otherwise built as it is. |
 
 There is no gate: `proof` is red on its own, and a caller's publish job needs the call.

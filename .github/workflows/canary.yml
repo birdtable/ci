@@ -17,6 +17,8 @@
 #   node-prepare  this head's setup-node-npm, as go-lib's prepare jobs run it, on this pull request, on
 #                 Linux, Windows and macOS: node-version 24 and node-version-file
 #                 tests/node-fixture/.nvmrc, then a prepare that is red on another Node
+#   userns        this head's go-lib/userns.sh on ubuntu-latest, then tests/userns-fixture: a test under
+#                 go-testkit's NoNetwork, held to loopback in a user namespace the image refused before
 #   go-nightly    this head's go-nightly.yml, called on go-run's main: every runner of os-pr and one
 #                 of os-extra, race, fuzz for 10s, deps
 #   go-flake-hunt this head's go-flake-hunt.yml, called on go-run's main: two of its exit package's
@@ -456,10 +458,42 @@ jobs:
           test "$(go env CGO_ENABLED)" = 1
           go test -count=1 -v ./...
 
+  # This head's go-lib/userns.sh on ubuntu-latest, as go-lib's test jobs run it, then a test under go-testkit's
+  # NoNetwork with no system let off (tests/userns-fixture): the image refuses an unprivileged user namespace
+  # before the script, and the test is held to loopback after it.
+  userns:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./actions/setup-go-lib # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+        with:
+          working-directory: tests/userns-fixture
+          cache: off
+      - name: the image refuses an unprivileged user namespace
+        run: |
+          v=$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)
+          if [ "$v" != 1 ]; then
+            echo "::error title=canary::kernel.apparmor_restrict_unprivileged_userns is '$v' on ubuntu-latest before go-lib/userns.sh, so this job proves nothing of it: see docs/go-lib.md, \"User namespaces on Ubuntu\""
+            exit 1
+          fi
+      - name: let a test make a user namespace
+        env:
+          LABEL: ubuntu-latest
+        run: bash go-lib/userns.sh
+      - name: a test under NoNetwork
+        working-directory: tests/userns-fixture
+        run: go test -count=1 -v ./...
+
   # The check a ruleset requires, by this name: red unless every job above is green.
   canary:
     if: ${{ always() }}
-    needs: [public-text-workflow, public-text-go-run, go-lib-private, cgo, go-run, go-lib, go-lib-lint-task, node-prepare, go-nightly, go-flake-hunt, release-proof, publish-if, golden-update, content-workflow, make-lib-workflow]
+    needs: [public-text-workflow, public-text-go-run, go-lib-private, cgo, go-run, go-lib, go-lib-lint-task, node-prepare, userns, go-nightly, go-flake-hunt, release-proof, publish-if, golden-update, content-workflow, make-lib-workflow]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

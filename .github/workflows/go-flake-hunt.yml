@@ -212,6 +212,11 @@ jobs:
         env:
           PREPARE: ${{ inputs.prepare }}
         run: bash "$PREPARE"
+      # A GitHub-hosted Ubuntu runner lets a test make a user namespace, as go-testkit's NoNetwork does (docs/go-lib.md, "User namespaces on Ubuntu").
+      - name: let a test make a user namespace
+        env:
+          LABEL: ${{ matrix.runner }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/userns.sh"
       - name: test
         id: test
         env:
@@ -293,6 +298,11 @@ jobs:
         env:
           PREPARE: ${{ inputs.prepare }}
         run: bash "$PREPARE"
+      # A GitHub-hosted Ubuntu runner lets a test make a user namespace, as go-testkit's NoNetwork does (docs/go-lib.md, "User namespaces on Ubuntu").
+      - name: let a test make a user namespace
+        env:
+          LABEL: ${{ matrix.runner }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/userns.sh"
       - name: test
         id: test
         env:
