@@ -109,7 +109,6 @@ jobs:
     with:
       validate: 'true'
       links: false
-      secrets-range: false
       js: >-
         {"node-version-file": ".node-version", "dir": "frontend", "vitest": true,
         "storybook": {"paths": ["frontend/src/shared/**"]},
