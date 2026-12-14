@@ -133,6 +133,22 @@ check() {
   rules folded-added.yml
   want_exit 1
   want_says "job publish: if: is not \${{ !cancelled() && needs.guard.outputs.publish"
+  # publish's whole text on the folded if:'s first line, a line added after it: a first-line read passes it.
+  whole="    if: >-
+      ${one#    if: }
+      || always()"
+  mutate "$one" "$whole" folded-whole.yml
+  fold_fixture "$one" "$whole"
+  rules folded-whole.yml
+  want_exit 1
+  want_says "job publish: if: is not \${{ !cancelled() && needs.guard.outputs.publish"
+  # The fixture's folded if: is read whole too: go-release.yml's folded as it was, the fixture's with a
+  # line added, so only the comparison of the two can refuse it.
+  mutate "$one" "$folded" folded-fixture.yml
+  fold_fixture "$one" "$added"
+  rules folded-fixture.yml
+  want_exit 1
+  want_says "canary-publish-if.yml:1: job publish: its needs: and if: are not go-release.yml's, word for word"
 
   mutate "      !cancelled() && needs.guard.result == 'success' && (needs.verdict.result == 'success' || (needs.verdict.result == 'skipped' && inputs.dry-run)) && fromJSON(needs.guard.outputs.run).os" "      needs.guard.result == 'success' && (needs.verdict.result == 'success' || (needs.verdict.result == 'skipped' && inputs.dry-run)) && fromJSON(needs.guard.outputs.run).os" os-cancelled.yml
   rules os-cancelled.yml
