@@ -29,6 +29,13 @@ jq -e 'type == "array" and length > 0 and all(.[]; type == "string" and test("^\
   refuse "os-proof-paths is not a JSON list of files under .github/workflows"
 jq -e 'type == "array" and all(.[]; type == "string" and test("^[a-z0-9]+/[a-z0-9]+$"))' >/dev/null 2>&1 <<<"${BUILD_TARGETS:-}" ||
   refuse "build-targets is not a JSON list of GOOS/GOARCH"
+# modules-from is resolved later, by resolve-modules.sh, in the checkout of the tag's commit: this step
+# runs before that checkout, in a workspace with no files. Here only the both-set refusal.
+if [ -n "${MODULES_FROM:-}" ]; then
+  [ -z "${MODULES:-}" ] || refuse "modules and modules-from are both set: set one"
+  MODULES='["."]'
+fi
+MODULES=${MODULES:-[\".\"]}
 jq -e 'type == "array" and length > 0 and all(.[]; type == "string" and length > 0 and (test("(^|/)\\.\\.(/|$)") | not) and (startswith("/") | not))' >/dev/null 2>&1 <<<"${MODULES:-}" ||
   refuse "modules is not a JSON list of folders inside the repository"
 
