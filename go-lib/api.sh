@@ -120,11 +120,22 @@ while IFS= read -r m; do
       "- "*)
         body=${line#- }
         is_main=
+        # Three forms: "./dir.Name: ..." (a child package), a bare "Name: ..." (the root package), and
+        # "package <import path>: removed" (a package gone whole) or a type of another package written
+        # with its full path, whose name holds a "/" before its ": ".
+        name=${body%%: *}
         for d in ${main_dirs[@]+"${main_dirs[@]}"}; do
-          if [ "$d" = . ]; then
-            [[ $body == ./* ]] || is_main=1
+          if [[ $body == "package "* ]]; then
+            if [ "$d" = . ]; then
+              [ "$name" != "package $path" ] || is_main=1
+            else
+              [ "$name" != "package $path/${d#./}" ] || is_main=1
+            fi
+          elif [ "$d" = . ]; then
+            [[ $body == ./* || $name == */* ]] || is_main=1
           elif [[ $body == "$d".* ]]; then
-            is_main=1
+            rest=${name#"$d".}
+            [[ $rest == */* ]] || is_main=1
           fi
         done
         if [ -n "$is_main" ]; then
