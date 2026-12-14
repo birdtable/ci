@@ -81,6 +81,7 @@ runs `check.test.mjs`, and by the canary, which runs the edited workflow on the 
 | Input | Type | Default | Meaning |
 |---|---|---|---|
 | `names-required` | boolean | `false` | A caller that holds the private names list turns it on, and a run with no list is then red, never a silent pass. Off, a run with no list says in its log that it read no names, and reads the rest, so a caller that doesn't pass the list is unchanged. |
+| `canary-private` | boolean | `false` | birdtable/ci's own canary alone: `true` runs the workflow as a private caller would, so the job is skipped. Any other caller's value is ignored, so no caller can skip its own check with it. |
 
 ## The names secret
 
@@ -100,8 +101,12 @@ A pull request from a fork or from Dependabot gets no secrets: with `names-requi
 
 ## Outputs
 
-None. The result is the job's own conclusion. The log and the job summary end with one line:
+The result is the job's own conclusion. The log and the job summary end with one line:
 `public-text: no hits over ...` or `public-text: <n> hits (<class> <n>, ...) over ...`.
+
+| Output | Value |
+|---|---|
+| `ran` | `true` when the check ran; empty when its job was skipped (a private or internal caller). The canary reads it. |
 
 ## Jobs and when
 

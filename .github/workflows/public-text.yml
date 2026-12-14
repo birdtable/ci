@@ -91,7 +91,7 @@ jobs:
     if: ${{ !github.event.repository.private && !(inputs.canary-private && github.repository == 'birdtable/ci') }}
     # The canary reads it: set when the check ran, empty when it was skipped.
     outputs:
-      ran: ${{ 'true' }}
+      ran: 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

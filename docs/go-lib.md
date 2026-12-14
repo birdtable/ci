@@ -193,6 +193,7 @@ as the first row says. The rest are go-lib.yml's own:
 | `run`, `count`, `hunt-os`, `until` | strings | empty | A flake hunt by dispatch: one test (`run`), many times (`count`), on one system (`hunt-os`), until a date (`until`, `YYYY-MM-DD`, after which the hunt refuses to start). A hunt's verdict is always red, so it is never taken for proof. | |
 | `private-modules` | JSON list | `[]` | The repositories of the caller's organization whose private modules `go.mod` requires, by name: [private modules](#private-modules). `[]` runs no `modules` and no job reads a secret. | `'["corelib"]'` |
 | `target-repository`, `target-ref` | string | the caller | Only this repository's own canary, which runs a candidate `go-lib.yml` against a library at its main. Refused from any other caller, so no verdict is ever green on another repository's tree. | |
+| `canary-visibility` | `public` · `private` · `internal` | the repository's own | Only this repository's own canary: the visibility the jobs act on in place of the repository's, so the canary runs go-lib as a private caller over a public tree. The modules job never reads it, so no public run mints a modules token. Refused from any other caller. | |
 
 The commit of this repository that runs is written in the caller's `uses:` line: `@main` by default, or
 `@<40-hex commit>` for a caller that pins (every feature works the same pinned: [an
