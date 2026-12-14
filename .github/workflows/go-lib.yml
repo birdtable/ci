@@ -167,6 +167,22 @@ on:
       system-packages:
         type: string
         default: ''
+      # The most legs of one matrix job that run at once, for a small runner: 1 runs them in turn and
+      # stops at the first red. 0: no cap (docs/go-lib.md, "Runner and legs at once").
+      max-jobs:
+        type: number
+        default: 0
+      # go-lib's Linux runner, a runs-on label: every job that names no system of its own, and the unit
+      # and race legs. An os-pr or checks-os list names its own runners (docs/go-lib.md, "Runner and legs
+      # at once").
+      runner:
+        type: string
+        default: ubuntu-latest
+      # The days a failed test job's go test -json events are kept as an artifact. Empty: 3 in a repository
+      # that is not public, none in a public one; a public repository may set only 0.
+      failure-log-days:
+        type: string
+        default: ''
       tools-bin:
         type: string
         default: ''
@@ -297,7 +313,7 @@ jobs:
   # names private-modules uploads that name once: two such calls in one run fail on the second.
   modules:
     if: inputs.private-modules != '[]' && (github.event.pull_request.draft != true || inputs.draft == 'full')
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
     steps:
       - name: name go-lib's own commit
@@ -378,10 +394,11 @@ jobs:
     if: >-
       !cancelled() && (needs.modules.result == 'success' || needs.modules.result == 'skipped')
       && (github.event.pull_request.draft != true || inputs.draft == 'full')
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
     outputs:
       modules: ${{ steps.settings.outputs.modules }}
+      failure-log-days: ${{ steps.settings.outputs.failure-log-days }}
       skip: ${{ steps.changes.outputs.skip }}
       full: ${{ steps.changes.outputs.full }}
       test: ${{ steps.changes.outputs.test }}
@@ -457,6 +474,8 @@ jobs:
           TARGET_REPOSITORY: ${{ inputs.target-repository }}
           TARGET_REF: ${{ inputs.target-ref }}
           CANARY_VISIBILITY: ${{ inputs.canary-visibility }}
+          VISIBILITY: ${{ github.repository == 'birdtable/ci' && inputs.canary-visibility || github.event.repository.visibility }}
+          FAILURE_LOG_DAYS: ${{ inputs.failure-log-days }}
           MODULES: ${{ inputs.modules }}
           MODULES_FROM: ${{ inputs.modules-from }}
           LINT_MODULES: ${{ inputs.lint-modules }}
@@ -469,6 +488,8 @@ jobs:
           PACKAGE_LINE: ${{ inputs.package-line }}
           ALLOWED_SKIPS: ${{ inputs.allowed-skips }}
           OS_PR: ${{ inputs.os-pr }}
+          RUNNER: ${{ inputs.runner }}
+          MAX_JOBS: ${{ inputs.max-jobs }}
           OS_LABEL: ${{ inputs.os-label }}
           MACOS: ${{ inputs.macos }}
           CHECKS_OS: ${{ inputs.checks-os }}
@@ -550,6 +571,7 @@ jobs:
           SPLIT: ${{ inputs.split }}
           OS: ${{ steps.changes.outputs.os }}
           UNIT: ${{ inputs.unit }}
+          RUNNER: ${{ inputs.runner }}
           TEST: ${{ steps.changes.outputs.test }}
           DOMAINS: ${{ steps.changes.outputs.domains }}
           DOMAIN_PKGS: ${{ steps.changes.outputs.domain-pkgs }}
@@ -578,6 +600,7 @@ jobs:
           LIVE: ${{ steps.changes.outputs.live }}
           RACE: ${{ inputs.race }}
           UNIT: ${{ inputs.unit }}
+          RUNNER: ${{ inputs.runner }}
           API: ${{ inputs.api }}
           CHECKS_OS: ${{ inputs.checks-os }}
           TEST_TIMEOUT: ${{ inputs.test-timeout }}
@@ -607,7 +630,8 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).unit }}
     strategy:
-      fail-fast: false
+      max-parallel: ${{ inputs.max-jobs > 0 && inputs.max-jobs || 256 }}
+      fail-fast: ${{ inputs.max-jobs == 1 }}
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.unit) }}
     runs-on: ${{ matrix.runner }}
@@ -710,6 +734,16 @@ jobs:
           allowed-skips: ${{ inputs.allowed-skips }}
           package-line: ${{ inputs.package-line }}
           runner: ${{ matrix.runner }}
+      # A failed job's go test -json events, kept failure-log-days (settings: 3 in a repository that is
+      # not public, none in a public one, whose run serves its artifacts to anyone).
+      - name: keep the failed run's test events
+        if: failure() && needs.changes.outputs.failure-log-days != '0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-lib-failure-${{ needs.changes.outputs.parts-id }}-${{ github.job }}-${{ strategy.job-index }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/go-lib-test.json
+          if-no-files-found: ignore
+          retention-days: ${{ needs.changes.outputs.failure-log-days }}
       - name: cleanup
         if: always() && inputs.cleanup != ''
         env:
@@ -737,7 +771,8 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).os-leg }}
     strategy:
-      fail-fast: false
+      max-parallel: ${{ inputs.max-jobs > 0 && inputs.max-jobs || 256 }}
+      fail-fast: ${{ inputs.max-jobs == 1 }}
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.legs) }}
     runs-on: ${{ matrix.runner }}
@@ -847,6 +882,16 @@ jobs:
         env:
           LEG_SCRIPT: ${{ matrix.script }}
         run: bash "$LEG_SCRIPT"
+      # A failed job's go test -json events, kept failure-log-days (settings: 3 in a repository that is
+      # not public, none in a public one, whose run serves its artifacts to anyone).
+      - name: keep the failed run's test events
+        if: failure() && needs.changes.outputs.failure-log-days != '0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-lib-failure-${{ needs.changes.outputs.parts-id }}-${{ github.job }}-${{ strategy.job-index }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/go-lib-test.json
+          if-no-files-found: ignore
+          retention-days: ${{ needs.changes.outputs.failure-log-days }}
       - name: cleanup
         if: always() && inputs.cleanup != ''
         env:
@@ -875,7 +920,8 @@ jobs:
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.report != '[]' && needs.changes.outputs.report != '' }}
     continue-on-error: true
     strategy:
-      fail-fast: false
+      max-parallel: ${{ inputs.max-jobs > 0 && inputs.max-jobs || 256 }}
+      fail-fast: ${{ inputs.max-jobs == 1 }}
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.report) }}
     runs-on: ${{ matrix.runner }}
@@ -974,6 +1020,16 @@ jobs:
           allowed-skips: ${{ inputs.allowed-skips }}
           package-line: ${{ inputs.package-line }}
           runner: ${{ matrix.runner }}
+      # A failed job's go test -json events, kept failure-log-days (settings: 3 in a repository that is
+      # not public, none in a public one, whose run serves its artifacts to anyone).
+      - name: keep the failed run's test events
+        if: failure() && needs.changes.outputs.failure-log-days != '0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-lib-failure-${{ needs.changes.outputs.parts-id }}-${{ github.job }}-${{ strategy.job-index }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/go-lib-test.json
+          if-no-files-found: ignore
+          retention-days: ${{ needs.changes.outputs.failure-log-days }}
       - name: cleanup
         if: always() && inputs.cleanup != ''
         env:
@@ -991,7 +1047,8 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).race }}
     strategy:
-      fail-fast: false
+      max-parallel: ${{ inputs.max-jobs > 0 && inputs.max-jobs || 256 }}
+      fail-fast: ${{ inputs.max-jobs == 1 }}
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.race) }}
     runs-on: ${{ matrix.runner }}
@@ -1091,6 +1148,16 @@ jobs:
           allowed-skips: ${{ inputs.allowed-skips }}
           package-line: ${{ inputs.package-line }}
           runner: ${{ matrix.runner }}
+      # A failed job's go test -json events, kept failure-log-days (settings: 3 in a repository that is
+      # not public, none in a public one, whose run serves its artifacts to anyone).
+      - name: keep the failed run's test events
+        if: failure() && needs.changes.outputs.failure-log-days != '0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-lib-failure-${{ needs.changes.outputs.parts-id }}-${{ github.job }}-${{ strategy.job-index }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/go-lib-test.json
+          if-no-files-found: ignore
+          retention-days: ${{ needs.changes.outputs.failure-log-days }}
       - name: cleanup
         if: always() && inputs.cleanup != ''
         env:
@@ -1115,7 +1182,7 @@ jobs:
   parts:
     needs: [changes, unit, os-leg, race]
     if: always() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).parts
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
     steps:
       - name: name go-lib's own commit
@@ -1164,7 +1231,8 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).static }}
     strategy:
-      fail-fast: false
+      max-parallel: ${{ inputs.max-jobs > 0 && inputs.max-jobs || 256 }}
+      fail-fast: ${{ inputs.max-jobs == 1 }}
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.static-jobs) }}
     runs-on: ${{ matrix.runner }}
@@ -1243,7 +1311,8 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).gragas }}
     strategy:
-      fail-fast: false
+      max-parallel: ${{ inputs.max-jobs > 0 && inputs.max-jobs || 256 }}
+      fail-fast: ${{ inputs.max-jobs == 1 }}
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.gragas-job) }}
     runs-on: ${{ matrix.runner }}
@@ -1305,7 +1374,7 @@ jobs:
   workflow-lint:
     needs: changes
     if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).workflow-lint }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
     steps:
       - name: name go-lib's own commit
@@ -1394,7 +1463,7 @@ jobs:
   leaks:
     needs: changes
     if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).leaks }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
     steps:
       - name: name go-lib's own commit
@@ -1407,6 +1476,7 @@ jobs:
             exit 1
           fi
           echo "birdtable/ci at $WORKFLOW_SHA"
+          echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
       - name: check out the caller
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1434,12 +1504,17 @@ jobs:
           SHA: ${{ github.sha }}
           SECRETS_CONFIG: ${{ inputs.secrets-config }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/leaks.sh" "$RUNNER_TEMP/tools"
+      - name: budget
+        if: always()
+        env:
+          JOB: leaks
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/budget.sh"
 
   # Checksums, tidiness and known vulnerabilities of each module.
   deps:
     needs: changes
     if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).deps }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
     steps:
       - name: name go-lib's own commit
@@ -1501,7 +1576,7 @@ jobs:
   docs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).docs }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
     steps:
       - name: name go-lib's own commit
@@ -1548,7 +1623,7 @@ jobs:
   api:
     needs: changes
     if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).api }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
     steps:
       - name: name go-lib's own commit
@@ -1605,10 +1680,11 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).build-matrix }}
     strategy:
-      fail-fast: false
+      max-parallel: ${{ inputs.max-jobs > 0 && inputs.max-jobs || 256 }}
+      fail-fast: ${{ inputs.max-jobs == 1 }}
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.build-targets) }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
     steps:
       - name: name go-lib's own commit
@@ -1671,6 +1747,7 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).live }}
     strategy:
+      max-parallel: ${{ inputs.max-jobs > 0 && inputs.max-jobs || 256 }}
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.live-job) }}
     runs-on: ${{ matrix.runner }}
@@ -1753,6 +1830,16 @@ jobs:
           allowed-skips: ${{ inputs.allowed-skips }}
           package-line: ${{ inputs.package-line }}
           runner: ${{ matrix.runner }}
+      # A failed job's go test -json events, kept failure-log-days (settings: 3 in a repository that is
+      # not public, none in a public one, whose run serves its artifacts to anyone).
+      - name: keep the failed run's test events
+        if: failure() && needs.changes.outputs.failure-log-days != '0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-lib-failure-${{ needs.changes.outputs.parts-id }}-${{ github.job }}-${{ strategy.job-index }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/go-lib-test.json
+          if-no-files-found: ignore
+          retention-days: ${{ needs.changes.outputs.failure-log-days }}
       - name: cleanup
         if: always() && inputs.cleanup != ''
         env:
@@ -1770,7 +1857,8 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).extra-check }}
     strategy:
-      fail-fast: false
+      max-parallel: ${{ inputs.max-jobs > 0 && inputs.max-jobs || 256 }}
+      fail-fast: ${{ inputs.max-jobs == 1 }}
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.extra-job) }}
     runs-on: ${{ matrix.runner }}
@@ -1864,6 +1952,7 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).hunt }}
     strategy:
+      max-parallel: ${{ inputs.max-jobs > 0 && inputs.max-jobs || 256 }}
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.hunt) }}
     runs-on: ${{ matrix.runner }}
@@ -1944,6 +2033,16 @@ jobs:
           every-package: ${{ inputs.run == '' }}
           no-test-packages: ${{ inputs.no-test-packages }}
           allowed-skips: ${{ inputs.allowed-skips }}
+      # A failed job's go test -json events, kept failure-log-days (settings: 3 in a repository that is
+      # not public, none in a public one, whose run serves its artifacts to anyone).
+      - name: keep the failed run's test events
+        if: failure() && needs.changes.outputs.failure-log-days != '0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-lib-failure-${{ needs.changes.outputs.parts-id }}-${{ github.job }}-${{ strategy.job-index }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/go-lib-test.json
+          if-no-files-found: ignore
+          retention-days: ${{ needs.changes.outputs.failure-log-days }}
       - name: cleanup
         if: always() && inputs.cleanup != ''
         env:
@@ -1960,7 +2059,7 @@ jobs:
   gate:
     if: always()
     needs: [modules, changes, unit, os-leg, race, parts, static, gragas, workflow-lint, leaks, deps, docs, api, build-matrix, live, extra-check, hunt]
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 5
     outputs:
       gate: ${{ steps.gate.outputs.gate }}
@@ -1999,7 +2098,7 @@ jobs:
   proof:
     needs: [changes, gate]
     if: always() && needs.gate.result == 'success'
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 5
     outputs:
       proof-tree: ${{ steps.proof.outputs.proof-tree }}

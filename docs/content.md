@@ -105,6 +105,8 @@ and the caller's `verdict` then needs `[ci, checkers]`, with `may-skip: '["check
 | `secrets-config` | path | `.gitleaks.toml` | The rules file of the secrets scan, a slash path below the repository's top, read at the base alone ([secrets-config](#secrets-config)). A range that changes it is red. |
 | `extra-checks` | JSON list | `[]` | The repository's own tasks, each its own job ([extra-checks](#extra-checks)). |
 | `js` | JSON object | `{}` | JavaScript legs, each its own job and all off by default ([js](#js)). `{}` runs none, so no current caller changes. |
+| `runner` | string | `ubuntu-latest` | The Linux runner, one runs-on label, of every job here: an extra check's legs and the js legs too, with their names unchanged ([Runner and legs at once](#runner-and-legs-at-once)). Anything else is refused before a job runs. |
+| `max-jobs` | number | `0` | The most extra-check or js legs that run at once; `1` runs them in turn and stops at the first red. `0` is no cap. |
 | `tools-file` | path | empty | A YAML file whose top-level `go` and `node` keys give the versions every extra-check installs ([tools-file](#tools-file)). Not with an entry's `go-version-file` or `node-version-file`. |
 | `select` | string | `paths` | How `changes` selects: `paths`, or `off` to run everything always ([selection.md](selection.md#the-grains)). |
 | `domains-file` | string | `.github/ci/domains.txt` | The domains file `changes` reads at the base commit: `<domain> <glob>` lines. Without one, any change to a non-code file runs everything. |
@@ -256,6 +258,13 @@ system Chrome, packaging and any other leg that needs a particular machine are n
 stay on the caller's own machine.
 
 Each leg writes the minutes it took, passed or failed, to its job summary, and a failed leg uploads its output as the artifact `js-log-<n>`, kept three days. The workflow runs on `pull_request`, `push` and `workflow_dispatch`: on a dispatch `changes` runs everything, and the secrets scan reads the commit dispatched ([private-callers.md](private-callers.md)).
+
+## Runner and legs at once
+
+`runner` and `max-jobs` are go-lib.yml's settings of the same names ([go-lib.md](go-lib.md#runner-and-legs-at-once)):
+`runner` names the one Linux runner every job runs on, and `max-jobs` is the extra-check and js matrices'
+`max-parallel`, with `fail-fast` at `1`. content/runner.sh refuses anything but one label, or a whole number from 0 to 256, before a job
+runs. With neither set a run is as before.
 
 ## Failure messages
 

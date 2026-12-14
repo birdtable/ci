@@ -41,6 +41,10 @@ one_of lint-scope "${LINT_SCOPE:-changed}" changed all
 one_of gragas "${GRAGAS:-advisory}" off advisory blocking
 one_of cache "${CACHE:-read}" read off
 [ -z "${CANARY_VISIBILITY:-}" ] || one_of canary-visibility "$CANARY_VISIBILITY" public private internal
+# runner: one runs-on label, the Linux runner of every job that names no system; max-jobs: a whole number
+# of legs at once, 0 for no cap, at most a matrix's 256.
+[[ ${RUNNER:-ubuntu-latest} =~ ^[A-Za-z0-9._-]+$ ]] || refuse "runner is '${RUNNER:-}', which is not a runs-on label"
+[[ ${MAX_JOBS:-0} =~ ^[0-9]+$ ]] && [ "${MAX_JOBS:-0}" -le 256 ] || refuse "max-jobs is '${MAX_JOBS:-}', which is not a whole number from 0 to 256"
 one_of draft "${DRAFT:-public-text}" public-text full
 one_of api "${API:-true}" true false
 [[ ${API_NEXT:-} =~ ^(([A-Za-z0-9._-]+/)*v[0-9]+\.[0-9]+\.[0-9]+)?$ ]] || refuse "api-next is not empty or a tag such as v0.8.0 or tools/v0.8.0"
@@ -203,7 +207,7 @@ if [ -n "${LEG_SCRIPT:-}" ]; then
     [ -n "$r" ] || continue
     script=${script%$'\r'}
     [[ $r =~ ^[A-Za-z0-9._-]+$ ]] || refuse "leg-script names $r, which is not a runner label"
-    if [ "$r" = ubuntu-latest ] || is_intel_macos "$r"; then
+    if [ "$r" = "${RUNNER:-ubuntu-latest}" ] || [ "$r" = ubuntu-latest ] || is_intel_macos "$r"; then
       refuse "leg-script names $r, which has no os leg that gate reads"
     fi
     grep -qxF -- "$r" <<<"$leg_runners" || refuse "leg-script names $r, which no os leg of this call runs on"
@@ -288,5 +292,20 @@ if [ -n "${RUN:-}" ]; then
     [[ $today > $UNTIL ]] && refuse "the hunt's until date $UNTIL has passed"
   fi
 fi
+# failure-log-days: the days a failed test job's go test -json events are kept. Empty: 3 in a repository
+# that is not public, none in a public one, whose run serves its artifacts to anyone; there it may be 0 alone.
+days=${FAILURE_LOG_DAYS:-}
+if [ -n "$days" ]; then
+  [[ $days =~ ^[0-9]+$ ]] && [ "$days" -le 90 ] || refuse "failure-log-days is '$days', which is not a whole number from 0 to 90"
+  [ "${VISIBILITY:-public}" != public ] || [ "$days" -eq 0 ] ||
+    refuse "failure-log-days is $days, but the repository is public: its run serves its artifacts to anyone"
+  days=$((10#$days))
+elif [ "${VISIBILITY:-public}" = public ]; then
+  days=0
+else
+  days=3
+fi
+out failure-log-days "$days"
+if [ "$days" = 0 ]; then echo "go-lib: a failed test job keeps no events"; else echo "go-lib: a failed test job keeps its events $days days"; fi
 echo "modules=$(jq -c . <<<"$MODULES")" >>"${GITHUB_OUTPUT:-/dev/stdout}"
 echo "go-lib: settings checked"

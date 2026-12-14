@@ -34,7 +34,8 @@ here=$(dirname "${BASH_SOURCE[0]}")
 # shellcheck source=go-lib/lib.sh
 . "$here/lib.sh"
 
-linux=ubuntu-latest
+# go-lib's Linux runner: its runner input (RUNNER), ubuntu-latest when unset, as go-nightly leaves it.
+linux=${RUNNER:-ubuntu-latest}
 # reason is the changes reason (REASON) with split's own lines after it: the line saying a times file was
 # ignored. The changes job passes it up as its reason output.
 notes=''
@@ -88,6 +89,7 @@ trap 'rm -rf "$work"' EXIT
 
 family() {
   case $1 in
+  "$linux") echo linux ;;
   ubuntu-*) echo linux ;;
   macos-*) echo macos ;;
   windows-*) echo windows ;;
@@ -164,7 +166,8 @@ plan='{}' reach='{}'
 runners=''
 [ "${UNIT:-true}" = true ] && runners=$linux
 for r in $(json_lines "${OS:-[]}"); do
-  [ "$r" = "$linux" ] || runners="$runners$nl$r"
+  # ubuntu-latest in os is the Linux runner, the runner input when it names another: no second Linux leg.
+  [ "$r" = "$linux" ] || [ "$r" = ubuntu-latest ] || runners="$runners$nl$r"
 done
 while IFS= read -r r; do
   [ -n "$r" ] || continue

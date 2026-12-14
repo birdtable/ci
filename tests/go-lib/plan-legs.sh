@@ -26,5 +26,5 @@ check() {
   want_jq unit 'map(.race) == [false]' 'the unit job without -race under race: all'
 }
 break_file=go-lib/plan.sh
-break_from='    [ "$r" = "$linux" ] && continue'
+break_from='    { [ "$r" = "$linux" ] || [ "$r" = ubuntu-latest ]; } && continue'
 break_to='    :'
