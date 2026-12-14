@@ -54,7 +54,7 @@
       "what": "a plan id",
       "pattern": "\\bg\\d+\\.\\d+\\b",
       "flags": "",
-      "allowLine": ["^[\\s\\S]*[\\x00-\\x08\\x0e-\\x1f\\x7f\\ufffd][\\s\\S]*$"]
+      "binaryLine": ["^[\\s\\S]*[\\x00-\\x08\\x0e-\\x1f\\x7f\\ufffd][\\s\\S]*$"]
     },
     {
       "name": "milestone",
@@ -62,20 +62,16 @@
       "pattern": "\\bG\\d+\\b",
       "flags": "",
       "allow": ["^G(?:[1-6]\\d\\d|70\\d)$"],
-      "allowLine": [
-        "^[\\s\\S]*[\\x00-\\x08\\x0e-\\x1f\\x7f\\ufffd][\\s\\S]*$",
-        "^\\S+ v\\S+(?:/go\\.mod)? h1:[A-Za-z0-9+/]{43}=$"
-      ]
+      "allowLine": ["^\\S+ v\\S+(?:/go\\.mod)? h1:[A-Za-z0-9+/]{43}=$"],
+      "binaryLine": ["^[\\s\\S]*[\\x00-\\x08\\x0e-\\x1f\\x7f\\ufffd][\\s\\S]*$"]
     },
     {
       "name": "bare-decision",
       "what": "a bare decision id",
       "pattern": "\\bD\\d+\\b",
       "flags": "",
-      "allowLine": [
-        "^[\\s\\S]*[\\x00-\\x08\\x0e-\\x1f\\x7f\\ufffd][\\s\\S]*$",
-        "^\\S+ v\\S+(?:/go\\.mod)? h1:[A-Za-z0-9+/]{43}=$"
-      ]
+      "allowLine": ["^\\S+ v\\S+(?:/go\\.mod)? h1:[A-Za-z0-9+/]{43}=$"],
+      "binaryLine": ["^[\\s\\S]*[\\x00-\\x08\\x0e-\\x1f\\x7f\\ufffd][\\s\\S]*$"]
     }
   ]
 }

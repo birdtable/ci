@@ -149,12 +149,18 @@ which the class finds nothing. `email` has one: Dependabot's sign-off trailer, a
 line, `Signed-off-by: dependabot[bot] <...>` with GitHub's public support address between the
 brackets (the exact line is in `patterns.json`), so a Dependabot pull request is not red on it.
 That address anywhere else, under another name, or with anything more on the line, stays a hit.
-`plan`, `milestone` and `bare-decision` let by a line that holds a byte text never has: a C0
-control other than tab and the line breaks, DEL, or U+FFFD, which is how the diff's `--text` reads
-a binary file such as a PNG. `milestone` and `bare-decision` also let by a Go checksum line, a
-module, a version, an optional `/go.mod` and an `h1:` hash, with nothing more on the line, where
-the base64 of a hash can hold one. The same id on any other line stays a hit, and the older classes
-read a binary line as before.
+A class may also have `binaryLine`, written as `allowLine` is, which applies only to the lines a
+diff adds to a file git calls binary, in the head diff and in each commit's patch. Git decides that
+by its own test, a NUL in the file's first 8000 bytes (`git diff --numstat`, read with the empty
+tree's attributes, so a pull request's own `.gitattributes` cannot call a text file binary).
+`binaryLine` never applies to a text file's line, a path, the branch name, the title, the body, a
+revision, a commit's message or identities, or a `--texts` entry. `plan`, `milestone` and
+`bare-decision` have one: a line that holds a byte text never has, a C0 control other than tab and
+the line breaks, DEL, or U+FFFD, which is how the diff's `--text` reads a binary file such as a PNG.
+The same bytes anywhere else let nothing by: a body line with a milestone id and a U+FFFD is a hit.
+`milestone` and `bare-decision` also have an `allowLine`: a Go checksum line, a module, a
+version, an optional `/go.mod` and an `h1:` hash, with nothing more on the line, where the base64
+of a hash can hold one. The older classes read a binary file's line as before.
 Each new allow entry is asked for and ruled before it lands.
 A new pattern lands with a test that it is red on what it is for and green on a near miss.
 

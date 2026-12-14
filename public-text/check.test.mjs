@@ -11,7 +11,7 @@ import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
-import { fetchRevisions, gosumPath, load, loadExceptions, readRevisions, run, scan, scanDiff, testdataPath, unquote } from "./check.mjs";
+import { binaryPaths, fetchRevisions, gosumPath, load, loadExceptions, readRevisions, run, scan, scanDiff, testdataPath, unquote } from "./check.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const patterns = join(here, "patterns.json");
@@ -1524,17 +1524,19 @@ test("names: the log's one line says the read ran, a count and fixed text only",
   assert.ok(!/names read/.test(none.out), none.out);
 });
 
-// The plan, milestone and bare decision classes let by a line that holds a byte text never has (a
-// binary file's line, read by git's --text diff) and a Go checksum line, and nothing more: the same id
-// on a text line, or on a checksum line with anything beside it, is a hit. The older classes read
-// a binary line as before.
-test("plan, milestone and bare-decision: a binary line and a Go checksum line pass, and the same id beside them is a hit", () => {
+// The plan, milestone and bare decision classes let by a line a diff adds to a file git calls binary
+// when it holds a byte text never has (binaryLine), and a Go checksum line anywhere (allowLine), and
+// nothing more: the same bytes on a text file's line, in the body or in a --texts entry, and a
+// checksum line with anything beside it, are hits. The older classes read a binary line as before.
+test("plan, milestone and bare-decision: a binary file's line and a Go checksum line pass, and the same id elsewhere is a hit", () => {
   const ids = { plan: j("g", "4.2"), milestone: j("G", "12"), "bare-decision": j("D", "4") };
+  const binOf = (text) => scan(classes, text, true).map((h) => h.cls.name);
   for (const [name, id] of Object.entries(ids)) {
     for (const b of ["\x00", "\x01", "\x1b", "\x7f", "�"]) {
-      assert.deepEqual(classesOf(`x${b} ${id} y`), [], `${name} on a line with ${JSON.stringify(b)}`);
+      assert.deepEqual(binOf(`x${b} ${id} y`), [], `${name} on a binary file's line with ${JSON.stringify(b)}`);
+      assert.deepEqual(classesOf(`x${b} ${id} y`), [name], `${name} on a text line with ${JSON.stringify(b)}`);
     }
-    assert.deepEqual(classesOf(`x\t ${id} y`), [name], `${name} on a line with a tab`);
+    assert.deepEqual(binOf(`x\t ${id} y`), [name], `${name} on a binary file's line with a tab`);
   }
   const sum = (id) => j("golang.org/x/mod v0.1.0 h1:abc/", id, "+", "a".repeat(43 - 5 - id.length), "=");
   for (const name of ["milestone", "bare-decision"]) {
@@ -1544,7 +1546,63 @@ test("plan, milestone and bare-decision: a binary line and a Go checksum line pa
     assert.deepEqual(classesOf(j(line, " x")), [name], `${name} in a checksum line with more on it`);
     assert.deepEqual(classesOf(line.replace(" h1:", " h2:")), [name], `${name} in a line of another hash`);
   }
-  assert.deepEqual(classesOf(j("x\x00 P", "D-3")), ["decision"]);
+  assert.deepEqual(binOf(j("x\x00 P", "D-3")), ["decision"]);
+});
+
+test("binaryPaths: the paths numstat calls binary, a rename's new one, and a line it cannot read throws", () => {
+  assert.deepEqual([...binaryPaths("1\t0\ta.txt\0-\t-\tb.png\0-\t-\t\0old.bin\0new.bin\0" + "3\t1\t\0o.txt\0n.txt\0")], ["b.png", "new.bin"]);
+  assert.deepEqual([...binaryPaths("\n-\t-\tc d\te.bin\0")], ["c d\te.bin"]);
+  assert.deepEqual([...binaryPaths("")], []);
+  assert.throws(() => binaryPaths("x\0"));
+  assert.throws(() => binaryPaths("-\t-\t\0old.bin\0"));
+});
+
+test("run: a binary line passes only in a file git calls binary, by git's own test and never the pull request's attributes", () => {
+  const id = j("G", "12");
+  const bin = Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n\0\0\0\rIHDR\n"), Buffer.from(`x\x01 ${id}\n`)]);
+  // A file git calls binary: its added line with the id and a control byte is let by.
+  const png = repo({ "a.png": bin }, "add a.png");
+  assert.equal(check(png, { PR_TITLE: "t", PR_BODY: "b" }).code, 0);
+  // The same id on a binary file's line with nothing text never has is a hit.
+  const plain = repo({ "a.png": Buffer.concat([bin, Buffer.from(`as ${id} says\n`)]) }, "add a.png");
+  const p = check(plain, { PR_TITLE: "t", PR_BODY: "b" });
+  assert.equal(p.code, 1, p.out);
+  assert.match(p.out, /a\.png, line 5: a milestone id/);
+  // A text file's line with the id and a U+FFFD or a control byte is a hit, in the diff and in the
+  // commit's patch.
+  for (const b of ["�", "\x01"]) {
+    const t = check(repo({ "a.md": `x${b} ${id}\n` }, "add a.md"), { PR_TITLE: "t", PR_BODY: "b" });
+    assert.equal(t.code, 1, t.out);
+    assert.match(t.out, /a\.md, line 1: a milestone id/);
+  }
+  // The pull request's own .gitattributes cannot call a text file binary.
+  const attr = check(repo({ ".gitattributes": "*.md binary\n", "a.md": `x� ${id}\n` }, "add a.md"), { PR_TITLE: "t", PR_BODY: "b" });
+  assert.equal(attr.code, 1, attr.out);
+  assert.match(attr.out, /a\.md, line 1: a milestone id/);
+  // In a commit's own patch too: a line one commit adds and a later one removes is read there, with
+  // git's test of binary and not the pull request's attributes; a binary file's line still passes.
+  const later = (files, removed) => {
+    const r = repo(files, "add");
+    const git = (...a) => execFileSync("git", ["-C", r.dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a], { encoding: "utf8" });
+    writeFileSync(join(r.dir, removed), "y\n");
+    git("add", removed);
+    git("commit", "-q", "-m", "remove");
+    return { ...r, head: git("rev-parse", "HEAD").trim() };
+  };
+  const gone = check(later({ ".gitattributes": "*.md binary\n", "a.md": `x\ufffd ${id}\n` }, "a.md"), { PR_TITLE: "t", PR_BODY: "b" });
+  assert.equal(gone.code, 1, gone.out);
+  assert.match(gone.out, /commit [0-9a-f]{40}, a\.md, line 1: a milestone id/);
+  assert.equal(check(later({ "a.png": bin }, "a.png"), { PR_TITLE: "t", PR_BODY: "b" }).code, 0);
+  // A body line with a milestone id and a U+FFFD is a hit, as are the title and the branch name.
+  const r = repo({ "a.txt": "x\n" }, "m");
+  const body = check(r, { PR_TITLE: "t", PR_BODY: `clean\nx� ${id}` });
+  assert.equal(body.code, 1, body.out);
+  assert.match(body.out, /the pull request's body, line 2: a milestone id/);
+  assert.ok(!body.out.includes(id));
+  assert.equal(check(r, { PR_TITLE: `x� ${id}`, PR_BODY: "b" }).code, 1);
+  assert.equal(check(r, { PR_BRANCH: `x\x01${id}`, PR_TITLE: "t", PR_BODY: "b" }).code, 1);
+  // A commit message line with them is a hit.
+  assert.equal(check(repo({ "a.txt": "x\n" }, `m\n\nx� ${id}`), { PR_TITLE: "t", PR_BODY: "b" }).code, 1);
 });
 
 test("run: the branch name is read, from PR_BRANCH and in Actions from the event's head.ref, named by place, never by text", () => {
@@ -1603,9 +1661,11 @@ test("texts: a hit of each class is 1, one line each, its place, line, class and
   for (const { hit } of Object.values(cases)) assert.ok(!lines.join("\n").includes(hit[0]), `the output holds ${hit[0]}`);
 });
 
-test("texts: an allow-listed id, a binary line and a checksum line are 0; a place that holds an id is named by its entry", () => {
+test("texts: an allow-listed id and a checksum line are 0, a binary line is a hit; a place that holds an id is named by its entry", () => {
   const sum = j("golang.org/x/mod v0.1.0 h1:abc/", "D", "4+", "a".repeat(36), "=");
-  assert.equal(texts([{ place: "body", text: j("gosec G", "702 and G", "304\n", "x\x00 G", "12\n", sum) }]).code, 0);
+  assert.equal(texts([{ place: "body", text: j("gosec G", "702 and G", "304\n", sum) }]).code, 0);
+  // A --texts entry is no binary file: a line with a control byte or a U+FFFD and an id is a hit.
+  for (const b of ["\x00", "\ufffd"]) assert.equal(texts([{ place: "body", text: j("x", b, " G", "12") }]).code, 1);
   const id = j("g", "4.2");
   const { code, lines } = texts([{ place: "clean", text: "x" }, { place: j("branch ", id), text: j("as D", "7 says") }]);
   assert.equal(code, 1);

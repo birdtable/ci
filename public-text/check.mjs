@@ -90,12 +90,20 @@ export function load(text) {
     if (!Array.isArray(allowLine) || allowLine.some((a) => typeof a !== "string" || !/^\^.*[^\\]\$$/.test(a))) {
       throw new Error(`patterns: class ${c.name}: allowLine is a list of expressions anchored by ^ and $`);
     }
+    // binaryLine is allowLine for the lines a diff adds to a file git calls binary, and for no other
+    // text: not a text file's line, a path, the branch name, the title, the body, a revision, a
+    // commit's message or identities, or a --texts entry.
+    const binaryLine = c.binaryLine ?? [];
+    if (!Array.isArray(binaryLine) || binaryLine.some((a) => typeof a !== "string" || !/^\^.*[^\\]\$$/.test(a))) {
+      throw new Error(`patterns: class ${c.name}: binaryLine is a list of expressions anchored by ^ and $`);
+    }
     return {
       name: c.name,
       what: c.what,
       re: new RegExp(c.pattern, flags + "g"),
       allow: allow.map((a) => new RegExp(a, "i")),
       allowLine: allowLine.map((a) => new RegExp(`^(?:${a})$`)),
+      binaryLine: binaryLine.map((a) => new RegExp(`^(?:${a})$`)),
       group,
     };
   });
@@ -125,13 +133,15 @@ export function loadExceptions(text) {
   });
 }
 
-// scan is the hits in text, one per match: its 1-based line and its class.
-export function scan(classes, text) {
+// scan is the hits in text, one per match: its 1-based line and its class. binary is true for the
+// lines a diff adds to a file git calls binary alone, where each class's binaryLine applies too.
+export function scan(classes, text, binary = false) {
   const out = [];
   (text ?? "").split("\n").forEach((raw, i) => {
     const line = raw.replace(/\r$/, "");
     for (const c of classes) {
       if (c.allowLine.some((a) => a.test(line))) continue;
+      if (binary && c.binaryLine.some((a) => a.test(line))) continue;
       for (const m of line.matchAll(c.re)) {
         const part = m[c.group] ?? "";
         if (c.allow.some((a) => a.test(part))) continue;
@@ -165,8 +175,9 @@ export function unquote(p) {
 }
 
 // scanDiff is the hits in a diff written with --unified=0: in the lines it adds, each at its line in
-// the new file, and in the paths it adds, changes or renames to.
-export function scanDiff(classes, diff) {
+// the new file, and in the paths it adds, changes or renames to. binary is the paths (new paths) git
+// calls binary, binaryPaths's: their added lines are read with each class's binaryLine.
+export function scanDiff(classes, diff, binary = new Set()) {
   const files = []; // the paths, in the diff's order
   const hits = []; // {file, line, cls}, line 0 for the path itself
   const added = []; // {file, line, text}: each path and added line, in order, for gitleaks
@@ -186,8 +197,9 @@ export function scanDiff(classes, diff) {
     // with ++ or a removed one that starts with -- is never read as a header.
     if (olds + news > 0) {
       if (raw.startsWith("+") && news > 0) {
-        added.push({ file, line: next, text: raw.slice(1) });
-        for (const h of scan(classes, raw.slice(1))) hits.push({ file, line: next, cls: h.cls });
+        const bin = binary.has(files[file]);
+        added.push({ file, line: next, text: raw.slice(1), binary: bin });
+        for (const h of scan(classes, raw.slice(1), bin)) hits.push({ file, line: next, cls: h.cls });
         next++;
         news--;
       } else if (raw.startsWith("-") && olds > 0) {
@@ -215,6 +227,35 @@ export function scanDiff(classes, diff) {
   return { files, hits, added };
 }
 
+// binaryPaths is the paths a diff's --numstat -z calls binary, "-" added and "-" removed: the new
+// path of a rename. Each record is "<added>\t<removed>\t<path>\0", or for a rename
+// "<added>\t<removed>\t\0<old>\0<new>\0".
+export function binaryPaths(numstat) {
+  const out = new Set();
+  const parts = numstat.split("\0");
+  for (let i = 0; i < parts.length; i++) {
+    const rec = parts[i].replace(/^\n+/, "");
+    if (rec === "") continue;
+    const m = rec.match(/^(-|\d+)\t(-|\d+)\t([\s\S]*)$/);
+    if (!m) throw new Error("the diff's numstat has a line this check cannot read");
+    let path = m[3];
+    if (path === "") {
+      path = parts[i + 2];
+      i += 2;
+      if (!path) throw new Error("the diff's numstat has a rename with no new path");
+    }
+    if (m[1] === "-" && m[2] === "-") out.add(path);
+  }
+  return out;
+}
+
+// The flags of every numstat the check reads, beside the diff of the same revisions: the same rename
+// detection, so the paths are the diff's, and the attributes of the empty tree, so a pull request's
+// own .gitattributes cannot call a text file binary. git's own test then decides: a NUL in the
+// file's first 8000 bytes.
+const emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+const numstatFlags = ["--no-color", "--no-ext-diff", "--no-textconv", "-M", "--numstat", "-z"];
+
 // findings is the hits in entries, the paths and added lines of a diff that scanDiff read, whose
 // paths are files: patterns.json's classes in each one's text, and, given gitleaks, gitleaks's
 // findings, with gitleaks-testdata.toml for the lines added to a file at testdataPath,
@@ -224,7 +265,7 @@ export function scanDiff(classes, diff) {
 function findings(classes, files, entries, bin) {
   const out = [];
   for (const a of entries) {
-    for (const h of scan(classes, a.text)) out.push({ file: a.file, line: a.line, cls: h.cls.name, what: h.cls.what });
+    for (const h of scan(classes, a.text, a.binary === true)) out.push({ file: a.file, line: a.line, cls: h.cls.name, what: h.cls.what });
   }
   if (!bin) return out;
   // The entries go to gitleaks one to a line, so a finding's line is the index of what it found in.
@@ -677,7 +718,7 @@ export function run(argv, env, out0 = console.log, revisions = undefined) {
     const noted = new Set();
     const unread = (rev, d, a) => a.line > 0 && excepted(rev, d.files[a.file]);
 
-    const diff = scanDiff(classes, git("diff", ...diffFlags, base, pr.head));
+    const diff = scanDiff(classes, git("diff", ...diffFlags, base, pr.head), binaryPaths(git(`--attr-source=${emptyTree}`, "diff", ...numstatFlags, base, pr.head)));
     files = diff.files;
     diff.added = diff.added.filter((a) => !unread(pr.head, diff, a));
     // The diff's hits are gathered first, gitleaks's with the rest, so that a file whose path either
@@ -738,7 +779,7 @@ export function run(argv, env, out0 = console.log, revisions = undefined) {
     // git log lists the newest first; the patches are read oldest first, so their hits come in the
     // order the history made them.
     for (const c of [...commits].reverse()) {
-      const d = scanDiff(classes, git("show", "--format=", ...diffFlags, "--diff-merges=remerge", c.sha));
+      const d = scanDiff(classes, git("show", "--format=", ...diffFlags, "--diff-merges=remerge", c.sha), binaryPaths(git(`--attr-source=${emptyTree}`, "show", "--format=", ...numstatFlags, "--diff-merges=remerge", c.sha)));
       const patchHits = findings(classes, d.files, d.added.filter((a) => !held.has(key(d.files[a.file], a)) && !unread(c.sha, d, a)), args.gitleaks);
       const patchNamed = new Set(patchHits.filter((h) => h.line === 0).map((h) => h.file));
       d.files.forEach((p, i) => heldNamed.has(p) && patchNamed.add(i));
