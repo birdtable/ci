@@ -170,11 +170,14 @@ matched. A place that itself holds a hit is printed as `entry <n>'s place`.
 |---|---|
 | 0 | no entry holds a hit, and nothing is printed |
 | 1 | an entry holds a hit |
-| 2 | a usage, parse or patterns error: no `--patterns`; `--repo`, `--gitleaks`, `--exceptions` or `--names-list` beside `--texts`; a file that is not JSON; an empty list or no list; an entry that is not an object, has no place or no text, or whose place holds a line break or a control character |
+| 2 | a usage, parse or patterns error: no `--patterns`; `--repo`, `--gitleaks`, `--exceptions` or `--names-list` beside `--texts`; a file that is not JSON; an empty list or no list; an entry that is not an object, has no place or no text, or whose place holds a line break or a control character or starts with `::`; a patterns file that is not JSON or not patterns |
 
-An error is one fixed line that ends `so nothing was checked` and quotes none of the file, so a
-texts file that cannot be parsed is never echoed. `--texts` reads no names list: it is refused, not
-read, beside it.
+An error is one fixed line that ends `so nothing was checked` and quotes none of either file, so a
+texts or patterns file that cannot be parsed is never echoed. `--texts` reads no names list: it is
+refused, not read, beside it. In Actions it reads no event and no token, so it answers the same on
+any event. A place is printed as it is given, and neither gitleaks nor the names list reads it, so
+the caller builds places that hold nothing private: a commit's sha, a file's path in the
+repository, a fixed word.
 
 ## Exceptions
 

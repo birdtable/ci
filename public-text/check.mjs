@@ -25,9 +25,12 @@
 // `<place>, line <n>: <class>, <what>`, never the text it matched; a place that itself holds text of a
 // class is printed as `entry <n>'s place`, and is a hit of its own. Exit 0 when nothing is hit, 1 when
 // something is, and 2 for a usage, parse or patterns error: a file that is not JSON, not a list, an
-// empty list, or an entry with no place or no text, and a place that holds a line break or another
-// control character. It reads no clone, no pull request and no names list, so --repo, --gitleaks,
-// --exceptions and --names-list are each refused beside it (2).
+// empty list, or an entry with no place or no text, a place that holds a line break or another
+// control character, and a place that starts with :: (a workflow command, in Actions). It reads no
+// clone, no pull request and no names list, so --repo, --gitleaks, --exceptions and --names-list are
+// each refused beside it (2), and in Actions it reads no event and no token: main decides --texts
+// before it reads the pull request's revisions. A place is printed as given, and neither gitleaks nor
+// the names list reads it, so the caller builds places that hold nothing private.
 //
 // --names-list is the private names list, plain: one regular expression a line, `#` comments and blanks
 // ignored, matched without case, the format `hatch leak --names-list-env` and the fleet's names helper read.
@@ -539,7 +542,9 @@ export function runTexts(args, out) {
   try {
     classes = load(readFileSync(args.patterns, "utf8"));
   } catch (e) {
-    return fail(`the patterns cannot be read: ${e.message.split("\n")[0]}`);
+    // load's own messages are fixed; JSON.parse's and RegExp's quote the patterns file, so they are not printed.
+    const own = e.message.startsWith("patterns: ") ? `: ${e.message.split("\n")[0]}` : ", or is not JSON, or holds an expression that is not one";
+    return fail(`the patterns cannot be read${own}`);
   }
   let entries;
   try {
@@ -552,6 +557,7 @@ export function runTexts(args, out) {
     if (e === null || typeof e !== "object" || Array.isArray(e)) return fail(`entry ${i + 1} is not an object`);
     if (typeof e.place !== "string" || !/\S/.test(e.place)) return fail(`entry ${i + 1} has no place`);
     if (badPlace.test(e.place)) return fail(`entry ${i + 1}'s place holds a line break or a control character`);
+    if (/^\s*::/.test(e.place)) return fail(`entry ${i + 1}'s place starts with ::`);
     if (typeof e.text !== "string") return fail(`entry ${i + 1} has no text`);
   }
   let hits = 0;
@@ -819,7 +825,10 @@ export function run(argv, env, out0 = console.log, revisions = undefined) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   let revisions;
   let read = true;
-  if (process.env.GITHUB_ACTIONS === "true") {
+  // --texts reads no pull request, so it is decided here, before the revisions are read: in Actions,
+  // off a pull request, that read would fail, and on one it would send the token for nothing. A
+  // --texts that is the value of another flag runs the pull request check, which is 2 unread.
+  if (process.env.GITHUB_ACTIONS === "true" && !process.argv.slice(2).includes("--texts")) {
     try {
       revisions = await fetchRevisions(process.env);
     } catch (e) {

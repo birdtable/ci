@@ -1631,6 +1631,8 @@ test("texts: a usage, parse or patterns error is 2 with a fixed line, and no tex
     [[{ place: "p\nq", text: id }], /entry 1's place holds a line break/],
     [[{ place: "p q", text: id }], /entry 1's place holds a line break/],
     [[{ place: "p\x1bq", text: id }], /entry 1's place holds a line break or a control character/],
+    [[{ place: "::stop-commands::x", text: id }], /entry 1's place starts with ::/],
+    [[{ place: " ::warning::x", text: id }], /entry 1's place starts with ::/],
   ]) {
     const { code, out } = texts(entries);
     assert.equal(code, 2, `${JSON.stringify(entries)}: ${out}`);
@@ -1651,26 +1653,53 @@ test("texts: a usage, parse or patterns error is 2 with a fixed line, and no tex
   const lines = [];
   assert.equal(run(["--patterns", patterns, "--texts", join(here, "no-such-texts.json")], {}, (l) => lines.push(l)), 2);
   assert.match(lines.join("\n"), /cannot be read as JSON/);
-  const bad = join(mkdtempSync(join(tmpdir(), "public-text-test-")), "p.json");
-  writeFileSync(bad, "{");
   const f = join(mkdtempSync(join(tmpdir(), "public-text-texts-")), "texts.json");
-  writeFileSync(f, JSON.stringify(ok));
-  const out = [];
-  assert.equal(run(["--patterns", bad, "--texts", f], {}, (l) => out.push(l)), 2);
-  assert.match(out.join("\n"), /the patterns cannot be read/);
+  writeFileSync(f, JSON.stringify([{ place: "p", text: "clean" }]));
+  // A patterns file that is not JSON, or holds a bad expression, is a fixed line: JSON.parse's and
+  // RegExp's messages quote the file. load's own messages are fixed, and are printed.
+  for (const [text, why] of [
+    [`[1, ${id}]`, /the patterns cannot be read, or is not JSON, or holds an expression that is not one, so nothing was checked$/],
+    [JSON.stringify({ version: 1, classes: [{ name: "x", what: "w", pattern: `(${id}` }] }), /or holds an expression that is not one/],
+    [JSON.stringify({ version: 1, classes: [{ name: "x", what: "w", pattern: "x", allow: [`(${id}`] }] }), /or holds an expression that is not one/],
+    [JSON.stringify({ version: 2, classes: [] }), /the patterns cannot be read: patterns: want version 1/],
+  ]) {
+    const bad = join(mkdtempSync(join(tmpdir(), "public-text-test-")), "p.json");
+    writeFileSync(bad, text);
+    const out = [];
+    assert.equal(run(["--patterns", bad, "--texts", f], {}, (l) => out.push(l)), 2);
+    assert.match(out.join("\n"), why);
+    assert.ok(!out.join("\n").includes(id), out.join("\n"));
+  }
 });
 
 test("texts: run as a program, the exit codes are 0, 1 and 2", () => {
   const dir = mkdtempSync(join(tmpdir(), "public-text-texts-"));
-  const exit = (entries) => {
+  const exit = (entries, more = {}) => {
     const f = join(dir, `t${Math.random()}.json`);
     writeFileSync(f, JSON.stringify(entries));
-    const env = { PATH: process.env.PATH ?? "" };
+    const env = { PATH: process.env.PATH ?? "", ...more };
     return spawnSync(process.execPath, [join(here, "check.mjs"), "--patterns", patterns, "--texts", f], { encoding: "utf8", env }).status;
   };
-  assert.equal(exit([{ place: "p", text: "clean" }]), 0);
-  assert.equal(exit([{ place: "p", text: j("G", "12") }]), 1);
-  assert.equal(exit([]), 2);
+  // In Actions, --texts reads no event and no token: off a pull request, with no event or a push's, and
+  // on one with a token and an API it cannot reach, it answers by its file alone.
+  const push = join(dir, "push.json");
+  writeFileSync(push, JSON.stringify({ ref: "refs/heads/main" }));
+  const pr = join(dir, "pr.json");
+  writeFileSync(pr, JSON.stringify({ pull_request: { node_id: "x", base: { sha: "a".repeat(40) }, head: { sha: "b".repeat(40), ref: "b" }, title: "t", body: "b" } }));
+  for (const more of [
+    {},
+    { GITHUB_ACTIONS: "true" },
+    { GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: "push", GITHUB_EVENT_PATH: push },
+    { GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: "pull_request", GITHUB_EVENT_PATH: pr, GITHUB_TOKEN: "x", GITHUB_GRAPHQL_URL: "https://127.0.0.1:1/graphql" },
+  ]) {
+    assert.equal(exit([{ place: "p", text: "clean" }], more), 0, JSON.stringify(more));
+    assert.equal(exit([{ place: "p", text: j("G", "12") }], more), 1, JSON.stringify(more));
+    assert.equal(exit([], more), 2, JSON.stringify(more));
+  }
+  // The same run without --texts reads the event, and off a pull request it is 2.
+  const r = spawnSync(process.execPath, [join(here, "check.mjs"), "--patterns", patterns, "--repo", dir], { encoding: "utf8", env: { PATH: process.env.PATH ?? "", GITHUB_ACTIONS: "true" } });
+  assert.equal(r.status, 2, r.stdout);
+  assert.match(r.stdout, /the check could not run, so nothing was checked/);
 });
 
 test("patterns: this repository's own tree holds no hit of the plan, milestone or bare decision class", () => {
