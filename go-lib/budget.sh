@@ -4,8 +4,8 @@
 # job budget".
 #
 # In (environment): JOB, JOB_START (epoch second), NOW (epoch second; the clock when unset).
-# Out: "budget: <job> took <duration>", and "budget: <job> took <duration> (budget 10m)" in the summary
-# when it is over. Always exit 0.
+# Out: "budget: <job> took <duration>"; "minutes: <job> <duration>" in the summary; and, when it is
+# over, "budget: <job> took <duration> (budget 10m)" in the summary too. Always exit 0.
 set -uo pipefail
 # shellcheck source=go-lib/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -20,6 +20,8 @@ else
   d="${took}s"
 fi
 echo "budget: ${JOB:-job} took $d"
+# Every job's time in the summary too, under its own name: the weekly sweep lists the budget lines alone.
+summary "minutes: ${JOB:-job} $d"
 if [ "$took" -gt 600 ]; then
   echo "budget: ${JOB:-job} took $d (budget 10m)"
   summary "budget: ${JOB:-job} took $d (budget 10m)"

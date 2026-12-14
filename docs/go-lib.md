@@ -182,6 +182,9 @@ as the first row says. The rest are go-lib.yml's own:
 | `cache` | `read` · `off` | `read` | A pull request reads the module and build caches and never writes them; the merge to main or the nightly is the only writer. `off` builds cold. See [the cache](#the-cache). | `cache: off` |
 | `cgo` | `true` · `false` | `false` | A library with cgo code (a C library through cgo, such as DuckDB). Every job that sets up Go sets `CGO_ENABLED=1` for its later steps, so the build, the tests and the vet compile the C code on each system; on a Windows leg whose image has no gcc, MinGW 14.2.0 is installed and put on PATH (a gcc the image keeps is used as it is). A Windows arm64 leg (`windows-11-arm`) with `cgo: true` is red with one line saying MinGW has no arm64 build here. `false` changes nothing: no toolchain is set up, and Go decides `CGO_ENABLED` as it does on the runner. Set by setup-go-lib's `cgo` input. | `cgo: true` |
 | `system-packages` | Debian package names, one a line or separated by spaces, each `name` or `name=version` | empty: none | Debian packages each Go job installs on a Linux leg before it sets up Go, with `apt-get install --no-install-recommends`, such as the GTK and WebKitGTK headers a Wails library builds against. Pin the list in the caller, never here: this workflow installs exactly what the caller names and nothing else. A name that is not a Debian package name (an option, a path, a pattern, a release suffix) is red before apt runs, and so is a failed install. macOS and Windows legs install nothing and say so. Empty changes nothing. Set by setup-go-lib's `system-packages` input. See "System packages". | `system-packages: libgtk-3-dev libwebkit2gtk-4.1-dev` |
+| `runner` | one runs-on label, `[A-Za-z0-9._-]` | `ubuntu-latest` | The Linux runner: every job that names no system of its own, the unit and race jobs, and `ubuntu-latest` wherever `os-pr`, `checks-os` or an extra check's `systems` name it, so no Linux job runs twice. A caller on a larger runner names its label, such as an 8-vCPU arm64 Linux runner for a full run on main. `changes` runs on this runner too, so a label no runner carries (a typo, a list, an expression) leaves the run queued, not red. See "Runner and legs at once". | `runner: linux-8core-arm64` |
+| `max-jobs` | a whole number, 0 to 256 | `0`: no cap | The most legs of one matrix job that run at once. `1` runs them in turn and stops at the first red, as a small runner wants; above 1 the legs run that many at a time, each to its end. See "Runner and legs at once". | `max-jobs: 1` |
+| `failure-log-days` | empty, or a whole number, 0 to 90 | empty: 3 in a repository that is not public, none in a public one | The days a failed test job (unit, os-leg, os-report, race, live, hunt) keeps its `go test -json` events as the artifact `go-lib-failure-…`. A public repository's run serves its artifacts to anyone, so there it keeps none and may set only 0. 0 keeps none anywhere. | `failure-log-days: 7` |
 | `tools-key-files` | plain files of the repository, one per line or separated by spaces, or empty | empty: the lock alone | With `tools-bin`: files whose content joins `tools-lock` in the shared tools' cache key ([setup-go-lib](setup-go-lib.md), `shared-tools-key-files`), so a change to a pin file or a module's sums that the lock's tools are held to misses the entry and the nightly writes a new one; the same files give the same key whatever their order. | `tools-key-files: tools.yaml tools/go.sum` |
 | `tools-bin` | a folder of the repository, or empty | empty: none | A library whose `prepare` builds its tools from source in every job, 80 to 95 seconds each: the folder (such as `.tools/bin`) gets `task` and every tool of `tools.lock` that has a release-binary line for the runner, checked against its sha256 and put on PATH, from one cache entry the nightly writes ([setup-go-lib](setup-go-lib.md), `shared-tools`); a build line of the lock is left to the job's own tools step. `prepare` finds them there and builds what is missing. A pull request that misses the entry installs them and does not save them. Each download is checked against its sha256 when it is installed, which is when the entry is made; a restored entry is not checked again by the action, so a caller's `prepare` holds each tool to its pin on every run. | `tools-bin: .tools/bin` |
 | `draft` | `public-text` · `full` | `public-text` | A draft pull request runs nothing but public-text. `full` treats a draft as ready. | |
@@ -208,6 +211,35 @@ nightly still runs every system. The platform's OS-abstraction libraries, the go
 keep all three systems on every pull request that reaches code: their own required checks hold them there,
 and the weekly sweep flags such a library whose caller narrows its list. Any other library sets the list
 its code needs.
+
+### Runner and legs at once
+
+`runner` names go-lib's Linux runner, one runs-on label, and `max-jobs` caps the legs of one matrix job
+that run at once. With neither set a run is as before: every Linux job on `ubuntu-latest`, every leg
+at once.
+
+```yaml
+    with:
+      runner: ${{ github.ref == 'refs/heads/main' && 'linux-8core-arm64' || 'ubuntu-latest' }}
+      max-jobs: ${{ github.ref != 'refs/heads/main' && 1 || 0 }}
+```
+
+- **runner** moves every job fixed on Linux (modules, changes, parts, workflow-lint, leaks, deps, docs,
+  api, build-matrix, gate, proof) and the unit, race and static jobs. `ubuntu-latest` in `os-pr`,
+  `checks-os` or an extra check's `systems` means this runner, so a Linux job never runs twice; any
+  other label there (`ubuntu-24.04-arm`) is its own leg. A job whose name carries its runner (an
+  os-leg, race, static or extra check) carries this one, so a verdict's required names follow it;
+  the unit job's name carries none. A runner group is reached through its runners' label.
+- **A label no runner carries** is never red: every job, `changes` first, waits for a runner that has
+  it, and the run stays queued until GitHub drops it. A queued run whose jobs all wait on `runner` is a
+  misspelled label: cancel it and fix the label.
+- **A public repository names GitHub-hosted labels only**, larger runners included: each job gets a
+  fresh machine. `runner` also names the machine of `proof` and of the main-only cache writes, so a
+  persistent self-hosted runner would let a fork's pull request leave state behind for main's run.
+- **max-jobs** is each matrix's `max-parallel`. At `1` a matrix also stops at its first red leg
+  (`fail-fast`), so a narrow push on a small runner spends no minutes past a failure; above 1 every leg
+  runs to its end, as at 0.
+- content.yml takes the same two settings (docs/content.md).
 
 ### Private modules
 
@@ -266,6 +298,8 @@ another organization passes its own secrets by name, nothing of birdtable's. Wha
   job's own token, in git's environment alone and in a step that runs none of the caller's code, so
   the repository's tasks never hold it.
 - `private-modules` needs a private repository, as above.
+- A failed test job keeps its `go test -json` events 3 days in a repository that is not public, none
+  in a public one (`failure-log-days`).
 - public-text.yml is a public repository's check, and a private or internal caller does not call it:
   its job keeps no `if`, as a required check reads a skip as passed, so a private caller's run would
   be red on its anonymous clone. go-module-live.yml's jobs are skipped in a private or internal
@@ -376,7 +410,9 @@ no caller setting. `cache` is the only cache setting a caller has, and it is the
 
 Each job in a pull request's run has a budget of 10 minutes. A job over it is split, because the slowest job
 is the run's wall-clock. The budget is reported, not enforced: each job prints its time, and one over
-budget adds `budget: <job> took <duration> (budget 10m)` to the summary, which the weekly sweep lists. It
+budget adds `budget: <job> took <duration> (budget 10m)` to the summary, which the weekly sweep lists; every
+job also adds `minutes: <job> <duration>` to its summary, over budget or not, so a run's minutes are read
+off its summary. It
 does not fail the run.
 
 What stops a job is its `timeout-minutes`: the test timeout, scaled, plus a margin for set-up,
@@ -504,6 +540,10 @@ Every message starts with the job's name, so a search of the log finds it.
 |---|---|---|
 | `go-lib: refused: target-repository is only for birdtable/ci's own canary` | A caller other than this repository set `target-repository` or `target-ref`. | Remove both. A caller tests its own tree. |
 | `go-lib: refused: canary-visibility is only for birdtable/ci's own canary` | A caller other than this repository set `canary-visibility`, the canary's seam for a private caller. | Remove it. go-lib reads the repository's own visibility. |
+| `go-lib: refused: runner is '<value>', which is not a runs-on label` | `runner` is not one label: a list, an expression, or words with spaces. A call of go-lib.yml never shows it: `changes` runs on `runner`, so the run stays queued instead (see `runner`). `go-lib/settings.sh` run on its own refuses it. | Name one label, such as `ubuntu-latest` or a larger runner's own. |
+| `go-lib: refused: max-jobs is '<value>', which is not a whole number from 0 to 256` | `max-jobs` is negative, a fraction or above a matrix's most legs. | Use 0 for no cap, or the legs at once. |
+| `go-lib: refused: failure-log-days is <n>, but the repository is public: its run serves its artifacts to anyone` | A public repository asked to keep a failed job's test events. | Remove it: a public run keeps none. |
+| `go-lib: refused: failure-log-days is '<value>', which is not a whole number from 0 to 90` | The days are not a whole number, or past GitHub's 90. | Use 0 to 90, or leave it empty for the default. |
 | `go-lib: refused: <setting> is not one of <values>` | A setting has a value it does not allow. | Use a listed value. |
 | `go-lib: this pull request's tree predates the repository's move (<file> is on <base>, not here): merge <base> into the branch` | The pull request was cut before the repository moved onto go-lib. Its caller comes from the merge with the base, but go-lib tests the head's own tree, which lacks a file the call reads: `prepare`, `cleanup`, a `leg-script`, the domains file or `tools.lock`. | Merge the base branch into the pull request's branch. |
 | `go-lib: refused: prepare script <path> does not exist` | `prepare` or `cleanup` names a missing file. | Fix the path; it is relative to the repository root. |

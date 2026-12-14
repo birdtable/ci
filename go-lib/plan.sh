@@ -27,7 +27,8 @@ set -euo pipefail
 # shellcheck source=go-lib/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-linux=ubuntu-latest
+# go-lib's Linux runner: its runner input (RUNNER), ubuntu-latest when unset, as go-nightly leaves it.
+linux=${RUNNER:-ubuntu-latest}
 base_secs=$(dur_secs "${TEST_TIMEOUT:-10m}")
 scale=${DEADLINE_SCALE:-1}
 
@@ -112,7 +113,8 @@ legs_of() {
 domains=$(json_lines "${DOMAINS:-[]}")
 race_parts=$(json_lines "${RACE_PARTS:-[]}")
 os=$(json_lines "${OS:-[]}")
-checks_os=$(json_lines "${CHECKS_OS:-[\"$linux\"]}")
+# ubuntu-latest in checks-os, or in an extra check's systems, is the Linux runner: the runner input.
+checks_os=$(json_lines "${CHECKS_OS:-[\"$linux\"]}" | awk -v l="$linux" '{ if ($0 == "ubuntu-latest") $0 = l } NF && !seen[$0]++')
 targets=$(json_lines "${TARGETS:-[]}")
 
 unit='' legs='' report='' race='' static='' tgt='' hunt='' live='' extra=''
@@ -134,7 +136,8 @@ if $test_on; then
   # macOS runner's legs are report-only: the os-report job runs them and prints them, and gate, which
   # does not need that job, never reads them.
   for r in $os; do
-    [ "$r" = "$linux" ] && continue
+    # ubuntu-latest in os is the Linux runner, the runner input when it names another: no second Linux leg.
+    { [ "$r" = "$linux" ] || [ "$r" = ubuntu-latest ]; } && continue
     if is_intel_macos "$r"; then
       report="$report$(legs_of "$r")$nl"
       summary "os: $r is report-only: its legs run in os-report and are printed, and gate does not read them"
@@ -146,7 +149,7 @@ if $test_on; then
     legs="$legs$(legs_of "$r" "$leg_race" "$script")$nl"
   done
   race_os=$linux
-  [ "${RACE:-linux}" = all ] && race_os=$(printf '%s\n%s' "$linux" "$os" | awk 'NF && !seen[$0]++')
+  [ "${RACE:-linux}" = all ] && race_os=$(printf '%s\n%s' "$linux" "$os" | awk -v l="$linux" 'NF && ($0 == l || $0 != "ubuntu-latest") && !seen[$0]++')
   if [ "${RACE:-linux}" != off ] && [ "${RACE:-linux}" != legs ]; then
     for r in $race_os; do
       raced "$r" || continue
@@ -182,6 +185,7 @@ test_said=false
 [ "${TEST:-false}" = true ] && test_said=true
 while IFS=$'\t' read -r task r minutes rep; do
   [ -n "$task" ] || continue
+  [ "$r" = ubuntu-latest ] && r=$linux
   extra="$extra$(entry "$r" extra-check |
     jq -c --arg task "$task" --argjson minutes "$minutes" --argjson rep "${rep:-0}" '. + {task: $task, minutes: $minutes, rep: $rep}')$nl"
 done < <(extra_checks "${EXTRA_CHECKS:-[]}" |

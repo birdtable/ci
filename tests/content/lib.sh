@@ -779,6 +779,19 @@ expect js-sh-playwright-type red "content: refused: js holds a value of the wron
 leg_case leg-no-dir red LEG=vitest DIR=nowhere BASE= FULL=false
 leg_case leg-unknown red LEG=jest DIR=app BASE= FULL=false
 
+
+# runner and max-jobs (content/runner.sh): one runs-on label; a whole number of legs at once, 0 to 256.
+rsh="$here/content/runner.sh"
+expect runner-default 0 "content: runner ubuntu-latest, max-jobs 0" -- bash "$rsh"
+expect runner-label 0 "content: runner linux-8core-arm64, max-jobs 1" -- env RUNNER=linux-8core-arm64 MAX_JOBS=1 bash "$rsh"
+expect runner-list red "content: refused: runner is 'ubuntu-latest, macos-latest', which is not a runs-on label" -- env RUNNER='ubuntu-latest, macos-latest' bash "$rsh"
+expect runner-expression red "which is not a runs-on label" -- env RUNNER='${{ github.token }}' bash "$rsh"
+expect max-jobs-over red "content: refused: max-jobs is '257', which is not a whole number from 0 to 256" -- env MAX_JOBS=257 bash "$rsh"
+expect max-jobs-word red "content: refused: max-jobs is 'x'" -- env MAX_JOBS=x bash "$rsh"
+# content.yml runs every job on the runner input, extra-check's ubuntu-latest legs too, and caps both matrices.
+if [ "$(grep -c '^    runs-on: ubuntu-latest' "$here/.github/workflows/content.yml")" = 0 ] && grep -qF "runs-on: \${{ matrix.runner == 'ubuntu-latest' && inputs.runner || matrix.runner }}" "$here/.github/workflows/content.yml"; then pass content/wf-runner; else fail content/wf-runner "a job is fixed on ubuntu-latest"; fi
+if [ "$(grep -c 'max-parallel: ${{ inputs.max-jobs > 0 && inputs.max-jobs || 256 }}' "$here/.github/workflows/content.yml")" = 2 ]; then pass content/wf-max-jobs; else fail content/wf-max-jobs "a matrix has no max-parallel from max-jobs"; fi
+
 # content.yml wires the legs: the gate waits on the js job and may skip it, and the npm cache is saved on a push to the default branch alone.
 wf="$here/.github/workflows/content.yml"
 if grep -q 'needs: \[changes, validate, links, secrets, extra-check, js\]' "$wf"; then pass content/wf-gate-needs-js; else fail content/wf-gate-needs-js "gate does not need js"; fi

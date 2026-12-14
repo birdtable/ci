@@ -97,6 +97,18 @@ on:
           "storybook": {"command", "paths"}, "node-test": [directory], "timeout"} (docs/content.md, "js"). {} for none.
         type: string
         default: '{}'
+      runner:
+        description: >-
+          The Linux runner, one runs-on label, of every job here: extra-check and js legs too (docs/content.md,
+          "Runner and legs at once").
+        type: string
+        default: ubuntu-latest
+      max-jobs:
+        description: >-
+          The most extra-check or js legs that run at once, for a small runner: 1 runs them in turn and stops at
+          the first red. 0: no cap.
+        type: number
+        default: 0
     outputs:
       skip:
         description: true when only non-code files changed and nothing here ran but changes and gate.
@@ -120,7 +132,7 @@ permissions:
 jobs:
   changes:
     if: github.event.pull_request.draft != true
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
     permissions:
       contents: read
@@ -183,6 +195,12 @@ jobs:
           EXTRA_CHECKS: ${{ inputs.extra-checks }}
           TOOLS_FILE: ${{ inputs.tools-file }}
         run: bash "$RUNNER_TEMP/birdtable-ci/content/extra.sh"
+      # The runner and max-jobs settings, refused here before a job runs.
+      - name: runner and max-jobs
+        env:
+          RUNNER: ${{ inputs.runner }}
+          MAX_JOBS: ${{ inputs.max-jobs }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/content/runner.sh"
       # The js setting, refused here before a job runs, and the globs of its legs.
       - id: js
         name: js
@@ -220,7 +238,7 @@ jobs:
   validate:
     needs: [changes]
     if: needs.changes.outputs.validate == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -271,7 +289,7 @@ jobs:
   links:
     needs: [changes]
     if: needs.changes.outputs.links == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
     permissions:
       contents: read
@@ -310,7 +328,7 @@ jobs:
   secrets:
     needs: [changes]
     if: needs.changes.outputs.secrets == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
     permissions:
       contents: read
@@ -362,10 +380,11 @@ jobs:
     needs: [changes]
     if: needs.changes.outputs.extra-check == 'true'
     strategy:
-      fail-fast: false
+      fail-fast: ${{ inputs.max-jobs == 1 }}
+      max-parallel: ${{ inputs.max-jobs > 0 && inputs.max-jobs || 256 }}
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.extra) }}
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner == 'ubuntu-latest' && inputs.runner || matrix.runner }}
     timeout-minutes: ${{ matrix.minutes }}
     permissions:
       contents: read
@@ -453,10 +472,11 @@ jobs:
     needs: [changes]
     if: needs.changes.outputs.js-check == 'true'
     strategy:
-      fail-fast: false
+      fail-fast: ${{ inputs.max-jobs == 1 }}
+      max-parallel: ${{ inputs.max-jobs > 0 && inputs.max-jobs || 256 }}
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.js) }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: ${{ matrix.minutes }}
     permissions:
       contents: read
@@ -553,7 +573,7 @@ jobs:
   gate:
     if: always()
     needs: [changes, validate, links, secrets, extra-check, js]
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 5
     permissions:
       contents: read
