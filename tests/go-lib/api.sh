@@ -15,7 +15,7 @@ check() {
   in_work git tag v1.10.0
   put api.txt three
   commit_work three >/dev/null
-  stub_cmd go 'case "$*" in "list -m") sed -n "s/^module //p" go.mod ;; *) exit 2 ;; esac'
+  stub_cmd go 'case "$*" in "list -m") sed -n "s/^module //p" go.mod ;; "list -e -f "*) ;; *) exit 2 ;; esac'
   stub_cmd apidiff '
 case "$1 $2" in
 "-m -w") echo "$4" >"$3"; echo "apidiff wrote $4 at $(git describe --tags)" ;;
@@ -86,5 +86,5 @@ esac'
   want_says '::error title=go-lib::api: module .: v0.8.0 is released, but api-next is v0.9.0'
 }
 break_file=go-lib/api.sh
-break_from='      case $line in "- "*) bad'
-break_to='      case $line in "+ "*) bad'
+break_from='      "- "*)'
+break_to='      "+ "*)'
