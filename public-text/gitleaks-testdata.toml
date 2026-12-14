@@ -27,3 +27,14 @@ description = "lower-case linter names under key in a golangci-lint plugin's tes
 targetRules = ["generic-api-key"]
 regexTarget = "match"
 regexes = ['''^key"\s*:\s*"[a-z]{2,24}[0-9]{0,3}(?:_v[0-9]{1,2})?"$''']
+
+# The canary: check.mjs ends every input it gives gitleaks with this one line (gitleaksCanary there),
+# and reads this rule's finding on that last line as the proof that gitleaks read the whole input. An
+# input gitleaks passes over unread has no such finding, and the check fails closed on it, naming it.
+# The rule finds that whole line and nothing else, and check.mjs drops its findings from what it
+# reports, wherever they are. Every config check.mjs passes holds it, the same in each.
+[[rules]]
+id = "public-text-canary"
+description = "the last line check.mjs gives every input"
+regex = '''(?m)^public-text canary, the last line of every input$'''
+keywords = ["public-text canary"]

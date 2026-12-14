@@ -35,3 +35,14 @@ description = "one whole Go checksum line in a go.sum, go.work.sum or tools .sum
 targetRules = ["generic-api-key"]
 regexTarget = "line"
 regexes = ['''^\n?[A-Za-z0-9._~+/-]+ v[A-Za-z0-9.+-]+(?:/go\.mod)? h1:[A-Za-z0-9+/]{43}=$''']
+
+# The canary: check.mjs ends every input it gives gitleaks with this one line (gitleaksCanary there),
+# and reads this rule's finding on that last line as the proof that gitleaks read the whole input. An
+# input gitleaks passes over unread has no such finding, and the check fails closed on it, naming it.
+# The rule finds that whole line and nothing else, and check.mjs drops its findings from what it
+# reports, wherever they are. Every config check.mjs passes holds it, the same in each.
+[[rules]]
+id = "public-text-canary"
+description = "the last line check.mjs gives every input"
+regex = '''(?m)^public-text canary, the last line of every input$'''
+keywords = ["public-text canary"]

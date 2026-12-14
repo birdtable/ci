@@ -252,8 +252,8 @@ export function binaryPaths(numstat) {
 // The flags of every numstat the check reads, beside the diff of the same revisions: the same rename
 // detection, so the paths are the diff's, and the attributes of the empty tree, so a pull request's
 // own .gitattributes cannot call a text file binary. git's own test then decides: a NUL in the
-// file's first 8000 bytes.
-const emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+// file's first 8000 bytes. The empty tree's id is asked of git in run, never written here:
+// forty hex digits read as a token to gitleaks, and a sha256 repository's empty tree has another id.
 const numstatFlags = ["--no-color", "--no-ext-diff", "--no-textconv", "-M", "--numstat", "-z"];
 
 // findings is the hits in entries, the paths and added lines of a diff that scanDiff read, whose
@@ -261,8 +261,9 @@ const numstatFlags = ["--no-color", "--no-ext-diff", "--no-textconv", "-M", "--n
 // findings, with gitleaks-testdata.toml for the lines added to a file at testdataPath,
 // gitleaks-gosum.toml for the lines added to a file at gosumPath, and gitleaks.toml for every path
 // and every other line. Each hit is {file, line, cls, what}, at its entry's file and line, line 0 for
-// a path.
-function findings(classes, files, entries, bin) {
+// a path. name is the name of a file by its index, for a gitleaks run that fails: its number, never
+// its path, which may be what a hit is about.
+function findings(classes, files, entries, bin, name = (i) => `file ${i + 1}`) {
   const out = [];
   for (const a of entries) {
     for (const h of scan(classes, a.text, a.binary === true)) out.push({ file: a.file, line: a.line, cls: h.cls.name, what: h.cls.what });
@@ -286,7 +287,7 @@ function findings(classes, files, entries, bin) {
     // Each line ends in a newline, the last one too. gitleaks gives an allowlist whose regexTarget
     // is line the text from the newline before the match to the newline after it; a last line with
     // no newline after it would be given as the whole input, which no one-line allowance matches.
-    for (const f of gitleaks(bin, lines.map((a) => `${a.text}\n`).join(""), config)) {
+    for (const f of gitleaks(bin, lines.map((a) => `${a.text}\n`).join(""), config, name(lines[0].file))) {
       const a = lines[f.StartLine - 1];
       if (!a) throw new Error("gitleaks reported a line past the end of the diff");
       out.push({ file: a.file, line: a.line, cls: "secret", what: secret(f) });
@@ -428,7 +429,19 @@ const pinSha = /^([ \t]*(?:-[ \t]*)?uses:[ \t]*[\w.-]+\/[\w.-]+(?:\/[\w./-]+)?@)
 // folder of its own, with this check's config and with inline gitleaks:allow comments ignored, so
 // nothing the pull request holds can tell it to look away. Any failure of gitleaks itself throws, so
 // a scan that did not run is never read as a clean one.
-function gitleaks(bin, input, config = gitleaksConfig) {
+//
+// gitleaks may pass over an input unread and still exit 0 with no findings, so every input is given
+// between two lines of this check's own. gitleaksHead goes first, so what the input begins with is
+// never the first thing gitleaks reads. gitleaksCanary goes last, on a line of its own, and every
+// config holds the rule canaryRule, which finds that line and nothing else. Its finding on the last
+// line is the proof that gitleaks read the input to its end: without it the call throws, naming the
+// input (name), so an input gitleaks skipped is never read as clean. The two lines are taken off what
+// is returned: the canary's findings are dropped, wherever they are, and each line is the input's own.
+// Neither line holds a keyword of gitleaks's own rules, so neither arms a rule on the input's lines.
+function gitleaks(bin, input, config = gitleaksConfig, name = "its input") {
+  let text = (input ?? "").replace(pinSha, "$1PIN");
+  if (text !== "" && !text.endsWith("\n")) text += "\n";
+  const last = text.split("\n").length + 1; // the canary's line: the head, the input's lines, then it
   const dir = mkdtempSync(join(tmpdir(), "public-text-"));
   const report = join(dir, "report.json");
   const r = spawnSync(
@@ -446,15 +459,30 @@ function gitleaks(bin, input, config = gitleaksConfig) {
       "--report-format", "json",
       "--report-path", report,
     ],
-    { cwd: dir, env: { PATH: process.env.PATH ?? "" }, input: (input ?? "").replace(pinSha, "$1PIN"), encoding: "utf8", maxBuffer: 1 << 28 },
+    { cwd: dir, env: { PATH: process.env.PATH ?? "" }, input: `${gitleaksHead}\n${text}${gitleaksCanary}\n`, encoding: "utf8", maxBuffer: 1 << 28 },
   );
   if (r.error || r.status !== 0) {
-    throw new Error(`gitleaks failed (${r.error ? r.error.code : `exit ${r.status}`}): ${(r.stderr ?? "").trim().split("\n").pop()}`);
+    throw new Error(`gitleaks failed on ${name} (${r.error ? r.error.code : `exit ${r.status}`}): ${(r.stderr ?? "").trim().split("\n").pop()}`);
   }
   const findings = JSON.parse(readFileSync(report, "utf8"));
   if (!Array.isArray(findings)) throw new Error("gitleaks wrote a report that is not a list");
-  return findings;
+  if (!findings.some((f) => f.RuleID === canaryRule && f.StartLine === last)) {
+    throw new Error(`gitleaks did not read ${name} to its end, so it was not checked`);
+  }
+  const out = [];
+  for (const f of findings) {
+    if (f.RuleID === canaryRule) continue;
+    if (!(f.StartLine > 1 && f.StartLine < last)) throw new Error(`gitleaks reported a line outside ${name}`);
+    out.push({ ...f, StartLine: f.StartLine - 1, ...(typeof f.EndLine === "number" ? { EndLine: f.EndLine - 1 } : {}) });
+  }
+  return out;
 }
+
+// The lines gitleaks gives every input, and the rule of every config that finds the last one. Each
+// config's canary rule finds gitleaksCanary as a whole line, so the rule's regex must match it.
+export const gitleaksHead = "public-text: the input begins on the next line";
+export const gitleaksCanary = "public-text canary, the last line of every input";
+export const canaryRule = "public-text-canary";
 
 // parsePlain reads the plain list (one regular expression a line, # comments and blanks ignored, matched
 // without case, as the fleet's names helper reads it) and returns its expressions. Every message is a fixed
@@ -691,6 +719,7 @@ export function run(argv, env, out0 = console.log, revisions = undefined) {
     const git = (...a) =>
       execFileSync("git", ["-C", args.repo, "-c", "core.quotePath=false", ...a], { encoding: "utf8", maxBuffer: 1 << 30, stdio: ["ignore", "pipe", "ignore"] });
     const base = git("merge-base", pr.base, pr.head).trim();
+    const emptyTree = git("hash-object", "-t", "tree", "--stdin").trim();
     const range = `${base}..${pr.head}`;
 
     const exceptions = args.exceptions ? loadExceptions(readFileSync(args.exceptions, "utf8")) : [];
@@ -723,7 +752,7 @@ export function run(argv, env, out0 = console.log, revisions = undefined) {
     diff.added = diff.added.filter((a) => !unread(pr.head, diff, a));
     // The diff's hits are gathered first, gitleaks's with the rest, so that a file whose path either
     // one hits is named by its number in the diff in every line about it, never by its path.
-    const fileHits = findings(classes, files, diff.added, args.gitleaks);
+    const fileHits = findings(classes, files, diff.added, args.gitleaks, (i) => `file ${i + 1} of the diff`);
     const named = new Set(fileHits.filter((h) => h.line === 0).map((h) => h.file));
     for (const h of fileHits) {
       if (h.line === 0) hits.push({ place: `the path of file ${h.file + 1} of the diff`, cls: h.cls, what: h.what });
@@ -780,7 +809,7 @@ export function run(argv, env, out0 = console.log, revisions = undefined) {
     // order the history made them.
     for (const c of [...commits].reverse()) {
       const d = scanDiff(classes, git("show", "--format=", ...diffFlags, "--diff-merges=remerge", c.sha), binaryPaths(git(`--attr-source=${emptyTree}`, "show", "--format=", ...numstatFlags, "--diff-merges=remerge", c.sha)));
-      const patchHits = findings(classes, d.files, d.added.filter((a) => !held.has(key(d.files[a.file], a)) && !unread(c.sha, d, a)), args.gitleaks);
+      const patchHits = findings(classes, d.files, d.added.filter((a) => !held.has(key(d.files[a.file], a)) && !unread(c.sha, d, a)), args.gitleaks, (i) => `commit ${c.sha}, file ${i + 1} of its patch`);
       const patchNamed = new Set(patchHits.filter((h) => h.line === 0).map((h) => h.file));
       d.files.forEach((p, i) => heldNamed.has(p) && patchNamed.add(i));
       for (const h of patchHits) {
@@ -820,21 +849,21 @@ export function run(argv, env, out0 = console.log, revisions = undefined) {
     }
 
     if (args.gitleaks) {
-      for (const f of gitleaks(args.gitleaks, pr.branch)) hits.push({ place: "the pull request's branch name", cls: "secret", what: secret(f) });
-      for (const f of gitleaks(args.gitleaks, pr.title)) hits.push({ place: "the pull request's title", cls: "secret", what: secret(f) });
-      for (const f of gitleaks(args.gitleaks, pr.body)) {
+      for (const f of gitleaks(args.gitleaks, pr.branch, undefined, "the pull request's branch name")) hits.push({ place: "the pull request's branch name", cls: "secret", what: secret(f) });
+      for (const f of gitleaks(args.gitleaks, pr.title, undefined, "the pull request's title")) hits.push({ place: "the pull request's title", cls: "secret", what: secret(f) });
+      for (const f of gitleaks(args.gitleaks, pr.body, undefined, "the pull request's body")) {
         hits.push({ place: `the pull request's body, line ${f.StartLine}`, cls: "secret", what: secret(f) });
       }
       for (const e of titles) {
-        for (const f of gitleaks(args.gitleaks, e.text)) hits.push({ place: `the pull request's title before ${e.at}`, cls: "secret", what: secret(f) });
+        for (const f of gitleaks(args.gitleaks, e.text, undefined, `the pull request's title before ${e.at}`)) hits.push({ place: `the pull request's title before ${e.at}`, cls: "secret", what: secret(f) });
       }
       for (const e of earlier.body) {
-        for (const f of gitleaks(args.gitleaks, e.text)) {
+        for (const f of gitleaks(args.gitleaks, e.text, undefined, `the pull request's body as it was at ${e.at}`)) {
           if (freshLine(e.text, f.StartLine)) hits.push({ place: `the pull request's body as it was at ${e.at}, line ${f.StartLine}`, cls: "secret", what: secret(f) });
         }
       }
       for (const c of commits) {
-        for (const f of gitleaks(args.gitleaks, c.msg)) {
+        for (const f of gitleaks(args.gitleaks, c.msg, undefined, `commit ${c.sha}, its message`)) {
           hits.push({ place: `commit ${c.sha}, message line ${f.StartLine}`, cls: "secret", what: secret(f) });
         }
       }
