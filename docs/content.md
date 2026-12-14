@@ -9,7 +9,8 @@ scans the commits the run brings for secrets.
   changes ─┬─► validate   the caller's prepare script, then its validate command
            ├─► links      lychee, offline, over every tracked Markdown file
            ├─► secrets    hatch secrets and gitleaks over the run's commits
-           └─► extra-check  the repository's own tasks (extra-checks), when it sets any
+           ├─► extra-check  the repository's own tasks (extra-checks), when it sets any
+           └─► js         vitest, Storybook and node --test legs (js), when it sets any
                     │
                     ▼
   gate ──► actions/verdict: red unless each job is green, or skipped where changes ordered it
@@ -103,6 +104,7 @@ and the caller's `verdict` then needs `[ci, checkers]`, with `may-skip: '["check
 | `secrets-range` | boolean | `true` | Scan the commits the run brings for secrets. |
 | `secrets-config` | path | `.gitleaks.toml` | The rules file of the secrets scan, a slash path below the repository's top, read at the base alone ([secrets-config](#secrets-config)). A range that changes it is red. |
 | `extra-checks` | JSON list | `[]` | The repository's own tasks, each its own job ([extra-checks](#extra-checks)). |
+| `js` | JSON object | `{}` | JavaScript legs, each its own job and all off by default ([js](#js)). `{}` runs none, so no current caller changes. |
 | `tools-file` | path | empty | A YAML file whose top-level `go` and `node` keys give the versions every extra-check installs ([tools-file](#tools-file)). Not with an entry's `go-version-file` or `node-version-file`. |
 | `select` | string | `paths` | How `changes` selects: `paths`, or `off` to run everything always ([selection.md](selection.md#the-grains)). |
 | `domains-file` | string | `.github/ci/domains.txt` | The domains file `changes` reads at the base commit: `<domain> <glob>` lines. Without one, any change to a non-code file runs everything. |
@@ -128,7 +130,8 @@ and the caller's `verdict` then needs `[ci, checkers]`, with `may-skip: '["check
 | `links` | `skip` is false and `links` is true | lychee 0.24.2, `--offline --include-fragments`, over every Markdown file git tracks, each given as `./<path>` after `--`. A web link is not followed; a relative link must name a file that exists, and an anchor a heading or id in it. | `ubuntu-latest`, 10 minutes |
 | `secrets` | `secrets-range` is true, on every change, whatever `changes` answered | hatch v0.19.2's `secrets --range` with gitleaks 8.30.1, over a pull request's commits from its base to its head, or a push's from the earlier commit to the pushed one (the pushed commit alone when no earlier one is named). The rules are the rules file (`secrets-config`, `.gitleaks.toml` by default) of the base the pull request goes into, or gitleaks's own less their allowances by path (`gitleaks-base.toml`, which `content/tools.sh` writes) when there is no `.gitleaks.toml`. | `ubuntu-latest`, 15 minutes |
 | `extra-check <task> ubuntu-latest` | `extra-checks` names a task, and `skip` is false (an entry with `paths`: a changed file matches one, `skip` or not) | The repository at the commit under test, the task runner from `tools.lock`, `prepare`, then the task; the job's minutes are the entry's `timeout` (at most 10, default 10). | `ubuntu-latest` |
-| `gate` | always | `actions/verdict` over the five: red unless each is green, or skipped where `changes` ordered it. On a draft, red with a message. | `ubuntu-latest`, 5 minutes |
+| `js <leg>` | `js` names the leg, `skip` is false, and `changes` switched the leg's check on (a leg of a run that is not narrowed always runs) | The repository at the commit under test with its whole history, the Node the setting's `node-version-file` names (no package-manager cache from setup-node), the npm cache restored, then the leg ([js](#js)); the job's minutes are the setting's `timeout`. | `ubuntu-latest` |
+| `gate` | always | `actions/verdict` over the six: red unless each is green, or skipped where `changes` ordered it. On a draft, red with a message. | `ubuntu-latest`, 5 minutes |
 
 The tools are fetched by `content/tools.sh` at their pins: lychee and gitleaks as release archives
 checked against their sha256, and hatch built from its Go module, whose sum is checked first, with
@@ -176,7 +179,7 @@ in the tree: outside comment lines, an `[extend]` table holding anything but `us
 ## What it needs from the caller
 
 `permissions: contents: read`, and nothing more. content.yml declares the same, takes no secret, and
-no checkout keeps a credential. It runs on `pull_request` and `push`, and refuses any other event,
+no checkout keeps a credential. It runs on `pull_request`, `push` and `workflow_dispatch`, and refuses any other event,
 `pull_request_target` above all.
 
 The caller's `prepare` and `validate` run in the `validate` job alone. `links` and `secrets` only read
@@ -215,12 +218,53 @@ An entry names a script in place of a task: `{"run": "bin/check.sh", "paths": [.
 
 `tools-file: tools.yaml` reads the versions from the repository's own YAML file: its top-level `go:` and `node:` keys, each a plain version (`1.27.4`, `24.23.0`, quoted or not). Every extra-check then installs both, Go with `GOTOOLCHAIN=local`, so a repository keeps each tool version in one file. A key the file lacks, or one that holds no version, is red, with no default. It is refused with an entry's `go-version-file` or `node-version-file`.
 
+## js
+
+`js` is one JSON object, `{}` by default, which runs nothing. A repository that holds a JavaScript or
+TypeScript app names the legs it wants, and each is its own job, selected by `changes` like an
+extra-check with `paths`:
+
+```json
+{"node-version-file": ".node-version", "dir": "frontend", "vitest": "whole",
+ "storybook": {"command": "npx vitest run --project storybook", "playwright": true,
+  "paths": ["frontend/src/**/*.stories.*", "frontend/src/shared/**"]},
+ "node-test": ["tools", "endpoint"], "static": {"biome": "npx biome ci .", "tsc": "npx tsc --noEmit"}, "timeout": 15}
+```
+
+| Key | Meaning |
+|---|---|
+| `node-version-file` | Required. A tracked file whose first line is a Node version, written from the repository's root as the extra-checks toolchain files are ([extra-checks](#extra-checks)). |
+| `dir` | The folder of the app's `package.json` and `package-lock.json`, default `.`. Every leg but `node-test` runs there. |
+| `vitest` | `true` adds the `vitest` leg: `npm ci` from the lockfile, then `vitest run --passWithNoTests --changed <base>`, so vitest runs the tests related to the change. `"whole"` runs every test, and so does a run where `changes` ran everything (`full`) or that names no base commit. It is selected when a file under `dir` changed. |
+| `storybook` | `{"paths": [globs], "command": "npm run build-storybook", "playwright": false}` adds the `storybook` leg: `npm ci`, then the command. `playwright: true` installs Playwright's headless Chromium shell first (`--with-deps --only-shell`) and caches the browsers: the command is then the caller's `@storybook/addon-vitest` run. It runs only when a file matching one of `paths` (a story, a shared part, the styles) changed, or the run is not narrowed. `paths` is required; the command is optional. |
+| `node-test` | A list of directories, each its own `node-test <dir>` leg: `node --test` in it (after `npm ci` when it holds a `package-lock.json`). It is selected when a file under the directory changed. |
+| `static` | An object of name to command, each its own `static <name>` leg: `npm ci`, then the caller's command with `bash -c`, such as `npx biome ci .`, `npx tsc --noEmit`, `npx knip`, `npm audit --audit-level=high` or a licence check. A name is `[a-z0-9-]`. It is selected when a file under `dir` changed. |
+| `timeout` | Minutes of each leg, a whole number from 1 to 30, default 15. |
+
+How it is selected. `content/js.sh` turns the setting into whole-tree check lines for `changes`
+(`extra-check:js:vitest <dir>/**`, `extra-check:js:storybook <path>`,
+`extra-check:js:node-test:<dir> <dir>/**`), which place no file ([selection.md](selection.md#inputs));
+`content/plan.sh` reads the `checks` it answers and writes the legs that run as the `js` matrix. A
+leg `changes` left out is skipped, which the gate allows; a run where only non-code files changed
+runs no leg. An extra-check whose task is named `js:vitest`, `js:storybook` or `js:node-test:<dir>`
+would share a name with a leg, so do not name one so.
+
+Every leg installs from the lockfile with `npm ci`, with the npm cache (`~/.npm`, and the Playwright browsers, `~/.cache/ms-playwright`, for a Storybook leg that sets `playwright`) restored on every run and saved on a push to the repository's default branch alone, so a
+pull request never writes it. A leg runs the caller's own scripts on the caller's checkout, as
+`validate` does, with the job's `contents: read` and no secret. Goldens, end-to-end runs with a
+system Chrome, packaging and any other leg that needs a particular machine are not legs here: they
+stay on the caller's own machine.
+
+Each leg writes the minutes it took, passed or failed, to its job summary, and a failed leg uploads its output as the artifact `js-log-<n>`, kept three days. The workflow runs on `pull_request`, `push` and `workflow_dispatch`: on a dispatch `changes` runs everything, and the secrets scan reads the commit dispatched ([private-callers.md](private-callers.md)).
+
 ## Failure messages
 
 | Message | Job | What to do |
 |---|---|---|
+| `content: refused: js ...` (not a JSON object, a key it does not take, a value of the wrong type, no leg, no `node-version-file`, a `dir` or `node-test` entry that is not a path from the root, a directory twice, `storybook` without `paths`, a `timeout` outside 1 to 30) | `changes` | Fix the setting: read the message. |
+| `content: js <leg>: <dir> holds no package.json and package-lock.json ...` · `content: js <leg>: <dir>, is not a directory of the repository` | `js` | `npm ci` installs from a lockfile: commit it, or fix `dir`. |
 | `the workflow cannot name its own commit: job.workflow_repository is '<repo>' and job.workflow_sha is '<sha>'` | any | content.yml was loaded from somewhere other than birdtable/ci, or GitHub gave no commit. Call `birdtable/ci/.github/workflows/content.yml`. |
-| `content.yml runs on pull_request and push, and this run is <event>` | `changes` | Call it from a `pull_request` or `push` workflow. |
+| `content.yml runs on pull_request, push and workflow_dispatch, and this run is <event>` | `changes` | Call it from a `pull_request`, `push` or `workflow_dispatch` workflow. |
 | `content: refused: extra-checks ...` (the messages of go-lib.yml's setting, with `names a system that content.yml (ubuntu-latest alone) does not list`) | `changes` | Fix the setting: read the message. |
 | `task.sh: no tools.lock: ...`, `... has no task line: ...`, `... builds task from source, which needs Go: ...` (a build line with no release binary for linux amd64), `... has no task line for linux amd64 ...` | `extra-check` | Pin `task linux amd64 <sha256> <url>` in `tools.lock`. |
 | `tools.lock:<n>: task for linux/amd64 is sha256 <got>, and the lock says <want>` | `extra-check` | The download is not the pin: take the sha256 from the release's checksums. |

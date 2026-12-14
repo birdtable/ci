@@ -496,10 +496,10 @@ plan_case() {
   got=$(cd "$r" && env -u GITHUB_OUTPUT "$@" bash "$plan" 2>&1 | awk -F= '/^(validate|links|secrets|skipped)=/ { printf "%s%s", sep, $2; sep = " " }') || true
   if [ "$got" = "$want" ]; then pass "content/$name"; else fail "content/$name" "want '$want', got '$got'"; fi
 }
-plan_case plan-code 'true true true ["extra-check"]' SKIP=false LINKS=true SECRETS=true VALIDATE=v
-plan_case plan-non-code 'false false true ["validate","links","extra-check"]' SKIP=true LINKS=true SECRETS=true VALIDATE=v
-plan_case plan-secrets-off 'false false false ["validate","links","secrets","extra-check"]' SKIP=true LINKS=true SECRETS=false VALIDATE=v
-plan_case plan-links-off 'true false true ["links","extra-check"]' SKIP=false LINKS=false SECRETS=true VALIDATE=v
+plan_case plan-code 'true true true ["extra-check","js"]' SKIP=false LINKS=true SECRETS=true VALIDATE=v
+plan_case plan-non-code 'false false true ["validate","links","extra-check","js"]' SKIP=true LINKS=true SECRETS=true VALIDATE=v
+plan_case plan-secrets-off 'false false false ["validate","links","secrets","extra-check","js"]' SKIP=true LINKS=true SECRETS=false VALIDATE=v
+plan_case plan-links-off 'true false true ["links","extra-check","js"]' SKIP=false LINKS=false SECRETS=true VALIDATE=v
 expect plan-no-validate red "the validate setting is empty" -- env SKIP=false LINKS=true SECRETS=true VALIDATE=' ' bash "$plan"
 expect plan-bad-skip red "changes gave skip 'maybe'" -- env SKIP=maybe LINKS=true SECRETS=true VALIDATE=v bash "$plan"
 
@@ -661,6 +661,132 @@ hatch_pin=$(pinned HATCH_SUM)
 wrong=$(wrong_pin HATCH_SUM 4 "$scratch/tools-hatch.sh")
 expect tools-wrong-hatch-sum red "hatch $(pinned HATCH_VERSION) downloads as $hatch_pin, not the pinned $wrong" -- bash "$scratch/tools-hatch.sh" "$scratch/tools-hatch" hatch
 [ ! -e "$scratch/tools-hatch/bin/hatch" ] || fail content/tools-wrong-hatch-sum "hatch was built after its sum was refused"
+
+
+# ---------------------------------------------------------------------------------------------------
+# js: the setting's legs. plan.sh's js-check and matrix (on, off, and the selection skipping a leg),
+# js.sh's refusals and whole-tree lines, and js-leg.sh run against stubs of npm, npx and node.
+
+js_case() { # <case> <want: js-check js, two fields> <NAME=value...>
+  local name=$1 want=$2 got
+  shift 2
+  got=$(cd "$r" && env -u GITHUB_OUTPUT SKIP=false LINKS=true SECRETS=true VALIDATE=v "$@" bash "$plan" 2>&1 | awk -F= '/^(js-check|js)=/ { printf "%s%s", sep, $2; sep = " " }') || true
+  if [ "$got" = "$want" ]; then pass "content/$name"; else fail "content/$name" "want '$want', got '$got'"; fi
+}
+jsset='{"node-version-file":".node-version","dir":"app","vitest":true,"storybook":{"paths":["app/src/shared/**"]},"node-test":["lambda"],"timeout":12}'
+vit='{"leg":"vitest","name":"vitest","dir":"app","command":"","minutes":12,"playwright":false}'
+sto='{"leg":"storybook","name":"storybook","dir":"app","command":"npm run build-storybook","minutes":12,"playwright":false}'
+nod='{"leg":"node-test","name":"node-test lambda","dir":"lambda","command":"","minutes":12,"playwright":false}'
+new_repo
+js_case plan-js-off 'false []' CHECKS='{}'
+js_case plan-js-empty-object 'false []' JS='{}' CHECKS='{}'
+js_case plan-js-full "true [$vit,$sto,$nod]" JS="$jsset" CHECKS='{}'
+js_case plan-js-checks-on "true [$vit,$sto,$nod]" JS="$jsset" CHECKS='{"extra-check:js:vitest":true,"extra-check:js:storybook":true,"extra-check:js:node-test:lambda":true}'
+js_case plan-js-storybook-skipped "true [$vit,$nod]" JS="$jsset" CHECKS='{"extra-check:js:vitest":true,"extra-check:js:storybook":false,"extra-check:js:node-test:lambda":true}'
+js_case plan-js-vitest-skipped "true [$sto]" JS="$jsset" CHECKS='{"extra-check:js:vitest":false,"extra-check:js:storybook":true,"extra-check:js:node-test:lambda":false}'
+js_case plan-js-node-test-skipped "true [$vit]" JS="$jsset" CHECKS='{"extra-check:js:vitest":true,"extra-check:js:storybook":false,"extra-check:js:node-test:lambda":false}'
+js_case plan-js-all-skipped 'false []' JS="$jsset" CHECKS='{"extra-check:js:vitest":false,"extra-check:js:storybook":false,"extra-check:js:node-test:lambda":false}'
+js_case plan-js-non-code-skip 'false []' JS="$jsset" SKIP=true CHECKS='{"extra-check:js:vitest":true,"extra-check:js:storybook":true,"extra-check:js:node-test:lambda":true}'
+js_case plan-js-vitest-only 'true [{"leg":"vitest","name":"vitest","dir":".","command":"","minutes":15,"playwright":false}]' JS='{"node-version-file":".nv","vitest":true}' CHECKS='{}'
+
+# js.sh: the whole-tree lines the changes action reads, and each refusal.
+jsx="$here/content/js.sh"
+expect js-sh-off 0 "" -- env -u GITHUB_OUTPUT JS= bash "$jsx"
+expect js-sh-lines 0 "extra-check:js:vitest app/**" -- env -u GITHUB_OUTPUT JS="$jsset" bash "$jsx"
+expect js-sh-lines-storybook 0 "extra-check:js:storybook app/src/shared/**" -- env -u GITHUB_OUTPUT JS="$jsset" bash "$jsx"
+expect js-sh-lines-node-test 0 "extra-check:js:node-test:lambda lambda/**" -- env -u GITHUB_OUTPUT JS="$jsset" bash "$jsx"
+expect js-sh-root-dir 0 "extra-check:js:vitest **" -- env -u GITHUB_OUTPUT JS='{"node-version-file":".nv","vitest":true}' bash "$jsx"
+expect js-sh-not-an-object red "content: refused: js is not a JSON object" -- env JS='[1]' bash "$jsx"
+expect js-sh-bad-json red "content: refused: js is not a JSON object" -- env JS='vitest' bash "$jsx"
+expect js-sh-unknown-key red "content: refused: js holds a key it does not take" -- env JS='{"node-version-file":".nv","vitest":true,"jest":true}' bash "$jsx"
+expect js-sh-no-leg red "content: refused: js names no leg" -- env JS='{"node-version-file":".nv"}' bash "$jsx"
+expect js-sh-no-node-file red "content: refused: js needs node-version-file" -- env JS='{"vitest":true}' bash "$jsx"
+expect js-sh-vitest-type red "content: refused: js holds a value of the wrong type" -- env JS='{"node-version-file":".nv","vitest":"yes"}' bash "$jsx"
+expect js-sh-storybook-no-paths red "content: refused: js storybook needs paths" -- env JS='{"node-version-file":".nv","storybook":{"command":"npm run sb"}}' bash "$jsx"
+expect js-sh-storybook-empty-paths red "content: refused: js storybook needs paths" -- env JS='{"node-version-file":".nv","storybook":{"paths":[]}}' bash "$jsx"
+expect js-sh-node-test-twice red "content: refused: js node-test names a directory twice" -- env JS='{"node-version-file":".nv","node-test":["a","a"]}' bash "$jsx"
+expect js-sh-node-test-root red "content: refused: js node-test holds ." -- env JS='{"node-version-file":".nv","node-test":["."]}' bash "$jsx"
+expect js-sh-timeout red "content: refused: js timeout is not a whole number of minutes from 1 to 30" -- env JS='{"node-version-file":".nv","vitest":true,"timeout":31}' bash "$jsx"
+for bad in '/etc/x' '../x' 'a/../x' './x' 'a//x' 'a b' '-x' 'a/'; do
+  expect "js-sh-dir-path ($bad)" red "content: refused: js dir, $bad," -- \
+    env JS="$(jq -cn --arg p "$bad" '{"node-version-file": ".nv", vitest: true, dir: $p}')" bash "$jsx"
+  expect "js-sh-node-file-path ($bad)" red "content: refused: js needs node-version-file" -- \
+    env JS="$(jq -cn --arg p "$bad" '{"node-version-file": $p, vitest: true}')" bash "$jsx"
+  expect "js-sh-node-test-path ($bad)" red "content: refused: js node-test holds $bad" -- \
+    env JS="$(jq -cn --arg p "$bad" '{"node-version-file": ".nv", "node-test": [$p]}')" bash "$jsx"
+done
+
+# js-leg.sh: against stubs of npm, npx and node that record what they were called with.
+leg="$here/content/js-leg.sh"
+new_repo
+mkdir -p "$r/app" "$r/lambda" "$r/bare"
+echo '{}' >"$r/app/package.json"
+echo '{}' >"$r/app/package-lock.json"
+echo '{}' >"$r/lambda/package.json"
+echo '{}' >"$r/bare/package.json"
+commit stubs
+stubs="$scratch/js-stubs"
+mkdir -p "$stubs"
+for t in npm npx node; do
+  printf '#!/usr/bin/env bash\necho "%s $PWD $*" >>"$JS_CALLS"\n' "$t" >"$stubs/$t"
+  chmod +x "$stubs/$t"
+done
+# leg_case <case> <want: a line of the calls, or red> <NAME=value...>
+leg_case() {
+  local name=$1 want=$2 out status
+  shift 2
+  : >"$scratch/js-calls"
+  set +e
+  out=$(cd "$r" && env PATH="$stubs:$PATH" JS_CALLS="$scratch/js-calls" RUNNER_TEMP="$scratch" "$@" bash "$leg" 2>&1)
+  status=$?
+  set -e
+  if [ "$want" = red ]; then
+    if [ "$status" != 0 ]; then pass "content/$name"; else fail "content/$name" "exit 0, want red"; fi
+  elif [ "$status" = 0 ] && grep -qF -- "$want" "$scratch/js-calls"; then pass "content/$name"
+  else fail "content/$name" "exit $status, no call holding '$want' in: $(tr '\n' '|' <"$scratch/js-calls") $out"; fi
+}
+leg_case leg-vitest-changed "vitest run --passWithNoTests --changed $c" LEG=vitest DIR=app BASE="$c" FULL=false
+leg_case leg-vitest-installs "npm $r/app ci --no-audit --no-fund" LEG=vitest DIR=app BASE="$c" FULL=false
+leg_case leg-vitest-full "vitest run --passWithNoTests" LEG=vitest DIR=app BASE="$c" FULL=true
+leg_case leg-vitest-no-base "vitest run --passWithNoTests" LEG=vitest DIR=app BASE= FULL=false
+leg_case leg-storybook "npm $r/app ci --no-audit --no-fund" LEG=storybook DIR=app COMMAND='npm run build-storybook' BASE= FULL=false
+leg_case leg-storybook-command "npm $r/app run build-storybook" LEG=storybook DIR=app COMMAND='npm run build-storybook' BASE= FULL=false
+leg_case leg-storybook-no-command red LEG=storybook DIR=app COMMAND= BASE= FULL=false
+leg_case leg-node-test "node $r/lambda --test" LEG=node-test DIR=lambda BASE= FULL=false
+leg_case leg-node-test-lockfile "npm $r/app ci --no-audit --no-fund" LEG=node-test DIR=app BASE= FULL=false
+leg_case leg-vitest-no-lockfile red LEG=vitest DIR=bare BASE= FULL=false
+
+# The ruled additions: vitest whole, Storybook with the Playwright shell, and the static legs.
+leg_case leg-vitest-whole "vitest run --passWithNoTests" LEG=vitest DIR=app COMMAND=whole BASE="$c" FULL=false
+if grep -qF -- "--changed" "$scratch/js-calls"; then fail content/leg-vitest-whole-not-changed "a whole run passed --changed"; else pass content/leg-vitest-whole-not-changed; fi
+leg_case leg-storybook-playwright "playwright install --with-deps --only-shell chromium" LEG=storybook DIR=app COMMAND='npx vitest run' PLAYWRIGHT=true BASE= FULL=false
+leg_case leg-storybook-no-playwright "npm $r/app ci --no-audit --no-fund" LEG=storybook DIR=app COMMAND='npx vitest run' PLAYWRIGHT=false BASE= FULL=false
+if grep -qF -- "playwright" "$scratch/js-calls"; then fail content/leg-storybook-no-playwright-none "playwright ran without the setting"; else pass content/leg-storybook-no-playwright-none; fi
+leg_case leg-static "npm $r/app ci --no-audit --no-fund" LEG=static DIR=app COMMAND='npx biome ci' BASE= FULL=false
+leg_case leg-static-command "biome ci" LEG=static DIR=app COMMAND='npx biome ci' BASE= FULL=false
+leg_case leg-static-no-command red LEG=static DIR=app COMMAND= BASE= FULL=false
+sset='{"node-version-file":".nv","dir":"app","vitest":"whole","storybook":{"paths":["app/**/*.stories.*"],"playwright":true,"command":"npx vitest run"},"static":{"biome":"npx biome ci","tsc":"npx tsc --noEmit"}}'
+js_case plan-js-whole-playwright-static 'true [{"leg":"vitest","name":"vitest","dir":"app","command":"whole","minutes":15,"playwright":false},{"leg":"storybook","name":"storybook","dir":"app","command":"npx vitest run","minutes":15,"playwright":true},{"leg":"static","name":"static biome","dir":"app","command":"npx biome ci","minutes":15,"playwright":false},{"leg":"static","name":"static tsc","dir":"app","command":"npx tsc --noEmit","minutes":15,"playwright":false}]' JS="$sset" CHECKS='{}'
+js_case plan-js-static-skipped 'true [{"leg":"static","name":"static tsc","dir":"app","command":"npx tsc --noEmit","minutes":15,"playwright":false}]' JS="$sset" CHECKS='{"extra-check:js:vitest":false,"extra-check:js:storybook":false,"extra-check:js:static:biome":false,"extra-check:js:static:tsc":true}'
+js_case plan-js-static-off 'false []' JS="$sset" SKIP=true CHECKS='{}'
+expect js-sh-lines-static 0 "extra-check:js:static:biome app/**" -- env -u GITHUB_OUTPUT JS="$sset" bash "$jsx"
+expect js-sh-vitest-whole-ok 0 "extra-check:js:vitest app/**" -- env -u GITHUB_OUTPUT JS="$sset" bash "$jsx"
+expect js-sh-vitest-bad red "content: refused: js holds a value of the wrong type" -- env JS='{"node-version-file":".nv","vitest":"related"}' bash "$jsx"
+expect js-sh-static-bad-name red "content: refused: js holds a value of the wrong type" -- env JS='{"node-version-file":".nv","static":{"Bi ome":"x"}}' bash "$jsx"
+expect js-sh-static-empty red "content: refused: js holds a value of the wrong type" -- env JS='{"node-version-file":".nv","static":{"biome":" "}}' bash "$jsx"
+expect js-sh-static-only 0 "extra-check:js:static:knip **" -- env -u GITHUB_OUTPUT JS='{"node-version-file":".nv","static":{"knip":"npx knip"}}' bash "$jsx"
+expect js-sh-playwright-type red "content: refused: js holds a value of the wrong type" -- env JS='{"node-version-file":".nv","storybook":{"paths":["a"],"playwright":"yes"}}' bash "$jsx"
+leg_case leg-no-dir red LEG=vitest DIR=nowhere BASE= FULL=false
+leg_case leg-unknown red LEG=jest DIR=app BASE= FULL=false
+
+# content.yml wires the legs: the gate waits on the js job and may skip it, and the npm cache is saved on a push to the default branch alone.
+wf="$here/.github/workflows/content.yml"
+if grep -q 'needs: \[changes, validate, links, secrets, extra-check, js\]' "$wf"; then pass content/wf-gate-needs-js; else fail content/wf-gate-needs-js "gate does not need js"; fi
+if grep -qF 'may-skip: '"'"'["validate", "links", "secrets", "extra-check", "js"]'"'" "$wf"; then pass content/wf-gate-may-skip-js; else fail content/wf-gate-may-skip-js "gate may not skip js"; fi
+if grep -qF "github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)" "$wf"; then pass content/wf-cache-save-main; else fail content/wf-cache-save-main "no cache save on the default branch alone"; fi
+if [ "$(grep -c 'actions/cache/save@' "$wf")" = 2 ] && [ "$(grep -c "^        if: .*github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)" "$wf")" = 2 ]; then pass content/wf-cache-save-twice-on-main; else fail content/wf-cache-save-twice-on-main "the npm and Playwright saves are not each on the default branch alone"; fi
+if grep -qF 'retention-days: 3' "$wf" && grep -qF 'if: failure()' "$wf"; then pass content/wf-log-kept-3-days; else fail content/wf-log-kept-3-days "the failed leg's log is not kept three days"; fi
+if grep -qF "pull_request | push | workflow_dispatch) ;;" "$wf"; then pass content/wf-dispatch-accepted; else fail content/wf-dispatch-accepted "workflow_dispatch is refused"; fi
 
 echo "$fails failed"
 [ "$fails" = 0 ]

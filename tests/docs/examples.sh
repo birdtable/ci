@@ -94,8 +94,8 @@ while IFS= read -r -d '' md; do
 			continue
 		fi
 		n=$((n + 1))
-		if ! [[ $caller =~ ^tests/docs/callers/[a-z0-9-]+\.yml$ ]]; then
-			red "$md:$line: the fixture, $caller, is not tests/docs/callers/<name>.yml"
+		if ! [[ $caller =~ ^(tests/docs/callers|examples)/[a-z0-9-]+\.yml$ ]]; then
+			red "$md:$line: the fixture, $caller, is not tests/docs/callers/<name>.yml or examples/<name>.yml"
 			continue
 		fi
 		printf '%s\n' "$caller" >>"$named"

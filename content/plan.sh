@@ -11,7 +11,8 @@
 # VALIDATE (the validate setting), EXTRA_CHECKS (the setting, checked by extra.sh) and CHECKS (changes'
 # checks, an object of check -> true/false). Out ($GITHUB_OUTPUT, stdout when unset): validate, links,
 # secrets, extra-check (true or false), extra (a JSON list of {task, runner, minutes}) and skipped (a
-# JSON list), and one line of them in the log.
+# JSON list), js-check (true or false) and js (a JSON list of {leg, name, dir, command, minutes}: content/js.sh,
+# read from JS, the js setting), and one line of them in the log.
 set -euo pipefail
 # shellcheck source=go-lib/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../go-lib/lib.sh"
@@ -31,14 +32,21 @@ extra=$(extra_checks "${EXTRA_CHECKS:-[]}" |
     | {task, run, runner, minutes, go, node}]')
 extra_check=$(jq -r 'length > 0' <<<"$extra")
 [ "${SECRETS:-}" = true ] && secrets=true
-skipped=$(jq -cn --arg v "$validate" --arg l "$links" --arg s "$secrets" --arg e "$extra_check" \
-  '[if $v == "false" then "validate" else empty end, if $l == "false" then "links" else empty end, if $s == "false" then "secrets" else empty end, if $e == "false" then "extra-check" else empty end]')
+# js: the legs of the js setting that changes switched on, none when the setting is off or only non-code files changed.
+# shellcheck source=content/js.sh
+. "$(dirname "${BASH_SOURCE[0]}")/js.sh"
+js=$(js_legs "${JS:-}" "$SKIP" "$CHECKS")
+js_check=$(jq -r 'length > 0' <<<"$js")
+skipped=$(jq -cn --arg v "$validate" --arg l "$links" --arg s "$secrets" --arg e "$extra_check" --arg j "$js_check" \
+  '[if $v == "false" then "validate" else empty end, if $l == "false" then "links" else empty end, if $s == "false" then "secrets" else empty end, if $e == "false" then "extra-check" else empty end, if $j == "false" then "js" else empty end]')
 {
   echo "validate=$validate"
   echo "links=$links"
   echo "secrets=$secrets"
   echo "extra-check=$extra_check"
   echo "extra=$extra"
+  echo "js-check=$js_check"
+  echo "js=$js"
   echo "skipped=$skipped"
 } >>"${GITHUB_OUTPUT:-/dev/stdout}"
-echo "content: validate $validate, links $links, secrets $secrets, extra-check $extra_check"
+echo "content: validate $validate, links $links, secrets $secrets, extra-check $extra_check, js $js_check"

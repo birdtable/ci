@@ -1,0 +1,75 @@
+# .github/workflows/ci.yml of a private repository of another organization: Go and a JS app, Linux only.
+# What each setting does: birdtable/ci docs/private-callers.md, docs/go-lib.md and docs/content.md
+# The workflow pins below name a commit of main that predates go-lib.yml's system-packages and content.yml's
+# js input. Pull requests 135 and 133 add them: once both are on main, replace both pins with a commit of
+# main that holds them (docs/private-callers.md).
+name: ci
+on:
+  # A builder asks for a run by pushing a ci/ branch; main gets the full run; a person can dispatch one.
+  # Never an ordinary branch push.
+  push:
+    branches: [main, 'ci/**']
+  workflow_dispatch:
+# A newer push to a ci/ branch cancels the older run of it. A push to main is never cancelled: its run
+# scans that push's commits for secrets, and a cancelled run would leave them unscanned.
+concurrency:
+  group: ci-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+permissions:
+  contents: read
+jobs:
+  go:
+    uses: birdtable/ci/.github/workflows/go-lib.yml@077c7642edae75468549a600da9e600842b5730e # main
+    with:
+      modules: '["."]'
+      os-pr: '["ubuntu-latest"]'
+      macos: never
+      race: linux
+      test-timeout: 8m
+      private-modules: '["seller-core"]'
+      # The Wails Linux system packages, installed with apt before Go is set up; pin each as name=version.
+      system-packages: libgtk-3-dev libwebkit2gtk-4.1-dev
+    secrets:
+      modules-app-id: ${{ secrets.MODULES_APP_ID }}
+      modules-app-key: ${{ secrets.MODULES_APP_KEY }}
+  js:
+    uses: birdtable/ci/.github/workflows/content.yml@077c7642edae75468549a600da9e600842b5730e # main
+    with:
+      validate: 'true'
+      links: false
+      js: >-
+        {"node-version-file": ".node-version", "dir": "frontend", "timeout": 10,
+        "vitest": "whole",
+        "storybook": {"command": "npx vitest run --project storybook", "playwright": true,
+        "paths": ["frontend/src/**/*.stories.*", "frontend/src/shared/**", "frontend/**/*.css"]},
+        "node-test": ["tools", "endpoint"],
+        "static": {"biome": "npx biome ci .", "tsc": "npx tsc --noEmit", "knip": "npx knip",
+        "audit": "npm audit --audit-level=high", "licenses": "npx license-checker --production --failOnUnknown"}}
+  # The repository's own seam, domains and styling scripts: its commands, run on its checkout, with no
+  # ci input. Each prints the minutes it took in the job summary.
+  own-scripts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      - name: seam, domains and styling
+        run: |
+          start=$SECONDS
+          bash scripts/check-seams.sh
+          bash scripts/check-domains.sh
+          bash scripts/check-styling.sh
+          echo "own-scripts: $((SECONDS - start)) s of runner time" >>"$GITHUB_STEP_SUMMARY"
+  verdict:
+    if: ${{ always() }}
+    needs: [go, js, own-scripts]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: birdtable/ci/actions/verdict@077c7642edae75468549a600da9e600842b5730e # main
+        with:
+          needs: ${{ toJSON(needs) }}
