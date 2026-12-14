@@ -162,16 +162,7 @@ runs:
         INPUT_BASE: ${{ inputs.base }}
         GH_TOKEN: ${{ github.event.repository.visibility != 'public' && github.token || '' }}
         SERVER_URL: ${{ github.server_url }}
-      run: |
-        if [[ $INPUT_BASE =~ ^[0-9a-f]{40}$ ]] && ! git cat-file -e "$INPUT_BASE^{commit}" 2>/dev/null; then
-          if [ -n "$GH_TOKEN" ]; then
-            GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.$SERVER_URL/.extraheader" \
-              GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')" \
-              git fetch --no-tags --depth=1 origin "$INPUT_BASE" || echo "changes: the base commit could not be fetched"
-          else
-            git fetch --no-tags --depth=1 origin "$INPUT_BASE" || echo "changes: the base commit could not be fetched"
-          fi
-        fi
+      run: bash "$GITHUB_ACTION_PATH/base.sh"
     - id: run
       name: changes
       shell: bash

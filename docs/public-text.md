@@ -124,6 +124,9 @@ One run at a time for each caller's workflow and ref. The workflow sets its own 
 - A public repository: the pull request is cloned without a credential, and the job runs only for a
   public caller. In a private or internal caller it is skipped, which a required check reads as passed:
   its text is not published, so there is nothing to guard. An event that names no repository runs it.
+  A repository made public after it was private was never checked while private: its history, branch
+  names and pull requests from then are unread by this check, so read them before the visibility
+  changes.
 
 It runs nothing from the pull request: git reads the clone, and check.mjs and gitleaks read text.
 The title and body reach the check through the event's file, never through an expression in a

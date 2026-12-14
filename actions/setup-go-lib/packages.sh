@@ -15,7 +15,9 @@ read -r -a pkgs <<<"$(printf '%s' "${SYSTEM_PACKAGES:-}" | tr '\n\t' '  ')"
 # A Debian package name, and a version after = when one is pinned: nothing that apt-get reads as an
 # option, a path, a pattern or a release.
 for p in "${pkgs[@]}"; do
-  [[ $p =~ ^[a-z0-9][a-z0-9+.-]+(=[A-Za-z0-9][A-Za-z0-9.+~:-]*)?$ ]] || {
+  # A name or version never ends in -: apt-get install reads name- as "remove name". A trailing + (g++) is a
+  # real name, and apt reads it as install in any case.
+  [[ $p =~ ^[a-z0-9][a-z0-9+.-]*[a-z0-9+.](=[A-Za-z0-9]([A-Za-z0-9.+~:-]*[A-Za-z0-9.+~:])?)?$ ]] || {
     echo "::error title=setup-go-lib::system-packages holds '$p', which is not a Debian package name, with =version or without"
     exit 1
   }
