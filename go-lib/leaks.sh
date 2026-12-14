@@ -13,4 +13,4 @@ set -euo pipefail
 tools=${1:?leaks: the tools folder}
 content=$(cd "$(dirname "${BASH_SOURCE[0]}")/../content" && pwd) || red "leaks: go-lib's checkout holds no content folder"
 bash "$content/tools.sh" "$tools" gitleaks hatch || red "leaks: gitleaks and hatch could not be fetched: the error is above"
-exec bash "$content/secrets.sh" "$tools/bin/hatch" "$tools/bin/gitleaks"
+exec bash "$content/secrets.sh" "$tools/bin/hatch" "$tools/bin/gitleaks" "$tools/gitleaks-base.toml"
