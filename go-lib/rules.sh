@@ -244,7 +244,7 @@ code ~ /^jobs:/ { injobs = 1; next }
 injobs && code ~ /^  [a-z][a-z0-9-]*:[ \t]*$/ {
   endstep()
   job = code; sub(/^  /, "", job); sub(/:.*/, "", job)
-  jobs[++njobs] = job; jobline[job] = NR; steps = 0; inrun = 0; next
+  jobs[++njobs] = job; jobline[job] = NR; steps = 0; inrun = 0; ifcont = 0; ifblank = 0; next
 }
 injobs && job != "" {
   # A run: script, in the release: it reads no ${{ }}.
@@ -281,9 +281,19 @@ injobs && job != "" {
     n = split("tasks:make push:push records:records-pr verify:verify", tpx, " ")
     for (k = 1; k <= n; k++) { split(tpx[k], tpy, ":"); if (index(code, "tag-push-" tpy[1] ".sh")) { if (job == tpy[2] || (tpy[1] == "tasks" && job == "verify")) tpran[tpy[1] ":" job] = 1; else bad(NR, "job " job ": runs tag-push-" tpy[1] ".sh; " tpy[2] " alone does") } }
   }
-  # A folded if: (>-) is read by its first line.
-  if (ifnext) { v = code; sub(/^[ \t]+/, "", v); ifs[job] = v; ifnext = 0 }
-  if (code ~ /^    if:/) { v = code; sub(/^    if:[ \t]*/, "", v); ifs[job] = v; ifline[job] = NR; if (v ~ /^[>|][-+]?$/) ifnext = 1 }
+  # A folded or literal if: (>-, |) is read whole: each line after if: that is indented past it,
+  # joined to the one before with one space, as >- folds them. A blank line among them is kept as
+  # <blank>, so the text never equals a rule; blank lines after the last are no part of it.
+  if (ifcont) {
+    match(line, /^ */)
+    if (code ~ /^[ \t]*$/) ifblank++
+    else if (RLENGTH > 4) {
+      v = code; sub(/^[ \t]+/, "", v); sub(/[ \t]+$/, "", v)
+      for (; ifblank > 0; ifblank--) ifs[job] = ifs[job] " <blank>"
+      ifs[job] = ifs[job] == "" ? v : ifs[job] " " v
+    } else { ifcont = 0; ifblank = 0 }
+  }
+  if (code ~ /^    if:/) { v = code; sub(/^    if:[ \t]*/, "", v); ifs[job] = v; ifline[job] = NR; if (v ~ /^[>|][-+]?$/) { ifs[job] = ""; ifcont = 1; ifblank = 0 } }
   if (code ~ /^    needs:/) { v = code; sub(/^    needs:[ \t]*/, "", v); needs[job] = v }
   if (code ~ /^    timeout-minutes:/) { v = code; sub(/^    timeout-minutes:[ \t]*/, "", v); tmo[job] = v }
   if (steps == 1 && code ~ /echo "birdtable\/ci at \$WORKFLOW_SHA"/) first[job] = 1
@@ -521,7 +531,9 @@ fi
 # GitHub reads it: with modules skipped, publish runs; with check red, it does not.
 if [ "$profile" = go-release ]; then
   fx="$(dirname "$f")/canary-publish-if.yml"
-  publishif() { awk '/^jobs:/ { j = 1; next } j && /^  [a-z][a-z0-9-]*:[ \t]*$/ { p = $0 ~ /^  publish:/; next } p && /^    (needs|if):/' "$1"; }
+  # publishif prints publish's needs: and if: lines, and the lines of each that are indented past it
+  # (a folded or block one), blank lines among them too.
+  publishif() { awk '/^jobs:/ { j = 1; next } j && /^  [a-z][a-z0-9-]*:[ \t]*$/ { p = $0 ~ /^  publish:/; c = 0; next } p && c && (/^     / || /^[ \t]*$/) { print; next } { c = 0 } p && /^    (needs|if):/ { print; c = 1 }' "$1"; }
   if [ ! -f "$fx" ]; then
     echo "rules: $f:1: no canary-publish-if.yml beside it, the fixture that proves publish's if:"
     broken=1

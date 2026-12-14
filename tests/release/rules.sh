@@ -18,6 +18,10 @@ mutate() { # $1 text of the file (its first place), $2 what it becomes, $3 the c
     fail "mutate: '$1' is not in $wf"
   cp "$CI/.github/workflows/canary-publish-if.yml" "$work/"
 }
+fold_fixture() { # $1 text of canary-publish-if.yml in work, $2 what it becomes
+  FROM=$1 TO=$2 perl -0777 -i -pe '$i = index($_, $ENV{FROM}); die "not in the fixture\n" if $i < 0; substr($_, $i, length $ENV{FROM}) = $ENV{TO}' "$work/canary-publish-if.yml" ||
+    fail "fold_fixture: '$1' is not in canary-publish-if.yml"
+}
 rules() { run go-lib/rules.sh WORKFLOW="$1" PROFILE=go-release; }
 check() {
   run go-lib/rules.sh "WORKFLOW=$CI/$wf"
@@ -107,6 +111,28 @@ check() {
   want_exit 1
   want_says "job publish: its if: does not start with !cancelled() or always(), so a skipped verdict before it would skip it"
   want_says "canary-publish-if.yml:1: job publish: its needs: and if: are not go-release.yml's, word for word"
+
+  # A folded if: is read whole: publish's text folded onto a second line is still publish's, and with a
+  # line added it is not, though canary-publish-if.yml is folded the same way.
+  one="    if: \${{ !cancelled() && needs.guard.outputs.publish == 'true' && needs.guard.result == 'success' && needs.verdict.result == 'success' && needs.check.result == 'success' }}"
+  first="\${{ !cancelled() && needs.guard.outputs.publish == 'true' &&"
+  rest="needs.guard.result == 'success' && needs.verdict.result == 'success' && needs.check.result == 'success'"
+  folded="    if: >-
+      $first
+      $rest }}"
+  mutate "$one" "$folded" folded.yml
+  fold_fixture "$one" "$folded"
+  rules folded.yml
+  want_exit 0
+  added="    if: >-
+      $first
+      $rest
+      || always() }}"
+  mutate "$one" "$added" folded-added.yml
+  fold_fixture "$one" "$added"
+  rules folded-added.yml
+  want_exit 1
+  want_says "job publish: if: is not \${{ !cancelled() && needs.guard.outputs.publish"
 
   mutate "      !cancelled() && needs.guard.result == 'success' && (needs.verdict.result == 'success' || (needs.verdict.result == 'skipped' && inputs.dry-run)) && fromJSON(needs.guard.outputs.run).os" "      needs.guard.result == 'success' && (needs.verdict.result == 'success' || (needs.verdict.result == 'skipped' && inputs.dry-run)) && fromJSON(needs.guard.outputs.run).os" os-cancelled.yml
   rules os-cancelled.yml
