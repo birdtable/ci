@@ -24,8 +24,8 @@ jobs:
       race: linux
       test-timeout: 8m
       private-modules: '["seller-core"]'
-      # The Wails Linux system packages go here, through the input the Wails packages change adds
-      # to go-lib.yml; it is not on main yet, so none is passed.
+      # The Wails Linux system packages, installed with apt before Go is set up; pin each as name=version.
+      system-packages: libgtk-3-dev libwebkit2gtk-4.1-dev
     secrets:
       modules-app-id: ${{ secrets.MODULES_APP_ID }}
       modules-app-key: ${{ secrets.MODULES_APP_KEY }}

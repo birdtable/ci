@@ -66,9 +66,8 @@ Actions runs what a Linux standard runner can run. These stay with the person's 
 - packaging, signing and notarization,
 - the darwin selftests.
 
-A Wails app's Linux build needs system packages (`libgtk-3-dev` and `libwebkit2gtk-4.1-dev`); they
-are an input of go-lib.yml once the Wails packages change lands, and the example leaves a comment
-where it goes.
+A Wails app's Linux build needs system packages (the GTK and WebKitGTK headers): go-lib.yml's
+`system-packages` input installs them with apt on each Linux leg, and the example sets it.
 
 ## The example
 
@@ -99,8 +98,8 @@ jobs:
       race: linux
       test-timeout: 8m
       private-modules: '["seller-core"]'
-      # The Wails Linux system packages go here, through the input the Wails packages change adds
-      # to go-lib.yml; it is not on main yet, so none is passed.
+      # The Wails Linux system packages, installed with apt before Go is set up; pin each as name=version.
+      system-packages: libgtk-3-dev libwebkit2gtk-4.1-dev
     secrets:
       modules-app-id: ${{ secrets.MODULES_APP_ID }}
       modules-app-key: ${{ secrets.MODULES_APP_KEY }}
