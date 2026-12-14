@@ -109,7 +109,8 @@ A Wails app's Linux build needs system packages (the GTK and WebKitGTK headers):
 # .github/workflows/ci.yml of a private repository of another organization: Go and a JS app, Linux only.
 # What each setting does: birdtable/ci docs/private-callers.md, docs/go-lib.md and docs/content.md
 # The workflow pins below name a commit of main that predates go-lib.yml's system-packages and content.yml's
-# js input: replace both with a commit of main that holds them before copying (docs/private-callers.md).
+# js input. Pull requests 135 and 133 add them: once both are on main, replace both pins with a commit of
+# main that holds them (docs/private-callers.md).
 name: ci
 on:
   # A builder asks for a run by pushing a ci/ branch; main gets the full run; a person can dispatch one.
