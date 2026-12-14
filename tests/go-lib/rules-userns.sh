@@ -1,8 +1,8 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2154
 # (A case is sourced by tests/cases.sh; its break strings are text of break_file, taken literally.)
-# In go-lib.yml, go-nightly.yml and go-flake-hunt.yml, every job that runs the caller's tests (test.sh,
-# extra-check.sh, fuzz.sh) runs go-lib/userns.sh in a step before them. A job whose step is gone, or after
-# its tests, is red.
+# In go-lib.yml, go-nightly.yml, go-flake-hunt.yml, go-release-proof.yml and go-golden-update.yml, every job
+# that runs the caller's tests (test.sh, extra-check.sh, fuzz.sh, golden-test.sh) runs go-lib/userns.sh in a
+# step before them. A job whose step is gone, or after its tests, is red.
 break_file=go-lib/rules.sh
 break_from='if (gotests[j] && !(userns[j] && userns[j] < gotests[j])) bad('
 break_to='if (0) bad('
@@ -16,14 +16,15 @@ in_job() { printf '(?s)\\n  %s:\\n(?:(?!\\n  [a-z][a-z0-9-]*:\\n).)*?\\K' "$1"; 
 step='      # A GitHub-hosted Ubuntu runner lets a test[^\n]*\n      - name: let a test make a user namespace\n(?:        [^\n]*\n)+?(?=      [-#])'
 check() {
   local w j
-  for w in go-lib go-nightly go-flake-hunt; do
+  for w in go-lib go-nightly go-flake-hunt go-release-proof go-golden-update; do
     run go-lib/rules.sh "WORKFLOW=$CI/.github/workflows/$w.yml"
     want_exit 0
   done
 
-  # Gone, from a test job, an extra check and a fuzz job.
+  # Gone, from a test job, an extra check, a fuzz job, a release proof's extra check and a golden update.
   for j in go-lib:unit go-lib:os-leg go-lib:race go-lib:live go-lib:extra-check go-lib:hunt go-nightly:unit \
-    go-nightly:race-macos go-nightly:extra-check go-nightly:fuzz go-flake-hunt:hunt go-flake-hunt:hunt-macos; do
+    go-nightly:race-macos go-nightly:extra-check go-nightly:fuzz go-flake-hunt:hunt go-flake-hunt:hunt-macos \
+    go-release-proof:extra-check go-golden-update:update; do
     w=${j%%:*}
     mutate_one "$w" "$(in_job "${j#*:}")$step"
     run go-lib/rules.sh "WORKFLOW=$w.yml"

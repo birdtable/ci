@@ -437,6 +437,13 @@ jobs:
         env:
           PREPARE: ${{ inputs.prepare }}
         run: bash "$PREPARE"
+      # A GitHub-hosted Ubuntu runner lets a test make a user namespace, as go-testkit's NoNetwork does (docs/go-lib.md, "User namespaces on Ubuntu").
+      - name: let a test make a user namespace
+        env:
+          LABEL: ${{ matrix.runner }}
+          RUNNER_OS: ${{ runner.os }}
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/userns.sh"
       - name: the check
         env:
           JOB: extra-check ${{ matrix.task }} ${{ matrix.runner }}

@@ -146,7 +146,7 @@ never makes `require` red. Under `report`, an error from GitHub is a warning; un
 | `proof` | always | `go-lib/release-plan.sh` (the settings, and the plan), validate-sha with `on-main: true`, tree-proof, `go-lib/os-proof.sh`. |
 | `build-matrix <target>` | `proof` is green and `build-targets` is not empty | validate-sha, setup-go-lib with `cache: off`, `prepare` (when set), then go vet and go build of every package of each module for the target, with cgo off. |
 | `api` | `proof` is green and `api` is true | validate-sha with every commit and tag, setup-go-lib with `cache: off`, `prepare` (when set, on this tag's tree alone), then apidiff of each module against its tag before this one. A tag of a new major version (`v2.0.0` after `v1.x`) passes: its API is new by design. |
-| `extra-check <task> <runner>` | `proof` is green and `extra-checks` names a task | validate-sha with every commit and tag, setup-go-lib with `cache: off`, then `prepare` (when set), the task, for each task and system of `extra-checks`, under the entry's `timeout`, and `cleanup` (when set, always). A release's tag commit is otherwise built as it is. |
+| `extra-check <task> <runner>` | `proof` is green and `extra-checks` names a task | validate-sha with every commit and tag, setup-go-lib with `cache: off`, then `prepare` (when set), `go-lib/userns.sh` ([go-lib.md](go-lib.md#user-namespaces-on-ubuntu)), the task, for each task and system of `extra-checks`, under the entry's `timeout`, and `cleanup` (when set, always). A release's tag commit is otherwise built as it is. |
 
 There is no gate: `proof` is red on its own, and a caller's publish job needs the call.
 

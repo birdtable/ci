@@ -321,11 +321,14 @@ Ubuntu 24.04 refuses an unprivileged account a user namespace in which it maps i
 (`kernel.apparmor_restrict_unprivileged_userns=1`, AppArmor's rule), which a stock Linux allows. A test
 that makes one, as go-testkit's `NoNetwork` does to hold a test to loopback, cannot run there. So every
 job that runs the caller's tests (unit, os-leg, os-report, race, live, each `extra-check`, a hunt; in
-go-nightly.yml fuzz too, and go-flake-hunt.yml's hunt) runs `go-lib/userns.sh` just before them, and it
+go-nightly.yml fuzz too, go-flake-hunt.yml's hunt, go-release-proof.yml's `extra-check` and
+go-golden-update.yml's `go test -update`) runs `go-lib/userns.sh` just before them, and it
 runs `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` only when all three hold:
 
 - the job runs on Linux;
 - `RUNNER_ENVIRONMENT` is `github-hosted`: GitHub made the machine for this job and throws it away after;
+  the step sets it, and `RUNNER_OS`, from the `runner` context in its own `env`, so nothing an earlier step
+  (the caller's `prepare`) writes to `GITHUB_ENV` decides it;
 - the job's `runs-on` label is one of GitHub's standard Ubuntu labels with the setting: `ubuntu-latest`,
   `ubuntu-24.04`, `ubuntu-24.04-arm`.
 
@@ -340,8 +343,8 @@ Why go-lib does it and not each caller's `prepare`: every library's tests on Ubu
 and a `prepare` that sets a sysctl runs on whatever runner the caller names, a self-hosted one included;
 go-lib can tell a GitHub-hosted runner from another, and does it once. `go-lib/rules.sh` holds each test
 job to the step. The canary runs a real `NoNetwork` test on `ubuntu-latest` after it (canary.md,
-`userns`). go-golden-update.yml and go-release.yml do not run it: the first takes the caller's own
-`prepare`, and the second runs its `os-command` as the caller wrote it.
+`userns`). go-release.yml does not run it: it runs its `os-command` as the caller wrote it, so a caller
+whose `os-command` runs such tests on Ubuntu keeps the setting there.
 
 ### Private and internal callers
 
@@ -695,8 +698,10 @@ For `go-lib.yml`:
   go-release-proof.yml) runs `prepare` after it, `if: inputs.prepare != ''` alone (go-nightly's
   `cache-write` and `cache-write-macos`, `&& inputs.tools-bin != ''` too), so a package that `go:embed`s
   what `prepare` writes loads in each;
-- in go-lib.yml, go-nightly.yml and go-flake-hunt.yml, every job that runs `test.sh`, `extra-check.sh` or
-  `fuzz.sh` runs `go-lib/userns.sh` in a step before it, with no `if` and `LABEL` its job's own `runs-on`
+- in go-lib.yml, go-nightly.yml, go-flake-hunt.yml, go-release-proof.yml and go-golden-update.yml, every
+  job that runs `test.sh`, `extra-check.sh`, `fuzz.sh` or `golden-test.sh` runs `go-lib/userns.sh` in a
+  step before it, with no `if`, `LABEL` its job's own `runs-on`, and `RUNNER_OS: ${{ runner.os }}` and
+  `RUNNER_ENVIRONMENT: ${{ runner.environment }}` in its `env`
   ([User namespaces on Ubuntu](#user-namespaces-on-ubuntu));
 - a job that runs the tests takes its `timeout-minutes` from its matrix entry, as the budget computes it;
 - a job that runs the tests runs `actions/test-counts` from go-lib's own checkout after them, and,

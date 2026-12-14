@@ -730,6 +730,8 @@ jobs:
       - name: let a test make a user namespace
         env:
           LABEL: ${{ matrix.runner }}
+          RUNNER_OS: ${{ runner.os }}
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/userns.sh"
       - name: test
         id: test
@@ -892,6 +894,8 @@ jobs:
       - name: let a test make a user namespace
         env:
           LABEL: ${{ matrix.runner }}
+          RUNNER_OS: ${{ runner.os }}
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/userns.sh"
       - name: test
         id: test
@@ -1061,6 +1065,8 @@ jobs:
       - name: let a test make a user namespace
         env:
           LABEL: ${{ matrix.runner }}
+          RUNNER_OS: ${{ runner.os }}
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/userns.sh"
       - name: test
         id: test
@@ -1207,6 +1213,8 @@ jobs:
       - name: let a test make a user namespace
         env:
           LABEL: ${{ matrix.runner }}
+          RUNNER_OS: ${{ runner.os }}
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/userns.sh"
       - name: test
         id: test
@@ -1986,6 +1994,8 @@ jobs:
       - name: let a test make a user namespace
         env:
           LABEL: ${{ matrix.runner }}
+          RUNNER_OS: ${{ runner.os }}
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/userns.sh"
       - name: test
         id: test
@@ -2133,6 +2143,8 @@ jobs:
       - name: let a test make a user namespace
         env:
           LABEL: ${{ matrix.runner }}
+          RUNNER_OS: ${{ runner.os }}
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/userns.sh"
       - name: the check
         env:
@@ -2233,6 +2245,8 @@ jobs:
       - name: let a test make a user namespace
         env:
           LABEL: ${{ matrix.runner }}
+          RUNNER_OS: ${{ runner.os }}
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/userns.sh"
       - name: test
         id: test

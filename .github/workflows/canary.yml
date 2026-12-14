@@ -485,6 +485,8 @@ jobs:
       - name: let a test make a user namespace
         env:
           LABEL: ubuntu-latest
+          RUNNER_OS: ${{ runner.os }}
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: bash go-lib/userns.sh
       - name: a test under NoNetwork
         working-directory: tests/userns-fixture

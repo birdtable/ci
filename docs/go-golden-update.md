@@ -15,7 +15,7 @@ as every rewrite made with `-update` is. No gate passes `-update`, and this is n
               (anonymous in a public repository; with the job's token, in that step alone, in another)
                 ▼
      checkout of that commit (no credential kept) ─► tree: go-version-file, prepare, the package's go.mod
-                ▼ set up Go ─► prepare ─► go test -update
+                ▼ set up Go ─► prepare ─► userns.sh ─► go test -update
                 ▼ whatever the tests did (not when cancelled)
      changed goldens ─► artifact goldens-<run id>: goldens.diff, files/, written-at-commit.txt
 ```
@@ -87,7 +87,7 @@ A repository whose goldens live in a `go.work` workspace, one plugin to a module
 | `branch` | string | required | A plain branch name of the caller's repository. |
 | `package` | string | required | `./` and a path with no `..` and only `A-Za-z0-9_./-`, or `./...`. |
 | `pattern` | string | required | go test's `-run` pattern: non-empty, one line. |
-| `prepare` | string | empty | A script of the caller's repository, tracked with mode 100755 (a path of `A-Za-z0-9_./-` inside the repository, no `..`, no leading `/` or `./`), run after checkout and Go's setup, before the tests. It may write `GITHUB_ENV` and `GITHUB_PATH`. |
+| `prepare` | string | empty | A script of the caller's repository, tracked with mode 100755 (a path of `A-Za-z0-9_./-` inside the repository, no `..`, no leading `/` or `./`), run after checkout and Go's setup, before the tests. It may write `GITHUB_ENV` and `GITHUB_PATH`. It need not set `kernel.apparmor_restrict_unprivileged_userns`: `go-lib/userns.sh` runs after it ([go-lib.md](go-lib.md#user-namespaces-on-ubuntu)). |
 | `go-version-file` | string | `go.mod` | The file setup-go reads the version from (`go.work` for a workspace): a tracked regular file. |
 | `own-module` | boolean | `false` | Requires the package to be a module of its own: a folder with a tracked, regular `go.mod`, no symlink in its path. Refused with `./...`. |
 | `timeout-minutes` | number | `60` | The job's timeout, 1 to 360. |
