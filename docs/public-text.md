@@ -81,7 +81,6 @@ runs `check.test.mjs`, and by the canary, which runs the edited workflow on the 
 | Input | Type | Default | Meaning |
 |---|---|---|---|
 | `names-required` | boolean | `false` | A caller that holds the private names list turns it on, and a run with no list is then red, never a silent pass. Off, a run with no list says in its log that it read no names, and reads the rest, so a caller that doesn't pass the list is unchanged. |
-| `canary-private` | boolean | `false` | birdtable/ci's own canary alone: `true` runs the workflow as a private caller would, so the job is skipped. Any other caller's value is ignored, so no caller can skip its own check with it. |
 
 ## The names secret
 
@@ -101,12 +100,8 @@ A pull request from a fork or from Dependabot gets no secrets: with `names-requi
 
 ## Outputs
 
-The result is the job's own conclusion. The log and the job summary end with one line:
+None. The result is the job's own conclusion. The log and the job summary end with one line:
 `public-text: no hits over ...` or `public-text: <n> hits (<class> <n>, ...) over ...`.
-
-| Output | Value |
-|---|---|
-| `ran` | `true` when the check ran; empty when its job was skipped (a private or internal caller). The canary reads it. |
 
 ## Jobs and when
 
@@ -121,12 +116,11 @@ One run at a time for each caller's workflow and ref. The workflow sets its own 
   earlier titles and body revisions from GitHub's GraphQL API, which needs no other permission.
 - No secret, unless it holds the private names list: then `names` (above), `names-required: true`, and `--allow-secret names` on its own `hatch workflows` step.
   A run that cannot read the earlier revisions is red, never read as clean.
-- A public repository: the pull request is cloned without a credential, and the job runs only for a
-  public caller. In a private or internal caller it is skipped, which a required check reads as passed:
-  its text is not published, so there is nothing to guard. An event that names no repository runs it.
-  A repository made public after it was private was never checked while private: its history, branch
-  names and pull requests from then are unread by this check, so read them before the visibility
-  changes.
+- A public repository: the pull request is cloned without a credential, so a private caller's run
+  is red. A private or internal repository does not call it: its text is not published, and the job
+  keeps no `if`, as a required check reads a skip as passed. A repository made public after it was
+  private was never checked while private: read its history, branch names and pull requests before
+  the visibility changes.
 
 It runs nothing from the pull request: git reads the clone, and check.mjs and gitleaks read text.
 The title and body reach the check through the event's file, never through an expression in a

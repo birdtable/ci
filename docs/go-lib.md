@@ -266,9 +266,10 @@ another organization passes its own secrets by name, nothing of birdtable's. Wha
   job's own token, in git's environment alone and in a step that runs none of the caller's code, so
   the repository's tasks never hold it.
 - `private-modules` needs a private repository, as above.
-- public-text.yml and go-module-live.yml are a public repository's checks: in a private or internal
-  caller their jobs are skipped, which a required check reads as passed. A caller's verdict that lists
-  go-module-live's job names it in `may-skip`.
+- public-text.yml is a public repository's check, and a private or internal caller does not call it:
+  its job keeps no `if`, as a required check reads a skip as passed, so a private caller's run would
+  be red on its anonymous clone. go-module-live.yml's jobs are skipped in a private or internal
+  caller; a caller's verdict that lists its job names it in `may-skip`.
 
 ## Outputs
 
