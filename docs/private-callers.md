@@ -108,9 +108,8 @@ A Wails app's Linux build needs system packages (the GTK and WebKitGTK headers):
 ```yaml caller=examples/seller-insights.yml
 # .github/workflows/ci.yml of a private repository of another organization: Go and a JS app, Linux only.
 # What each setting does: birdtable/ci docs/private-callers.md, docs/go-lib.md and docs/content.md
-# The workflow pins below name a commit of main that predates go-lib.yml's system-packages and content.yml's
-# js input. Pull requests 135 and 133 add them: once both are on main, replace both pins with a commit of
-# main that holds them (docs/private-callers.md).
+# The workflows and the verdict action are pinned at a commit of main that holds go-lib.yml's system-packages
+# and content.yml's js input. Move all three together to a newer commit of main (docs/private-callers.md).
 name: ci
 on:
   # A builder asks for a run by pushing a ci/ branch; main gets the full run; a person can dispatch one.
@@ -127,7 +126,7 @@ permissions:
   contents: read
 jobs:
   go:
-    uses: birdtable/ci/.github/workflows/go-lib.yml@077c7642edae75468549a600da9e600842b5730e # main
+    uses: birdtable/ci/.github/workflows/go-lib.yml@e1aa8840533c10084f84159972412a774df28e7b # main
     with:
       modules: '["."]'
       os-pr: '["ubuntu-latest"]'
@@ -141,7 +140,7 @@ jobs:
       modules-app-id: ${{ secrets.MODULES_APP_ID }}
       modules-app-key: ${{ secrets.MODULES_APP_KEY }}
   js:
-    uses: birdtable/ci/.github/workflows/content.yml@077c7642edae75468549a600da9e600842b5730e # main
+    uses: birdtable/ci/.github/workflows/content.yml@e1aa8840533c10084f84159972412a774df28e7b # main
     with:
       validate: 'true'
       links: false
@@ -178,7 +177,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: birdtable/ci/actions/verdict@077c7642edae75468549a600da9e600842b5730e # main
+      - uses: birdtable/ci/actions/verdict@e1aa8840533c10084f84159972412a774df28e7b # main
         with:
           needs: ${{ toJSON(needs) }}
 ```
