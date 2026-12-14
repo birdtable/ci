@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # leaks: hatch's and gitleaks' scan of the commits a pull request or a push brings, run by the content
 # preset's own scripts at go-lib's commit, so the two presets scan in one form: content/tools.sh
-# fetches the pinned tools, content/secrets.sh scans by the base's .gitleaks.toml. Its page:
+# fetches the pinned tools, content/secrets.sh scans by the base's rules file. Its page:
 # docs/go-lib.md, "leaks".
 #
-# In: $1 the folder the tools go into; EVENT, BASE, HEAD, BEFORE, SHA as content/secrets.sh reads
+# In: $1 the folder the tools go into; EVENT, BASE, HEAD, BEFORE, SHA, SECRETS_CONFIG as content/secrets.sh reads
 # them. Run from the caller's checkout, with go-lib's own checkout outside it.
 set -euo pipefail
 # shellcheck source=go-lib/lib.sh

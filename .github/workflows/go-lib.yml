@@ -117,6 +117,9 @@ on:
       secrets-range:
         type: boolean
         default: true
+      secrets-config:
+        type: string
+        default: .gitleaks.toml
       no-test-packages:
         type: string
         default: ''
@@ -1365,7 +1368,8 @@ jobs:
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/budget.sh"
 
   # The leak scan: hatch and gitleaks over the commits a pull request or a push brings, by the
-  # .gitleaks.toml of the base a pull request goes into, so a pull request cannot loosen its own scan.
+  # rules file (secrets-config, .gitleaks.toml by default) of the base a pull request goes into, so a pull
+  # request cannot loosen its own scan.
   # One form with content.yml's scan: go-lib/leaks.sh runs the content preset's own scripts at this
   # workflow's commit, so the tools' pins and the rules are one. go-lib's checkout is moved out of the
   # caller's before the scan, so only the caller's commits are read.
@@ -1410,6 +1414,7 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha }}
           BEFORE: ${{ github.event.before }}
           SHA: ${{ github.sha }}
+          SECRETS_CONFIG: ${{ inputs.secrets-config }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/leaks.sh" "$RUNNER_TEMP/tools"
 
   # Checksums, tidiness and known vulnerabilities of each module.
