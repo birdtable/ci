@@ -28,6 +28,17 @@ check() {
     want_says 'prepare runs with no setup-node-npm step just before it'
   done
 
+  # The jobs that load packages and run prepare since #93: each one's Node step gone.
+  local j
+  for j in go-lib:static go-lib:gragas go-lib:deps go-lib:api go-lib:build-matrix go-nightly:deps \
+    go-release-proof:build-matrix go-release-proof:api; do
+    w=${j%%:*}
+    mutate_one "$w" "(?s)\\n  ${j#*:}:\\n(?:(?!\\n  [a-z][a-z0-9-]*:\\n).)*?\\K$node_step"
+    run go-lib/rules.sh "WORKFLOW=$w.yml"
+    want_exit 1
+    want_says "job ${j#*:}: prepare runs with no setup-node-npm step just before it"
+  done
+
   # Its if: narrower than prepare's: cache-write's tools-bin dropped from it.
   mutate_one go-nightly "&& inputs.tools-bin != '' && \\(inputs\\.node-version" '&& (inputs.node-version'
   run go-lib/rules.sh WORKFLOW=go-nightly.yml

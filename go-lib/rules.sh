@@ -46,6 +46,13 @@
 #   the counts              a job that runs test.sh runs go-lib's own actions/test-counts too.
 #   the package line        in go-lib.yml, such a job, but hunt, gives test-counts
 #                           package-line: inputs.package-line and runner: matrix.runner.
+#   prepare everywhere      in go-lib.yml, go-nightly.yml and go-release-proof.yml, every job that sets up
+#                           Go with setup-go-lib, but the planner, runs prepare after it, if: inputs.prepare
+#                           != empty alone (cache-write and cache-write-macos: && inputs.tools-bin too).
+#   user namespaces         in go-lib.yml, go-nightly.yml, go-flake-hunt.yml, go-release-proof.yml and
+#                           go-golden-update.yml, every job that runs test.sh, extra-check.sh, fuzz.sh or
+#                           golden-test.sh runs go-lib/userns.sh in a step before it, with no if:, LABEL its
+#                           own runs-on, and env RUNNER_OS and RUNNER_ENVIRONMENT from the runner context.
 #   the plan                every job but the planner (changes; proof in go-release-proof.yml; plan
 #                           in go-flake-hunt.yml),
 #                           gate, proof and os-report runs when, and only when, the plan's run
@@ -162,7 +169,15 @@ function endstep(  nt) {
   # given the inputs node-version and node-version-file, whose if: is the prepare step\047s own && nodeif.
   nt = stepif; gsub(/[ \t]+/, " ", nt); sub(/^ /, "", nt); sub(/ $/, "", nt)
   if (prepstep && nodejobs && !(prevnode && nt != "" && prevnodeif == nt " && " nodeif)) bad(prepstep, "job " job ": prepare runs with no setup-node-npm step just before it: id node, given node-version and node-version-file, if: prepare\047s own if && " nodeif)
+  # A step that runs prepare after the setup-go-lib of its job, if: prepif alone (in cache-write, && tools-bin too).
+  if (prepstep && gosetup[job] && prepstep > gosetup[job] && (nt == prepif || job ~ /^cache-write(-macos)?$/ && nt == prepif " && inputs.tools-bin != \047\047")) prepared[job] = 1
   prevnode = nodeid && nodeok && nodev && nodef; prevnodeif = nt
+  # The step that runs userns.sh: no if:, so it runs whenever the tests after it run, LABEL its job\047s own runs-on,
+  # and RUNNER_OS and RUNNER_ENVIRONMENT from the runner context in its env, so nothing a step before it writes
+  # to GITHUB_ENV decides whether it acts.
+  if (usstep && nt == "" && uslabel != "" && uslabel == runson[job] && usos && usenv) { if (!userns[job]) userns[job] = usstep }
+  else if (usstep) bad(usstep, "job " job ": the user namespace step has an if:, a LABEL other than the job\047s runs-on (" runson[job] "), or no env RUNNER_OS: \044{{ runner.os }} and RUNNER_ENVIRONMENT: \044{{ runner.environment }}")
+  usstep = 0; uslabel = ""; usos = 0; usenv = 0
   nodeid = 0; stepuses = ""; nodev = 0; nodef = 0; prepstep = 0
   npmend()
   if (gd && costep && !copath && !coref) bad(costep, "job " job ": checks the caller out at another commit than steps.head.outputs.sha")
@@ -180,6 +195,8 @@ BEGIN {
   gd = profile == "go-golden-update"
   nodejobs = profile == "go-lib" || profile == "go-nightly" || profile == "go-release-proof"
   nodeif = "(inputs.node-version != \047\047 || inputs.node-version-file != \047\047)"
+  prepif = "inputs.prepare != \047\047"
+  usjobs = profile == "go-lib" || profile == "go-nightly" || profile == "go-flake-hunt" || profile == "go-release-proof" || profile == "go-golden-update"
   # The two workflows that take private-modules: job modules in each alone holds the app token.
   app = profile == "go-release" || profile == "go-lib"
   rel = profile == "go-release-proof" || profile == "go-release"
@@ -358,6 +375,12 @@ injobs && job != "" {
   if (code ~ /^          node-version: \$\{\{ inputs\.node-version \}\}[ \t]*$/) nodev = 1
   if (code ~ /^          node-version-file: \$\{\{ inputs\.node-version-file \}\}[ \t]*$/) nodef = 1
   if (nodejobs && index(code, "\"$PREPARE\"")) prepstep = NR
+  if (code ~ /^    runs-on:/) { v = code; sub(/^    runs-on:[ \t]*/, "", v); sub(/[ \t]+$/, "", v); runson[job] = v }
+  if (usjobs && code ~ /^        run: bash "\$RUNNER_TEMP\/birdtable-ci\/go-lib\/userns\.sh"[ \t]*$/) usstep = NR
+  if (usjobs && code ~ /^          LABEL:/) { uslabel = code; sub(/^          LABEL:[ \t]*/, "", uslabel); sub(/[ \t]+$/, "", uslabel) }
+  if (usjobs && code ~ /^          RUNNER_OS: \$\{\{ runner\.os \}\}[ \t]*$/) usos = 1
+  if (usjobs && code ~ /^          RUNNER_ENVIRONMENT: \$\{\{ runner\.environment \}\}[ \t]*$/) usenv = 1
+  if (usjobs && code ~ /go-lib\/(test|extra-check|fuzz|golden-test)\.sh/ && !gotests[job]) gotests[job] = NR
   if (code ~ /^        uses:/) stepuses = code
   if (npmsave && code ~ /^          key:/) npmkey = code ~ /^          key: \$\{\{ steps\.node\.outputs\.key \}\}[ \t]*$/
   if (npmsave && code ~ /^          path:/) npmpath = code ~ /^          path: \$\{\{ steps\.node\.outputs\.path \}\}[ \t]*$/
@@ -383,6 +406,7 @@ injobs && job != "" {
   if (job == proofjob && code ~ /uses:[ \t]*\.\/\.\.\/\.\.\/_temp\/birdtable-ci\/actions\/validate-sha[ \t]*$/ && !validate) validate = NR
   if (job == proofjob && code ~ /uses:[ \t]*\.\/\.\.\/\.\.\/_temp\/birdtable-ci\/actions\/tree-proof[ \t]*$/ && !treeproof) treeproof = NR
   if (code ~ /uses:.*actions\/setup-go-lib[ \t]*$/) setup = NR
+  if (nodejobs && code ~ /uses:.*actions\/setup-go-lib[ \t]*$/ && !gosetup[job]) gosetup[job] = NR
   if (setup && code ~ /^[ \t]+cache:/) {
     v = code; sub(/^[ \t]+cache:[ \t]*/, "", v); sub(/[ \t]+$/, "", v)
     if (v != cachewant) bad(NR, "setup-go-lib is given another cache than " cachewant)
@@ -444,6 +468,8 @@ END {
     if (tests[j] && tmo[j] != "${{ matrix.minutes }}") bad(jobline[j], "job " j ": runs test.sh, and its timeout is not matrix.minutes")
     if ((j == "extra-check" || j == "extra-check-macos") && tmo[j] != "${{ matrix.minutes }}") bad(jobline[j], "job " j ": its timeout is not matrix.minutes, which the settings hold to the entry timeout")
     if (tests[j] && !counts[j]) bad(jobline[j], "job " j ": runs test.sh, and not actions/test-counts")
+    if (gotests[j] && !(userns[j] && userns[j] < gotests[j])) bad(gotests[j], "job " j ": runs the caller\047s tests with no user namespace step before them: bash go-lib/userns.sh, no if:, LABEL its runs-on")
+    if (gosetup[j] && j != planner && !prepared[j]) bad(gosetup[j], "job " j ": sets up Go and loads the caller\047s packages, but runs no prepare after it, if: " prepif ": a module that go:embeds what prepare writes does not load")
     if (gd) {
       if (j != "update") bad(jobline[j], "job " j ": go-golden-update.yml has one job, update")
       continue
