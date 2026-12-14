@@ -46,6 +46,17 @@ if [ -n "${FUZZTIME:-}" ] && [ "$FUZZTIME" != off ]; then
     refuse "fuzztime is not off or a Go duration of h, m and s, such as 1m"
 fi
 
+# modules-from: the folders the caller names by a go.work, a file or a glob, resolved here (in its checkout),
+# so that every later job reads the one list, as it reads a literal modules. Both set is one red line.
+if [ -n "${MODULES_FROM:-}" ]; then
+  [ -z "${MODULES:-}" ] || refuse "modules and modules-from are both set: set one"
+  if ! MODULES=$(MODULES_FROM=$MODULES_FROM bash "$(dirname "${BASH_SOURCE[0]}")/modules-from.sh"); then
+    echo "$MODULES"
+    exit 1
+  fi
+fi
+MODULES=${MODULES:-[\".\"]}
+
 for s in modules:MODULES os-pr:OS_PR os-label:OS_LABEL os-extra:OS_EXTRA checks-os:CHECKS_OS; do
   var=${s#*:}
   json_lines "${!var:-[]}" >/dev/null || refuse "${s%%:*} is not a JSON list of strings"
@@ -272,4 +283,5 @@ if [ -n "${RUN:-}" ]; then
     [[ $today > $UNTIL ]] && refuse "the hunt's until date $UNTIL has passed"
   fi
 fi
+echo "modules=$(jq -c . <<<"$MODULES")" >>"${GITHUB_OUTPUT:-/dev/stdout}"
 echo "go-lib: settings checked"

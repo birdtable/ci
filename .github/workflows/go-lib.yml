@@ -74,7 +74,10 @@ on:
       # go-lib's own settings: docs/go-lib.md, "Settings".
       modules:
         type: string
-        default: '["."]'
+        default: ''
+      modules-from:
+        type: string
+        default: ''
       os-pr:
         type: string
         default: '["ubuntu-latest", "windows-latest"]'
@@ -365,6 +368,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
+      modules: ${{ steps.settings.outputs.modules }}
       skip: ${{ steps.changes.outputs.skip }}
       full: ${{ steps.changes.outputs.full }}
       test: ${{ steps.changes.outputs.test }}
@@ -440,6 +444,7 @@ jobs:
           TARGET_REPOSITORY: ${{ inputs.target-repository }}
           TARGET_REF: ${{ inputs.target-ref }}
           MODULES: ${{ inputs.modules }}
+          MODULES_FROM: ${{ inputs.modules-from }}
           LINT_MODULES: ${{ inputs.lint-modules }}
           LINT_NEW_FROM_REV: ${{ inputs.lint-new-from-rev }}
           LINT_GOOS: ${{ inputs.lint-goos }}
@@ -493,7 +498,7 @@ jobs:
           select-command: ${{ inputs.select-command }}
           domains-file: ${{ inputs.domains-file }}
           race-file: ${{ inputs.race-file }}
-          modules: ${{ inputs.modules }}
+          modules: ${{ steps.settings.outputs.modules }}
           tree-wide: ${{ inputs.tree-wide }}
           whole-tree-checks: |
             ${{ inputs.whole-tree-checks }}
@@ -535,7 +540,7 @@ jobs:
           DOMAIN_PKGS: ${{ steps.changes.outputs.domain-pkgs }}
           PARTS: ${{ steps.changes.outputs.domain-parts }}
           DOMAINS_FILE: ${{ inputs.domains-file }}
-          MODULES: ${{ inputs.modules }}
+          MODULES: ${{ steps.settings.outputs.modules }}
           TASK: ${{ inputs.task }}
           RUN: ${{ inputs.run }}
           REASON: ${{ steps.changes.outputs.reason }}
@@ -649,7 +654,7 @@ jobs:
           DOMAIN_PKGS: ${{ needs.changes.outputs.domain-pkgs }}
           PLANNED: ${{ matrix.pkgs }}
           DOMAINS_FILE: ${{ inputs.domains-file }}
-          MODULES: ${{ inputs.modules }}
+          MODULES: ${{ needs.changes.outputs.modules }}
         run: |
           pkgs=$(bash "$RUNNER_TEMP/birdtable-ci/go-lib/pkgs.sh")
           echo "go-lib: $DOMAIN: ${pkgs:-the whole of each module}"
@@ -669,7 +674,7 @@ jobs:
           LABEL: ${{ matrix.label }}
           TIMEOUT: ${{ matrix.timeout }}
           MINUTES: ${{ matrix.minutes }}
-          MODULES: ${{ inputs.modules }}
+          MODULES: ${{ needs.changes.outputs.modules }}
           RACE: ${{ matrix.race }}
           TASK: ${{ inputs.task }}
           CI_DOMAIN: ${{ matrix.domain }}
@@ -778,7 +783,7 @@ jobs:
           DOMAIN_PKGS: ${{ needs.changes.outputs.domain-pkgs }}
           PLANNED: ${{ matrix.pkgs }}
           DOMAINS_FILE: ${{ inputs.domains-file }}
-          MODULES: ${{ inputs.modules }}
+          MODULES: ${{ needs.changes.outputs.modules }}
         run: |
           pkgs=$(bash "$RUNNER_TEMP/birdtable-ci/go-lib/pkgs.sh")
           echo "go-lib: $DOMAIN: ${pkgs:-the whole of each module}"
@@ -798,7 +803,7 @@ jobs:
           LABEL: ${{ matrix.label }}
           TIMEOUT: ${{ matrix.timeout }}
           MINUTES: ${{ matrix.minutes }}
-          MODULES: ${{ inputs.modules }}
+          MODULES: ${{ needs.changes.outputs.modules }}
           RACE: ${{ matrix.race }}
           TASK: ${{ inputs.task }}
           CI_DOMAIN: ${{ matrix.domain }}
@@ -914,7 +919,7 @@ jobs:
           DOMAIN_PKGS: ${{ needs.changes.outputs.domain-pkgs }}
           PLANNED: ${{ matrix.pkgs }}
           DOMAINS_FILE: ${{ inputs.domains-file }}
-          MODULES: ${{ inputs.modules }}
+          MODULES: ${{ needs.changes.outputs.modules }}
         run: |
           pkgs=$(bash "$RUNNER_TEMP/birdtable-ci/go-lib/pkgs.sh")
           echo "go-lib: $DOMAIN: ${pkgs:-the whole of each module}"
@@ -931,7 +936,7 @@ jobs:
           LABEL: ${{ matrix.label }}
           TIMEOUT: ${{ matrix.timeout }}
           MINUTES: ${{ matrix.minutes }}
-          MODULES: ${{ inputs.modules }}
+          MODULES: ${{ needs.changes.outputs.modules }}
           RACE: 'false'
           TASK: ${{ inputs.task }}
           CI_DOMAIN: ${{ matrix.domain }}
@@ -1027,7 +1032,7 @@ jobs:
           DOMAIN_PKGS: ${{ needs.changes.outputs.domain-pkgs }}
           PLANNED: ${{ matrix.pkgs }}
           DOMAINS_FILE: ${{ inputs.domains-file }}
-          MODULES: ${{ inputs.modules }}
+          MODULES: ${{ needs.changes.outputs.modules }}
         run: |
           pkgs=$(bash "$RUNNER_TEMP/birdtable-ci/go-lib/pkgs.sh")
           echo "go-lib: $DOMAIN: ${pkgs:-the whole of each module}"
@@ -1047,7 +1052,7 @@ jobs:
           LABEL: ${{ matrix.label }}
           TIMEOUT: ${{ matrix.timeout }}
           MINUTES: ${{ matrix.minutes }}
-          MODULES: ${{ inputs.modules }}
+          MODULES: ${{ needs.changes.outputs.modules }}
           RACE: 'true'
           TASK: ${{ inputs.task }}
           CI_DOMAIN: ${{ matrix.domain }}
@@ -1187,7 +1192,7 @@ jobs:
           DOMAIN: ${{ matrix.domain }}
           DOMAIN_PKGS: ${{ needs.changes.outputs.domain-pkgs }}
           DOMAINS_FILE: ${{ inputs.domains-file }}
-          MODULES: ${{ inputs.modules }}
+          MODULES: ${{ needs.changes.outputs.modules }}
         run: |
           pkgs=$(bash "$RUNNER_TEMP/birdtable-ci/go-lib/pkgs.sh")
           echo "go-lib: $DOMAIN: ${pkgs:-the whole of each module}"
@@ -1195,7 +1200,7 @@ jobs:
       - name: gofmt, go vet and golangci-lint
         env:
           DOMAIN: ${{ matrix.domain }}
-          MODULES: ${{ inputs.modules }}
+          MODULES: ${{ needs.changes.outputs.modules }}
           BASE: ${{ env.CI_BASE }}
           WHOLE: ${{ needs.changes.outputs.full == 'true' || fromJSON(needs.changes.outputs.checks).lint == true }}
           LINT_SCOPE: ${{ inputs.lint-scope }}
@@ -1458,7 +1463,7 @@ jobs:
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       - name: go mod verify, go mod tidy and govulncheck
         env:
-          MODULES: ${{ inputs.modules }}
+          MODULES: ${{ needs.changes.outputs.modules }}
           VULN_GOOS: ${{ inputs.vuln-goos }}
           VULN_ONLY: ${{ needs.changes.outputs.vuln-only }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/deps.sh"
@@ -1560,7 +1565,7 @@ jobs:
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       - name: apidiff against the newest tag
         env:
-          MODULES: ${{ inputs.modules }}
+          MODULES: ${{ needs.changes.outputs.modules }}
           API_NEXT: ${{ inputs.api-next }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/api.sh"
       - name: budget
@@ -1627,7 +1632,7 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
           CI_PKGS: ${{ needs.changes.outputs.pkgs }}
-          MODULES: ${{ inputs.modules }}
+          MODULES: ${{ needs.changes.outputs.modules }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/build.sh"
       - name: budget
         if: always()
@@ -1700,7 +1705,7 @@ jobs:
           LABEL: ${{ matrix.label }}
           TIMEOUT: ${{ matrix.timeout }}
           MINUTES: ${{ matrix.minutes }}
-          MODULES: ${{ inputs.modules }}
+          MODULES: ${{ needs.changes.outputs.modules }}
           RACE: 'false'
           TAGS: ${{ inputs.live-tags }}
           TASK: ${{ inputs.task }}
@@ -1881,7 +1886,7 @@ jobs:
           LABEL: ${{ matrix.label }}
           TIMEOUT: ${{ matrix.timeout }}
           MINUTES: ${{ matrix.minutes }}
-          MODULES: ${{ inputs.modules }}
+          MODULES: ${{ needs.changes.outputs.modules }}
           RACE: 'false'
           RUN: ${{ inputs.run }}
           COUNT: ${{ inputs.count }}
