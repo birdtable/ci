@@ -1,0 +1,51 @@
+# .github/workflows/ci.yml of a private repository of another organization: Go and a JS app, Linux only.
+# What each setting does: birdtable/ci docs/private-callers.md, docs/go-lib.md and docs/content.md
+name: ci
+on:
+  pull_request:
+    types: [labeled, synchronize, reopened]
+  push:
+    branches: [main]
+# A newer run of the same pull request cancels the older one; a push to main is never cancelled.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions:
+  contents: read
+jobs:
+  go:
+    # Runs for the label ci:full on a pull request, and for a push to main: never for every push of a branch.
+    if: ${{ github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+    uses: birdtable/ci/.github/workflows/go-lib.yml@077c7642edae75468549a600da9e600842b5730e # main
+    with:
+      modules: '["."]'
+      os-pr: '["ubuntu-latest"]'
+      macos: never
+      race: linux
+      test-timeout: 8m
+      private-modules: '["seller-core"]'
+      # The Wails Linux system packages go here, through the input the Wails packages change adds
+      # to go-lib.yml; it is not on main yet, so none is passed.
+    secrets:
+      modules-app-id: ${{ secrets.MODULES_APP_ID }}
+      modules-app-key: ${{ secrets.MODULES_APP_KEY }}
+  js:
+    if: ${{ github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+    uses: birdtable/ci/.github/workflows/content.yml@077c7642edae75468549a600da9e600842b5730e # main
+    with:
+      validate: 'true'
+      links: false
+      secrets-range: false
+      js: >-
+        {"node-version-file": ".node-version", "dir": "frontend", "vitest": true,
+        "storybook": {"paths": ["frontend/src/shared/**"]},
+        "node-test": ["lambda"], "timeout": 10}
+  verdict:
+    if: ${{ always() && github.event_name != 'push' }}
+    needs: [go, js]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: birdtable/ci/actions/verdict@077c7642edae75468549a600da9e600842b5730e # main
+        with:
+          needs: ${{ toJSON(needs) }}

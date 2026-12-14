@@ -1,0 +1,1 @@
+- `content.yml` takes a `js` setting: opt-in vitest, Storybook and `node --test` legs, each selected by `changes`, with `npm ci` from the lockfile and an npm cache written on the default branch alone. `{}` by default, so no caller changes. See docs/private-callers.md for a private caller and examples/seller-insights.yml.
