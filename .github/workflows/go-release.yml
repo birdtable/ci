@@ -980,7 +980,10 @@ jobs:
           retention-days: ${{ inputs.dry-run && 3 || 7 }}
 
   # The one job that writes, on the tag alone: guard says the run is on the tag, and guard, verdict
-  # and check are green. It checks out nothing of the caller's and builds nothing. It takes check's
+  # and check are green. Its if: starts with !cancelled(): without a status function GitHub adds
+  # success(), which asks every job before it to have passed, so a skipped modules (no
+  # private-modules) would skip it. canary.yml proves the if: through canary-publish-if.yml, which
+  # rules.sh holds to it word for word. It checks out nothing of the caller's and builds nothing. It takes check's
   # artifact, holds the commit verdict proved to main (validate-sha's check, again) and to its
   # <notes-dir>/<version>.md, the tag to that commit and each asset to the checksums file, then
   # creates the release with the notes as a draft (a pre-release for vX.Y.Z-rc.N), reads it back,
@@ -988,7 +991,7 @@ jobs:
   # never public. A test tag's stays a draft. Its token is GITHUB_TOKEN, contents: write alone.
   publish:
     needs: [guard, verdict, check]
-    if: needs.guard.outputs.publish == 'true' && needs.guard.result == 'success' && needs.verdict.result == 'success' && needs.check.result == 'success'
+    if: ${{ !cancelled() && needs.guard.outputs.publish == 'true' && needs.guard.result == 'success' && needs.verdict.result == 'success' && needs.check.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

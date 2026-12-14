@@ -51,8 +51,9 @@ All on `pull_request`, every pull request, and again when a draft is marked read
 | `go-nightly` | as go-nightly.yml places each job | this head's `go-nightly.yml`, called with `target-repository: birdtable/go-run`, `target-ref: main`, both modules, `os-extra: ["ubuntu-24.04-arm"]` and `fuzztime: 10s`, is green on go-run's main. `target-repository` makes it a dispatch, so `moved` is true and every job runs. Its `cache-write` runs setup-go-lib/save, whose gate refuses a pull request, so nothing is written. The job grants `actions: read` for the moved lookup. |
 | `go-flake-hunt` | as go-flake-hunt.yml places each job | this head's `go-flake-hunt.yml`, called with `target-repository: birdtable/go-run`, `target-ref: main`, a `test` pattern naming two of the `exit` package's tests, `packages: ./exit`, `count: 3`, `shards: 2`, `systems: ["ubuntu-latest", "windows-11-arm"]`, `race: true` and `minutes: 5`, is green on go-run's main: the plan names four hunt jobs, race on Linux and off on `windows-11-arm`, each runs the two tests 3 times, and the gate joins them. The empty plan, of no job, is the `find` case of `tests/flake-hunt`. The token reads contents alone. |
 | `release-proof` | `ubuntu-latest` | this head's `go-release-proof.yml` is called twice on this repository, as `release-proof-on-main` and `release-proof-off-main`, and each must be red for its own reason. At the pull request's base, on main, validate-sha passes and tree-proof finds no proof, since nothing here uploads one: `proved=false` with the tree named. At the pull request's head, validate-sha refuses it: `proved=false` with no tree. The two calls are not needs of `canary`; this job is. |
+| `publish-if` | `ubuntu-latest` | go-release.yml's `publish` `if:` as GitHub reads it, through [the publish fixture](#the-publish-fixture), called twice: as `publish-if-modules-skipped`, where `modules` is skipped and `publish` must run (`success`, `published` `true`), and as `publish-if-check-red`, where `check` is red and `publish` must be skipped (`failure`, `published` empty). The red call is not a need of `canary`; this job is. |
 | `golden-update` | `ubuntu-latest` | this head's `go-golden-update.yml` is called as `golden-update-refused` with `branch: refs/heads/x`, a ref's full name that its inputs step refuses before any of the caller's code is fetched, so the call must be red with an empty `artifact` and an empty `sha`. The call is not a need of `canary`; this job is. |
-| `canary` | `ubuntu-latest` | `actions/verdict` over every job above but the two release-proof calls and the golden-update call: the one check a ruleset requires, by this name. |
+| `canary` | `ubuntu-latest` | `actions/verdict` over every job above but the two release-proof calls, the red publish-if call and the golden-update call: the one check a ruleset requires, by this name. |
 
 Each go-run job prints the go-run commit it ran on, as `canary: go-run at <sha>`.
 
@@ -71,6 +72,22 @@ save.
 
 A pull request from a fork runs `public-text-workflow` red: public-text refuses a workflow loaded
 from any repository but birdtable/ci.
+
+## The publish fixture
+
+`.github/workflows/canary-publish-if.yml` is go-release.yml's job graph cut to its shape: `guard` says
+`publish=true`, `verdict` is green, `modules` is skipped as a call with no `private-modules` skips it,
+`os` follows `modules` and `check` follows `os`, red when the call sets `check-red`. Its `publish` job
+has go-release.yml's `needs:` and `if:` word for word, which `go-lib/rules.sh` holds, so a change to
+that `if:` is proved here on a pull request, with no tag and no write: the fixture checks nothing out,
+runs nothing but `echo`, and its token has no permission. With no status function in the `if:`, GitHub
+adds `success()`, which asks every job before `publish` to have passed, so the skipped `modules` would
+skip it: the `if:` starts with `!cancelled()` and keeps its own result checks, which a red `check` fails.
+
+| Message | Job | What to do |
+|---|---|---|
+| `canary::go-release's publish if: after a skipped modules: want publish run (success, published 'true')` | `publish-if` | `publish` was skipped after a skipped `modules`: its `if:` has no `!cancelled()`, or a job between asks for `modules`' success. Read `publish-if-modules-skipped`'s log. |
+| `canary::go-release's publish if: after a red check: want publish skipped (failure, published '')` | `publish-if` | `publish` ran past a red `check`: its `if:` no longer asks for `check`'s success. |
 
 ## canary-release
 

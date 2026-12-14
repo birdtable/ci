@@ -393,7 +393,7 @@ caller's code only through validate-sha at the tag's commit, with `on-main: true
 | `install <os>` | `build` is green and `install` is not empty | `release-build` into `dist`, then `install-command` with the matrix's `ARCHIVE`; on a runner of `install-digest`, `go-lib/release-digest.sh record` and the digest uploaded as `install-digest-<os>`. |
 | `os <os>` | `verdict` is green and `os` is not empty | setup-go with no cache, then `os-command`, within `os-timeout-minutes`. |
 | `check` | `build` and `rebuild` are green, and `install` and `os` are green or not asked for | with `install-digest` set, `go-lib/release-digest.sh compare` first; then `go-lib/release-check.sh`: the two checksums files the same, build's files held to it, each asset named in it; then `assets/` and `notes.md` (the notes without their heading) uploaded as `release-<tag>`. |
-| `publish` | the run is on the tag itself, and `guard`, `verdict` and `check` are green | with `contents: write` alone: `release-<tag>` downloaded, then `go-lib/release-publish.sh hold` (the proved commit on main, by validate-sha's check run again, and `<notes-dir>/<version>.md` a file at it, unless `notes-command` wrote it; the tag still at that commit; no release of it yet, the files `check` staged, each held to the checksums file), `create` (`gh release create --verify-tag --draft`, a pre-release for a candidate), `read` (GitHub's draft read back) and `public` (a release tag's draft read back again and the tag checked, made public by its id, and read back not a draft; a test tag's stays a draft). |
+| `publish` | the run is on the tag itself, and `guard`, `verdict` and `check` are green, whatever was skipped before them (a `modules` with no `private-modules`) | with `contents: write` alone: `release-<tag>` downloaded, then `go-lib/release-publish.sh hold` (the proved commit on main, by validate-sha's check run again, and `<notes-dir>/<version>.md` a file at it, unless `notes-command` wrote it; the tag still at that commit; no release of it yet, the files `check` staged, each held to the checksums file), `create` (`gh release create --verify-tag --draft`, a pre-release for a candidate), `read` (GitHub's draft read back) and `public` (a release tag's draft read back again and the tag checked, made public by its id, and read back not a draft; a test tag's stays a draft). |
 
 `engine`, `build`, `rebuild`, `install` and `os` each need `modules` green, or skipped with
 `private-modules` empty, and after setup-go take `release-modules` through
@@ -460,8 +460,12 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
   or a minted token; it mints one token, once, with `permission-contents: read` alone, for
   `github.repository_owner` and the repositories of `private-modules`;
 - `publish` needs `[guard, verdict, check]`, and its `if:` is exactly
-  `needs.guard.outputs.publish == 'true' && needs.guard.result == 'success' && needs.verdict.result == 'success' && needs.check.result == 'success'`:
-  off the tag it is skipped, and after a red `verdict` it is skipped;
+  `${{ !cancelled() && needs.guard.outputs.publish == 'true' && needs.guard.result == 'success' && needs.verdict.result == 'success' && needs.check.result == 'success' }}`:
+  off the tag it is skipped, and after a red `verdict` it is skipped. canary.yml proves it on a pull
+  request through [the publish fixture](canary.md#the-publish-fixture), which has it word for word;
+- a job with an `if:` whose needs, however far back, hold a job with an `if:` (one that can be
+  skipped) starts its own `if:` with `!cancelled()` or `always()`: with no status function GitHub adds
+  `success()`, which skips the job whenever any job before it was skipped;
 - nothing runs `gh release` in the file, and only `publish` runs `go-lib/release-publish.sh`;
 - `verdict` runs validate-sha before tree-proof, and no job checks out the caller's code but
   through validate-sha (go-lib's own checkout at `job.workflow_sha` aside);

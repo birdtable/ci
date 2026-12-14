@@ -16,6 +16,7 @@ mutate() { # $1 text of the file (its first place), $2 what it becomes, $3 the c
   FROM=$1 TO=$2 perl -0777 -ne '$i = index($_, $ENV{FROM}); exit 1 if $i < 0;
     substr($_, $i, length $ENV{FROM}) = $ENV{TO}; print' "$CI/$wf" >"$work/$3" ||
     fail "mutate: '$1' is not in $wf"
+  cp "$CI/.github/workflows/canary-publish-if.yml" "$work/"
 }
 rules() { run go-lib/rules.sh WORKFLOW="$1" PROFILE=go-release; }
 check() {
@@ -77,10 +78,10 @@ check() {
   want_says 'job os: checks out a commit other than through validate-sha'
 
   # No tag: skipped. publish's if: must ask guard whether the run is on the tag.
-  mutate "    if: needs.guard.outputs.publish == 'true' && needs.guard.result" "    if: needs.guard.result" no-tag.yml
+  mutate "needs.guard.outputs.publish == 'true' && needs.guard.result" "needs.guard.result" no-tag.yml
   rules no-tag.yml
   want_exit 1
-  want_says "job publish: if: is not needs.guard.outputs.publish == 'true' && needs.guard.result == 'success' && needs.verdict.result == 'success' && needs.check.result == 'success'"
+  want_says "job publish: if: is not \${{ !cancelled() && needs.guard.outputs.publish == 'true' && needs.guard.result == 'success' && needs.verdict.result == 'success' && needs.check.result == 'success'"
 
   # Red verdict: skipped. publish's if: must ask for a green verdict.
   mutate " && needs.verdict.result == 'success' && needs.check.result" " && needs.check.result" verdict-red.yml
@@ -98,6 +99,25 @@ check() {
   rules publish-needs.yml
   want_exit 1
   want_says 'job publish: needs is not [guard, verdict, check]'
+
+  # A skipped modules (no private-modules): publish must still run, so its if: starts with !cancelled(),
+  # and so does every job after a job that can be skipped. canary-publish-if.yml keeps publish's text.
+  mutate "    if: \${{ !cancelled() && needs.guard.outputs.publish" "    if: \${{ needs.guard.outputs.publish" publish-cancelled.yml
+  rules publish-cancelled.yml
+  want_exit 1
+  want_says "job publish: its if: does not start with !cancelled() or always(), so a skipped verdict before it would skip it"
+  want_says "canary-publish-if.yml:1: job publish: its needs: and if: are not go-release.yml's, word for word"
+
+  mutate "      !cancelled() && needs.guard.result == 'success' && (needs.verdict.result == 'success' || (needs.verdict.result == 'skipped' && inputs.dry-run)) && fromJSON(needs.guard.outputs.run).os" "      needs.guard.result == 'success' && (needs.verdict.result == 'success' || (needs.verdict.result == 'skipped' && inputs.dry-run)) && fromJSON(needs.guard.outputs.run).os" os-cancelled.yml
+  rules os-cancelled.yml
+  want_exit 1
+  want_says "job os: its if: does not start with !cancelled() or always()"
+
+  mkdir -p "$work/nofixture"
+  cp "$CI/$wf" "$work/nofixture/go-release.yml"
+  rules nofixture/go-release.yml
+  want_exit 1
+  want_says "no canary-publish-if.yml beside it"
 
   mutate '    permissions:
       contents: write
