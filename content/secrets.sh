@@ -8,15 +8,18 @@
 # less every allowance by path.
 #
 # It reads the event from env: EVENT (pull_request or push), and BASE and HEAD for a pull request,
-# BEFORE and SHA for a push. hatch secrets runs the pinned gitleaks over the commits the run brings:
-# a pull request's, from its base to its head, or a push's, from the commit the branch was at to the
-# one pushed (the pushed commit alone when no earlier one is named). The rules are the
-# .gitleaks.toml of the base a pull request goes into, or of the pushed commit, so a pull request
-# cannot loosen its own scan; with none there, gitleaks's own rules less their allowances by path
-# (the third argument), which a .gitleaks.toml's useDefault takes too. hatch is red unless gitleaks
-# scanned what git says the range adds, reads gitleaks:allow as any line, and refuses a
-# .gitleaksignore and any path holding gitleaks.toml in what it scans: a range that changes the
-# .gitleaks.toml itself is red whatever the change, so the rules never change in a range scanned.
+# BEFORE and SHA for a push; and SECRETS_CONFIG, the rules file, a slash path below the repository's
+# top (.gitleaks.toml when unset), as hatch leak's --secrets-config names one. hatch secrets runs the
+# pinned gitleaks over the commits the run brings: a pull request's, from its base to its head, or a
+# push's, from the commit the branch was at to the one pushed (the pushed commit alone when no earlier
+# one is named). The rules are the rules file of the base a pull request goes into, or of the pushed
+# commit, so a pull request cannot loosen its own scan; with no .gitleaks.toml there, gitleaks's own
+# rules less their allowances by path (the third argument), which a rules file's useDefault takes too.
+# A rules file named other than .gitleaks.toml must be there. hatch is red unless gitleaks scanned
+# what git says the range adds, reads gitleaks:allow as any line, and refuses a .gitleaksignore and
+# any path holding gitleaks.toml in what it scans; this script refuses a range whose commits change
+# the named rules file. Either way a range that changes the rules file is red whatever the change, so
+# the rules never change in a range scanned.
 set -euo pipefail
 
 refuse() {
@@ -28,6 +31,21 @@ refuse() {
 hatch=$1 gitleaks=$2 defaults_src=$3
 sha_re='^[0-9a-f]{40}$'
 zero=0000000000000000000000000000000000000000
+
+# The rules file is a slash path below the top, as hatch leak's --secrets-config is: no leading /, no
+# empty, . or .. part, no trailing /, and only letters, digits, '.', '_', '-' and '/', so no pathspec
+# magic, glob or revision syntax reaches git. A name holding gitleaks.toml, other than the root
+# .gitleaks.toml, is refused as hatch refuses it.
+config=${SECRETS_CONFIG-.gitleaks.toml}
+[ -n "$config" ] || refuse "secrets-config is empty: leave it out for .gitleaks.toml, or name the rules file"
+[[ $config =~ ^[A-Za-z0-9._/-]+$ ]] || refuse "secrets-config '$config' holds a character other than letters, digits, '.', '_', '-' and '/'"
+case "/$config/" in
+*//* | */./* | */../*) refuse "secrets-config '$config' is not a slash path below the repository's top: no leading or trailing /, and no empty, . or .. part" ;;
+esac
+lower=$(printf '%s' "$config" | tr '[:upper:]' '[:lower:]')
+if [ "$config" != .gitleaks.toml ] && [[ $lower == *gitleaks.toml* ]]; then
+	refuse "secrets-config '$config' holds gitleaks.toml, which gitleaks's own allow-list skips unread: name it another way"
+fi
 
 case ${EVENT:-} in
 pull_request)
@@ -54,6 +72,30 @@ for c in "${from%^}" "$to"; do
 	git cat-file -e "$c^{commit}" 2>/dev/null || refuse "$c is not a commit in the clone"
 done
 
+# A range whose commits add, change, delete or rename the rules file, or turn it or a folder above it
+# into a link, is red whatever the change: it would be scanned by rules it could not change, and the
+# next range by rules it did. Merge commits are read against each parent.
+changed=$(git log -m --no-renames --format= --name-only "$range" -- ":(literal)$config") ||
+	refuse "the commits of $range cannot be listed"
+[ -z "$changed" ] || refuse "the commits of $range change the rules file $config, which is read at the base alone: change it in a pull request of its own, scanned by the rules it replaces"
+
+# The rules file as the base holds it: a regular file, under folders that are folders, never a link,
+# so the base's own copy is what is read and no link is followed out of the tree. A folder above it
+# that the base holds as a link is red by name; git ls-tree never reads through one.
+part=
+IFS=/ read -r -a parts <<<"$config"
+for p in "${parts[@]:0:${#parts[@]}-1}"; do
+	part=${part:+$part/}$p
+	mode=$(git ls-tree "$rules_at" -- "$part" | cut -d' ' -f1) || refuse "the tree of $rules_at cannot be read"
+	[ -z "$mode" ] || [ "$mode" = 040000 ] || refuse "the rules file $config is under $part, which $rules_at holds as no folder (mode $mode): a link is never followed"
+done
+listing=$(git ls-tree "$rules_at" -- "$config") || refuse "the tree of $rules_at cannot be read"
+case $listing in
+"100644 blob "* | "100755 blob "*) ;;
+"") [ "$config" = .gitleaks.toml ] || refuse "the rules file $config is not at $rules_at: the rules are the base's own, so a rules file the range adds is not read" ;;
+*) refuse "the rules file $config is no regular file at $rules_at (mode ${listing%% *}): a link is never followed" ;;
+esac
+
 # gitleaks's own rules are gitleaks-base.toml, tools.sh's: gitleaks's default rules with every
 # allowance by path taken out, so a secret in an image, a lockfile, vendor/ or node_modules/ is found
 # like one anywhere else. Both files gitleaks reads are written outside the tree, where hatch holds
@@ -65,7 +107,7 @@ trap 'rm -rf "$dir"' EXIT
 defaults="$dir/defaults.toml"
 cp "$defaults_src" "$defaults"
 
-# A base .gitleaks.toml is the rules, and its `[extend] useDefault = true` is rewritten to an [extend]
+# The base's rules file is the rules, and its `[extend] useDefault = true` is rewritten to an [extend]
 # path naming that copy: gitleaks's own rules come in without their path allowances, and the
 # repository's own allowances, by path too, apply as written. What could take the defaults some other
 # way is refused, as hatch refuses a rules file in the tree: outside comment lines, any \u, \U or \x
@@ -73,9 +115,9 @@ cp "$defaults_src" "$defaults"
 # [extend], and in that table any line but useDefault = true or false. A lone carriage return ends a
 # line here, as it does for gitleaks.
 args=(secrets --range "$range" --gitleaks "$gitleaks")
-if git cat-file -e "$rules_at:.gitleaks.toml" 2>/dev/null; then
+if [ -n "$listing" ]; then
 	rules="$dir/rules.toml"
-	if ! why=$(git show "$rules_at:.gitleaks.toml" | tr '\r' '\n' | awk -v defaults="$defaults" -v rules="$rules" '
+	if ! why=$(git cat-file blob "$rules_at:$config" | tr '\r' '\n' | awk -v defaults="$defaults" -v rules="$rules" '
 		function no(why) { print "line " NR ": " why; bad = 1; exit 1 }
 		{
 			text = $0
@@ -94,10 +136,10 @@ if git cat-file -e "$rules_at:.gitleaks.toml" 2>/dev/null; then
 			print >rules
 		}
 		END { if (!bad) close(rules) }'); then
-		refuse "the .gitleaks.toml at $rules_at is refused, ${why:-as it could not be read}"
+		refuse "the rules file $config at $rules_at is refused, ${why:-as it could not be read}"
 	fi
 	args+=(--config "$rules")
-	echo "secrets: $range, with the rules of .gitleaks.toml at $rules_at, whose useDefault takes gitleaks's own rules less their allowances by path"
+	echo "secrets: $range, with the rules of $config at $rules_at, whose useDefault takes gitleaks's own rules less their allowances by path"
 else
 	args+=(--config "$defaults")
 	echo "secrets: $range, with gitleaks's own rules less their allowances by path: there is no .gitleaks.toml at $rules_at"

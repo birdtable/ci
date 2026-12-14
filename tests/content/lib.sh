@@ -179,15 +179,15 @@ else
   commit word
   expect secrets-base-rules red ":a.txt:content-canary:" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
 
-  # A pull request that changes the rules is red, whatever the change: hatch refuses a scan of commits
+  # A pull request that changes the rules is red, whatever the change: secrets.sh refuses a scan of commits
   # that change the rules file, as it would be scanned by rules it brings.
   git -C "$r" reset -q --hard "$base"
   printf '# looser\n' >>"$r/.gitleaks.toml"
   commit looser
-  expect secrets-rules-changed red "holds gitleaks.toml" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  expect secrets-rules-changed red "change the rules file .gitleaks.toml" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
 
   # With no rules at the base, a .gitleaks.toml the head adds is refused: its allow-list would drop the
-  # planted token. secrets.sh always names a config, so hatch refuses it by its path.
+  # planted token. secrets.sh refuses a range that changes the rules file, as hatch refuses its path.
   new_repo
   printf 'base\n' >"$r/a.txt"
   commit base
@@ -195,7 +195,7 @@ else
   printf '[allowlist]\npaths = ["b.txt"]\n' >"$r/.gitleaks.toml"
   printf 'token = "%s"\n' "$token" >"$r/b.txt"
   commit allow
-  expect secrets-rules-added red '".gitleaks.toml" holds gitleaks.toml' -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  expect secrets-rules-added red "change the rules file .gitleaks.toml" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
 
   # A change to CHANGELOG.md alone, which changes reads as non-code, is scanned like any other.
   new_repo
@@ -362,6 +362,107 @@ else
   refused_rules header "the word extend" '[ extend ]\nuseDefault = true\n'
   refused_rules escape '\u, \U or \x' '[extend]\n"use\\u0044efault" = true\n'
   refused_rules carriage-return "the word extend" '# rules\rextend.useDefault = true\n'
+
+  # secrets-config names the rules file in place of the root .gitleaks.toml, read at the base alone.
+  # The named file's own rule finds what the head adds, its allowance by path applies, and a token the
+  # same head adds beside the allowed text is still red. With no secrets-config the root rules apply.
+  cfg_repo() { # cfg_repo: a repository whose base holds gate/leaks.toml, the canary rule with an allowance for ok/
+    new_repo
+    mkdir -p "$r/gate"
+    printf "[extend]\nuseDefault = true\n\n[[rules]]\nid = \"content-canary\"\nregex = '''%s[0-9]{8}'''\n\n[[allowlists]]\ndescription = \"ok\"\ncondition = \"AND\"\ntargetRules = [\"content-canary\"]\npaths = ['''^ok/''']\n" "$word" >"$r/gate/leaks.toml"
+    printf 'base\n' >"$r/a.txt"
+    commit base
+    base=$c
+  }
+  cfg_repo
+  mkdir -p "$r/ok"
+  printf '%s12345678\n' "$word" >"$r/ok/a.txt"
+  commit allowed
+  allowed=$c
+  expect secrets-config-green 0 "with the rules of gate/leaks.toml at $base" -- env EVENT=pull_request BASE="$base" HEAD="$c" SECRETS_CONFIG=gate/leaks.toml bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  expect secrets-config-push-green 0 "with the rules of gate/leaks.toml at $c" -- env EVENT=push BEFORE="$base" SHA="$c" SECRETS_CONFIG=gate/leaks.toml bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  printf 'token = "%s"\n' "$token" >"$r/ok/b.txt"
+  commit token
+  expect secrets-config-token red ":ok/b.txt:github-pat:" -- env EVENT=pull_request BASE="$base" HEAD="$c" SECRETS_CONFIG=gate/leaks.toml bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  git -C "$r" reset -q --hard "$allowed"
+  printf '%s12345678\n' "$word" >"$r/a.txt"
+  commit outside
+  expect secrets-config-rule red ":a.txt:content-canary:" -- env EVENT=pull_request BASE="$base" HEAD="$c" SECRETS_CONFIG=gate/leaks.toml bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  expect secrets-config-unset 0 "there is no .gitleaks.toml at $base" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+
+  # A range that changes the named file is red whatever the change, as one that changes .gitleaks.toml
+  # is, so the allowance it would add never applies: a change, a change put back by a later commit, a
+  # deletion, and a folder above it turned into a link.
+  cfg_repo
+  printf 'token = "%s"\n' "$token" >"$r/b.txt"
+  printf "\n[[allowlists]]\npaths = ['''^b\\\\.txt$''']\n" >>"$r/gate/leaks.toml"
+  commit looser
+  expect secrets-config-changed red "change the rules file gate/leaks.toml" -- env EVENT=pull_request BASE="$base" HEAD="$c" SECRETS_CONFIG=gate/leaks.toml bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  expect secrets-config-changed-push red "change the rules file gate/leaks.toml" -- env EVENT=push BEFORE="$base" SHA="$c" SECRETS_CONFIG=gate/leaks.toml bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  git -C "$r" show "$base:gate/leaks.toml" >"$r/gate/leaks.toml"
+  commit restored
+  expect secrets-config-changed-back red "change the rules file gate/leaks.toml" -- env EVENT=pull_request BASE="$base" HEAD="$c" SECRETS_CONFIG=gate/leaks.toml bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  git -C "$r" reset -q --hard "$base"
+  git -C "$r" rm -q gate/leaks.toml
+  commit deleted
+  expect secrets-config-deleted red "change the rules file gate/leaks.toml" -- env EVENT=pull_request BASE="$base" HEAD="$c" SECRETS_CONFIG=gate/leaks.toml bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  git -C "$r" reset -q --hard "$base"
+  mkdir -p "$r/elsewhere"
+  git -C "$r" mv gate/leaks.toml elsewhere/leaks.toml
+  rmdir "$r/gate"
+  ln -s elsewhere "$r/gate"
+  commit linked
+  expect secrets-config-folder-linked red "change the rules file gate/leaks.toml" -- env EVENT=pull_request BASE="$base" HEAD="$c" SECRETS_CONFIG=gate/leaks.toml bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+
+  # A pull request that adds the named file is red: the base has none, and the range changes it.
+  new_repo
+  printf 'base\n' >"$r/a.txt"
+  commit base
+  base=$c
+  mkdir -p "$r/gate"
+  printf "[extend]\nuseDefault = true\n\n[[allowlists]]\npaths = ['''^b\\\\.txt$''']\n" >"$r/gate/leaks.toml"
+  printf 'token = "%s"\n' "$token" >"$r/b.txt"
+  commit added
+  expect secrets-config-added red "change the rules file gate/leaks.toml" -- env EVENT=pull_request BASE="$base" HEAD="$c" SECRETS_CONFIG=gate/leaks.toml bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  # With a named rules file, a root .gitleaks.toml the range adds is still refused, by hatch, by its path.
+  cfg_repo
+  printf '[allowlist]\npaths = ["b.txt"]\n' >"$r/.gitleaks.toml"
+  printf 'token = "%s"\n' "$token" >"$r/b.txt"
+  commit root-rules
+  expect secrets-config-root-added red '".gitleaks.toml" holds gitleaks.toml' -- env EVENT=pull_request BASE="$base" HEAD="$c" SECRETS_CONFIG=gate/leaks.toml bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  # A named file the base lacks is red, never gitleaks's rules alone.
+  expect secrets-config-missing red "the rules file gate/other.toml is not at $base" -- env EVENT=pull_request BASE="$base" HEAD="$c" SECRETS_CONFIG=gate/other.toml bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+
+  # The name is a slash path below the top: no .., no leading or trailing /, no empty or . part, no
+  # character but letters, digits, '.', '_', '-' and '/', and no name holding gitleaks.toml but the
+  # root's. Each is refused before git reads anything.
+  for bad in ../leaks.toml gate/../leaks.toml /etc/leaks.toml gate/ gate//leaks.toml ./leaks.toml gate/./leaks.toml .. . 'gate/le aks.toml' 'gate/*.toml' ':(glob)gate'; do
+    expect "secrets-config-path ($bad)" red "secrets-config '$bad'" -- env EVENT=pull_request BASE="$base" HEAD="$c" SECRETS_CONFIG="$bad" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  done
+  for bad in gate/.gitleaks.toml gate/GitLeaks.toml; do
+    expect "secrets-config-name ($bad)" red "holds gitleaks.toml" -- env EVENT=pull_request BASE="$base" HEAD="$c" SECRETS_CONFIG="$bad" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  done
+  expect secrets-config-empty red "secrets-config is empty" -- env EVENT=pull_request BASE="$base" HEAD="$c" SECRETS_CONFIG= bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+
+  # A link is never followed, at the base: the named file as a link, a folder above it as a link out of
+  # the tree, and a root .gitleaks.toml that is a link.
+  link_repo() { # link_repo <link path> <target>: a base whose <link path> is a link to <target>
+    new_repo
+    printf 'base\n' >"$r/a.txt"
+    mkdir -p "$r/$(dirname "$1")" "$r/real"
+    printf '[extend]\nuseDefault = true\n' >"$r/real/leaks.toml"
+    ln -s "$2" "$r/$1"
+    commit base
+    base=$c
+    printf 'more\n' >>"$r/a.txt"
+    commit more
+  }
+  link_repo gate/leaks.toml ../real/leaks.toml
+  expect secrets-config-link red "is no regular file at $base (mode 120000)" -- env EVENT=pull_request BASE="$base" HEAD="$c" SECRETS_CONFIG=gate/leaks.toml bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  link_repo gate /etc
+  expect secrets-config-folder-link red "is under gate, which $base holds as no folder (mode 120000)" -- env EVENT=pull_request BASE="$base" HEAD="$c" SECRETS_CONFIG=gate/leaks.toml bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  link_repo .gitleaks.toml real/leaks.toml
+  expect secrets-config-root-link red "the rules file .gitleaks.toml is no regular file at $base (mode 120000)" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
 fi
 
 # gitleaks-base.toml is gitleaks's own config/gitleaks.toml, as tools.sh fetched it beside, with lines
