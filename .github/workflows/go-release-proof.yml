@@ -114,7 +114,7 @@ jobs:
     timeout-minutes: 15
     outputs:
       ci-sha: ${{ steps.commit.outputs.sha }}
-      modules: ${{ steps.plan.outputs.modules }}
+      modules: ${{ steps.modules.outputs.modules }}
       run: ${{ steps.plan.outputs.run }}
       targets: ${{ steps.plan.outputs.targets }}
       extra: ${{ steps.plan.outputs.extra }}
@@ -159,7 +159,7 @@ jobs:
           API_NEXT: ${{ inputs.api-next }}
           MODULES: ${{ inputs.modules }}
           MODULES_FROM: ${{ inputs.modules-from }}
-          EXTRA_CHECKS:${{ inputs.extra-checks }}
+          EXTRA_CHECKS: ${{ inputs.extra-checks }}
           EXTRA_CHECKS_HISTORY: ${{ inputs.extra-checks-history }}
           TAG: ${{ inputs.tag }}
           PREPARE: ${{ inputs.prepare }}
@@ -175,6 +175,12 @@ jobs:
       - name: name the tag's commit
         run: |
           echo "go-release-proof: $(git rev-parse HEAD), tree $(git rev-parse 'HEAD^{tree}')"
+      - name: the module folders, read from the tag's commit
+        id: modules
+        env:
+          MODULES: ${{ inputs.modules }}
+          MODULES_FROM: ${{ inputs.modules-from }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/resolve-modules.sh"
       - name: the tag input names this commit
         if: inputs.tag != ''
         env:

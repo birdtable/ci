@@ -29,14 +29,11 @@ jq -e 'type == "array" and length > 0 and all(.[]; type == "string" and test("^\
   refuse "os-proof-paths is not a JSON list of files under .github/workflows"
 jq -e 'type == "array" and all(.[]; type == "string" and test("^[a-z0-9]+/[a-z0-9]+$"))' >/dev/null 2>&1 <<<"${BUILD_TARGETS:-}" ||
   refuse "build-targets is not a JSON list of GOOS/GOARCH"
-# modules-from: the folders a go.work, a file or a glob names, resolved here, in the caller's checkout,
-# so that every job reads this one list, as go-lib.yml's settings do.
+# modules-from is resolved later, by resolve-modules.sh, in the checkout of the tag's commit: this step
+# runs before that checkout, in a workspace with no files. Here only the both-set refusal.
 if [ -n "${MODULES_FROM:-}" ]; then
   [ -z "${MODULES:-}" ] || refuse "modules and modules-from are both set: set one"
-  if ! MODULES=$(MODULES_FROM=$MODULES_FROM bash "$(dirname "${BASH_SOURCE[0]}")/modules-from.sh"); then
-    echo "$MODULES"
-    exit 1
-  fi
+  MODULES='["."]'
 fi
 MODULES=${MODULES:-[\".\"]}
 jq -e 'type == "array" and length > 0 and all(.[]; type == "string" and length > 0 and (test("(^|/)\\.\\.(/|$)") | not) and (startswith("/") | not))' >/dev/null 2>&1 <<<"${MODULES:-}" ||
@@ -55,7 +52,6 @@ extra=$(extra_checks "${EXTRA_CHECKS:-[]}" | jq -c '[.[] | {task, runner, minute
 
 targets=$(jq -c '[unique[] | {target: .}]' <<<"$BUILD_TARGETS")
 run=$(jq -n -c --argjson t "$targets" --argjson api "${API:-true}" --argjson extra "$extra" '{"build-matrix": ($t | length > 0), api: $api, "extra-check": ($extra | length > 0)}')
-out modules "$(jq -c . <<<"$MODULES")"
 out run "$run"
 out targets "$targets"
 out extra "$extra"
