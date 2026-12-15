@@ -21,7 +21,7 @@ judge() {
   # The planted break runs from a copy elsewhere, so the standard concurrency block is named, not found
   # beside it.
   out=$(CASE_DIR=$d WORKFLOWS_DIR=$d GITHUB_REPOSITORY=$(jq -r '.repo // ""' "$d/case.json") PRIVATE=$(jq -r '.private // false' "$d/case.json") EXCEPTIONS_FILE=$d/exceptions \
-    CONCURRENCY_FILE=actions/verdict/concurrency.yml bash "$script" 2>&1) || status=$?
+    CONCURRENCY_FILE=actions/verdict/concurrency.yml TEST_CALLER_FILE=actions/verdict/test-caller.yml bash "$script" 2>&1) || status=$?
   want=$(jq -r '.exit // 0' "$d/case.json")
   says=$(jq -r '.says' "$d/case.json")
   if [ "$status" != "$want" ]; then
@@ -82,6 +82,14 @@ for d in tests/own-ci/*/; do
     continue
     ;;
   esac
+  # The copy, unbroken, must hold where it runs: a file it cannot find beside it would turn every case
+  # red whatever the break.
+  printf '%s\n' "$text" >"$broken"
+  why=$(judge "$d" "$broken")
+  if [ -n "$why" ]; then
+    fail "$name" "the copy that takes the break is red unbroken: $why"
+    continue
+  fi
   printf '%s\n' "${text%%"$from"*}$to${text#*"$from"}" >"$broken"
   red_line=$(judge "$d" "$broken")
   if [ -z "$red_line" ]; then
