@@ -1,7 +1,6 @@
 # nightly-report: the nightly's red nights on one standing issue, and the keeper of its schedule. It
 # writes, so it runs as a step of the caller's own report job, with the caller's token, called at a
-# full 40-hex commit that is also passed as ref; its first step stops unless it was loaded at that
-# commit. Its page: docs/nightly-report.md, with its inputs, the job's permissions and failure
+# full 40-hex commit; its first step stops unless it was loaded at one (the ref input is deprecated). Its page: docs/nightly-report.md, with its inputs, the job's permissions and failure
 # messages.
 name: nightly-report
 description: >-
@@ -10,8 +9,11 @@ description: >-
 
 inputs:
   ref:
-    description: The 40-hex commit of birdtable/ci written in this step's uses line.
-    required: true
+    description: >-
+      Deprecated, accepted and ignored (a notice names it): the commit is the one this action was loaded
+      at, read from its path. Drop it from the step's with:.
+    required: false
+    default: ''
   result:
     description: The nightly call's result (needs.<job>.result) - success, failure, cancelled or skipped.
     required: true
@@ -61,7 +63,7 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: the commit this action was loaded from is ref
+    - name: this action was loaded at a commit
       shell: bash
       env:
         ACTION_PATH: ${{ github.action_path }}
