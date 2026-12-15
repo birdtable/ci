@@ -1,0 +1,8 @@
+{
+  "exit": 1,
+  "says": "birdtable/ci@0123456789012345678901234567890123456789: sticky-comment.yml: comment: writes and calls a workflow: a job that writes pull-requests checks nothing out and runs no script",
+  "break": {
+    "from": "select(has(\"uses\")) | \"\\($id): writes and calls a workflow\"",
+    "to": "select(false) | \"\\($id): writes and calls a workflow\""
+  }
+}

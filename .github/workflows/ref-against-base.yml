@@ -1,0 +1,270 @@
+# ref-against-base: one test command at a ref and at its base, each on its own runner, and the log
+# lines after a marker kept from each as a table, with a diff -u of the two as the job summary. Its
+# page: docs/ref-against-base.md, with every input, output and refusal and a caller's file.
+#
+# refs checks the inputs as text and resolves the ref and the base to one commit each, before any of
+# the caller's code is fetched. run checks out each commit, its token reading the contents alone and
+# keeping no credential, and runs the command through its environment, never pasted into a script.
+# The fixtures the command keeps in $FIXTURES are restored from actions/cache by their exact key, one
+# for each side, and saved again even when the command is red. The ref's red is the run's; the base's is reported and
+# holds nothing. table runs none of the caller's code: it reads the two logs as text, puts each table in
+# a fence no line of them can close, and uploads comment.md for sticky-comment.yml to post. A called
+# workflow sets no concurrency: the caller's file does.
+name: ref-against-base
+
+on:
+  workflow_call:
+    inputs:
+      command:
+        description: the test command, run by bash at the root of each side's checkout; its exit status is the side's result
+        required: true
+        type: string
+      marker:
+        description: a grep -E pattern; the table is the log lines after the first line it matches
+        required: true
+        type: string
+      end:
+        description: a grep -E pattern; the table stops before the first line after the marker it matches (empty, the log's end)
+        required: false
+        type: string
+        default: ''
+      ref:
+        description: the branch, tag or commit to measure (empty, the pull request's head, else the run's commit)
+        required: false
+        type: string
+        default: ''
+      base:
+        description: the branch, tag or commit to compare it with (empty, the pull request's base, else the default branch)
+        required: false
+        type: string
+        default: ''
+      title:
+        description: the heading of the summary and the comment
+        required: false
+        type: string
+        default: ref against base
+      name:
+        description: the prefix of the run's artifacts, so that two calls in one run keep apart
+        required: false
+        type: string
+        default: ref-against-base
+      fixtures-key:
+        description: the actions/cache key of $FIXTURES, each side's with -ref or -base after it (empty, no cache)
+        required: false
+        type: string
+        default: ''
+      fixtures-hash:
+        description: one glob pattern of each side's files whose hashFiles joins the key, so fixtures follow the code that builds them
+        required: false
+        type: string
+        default: ''
+      go-version-file:
+        description: the file setup-go reads the Go version from at each side (empty, no Go)
+        required: false
+        type: string
+        default: ''
+      timeout-minutes:
+        description: each side's timeout, in minutes
+        required: false
+        type: number
+        default: 60
+    outputs:
+      comment-artifact:
+        description: The artifact holding comment.md, for sticky-comment.yml's body-artifact; empty when table did not upload it.
+        value: ${{ jobs.table.outputs.comment-artifact }}
+      ref-sha:
+        description: The commit the ref resolved to when the run began.
+        value: ${{ jobs.refs.outputs.ref-sha }}
+      base-sha:
+        description: The commit the base resolved to when the run began.
+        value: ${{ jobs.refs.outputs.base-sha }}
+      ref-status:
+        description: The command's exit status at the ref, as its side wrote it; empty when it wrote none.
+        value: ${{ jobs.table.outputs.ref-status }}
+      base-status:
+        description: The command's exit status at the base, as its side wrote it; empty when it wrote none.
+        value: ${{ jobs.table.outputs.base-status }}
+      changed:
+        description: true when the two tables differ, false when they are the same, empty when a side has none.
+        value: ${{ jobs.table.outputs.changed }}
+      ref-saved:
+        description: true when the cache holds the ref's fixtures after its run, restored by their exact key or saved.
+        value: ${{ jobs.table.outputs.ref-saved }}
+      base-saved:
+        description: true when the cache holds the base's fixtures after its run, restored by their exact key or saved.
+        value: ${{ jobs.table.outputs.base-saved }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  refs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      ref-sha: ${{ steps.refs.outputs.ref-sha }}
+      base-sha: ${{ steps.refs.outputs.base-sha }}
+    steps:
+      - name: name ref-against-base's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=ref-against-base::ref-against-base cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+      - name: check out ref-against-base at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: the inputs, and one commit for the ref and the base
+        id: refs
+        env:
+          COMMAND: ${{ inputs.command }}
+          MARKER: ${{ inputs.marker }}
+          END: ${{ inputs.end }}
+          REF: ${{ inputs.ref != '' && inputs.ref || github.event.pull_request.head.sha || github.sha }}
+          BASE: ${{ inputs.base != '' && inputs.base || github.event.pull_request.base.ref || github.event.repository.default_branch }}
+          TITLE: ${{ inputs.title }}
+          NAME: ${{ inputs.name }}
+          FIXTURES_KEY: ${{ inputs.fixtures-key }}
+          FIXTURES_HASH: ${{ inputs.fixtures-hash }}
+          GO_VERSION_FILE: ${{ inputs.go-version-file }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash .birdtable-ci/ref-against-base/inputs.sh
+
+  run:
+    name: run ${{ matrix.side }}
+    needs: refs
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    # The ref's red is the run's; the base's is reported in the table and holds nothing.
+    continue-on-error: ${{ matrix.side == 'base' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [ref, base]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.side == 'ref' && needs.refs.outputs.ref-sha || needs.refs.outputs.base-sha }}
+          persist-credentials: false
+      - if: ${{ inputs.go-version-file != '' }}
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: ${{ inputs.go-version-file }}
+          cache: false
+      # The exact key alone: fixtures another key built are not restored in their place.
+      - id: fixtures
+        if: ${{ inputs.fixtures-key != '' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/fixtures
+          key: ${{ inputs.fixtures-hash != '' && format('{0}-{1}-{2}', inputs.fixtures-key, matrix.side, hashFiles(inputs.fixtures-hash)) || format('{0}-{1}', inputs.fixtures-key, matrix.side) }}
+      - name: the command
+        env:
+          COMMAND: ${{ inputs.command }}
+          SIDE: ${{ matrix.side }}
+        run: |
+          out=$RUNNER_TEMP/out
+          export FIXTURES=$RUNNER_TEMP/fixtures
+          mkdir -p "$out" "$FIXTURES"
+          echo "$SIDE at $(git rev-parse HEAD), $(nproc) CPUs, load $(cut -d' ' -f1 /proc/loadavg)"
+          set +e
+          bash -c "$COMMAND" 2>&1 | tee "$out/log"
+          status=${PIPESTATUS[0]}
+          set -e
+          echo "$status" >"$out/status"
+          exit "$status"
+      # Saved even when the command is red: a run that fails its limit still keeps what it built.
+      - id: save
+        if: ${{ always() && inputs.fixtures-key != '' && steps.fixtures.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/fixtures
+          key: ${{ inputs.fixtures-hash != '' && format('{0}-{1}-{2}', inputs.fixtures-key, matrix.side, hashFiles(inputs.fixtures-hash)) || format('{0}-{1}', inputs.fixtures-key, matrix.side) }}
+      - name: what the cache did
+        if: ${{ always() }}
+        env:
+          SAVED: ${{ steps.fixtures.outputs.cache-hit == 'true' && 'success' || steps.save.outcome }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          echo "$SAVED" >"$RUNNER_TEMP/out/saved"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() }}
+        with:
+          name: ${{ inputs.name }}-${{ matrix.side }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: ignore
+
+  table:
+    if: ${{ always() && needs.refs.result == 'success' }}
+    needs: [refs, run]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      comment-artifact: ${{ steps.upload.outputs.artifact-id != '' && format('{0}-comment', inputs.name) || '' }}
+      ref-status: ${{ steps.table.outputs.ref-status }}
+      base-status: ${{ steps.table.outputs.base-status }}
+      changed: ${{ steps.table.outputs.changed }}
+      ref-saved: ${{ steps.table.outputs.ref-saved }}
+      base-saved: ${{ steps.table.outputs.base-saved }}
+    steps:
+      - name: name ref-against-base's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=ref-against-base::ref-against-base cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+      - name: check out ref-against-base at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.name }}-ref
+          path: ${{ runner.temp }}/in/ref
+        continue-on-error: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.name }}-base
+          path: ${{ runner.temp }}/in/base
+        continue-on-error: true
+      - name: the tables, ref against base
+        id: table
+        env:
+          IN: ${{ runner.temp }}/in
+          OUT: ${{ runner.temp }}/table
+          MARKER: ${{ inputs.marker }}
+          END: ${{ inputs.end }}
+          TITLE: ${{ inputs.title }}
+          REF: ${{ inputs.ref != '' && inputs.ref || github.event.pull_request.head.sha || github.sha }}
+          REF_SHA: ${{ needs.refs.outputs.ref-sha }}
+          BASE: ${{ inputs.base != '' && inputs.base || github.event.pull_request.base.ref || github.event.repository.default_branch }}
+          BASE_SHA: ${{ needs.refs.outputs.base-sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          bash .birdtable-ci/ref-against-base/table.sh
+          cat "$OUT/summary.md" >>"$GITHUB_STEP_SUMMARY"
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.name }}-comment
+          path: ${{ runner.temp }}/table/comment.md

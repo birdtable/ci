@@ -5,8 +5,10 @@
 # birdtable/ci/.github/workflows/) or one of the standard's two jobs, whose steps are each a uses: of
 # birdtable/ci/actions/verdict or actions/nightly-report. Anything with steps of its own is red. So
 # is a permission to write, but for a call of go-release.yml at a commit (contents), a call of
-# tag-push.yml at a commit (contents, pull-requests), which never runs on a pull_request, and the
-# nightly's report job (issues, actions). The two jobs hold no other key (an env: would reach the
+# tag-push.yml at a commit (contents, pull-requests), which never runs on a pull_request, a call of
+# sticky-comment.yml at a commit (pull-requests), whose file at that commit is read and is red when a
+# job of it that writes checks out, runs a script or asks more, and the nightly's report job (issues,
+# actions). The two jobs hold no other key (an env: would reach the
 # action's shell), a file has no env: or defaults:, states its permissions, and has the standard
 # concurrency block of concurrency.yml, named for the file. A test caller (a call of go-lib.yml or
 # content.yml) has the on: and if:s of test-caller.yml, but in a private repository (PRIVATE=true), and a
@@ -148,6 +150,9 @@ report=$(jq -r --argjson exc "$excepted" --argjson std "$std" --argjson tc "$tc"
   def call_more: (keys - ["concurrency", "if", "name", "needs", "permissions", "secrets", "strategy", "uses", "with"]) | map(named);
   def release: uses | test("^birdtable/ci/\\.github/workflows/go-release\\.yml@[0-9a-f]{40}\\z");
   def tagpush: uses | test("^birdtable/ci/\\.github/workflows/tag-push\\.yml@[0-9a-f]{40}\\z");
+  # sticky-comment.yml posts one comment to a pull request: at a 40-hex commit it may ask
+  # pull-requests: write and nothing more, and the file it names is read at that commit below.
+  def sticky: uses | test("^birdtable/ci/\\.github/workflows/sticky-comment\\.yml@[0-9a-f]{40}\\z");
   # go-lib.yml takes them too, for its private-modules, at a 40-hex commit as go-release.yml does.
   def lib: uses | test("^birdtable/ci/\\.github/workflows/go-lib\\.yml@[0-9a-f]{40}\\z");
   def module_secrets: (release or lib) and (.secrets | type == "object"
@@ -165,6 +170,8 @@ report=$(jq -r --argjson exc "$excepted" --argjson std "$std" --argjson tc "$tc"
         "calls go-release.yml at a ref that is not a 40-hex commit"
       elif (uses | startswith("birdtable/ci/.github/workflows/tag-push.yml@")) and (tagpush | not) then
         "calls tag-push.yml at a ref that is not a 40-hex commit"
+      elif (uses | startswith("birdtable/ci/.github/workflows/sticky-comment.yml@")) and (sticky | not) then
+        "calls sticky-comment.yml at a ref that is not a 40-hex commit"
       # GitHub reads a ref case and all: main is read as written, not lowercased as the path is.
       elif (.uses | tostring | test("@main\\z") | not) and (uses | test("@[0-9a-f]{40}\\z") | not) then
         "calls birdtable/ci at a ref that is neither main nor a 40-hex commit"
@@ -189,6 +196,7 @@ report=$(jq -r --argjson exc "$excepted" --argjson std "$std" --argjson tc "$tc"
     | if $w == [] then empty
       elif release and $w == ["contents"] then empty
       elif tagpush and ($w - ["contents", "pull-requests"]) == [] then empty
+      elif sticky and $w == ["pull-requests"] then empty
       elif steps_all("^birdtable/ci/actions/nightly-report@[0-9a-f]{40}\\z") and ($w - ["issues", "actions"]) == [] then empty
       else "asks to write: \($w | join(", "))"
       end;
@@ -252,6 +260,49 @@ while IFS= read -r sha; do
     ;;
   esac
 done <<<"$pins"
+
+# sticky-comment.yml, at each commit a caller names, as GitHub would run it: the call grants
+# pull-requests: write, so each job of that file that writes holds pull-requests alone, checks nothing
+# out, runs no script and no local action, calls no workflow, and names every action at a 40-hex commit.
+# A comment job like that reads no pull request's code: the body it posts is text, never run.
+sticky_pins=$(jq -r '.jobs[] | .uses? | strings | index("@") as $i | select($i != null)
+    | select(.[:$i] | ascii_downcase == "birdtable/ci/.github/workflows/sticky-comment.yml")
+    | .[$i + 1:] | select(test("^[0-9a-f]{40}\\z"))' "$tmp/all" | sort -u)
+while IFS= read -r sha; do
+  [ -n "$sha" ] || continue
+  called=$tmp/sticky-$sha.yml
+  said=''
+  if ! gh api -H 'Accept: application/vnd.github.raw' \
+    "repos/birdtable/ci/contents/.github/workflows/sticky-comment.yml?ref=$sha" >"$called" 2>/dev/null; then
+    said="cannot read it"
+  elif ! doc=$(yq -o=json 'explode(.)' "$called" 2>/dev/null) ||
+    ! jq -e '.jobs | type == "object" and all(.[]; type == "object" and ((.steps // []) | type == "array"))' >/dev/null 2>&1 <<<"$doc"; then
+    said="not one workflow with jobs"
+  else
+    said=$(jq -r '
+      def named: if test("^[a-z-]+\\z") then . else "?" end;
+      def writes: .permissions as $p
+        | if $p == null or $p == "read-all" then []
+          elif ($p | type) != "object" then ["all"]
+          else [$p | to_entries[] | select(.value != "read" and .value != "none") | .key | named]
+          end;
+      def act: (.uses // "") | tostring;
+      (select(writes != []) | "its top-level permissions ask to write: \(writes | join(", "))"),
+      (.jobs | to_entries[] | .key as $id | .value | select(writes != [])
+        | (select((writes - ["pull-requests"]) != []) | "\($id): asks to write \(writes | join(", ")), more than pull-requests"),
+          (select(has("uses")) | "\($id): writes and calls a workflow"),
+          (select(any(.steps[]?; act | ascii_downcase | startswith("actions/checkout@"))) | "\($id): writes and has a checkout step"),
+          (select(any(.steps[]?; has("run"))) | "\($id): writes and has a run: step"),
+          (select(any(.steps[]?; act | startswith("./") or startswith("docker://"))) | "\($id): writes and runs a local action or a container"),
+          (select(any(.steps[]?; has("uses") and (act | test("^[^./][^@]*@[0-9a-f]{40}\\z") | not) and (act | startswith("./") | not) and (act | startswith("docker://") | not)))
+            | "\($id): writes and names an action at a ref that is not a 40-hex commit"))' <<<"$doc") ||
+      said="could not be judged"
+  fi
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    report+="${report:+$'\n'}birdtable/ci@$sha: sticky-comment.yml: $line: a job that writes pull-requests checks nothing out and runs no script"
+  done <<<"$said"
+done <<<"$sticky_pins"
 
 report+="${changed:+${report:+$'\n'}$changed}"
 
