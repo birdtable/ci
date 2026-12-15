@@ -1698,6 +1698,8 @@ test("texts: a usage, parse or patterns error is 2 with a fixed line, and no tex
     [[{ place: "p\x1bq", text: id }], /entry 1's place holds a line break or a control character/],
     [[{ place: "::stop-commands::x", text: id }], /entry 1's place starts with ::/],
     [[{ place: " ::warning::x", text: id }], /entry 1's place starts with ::/],
+    [[{ place: "##[group]x", text: id }], /entry 1's place starts with ##\[/],
+    [[{ place: " ##[error]x", text: id }], /entry 1's place starts with ##\[/],
   ]) {
     const { code, out } = texts(entries);
     assert.equal(code, 2, `${JSON.stringify(entries)}: ${out}`);
