@@ -126,6 +126,8 @@ jobs:
           ref: ${{ job.workflow_sha }}
           path: .birdtable-ci
           persist-credentials: false
+      - name: move the workflow out of the caller's tree
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
       - name: the inputs, and one commit for the ref and the base
         id: refs
         env:
@@ -141,7 +143,7 @@ jobs:
           GO_VERSION_FILE: ${{ inputs.go-version-file }}
           REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
-        run: bash .birdtable-ci/ref-against-base/inputs.sh
+        run: bash "$RUNNER_TEMP/birdtable-ci/ref-against-base/inputs.sh"
 
   run:
     name: run ${{ matrix.side }}
@@ -237,6 +239,8 @@ jobs:
           ref: ${{ job.workflow_sha }}
           path: .birdtable-ci
           persist-credentials: false
+      - name: move the workflow out of the caller's tree
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ inputs.name }}-ref
@@ -261,7 +265,7 @@ jobs:
           BASE_SHA: ${{ needs.refs.outputs.base-sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          bash .birdtable-ci/ref-against-base/table.sh
+          bash "$RUNNER_TEMP/birdtable-ci/ref-against-base/table.sh"
           cat "$OUT/summary.md" >>"$GITHUB_STEP_SUMMARY"
       - id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

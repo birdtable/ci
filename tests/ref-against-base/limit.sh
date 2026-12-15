@@ -1,6 +1,7 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2119,SC2120,SC2154
 # table.sh's comment: the summary and a link to the run while it fits a comment; past the limit, the
 # title and a pointer to the run's summary alone, and the summary keeps the tables.
+# shellcheck source=tests/ref-against-base/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 check() {
   side ref 0 - 'budget:' 'row 1' 'row 2'

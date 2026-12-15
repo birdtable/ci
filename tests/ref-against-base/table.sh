@@ -4,6 +4,7 @@
 # names each side's ref, commit and exit, and holds the diff -u of base's table against ref's; the
 # outputs say changed, each side's status and whether it saved its fixtures; a side with no marker line,
 # or no log at all, has no table and no diff.
+# shellcheck source=tests/ref-against-base/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 check() {
   side ref 0 success 'go: downloading x' 'budget:' '' '    files 12' '    rows   7' '' 'end' 'files 99'

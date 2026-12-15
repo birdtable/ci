@@ -61,7 +61,7 @@ table "$IN/ref/log" >"$OUT/ref.txt"
 table "$IN/base/log" >"$OUT/base.txt"
 ref_status=$(status ref)
 base_status=$(status base)
-saved() { [ -f "$IN/$1/saved" ] && [ "$(head -c 16 "$IN/$1/saved" | tr -cd 'a-z')" = success ] && echo true || echo false; }
+saved() { [ -f "$IN/$1/saved" ] && [ "$(head -c 16 "$IN/$1/saved" | tr -cd '[:lower:]')" = success ] && echo true || echo false; }
 
 changed=''
 if [ -s "$OUT/ref.txt" ] && [ -s "$OUT/base.txt" ]; then

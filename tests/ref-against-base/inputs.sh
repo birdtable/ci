@@ -33,7 +33,7 @@ check() {
   refused 'end is not an extended regular expression'
 
   for side in REF BASE; do
-    lower=$(tr 'A-Z' 'a-z' <<<"$side")
+    lower=$(tr '[:upper:]' '[:lower:]' <<<"$side")
     for bad in '' -x /x x/ a//b a..b 'a b' "a'b" 'a`b' 'a$b' 'a;b' 'a:b' 'a~1' "$(printf 'a\nb')"; do
       inputs "$side=$bad"
       refused "$lower '"

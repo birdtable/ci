@@ -2,7 +2,7 @@
   "exit": 1,
   "says": "birdtable/ci@0123456789012345678901234567890123456789: sticky-comment.yml: its top-level permissions ask to write: all: a job that writes pull-requests checks nothing out and runs no script",
   "break": {
-    "from": "(select(writes != []) | \"its top-level",
-    "to": "(select(false) | \"its top-level"
+    "from": "(select(has(\"permissions\") and $top != [])",
+    "to": "(select(false)"
   }
 }

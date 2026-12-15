@@ -2,6 +2,7 @@
 # table.sh's fences: a table, and the diff, sit in a fence one backtick longer than the longest run of
 # backticks in them (three at least), so a log line cannot close the fence and be read as markdown (a
 # link, an image, an @mention) in the summary or the comment.
+# shellcheck source=tests/ref-against-base/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 check() {
   side ref 0 - 'budget:' 'plain'

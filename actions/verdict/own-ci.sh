@@ -152,7 +152,8 @@ report=$(jq -r --argjson exc "$excepted" --argjson std "$std" --argjson tc "$tc"
   def tagpush: uses | test("^birdtable/ci/\\.github/workflows/tag-push\\.yml@[0-9a-f]{40}\\z");
   # sticky-comment.yml posts one comment to a pull request: at a 40-hex commit it may ask
   # pull-requests: write and nothing more, and the file it names is read at that commit below.
-  def sticky: uses | test("^birdtable/ci/\\.github/workflows/sticky-comment\\.yml@[0-9a-f]{40}\\z");
+  # Its path as written: GitHub runs a path case and all, and the file judged below is this one.
+  def sticky: (.uses // "") | tostring | test("^birdtable/ci/\\.github/workflows/sticky-comment\\.yml@[0-9a-f]{40}\\z");
   # go-lib.yml takes them too, for its private-modules, at a 40-hex commit as go-release.yml does.
   def lib: uses | test("^birdtable/ci/\\.github/workflows/go-lib\\.yml@[0-9a-f]{40}\\z");
   def module_secrets: (release or lib) and (.secrets | type == "object"
@@ -171,7 +172,7 @@ report=$(jq -r --argjson exc "$excepted" --argjson std "$std" --argjson tc "$tc"
       elif (uses | startswith("birdtable/ci/.github/workflows/tag-push.yml@")) and (tagpush | not) then
         "calls tag-push.yml at a ref that is not a 40-hex commit"
       elif (uses | startswith("birdtable/ci/.github/workflows/sticky-comment.yml@")) and (sticky | not) then
-        "calls sticky-comment.yml at a ref that is not a 40-hex commit"
+        "calls sticky-comment.yml at a ref that is not a 40-hex commit, or by a path not spelled birdtable/ci/.github/workflows/sticky-comment.yml"
       # GitHub reads a ref case and all: main is read as written, not lowercased as the path is.
       elif (.uses | tostring | test("@main\\z") | not) and (uses | test("@[0-9a-f]{40}\\z") | not) then
         "calls birdtable/ci at a ref that is neither main nor a 40-hex commit"
@@ -266,7 +267,7 @@ done <<<"$pins"
 # out, runs no script and no local action, calls no workflow, and names every action at a 40-hex commit.
 # A comment job like that reads no pull request's code: the body it posts is text, never run.
 sticky_pins=$(jq -r '.jobs[] | .uses? | strings | index("@") as $i | select($i != null)
-    | select(.[:$i] | ascii_downcase == "birdtable/ci/.github/workflows/sticky-comment.yml")
+    | select(.[:$i] == "birdtable/ci/.github/workflows/sticky-comment.yml")
     | .[$i + 1:] | select(test("^[0-9a-f]{40}\\z"))' "$tmp/all" | sort -u)
 while IFS= read -r sha; do
   [ -n "$sha" ] || continue
@@ -281,15 +282,20 @@ while IFS= read -r sha; do
   else
     said=$(jq -r '
       def named: if test("^[a-z-]+\\z") then . else "?" end;
-      def writes: .permissions as $p
-        | if $p == null or $p == "read-all" then []
+      # A permissions: left out is not no write: a job without one takes the top level of the file, and a
+      # file without one takes what the call grants, pull-requests: write.
+      def grants($p): if $p == "read-all" then []
           elif ($p | type) != "object" then ["all"]
           else [$p | to_entries[] | select(.value != "read" and .value != "none") | .key | named]
           end;
+      def top: if has("permissions") then grants(.permissions) else ["pull-requests"] end;
       def act: (.uses // "") | tostring;
-      (select(writes != []) | "its top-level permissions ask to write: \(writes | join(", "))"),
-      (.jobs | to_entries[] | .key as $id | .value | select(writes != [])
-        | (select((writes - ["pull-requests"]) != []) | "\($id): asks to write \(writes | join(", ")), more than pull-requests"),
+      top as $top
+      | (select(has("permissions") and $top != []) | "its top-level permissions ask to write: \($top | join(", "))"),
+      (.jobs | to_entries[] | .key as $id | .value
+        | (if has("permissions") then grants(.permissions) else $top end) as $w
+        | select($w != [])
+        | (select(($w - ["pull-requests"]) != []) | "\($id): asks to write \($w | join(", ")), more than pull-requests"),
           (select(has("uses")) | "\($id): writes and calls a workflow"),
           (select(any(.steps[]?; act | ascii_downcase | startswith("actions/checkout@"))) | "\($id): writes and has a checkout step"),
           (select(any(.steps[]?; has("run"))) | "\($id): writes and has a run: step"),
