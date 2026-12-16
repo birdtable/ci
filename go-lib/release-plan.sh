@@ -54,9 +54,9 @@ why=$(extra_checks_refusal "${EXTRA_CHECKS:-[]}" "$OS" os "" 60) || refuse "$why
 extra=$(extra_checks "${EXTRA_CHECKS:-[]}" | jq -c '[.[] | {task, runner, minutes}]')
 
 targets=$(jq -c '[unique[] | {target: .}]' <<<"$BUILD_TARGETS")
-# private-modules: release-modules.sh judges each name in job modules; here only whether the list names any.
+# private-modules: each name judged here, in the plan, before job modules mints a token for them.
 pm=${PRIVATE_MODULES:-[]}
-jq -e 'type == "array" and all(.[]; type == "string")' >/dev/null 2>&1 <<<"$pm" || refuse "private-modules is not a JSON list of repository names"
+pm_why=$(private_modules_refusal "$pm") || refuse "$pm_why"
 run=$(jq -n -c --argjson t "$targets" --argjson api "${API:-true}" --argjson extra "$extra" --argjson pm "$pm" '{modules: ($pm | length > 0), "build-matrix": ($t | length > 0), api: $api, "extra-check": ($extra | length > 0)}')
 out run "$run"
 out targets "$targets"

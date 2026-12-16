@@ -168,7 +168,7 @@ validate-sha's ([validate-sha.md](validate-sha.md#failure-messages)), and these:
 | `go-release-proof: refused: os-proof-paths is not a JSON list of files under .github/workflows` | the setting | Pass the nightly's file paths. |
 | `go-release-proof: refused: build-targets is not a JSON list of GOOS/GOARCH` | the setting | Pass pairs such as `linux/amd64`. |
 | `go-release-proof: refused: modules is not a JSON list of folders inside the repository` | the setting | As in go-lib.yml. |
-| `go-release-proof: refused: private-modules is not a JSON list of repository names` | the setting | Pass a list such as `["go-secret"]`, or `[]`. |
+| `go-release-proof: refused: private-modules is not a JSON list of repository names` · `… names "<name>", which is not a repository name: …` · `… names a repository twice` | the setting, judged in `proof` before `modules` mints a token: each name 1 to 100 letters, digits, `.`, `_` or `-`, not dots alone, once | Pass a list such as `["go-secret"]`, or `[]`. |
 | `os-proof: <runner>: red in <run>` · `os-proof: <runner>: not run by any night of tree <tree>` | a system the nightly did not test green at the tree | Under `require`: run the nightly on that tree (re-run the night's run), then re-run the release. |
 | `os-proof: require: N system(s) not green, so the release is not proven on every system` | the above, under `require` | As above. |
 | `os-proof: GitHub did not list <file>'s runs: <error>` | the API refused or failed | Fix the cause and re-run. |
