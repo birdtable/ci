@@ -1,0 +1,27 @@
+# The weekly sweep of API calls: the heaviest runs of the public repositories, read from the api-calls
+# annotation of each run's verdict job. Its page: docs/api-calls.md.
+name: api-calls sweep
+
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  checks: read
+
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: the heaviest runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ORG: ${{ github.repository_owner }}
+        run: bash actions/verdict/api-calls-sweep.sh

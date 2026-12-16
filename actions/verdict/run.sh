@@ -127,6 +127,8 @@ api_line="api-calls: run $api_calls"
 [ -z "$api_budget" ] || api_line="$api_line (budget $api_budget)"
 echo "$api_line"
 echo "$api_line" >>"${GITHUB_STEP_SUMMARY:-/dev/null}"
+# The annotation the weekly sweep (api-calls-sweep.sh) reads: a job summary is not served by the API.
+echo "::notice title=api-calls::run $api_calls"
 if [ -n "$api_budget" ] && [ "$api_calls" -gt "$api_budget" ]; then
   red "the run made $api_calls GitHub API calls, over api-budget $api_budget"
 fi

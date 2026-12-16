@@ -67,3 +67,13 @@ Empty (the default) only reports. With a number, the verdict is red when the tot
 | `an api-calls file does not hold a whole number` | an artifact named `api-calls-*` holds something else | Remove that artifact's step; only `api-calls.sh report` writes the file. |
 
 A run's artifacts are those of every workflow it called, so a caller's verdict totals the whole run.
+
+## The weekly sweep
+
+A job summary is not served by the API, so `verdict` also adds the annotation `api-calls` with the
+message `run <total>` to its job. `.github/workflows/api-calls-sweep.yml` runs each Monday, and by
+hand: `actions/verdict/api-calls-sweep.sh` reads, for each unarchived public repository of the
+organisation, its last 5 completed runs (`RUNS`), takes the annotation of each run's `verdict` job and
+lists the 10 heaviest runs (`TOP`) in its job summary, by total, with the run's address. A run without
+a `verdict` job, or without the annotation, is passed over. The sweep spends about 2 + 2 × `RUNS` calls
+per repository, and is read-only: its token reads contents, actions and checks.
