@@ -330,7 +330,7 @@ jobs:
   # job's module cache, so no proxy or checksum database is asked for those modules. A call that
   # names private-modules uploads that name once: two such calls in one run fail on the second.
   modules:
-    if: inputs.private-modules != '[]' && (github.event.pull_request.draft != true || inputs.draft == 'full')
+    if: inputs.private-modules != '[]' && (github.event.pull_request.draft != true || inputs.draft == 'full' || contains(github.event.pull_request.labels.*.name, 'ci:full'))
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
     steps:
@@ -422,12 +422,13 @@ jobs:
           if-no-files-found: ignore
           retention-days: 1
 
-  # Reads the diff and decides the rest. A draft skips it, and so everything else, unless draft: full.
+  # Reads the diff and decides the rest. A draft skips it, and so everything else, unless draft: full or the pull request is labelled ci:full.
   changes:
     needs: modules
     if: >-
       !cancelled() && (needs.modules.result == 'success' || needs.modules.result == 'skipped')
-      && (github.event.pull_request.draft != true || inputs.draft == 'full')
+      && (github.event.pull_request.draft != true || inputs.draft == 'full'
+      || contains(github.event.pull_request.labels.*.name, 'ci:full'))
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
     outputs:
@@ -2629,7 +2630,7 @@ jobs:
         env:
           NEEDS: ${{ toJSON(needs) }}
           RUN: ${{ needs.changes.outputs.run }}
-          DRAFT_SKIP: ${{ github.event.pull_request.draft == true && inputs.draft != 'full' }}
+          DRAFT_SKIP: ${{ github.event.pull_request.draft == true && inputs.draft != 'full' && !contains(github.event.pull_request.labels.*.name, 'ci:full') }}
           HUNT: ${{ inputs.run }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/gate.sh"
       - name: report API calls
