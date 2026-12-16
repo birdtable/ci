@@ -25,6 +25,8 @@ first, before any caller picks it up at `@main`.
                        │                          and on this head, each red for its reason
                        ├─► golden-update          head's go-golden-update.yml called with a
                        │                          refs/ branch: red at its inputs step
+                       ├─► table                  head's ref-against-base.yml at this head
+                       │                          and main, then with a command red by design
                        └─► content-workflow       head's content.yml on this pull request,
                                                   with gragas as its validate
                                        │
@@ -33,8 +35,8 @@ first, before any caller picks it up at `@main`.
 ```
 
 The shared units callers use are public-text, setup-go-lib, `go-lib.yml`, `go-nightly.yml`,
-`go-flake-hunt.yml`, `go-release-proof.yml`, `go-golden-update.yml`, `go-release.yml`, content.yml and
-make-lib.yml. The callers are go-run, and this repository itself: content.yml checks it as a content
+`go-flake-hunt.yml`, `go-release-proof.yml`, `go-golden-update.yml`, `go-release.yml`, content.yml,
+make-lib.yml, `ref-against-base.yml` and `sticky-comment.yml`. The callers are go-run, and this repository itself: content.yml checks it as a content
 repository's pull request is checked, make-lib.yml runs its root Makefile's targets, and the release
 proof and the release run on its commits. Each new caller or shared workflow becomes a job here, and a
 need of the `canary` job.
@@ -57,10 +59,11 @@ All on `pull_request`, every pull request, and again when a draft is marked read
 | `make-lib-workflow` | `ubuntu-latest`, one `macos-latest` | this head's `make-lib.yml` runs on a pull request as a repository built with make calls it, with the targets of this repository's root `Makefile`, which builds nothing here: `make-lib-suite` runs `bash tests/run.sh make-lib` on Linux, and runs too when `docs/make-lib.md` alone changes, through its `paths`; `canary-first` then `canary-second`, one row on `macos-latest` under `macos-max-parallel: 1`, prove a row's targets run in order on one runner, and that `target-macos` and the toolchain record run on macOS. `supply-chain` runs OSV-Scanner over `tests/make-lib/canary/Package.resolved`, one real pin. On a pull request that changes only non-code files and not `docs/make-lib.md` it runs `changes`, `supply-chain` and `gate` alone. |
 | `go-nightly` | as go-nightly.yml places each job | this head's `go-nightly.yml`, called with `target-repository: birdtable/go-run`, `target-ref: main`, both modules, `os-extra: ["ubuntu-24.04-arm"]` and `fuzztime: 10s`, is green on go-run's main. `target-repository` makes it a dispatch, so `moved` is true and every job runs. Its `cache-write` runs setup-go-lib/save, whose gate refuses a pull request, so nothing is written. The job grants `actions: read` for the moved lookup. |
 | `go-flake-hunt` | as go-flake-hunt.yml places each job | this head's `go-flake-hunt.yml`, called with `target-repository: birdtable/go-run`, `target-ref: main`, a `test` pattern naming two of the `exit` package's tests, `packages: ./exit`, `count: 3`, `shards: 2`, `systems: ["ubuntu-latest", "windows-11-arm"]`, `race: true` and `minutes: 5`, is green on go-run's main: the plan names four hunt jobs, race on Linux and off on `windows-11-arm`, each runs the two tests 3 times, and the gate joins them. The empty plan, of no job, is the `find` case of `tests/flake-hunt`. The token reads contents alone. |
-| `release-proof` | `ubuntu-latest` | this head's `go-release-proof.yml` is called twice on this repository, as `release-proof-on-main` and `release-proof-off-main`, and each must be red for its own reason. At the pull request's base, on main, validate-sha passes and tree-proof finds no proof, since nothing here uploads one: `proved=false` with the tree named. At the pull request's head, validate-sha refuses it: `proved=false` with no tree. The two calls are not needs of `canary`; this job is. |
+| `release-proof` | `ubuntu-latest` | this head's `go-release-proof.yml` is called twice on this repository, as `release-proof-on-main` and `release-proof-off-main`, and each must be red for its own reason. At main's head, read by a `main-sha` job whatever the pull request's base is, validate-sha passes and tree-proof finds no proof, since nothing here uploads one: `proved=false` with the tree named. At the pull request's head, validate-sha refuses it: `proved=false` with no tree. The two calls are not needs of `canary`; this job is. |
 | `publish-if` | `ubuntu-latest` | go-release.yml's `publish` `if:` as GitHub reads it, through [the publish fixture](#the-publish-fixture), called twice: as `publish-if-modules-skipped`, where `modules` is skipped and `publish` must run (`success`, `published` `true`), and as `publish-if-check-red`, where `check` is red and `publish` must be skipped (`failure`, `published` empty). The red call is not a need of `canary`; this job is. |
 | `golden-update` | `ubuntu-latest` | this head's `go-golden-update.yml` is called as `golden-update-refused` with `branch: refs/heads/x`, a ref's full name that its inputs step refuses before any of the caller's code is fetched, so the call must be red with an empty `artifact` and an empty `sha`. The call is not a need of `canary`; this job is. |
-| `canary` | `ubuntu-latest` | `actions/verdict` over every job above but the two release-proof calls, the red publish-if call and the golden-update call: the one check a ruleset requires, by this name. |
+| `table` | `ubuntu-latest` | this head's `ref-against-base.yml` is called twice on this repository. As `table-head-main` it runs a command that prints a table of this tree's file counts at this head and at main, each on its own runner, and must be green: `ref-sha` is this head, `base-sha` another commit, `changed` is `true`, `ref-saved` is `true`, and the comment it uploads holds the table and a `diff` block and stops at `end`. As `table-red-command` its command prints a table with a run of four backticks, saves its fixtures and exits 3, and the call must be red: `ref-status` 3, `ref-saved` `true` (the cache kept what a red run built), and the table in a five-backtick fence. `tests/ref-against-base/canary/check.sh` reads both. The red call is not a need of `canary`; this job is. |
+| `canary` | `ubuntu-latest` | `actions/verdict` over every job above but the two release-proof calls, the red publish-if call, the golden-update call and the two table calls: the one check a ruleset requires, by this name. |
 
 Each go-run job prints the go-run commit it ran on, as `canary: go-run at <sha>`.
 
@@ -139,6 +142,25 @@ The same file calls this repository's `tag-push.yml` as `tag-push-no-source`, wi
 |---|---|---|
 | `canary-release::tag-push on a missing source: want refused by make (failure, no tags, no pull request)` | `tag-push` | tag-push.yml ran past make on a source that does not exist, or GitHub refused the file: read `tag-push-no-source`'s log. |
 
+## canary-release: sticky-comment
+
+`sticky-comment.yml` may write a pull request, and no workflow a pull request starts here may, so it
+is called by canary-release too, on a push to main and by hand. `sticky-pr` finds the pull request to
+post to: the dispatch's `pr`, else the one the run's commit belongs to (on main, the one that merged
+it). `sticky-body` calls the head's `sticky-comment.yml` with the header `canary-sticky` and a body;
+`sticky-artifact` calls it again with the same header and a body from an artifact,
+`sticky-artifact-make`'s, as `ref-against-base.yml`'s table job uploads one; `sticky-no-body` calls it
+with no body, red by design at `check`. The `sticky` job is red unless the first two are green, the
+third red, exactly one comment on the pull request holds the header, it is `github-actions[bot]`'s,
+it holds this run's second body and not the first, and no comment holds the refused call's header.
+Before a pull request that changes sticky-comment.yml lands, run it on the branch:
+`gh workflow run canary-release.yml --ref <branch> -f pr=<number>`.
+
+| Message | Job | What to do |
+|---|---|---|
+| `canary-release::no pull request for <sha>: dispatch with -f pr=<number>` | `sticky-pr` | The commit belongs to no pull request: dispatch with one. |
+| `canary-release::sticky-comment: <what>` | `sticky` | One expectation above is broken: read `sticky-body`'s, `sticky-artifact`'s or `sticky-no-body`'s log, and the pull request's comments. |
+
 ## The private canary
 
 Callers that are not public are checked by a canary of their own, outside this repository, which
@@ -158,6 +180,7 @@ repository starts it, and no token for it is given to a pull request.
 | any go-lib message (`docs/go-lib.md`, "Failure messages") | `go-lib` | The edited go-lib.yml or one of its scripts fails on a real caller, or go-run's main is red by itself: read the job's log, as for `go-run`. |
 | any content message (`docs/content.md`) | `content-workflow` | The edited content.yml or its scripts fail on this repository, or a Markdown link here is broken. |
 | `a draft pull request runs public-text alone, and nothing here: ...` | `content-workflow` | Mark the pull request ready for review: the canary runs again. |
+| `canary::table-head-main: <what>` · `canary::table-red-command: <what>` | `table` | The edited ref-against-base.yml or its scripts gave another table, status or cache result: read the call's log and its job summary. |
 | `❌ <job> → 🔴 failure` (verdict) | `canary` | Read that job's log. |
 
 ## Tests

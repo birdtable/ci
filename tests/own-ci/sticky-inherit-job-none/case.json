@@ -1,0 +1,7 @@
+{
+  "says": "own-ci: green",
+  "break": {
+    "from": "(if has(\"permissions\") then grants(.permissions) else $top end)",
+    "to": "$top"
+  }
+}
