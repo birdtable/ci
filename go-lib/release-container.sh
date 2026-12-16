@@ -15,7 +15,7 @@
 # In (environment): ENGINE_IMAGE (<name>[:<tag>]@sha256:<64 hex>), ENGINE_COMMAND, TARGET, VERSION,
 # DRY_RUN, CGO (true for a cgo row), SYSTEM_PACKAGES, WORKSPACE (the checkout), RUNNER_TEMP (go-lib's
 # own checkout is in it), and the cgo row's CGO_ENABLED, GOFLAGS, CGO_CFLAGS, CGO_LDFLAGS and
-# SOURCE_DATE_EPOCH, and any GOPROXY, GOPRIVATE, GONOPROXY, GONOSUMDB, GONOSUMCHECK, GOSUMDB and
+# SOURCE_DATE_EPOCH, and any GOPROXY, GOPRIVATE, GONOPROXY, GONOSUMDB, GOSUMDB and
 # GOINSECURE, which pass in as they are.
 # Out: engine-command's exit status; container-id (the image's id as docker reports it, and the platform
 # it runs as on this runner) to $GITHUB_OUTPUT.
@@ -70,7 +70,7 @@ envs=(-e "ENGINE_COMMAND" -e "TARGET" -e "VERSION" -e "DRY_RUN" -e "SYSTEM_PACKA
   -e "GOMODCACHE=$modcache" -e "GOTOOLCHAIN=local" -e "GOROOT=$goroot"
   -e "PATH=$goroot/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 # The cgo row's flags and the module settings, each passed only when it is set.
-for v in CGO_ENABLED GOFLAGS CGO_CFLAGS CGO_LDFLAGS SOURCE_DATE_EPOCH GOPROXY GOPRIVATE GONOPROXY GONOSUMDB GONOSUMCHECK GOSUMDB GOINSECURE; do
+for v in CGO_ENABLED GOFLAGS CGO_CFLAGS CGO_LDFLAGS SOURCE_DATE_EPOCH GOPROXY GOPRIVATE GONOPROXY GONOSUMDB GOSUMDB GOINSECURE; do
   [ -z "${!v+set}" ] || envs+=(-e "$v")
 done
 

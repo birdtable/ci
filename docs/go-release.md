@@ -255,7 +255,7 @@ differ by a few bytes, and `check` was red with no code change.
 - **What the container sees:** the checkout, the Go that setup-go installed (read only) and the module
   cache, each at its path on the runner, so `-ffile-prefix-map` and `-trimpath` read as they do there;
   a new, empty `HOME` and `GOCACHE`; `GOTOOLCHAIN=local`; and `TARGET`, `VERSION`, `DRY_RUN`, a cgo
-  row's flags and any `GOPROXY`, `GOPRIVATE`, `GONOPROXY`, `GONOSUMDB`, `GONOSUMCHECK`, `GOSUMDB` and
+  row's flags and any `GOPROXY`, `GOPRIVATE`, `GONOPROXY`, `GONOSUMDB`, `GOSUMDB` and
   `GOINSECURE`. `system-packages` are installed as root first; `engine-command` then runs as the
   runner's user, so what it writes stays the runner's. The network is docker's default.
 - **`system-packages`** are installed in the container at each pass, from the image's apt sources: pin a
@@ -524,6 +524,11 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 - each setup-go is given `cache: false` and each setup-node `package-manager-cache: false`;
 - a `run:` script reads no `${{ }}`: every input, and every `*-command`, reaches it through `env:`;
 - each job that runs `build-command` sets `GORELEASER_CURRENT_TAG` to `inputs.tag`;
+- `engine` keeps its container step (`id: container`, `if: matrix.container != ''`, running
+  `go-lib/release-container.sh`) and the upload of its record
+  (`runner-image-${{ matrix.pass }}-${{ matrix.target }}`, with no `if:` and
+  `if-no-files-found: error`), which `check` reads. No CI run goes through that wiring before a
+  caller's release or dry run, so the rule is what holds it;
 - the ten jobs are `guard`, `verdict`, `modules`, `engine`, `build`, `rebuild`, `install`, `os`,
   `check` and `publish`, and their needs are: `verdict` needs `guard`; `modules` `[guard, verdict]`;
   `engine` `[guard, verdict, modules]`; `build` and `rebuild` `[guard, verdict, engine, modules]`;
@@ -561,7 +566,8 @@ red, naming the rule: among them a `publish` off the tag, one past a red `guard`
 or with no notes) or a red `verdict`, one with more
 than `contents: write` or none, and a write or `release-publish.sh` in another job, a secret declared besides the two, a secret or the token
 read outside `modules`, a token asking more than `contents: read` or not scoped to `private-modules`,
-and a building job that does not need `modules`), each green on the repository and red under
+a building job that does not need `modules`, and an `engine` job whose container step loses its id or
+its `release-container.sh`, or whose record upload is gone or no longer `if-no-files-found: error`), each green on the repository and red under
 its planted break: `bash tests/run.sh release`. The canary calls the workflow on a tag this
 repository never has, so GitHub reads the whole file and guard refuses the tag; `publish` never
 runs there ([canary.md](canary.md)).
