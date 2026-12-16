@@ -302,18 +302,39 @@ jobs:
       minutes: '5'
 
   # This head's go-release-proof.yml, as a library's release.yml calls it, on two of this
-  # repository's own commits. Main's (the pull request's base, on main): validate-sha passes and
+  # repository's own commits. Main's (its head, read by main-sha, whatever the pull request's base is,
+  # so a pull request into a drain branch runs it too): validate-sha passes and
   # tree-proof finds no proof, since nothing here uploads proved-tree-<tree>. This pull request's
   # head, on no main: validate-sha refuses it, so tree-proof is never asked. Both are red, and the
   # release-proof job below says each is red for its own reason; neither is a need of canary.
+  main-sha:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      sha: ${{ steps.main.outputs.sha }}
+    steps:
+      - id: main
+        name: main's head
+        env:
+          SERVER_URL: ${{ github.server_url }}
+          REPOSITORY: ${{ github.repository }}
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          sha=$(git ls-remote "$SERVER_URL/$REPOSITORY.git" refs/heads/main | cut -f1)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error title=canary::no commit for main of $REPOSITORY"; exit 1; }
+          echo "canary: main at $sha"
+          echo "sha=$sha" >>"$GITHUB_OUTPUT"
+
   release-proof-on-main:
     name: release-proof-on-main, red by design
+    needs: [main-sha]
     permissions:
       contents: read
       actions: read
     uses: ./.github/workflows/go-release-proof.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
     with:
-      tag-sha: ${{ github.event.pull_request.base.sha }}
+      tag-sha: ${{ needs.main-sha.outputs.sha }}
       workflow-paths: '[".github/workflows/canary.yml"]'
       os-proof-paths: '[".github/workflows/canary.yml"]'
 
