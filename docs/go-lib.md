@@ -682,7 +682,7 @@ by the rules below, and `go-nightly.yml`, `go-release-proof.yml`, `go-release.ym
 For `go-lib.yml`:
 
 - no `concurrency:` (a group set in a called workflow can cancel its caller);
-- `permissions: contents: read`, once, at the top; no job sets its own, nothing is `write`, no secret is read (the text `secrets.` or a `secrets:` key, anywhere in the file: so the leak scan's job is `leaks` and its step runs `go-lib/leaks.sh`, which names `content/secrets.sh` where this rule does not read);
+- `permissions: contents: read`, once, at the top; no job sets its own, nothing is `write`, no secret is read (the text `secrets.` or a `secrets:` key, anywhere in the file: so the leak scan's job is `leaks` and its step runs `go-lib/leaks.sh`, which names `content/secrets.sh` where this rule does not read), but for the two of `private-modules`, `modules-app-id` and `modules-app-key`, declared by the file and read by job `modules` alone, as is the app token they mint (go-release-proof.yml keeps the same rule);
 - each job's first step refuses a commit it cannot name (its `if` line and `exit 1`) and prints
   `birdtable/ci at <sha>`, and each checkout of go-lib is at `job.workflow_sha`;
 - no cache save but npm's, and every setup-go-lib is given `cache: ${{ inputs.cache }}`. npm's save takes
