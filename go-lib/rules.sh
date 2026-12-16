@@ -11,11 +11,12 @@
 #                           contents: read with actions: read in the others, which read the
 #                           caller's runs; no job sets its own; no secret; no write. In
 #                           go-release.yml, publish alone sets its own, contents: write and
-#                           nothing more: the one write of the shared workflows; and it alone
-#                           declares secrets, modules-app-id and modules-app-key, which job modules
-#                           alone reads, as it alone reads an app token. Jobs guard and modules each pass
-#                           VISIBILITY, github.event.repository.visibility: private-modules needs a
-#                           private repository.
+#                           nothing more: the one write of the shared workflows. go-release.yml,
+#                           go-lib.yml and go-release-proof.yml declare secrets, modules-app-id and
+#                           modules-app-key, and no other; in each, job modules alone reads them, as it
+#                           alone reads an app token. Job modules passes VISIBILITY,
+#                           github.event.repository.visibility: private-modules needs a private
+#                           repository; in go-release.yml job guard passes it too.
 #   its own commit          each job's first step refuses a commit it cannot name (the refusal's if:
 #                           line and exit 1) and prints "birdtable/ci at", and each checkout of
 #                           go-lib is at job.workflow_sha.
@@ -197,8 +198,8 @@ BEGIN {
   nodeif = "(inputs.node-version != \047\047 || inputs.node-version-file != \047\047)"
   prepif = "inputs.prepare != \047\047"
   usjobs = profile == "go-lib" || profile == "go-nightly" || profile == "go-flake-hunt" || profile == "go-release-proof" || profile == "go-golden-update"
-  # The two workflows that take private-modules: job modules in each alone holds the app token.
-  app = profile == "go-release" || profile == "go-lib"
+  # The three workflows that take private-modules: job modules in each alone holds the app token.
+  app = profile == "go-release" || profile == "go-lib" || profile == "go-release-proof"
   rel = profile == "go-release-proof" || profile == "go-release"
   planner = profile == "go-release-proof" ? "proof" : profile == "go-flake-hunt" ? "plan" : "changes"
   # go-lib.yml and go-flake-hunt.yml read contents alone; the others read the runs of the caller too.
@@ -228,8 +229,8 @@ line ~ /^[ \t]*#/ && ifcont && line ~ /^     / { bad(NR, "job " job ": its folde
 line ~ /^[ \t]*#/ { if (NR <= 5 && index(line, "docs/" profile ".md")) header = 1; next }
 { code = strip(line) }
 code ~ /(^|[ \t])concurrency:/ { bad(NR, "concurrency: is set; a called workflow sets none") }
-# go-release.yml alone declares secrets, two by name for the app of private-modules, and job modules
-# alone reads them, as it alone reads the token they mint.
+# The workflows that take private-modules declare secrets, two by name for its app, and job modules
+# alone reads them, as it alone reads the token they mint. The others declare none.
 secblock && code !~ /^[ \t]*$/ && code !~ /^      / { secblock = 0 }
 secblock && code ~ /^      [a-z-]+:/ {
   if (code !~ /^      modules-app-(id|key):[ \t]*$/) bad(NR, "a secret declared besides modules-app-id and modules-app-key")
@@ -439,7 +440,7 @@ END {
   if (profile == "go-release") for (i = 1; i in relorder; i++) if (!(relorder[i] in jobline)) bad(1, "no job " relorder[i] "; the release has ten jobs")
   if (app && mints != 1) bad(jobline["modules"] + 0, "job modules does not mint the app token once")
   if (app && mints == 1 && !(scoperead && scoperepos && scopeowner)) bad(jobline["modules"], "job modules: the app token is not contents: read on the repositories of private-modules, of the caller organization")
-  if (app) for (j = 1; j <= 2; j++) { vj = j == 1 ? "guard" : "modules"; if (profile == "go-lib" && vj == "guard") continue; if (!vis[vj]) bad(jobline[vj] + 0, "job " vj " does not pass VISIBILITY: ${{ github.event.repository.visibility }}, which refuses private-modules in a repository that is not private") }
+  if (app) for (j = 1; j <= 2; j++) { vj = j == 1 ? "guard" : "modules"; if ((profile == "go-lib" || profile == "go-release-proof") && vj == "guard") continue; if (!vis[vj]) bad(jobline[vj] + 0, "job " vj " does not pass VISIBILITY: ${{ github.event.repository.visibility }}, which refuses private-modules in a repository that is not private") }
   if (profile == "go-release" && ("publish" in jobline)) {
     if (!pubwrite) bad(jobline["publish"], "job publish: permissions is not contents: write")
     if (ifs["publish"] != pubif) bad(ifline["publish"] ? ifline["publish"] : jobline["publish"], "job publish: if: is not " pubif)
@@ -495,6 +496,9 @@ END {
     if (j == "parts") want = "always() && " want
     # In go-lib the changes job follows modules, which a default call skips: without !cancelled() the implicit success() skips every job after it.
     if (profile == "go-lib" && j != "parts") want = "${{ !cancelled() && " want " }}"
+    # In go-release-proof the jobs that build follow modules too, which a call without private-modules skips.
+    # A modules job that failed leaves no artifact, and their download of it is red.
+    if (profile == "go-release-proof" && (j == "build-matrix" || j == "api" || j == "extra-check")) want = "${{ !cancelled() && " want " }}"
     # The macOS chain: a job after the first runs when the one before it failed, unless the night is cancelled.
     if (profile == "go-nightly" && (j == "os-leg-macos" || j == "race-macos" || j == "extra-check-macos")) want = "${{ !cancelled() && " want " }}"
     if (ifs[j] != want) bad(ifline[j] ? ifline[j] : jobline[j], "job " j ": if: is not " want)

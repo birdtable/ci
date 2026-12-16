@@ -10,14 +10,21 @@ plan() { # $@ NAME=value over the defaults
 check() {
   plan
   want_exit 0
-  want_out run '{"build-matrix":true,"api":true,"extra-check":false}'
+  want_out run '{"modules":false,"build-matrix":true,"api":true,"extra-check":false}'
   want_out targets '[{"target":"linux/amd64"},{"target":"windows/arm64"}]'
   want_says 'release-plan: os-proof report; build-matrix linux/amd64 windows/arm64; api true; extra-check off'
 
   plan 'BUILD_TARGETS=[]' API=false
   want_exit 0
-  want_out run '{"build-matrix":false,"api":false,"extra-check":false}'
+  want_out run '{"modules":false,"build-matrix":false,"api":false,"extra-check":false}'
   want_says 'build-matrix off; api false'
+
+  plan 'PRIVATE_MODULES=["go-secret"]'
+  want_exit 0
+  want_jq run '.modules == true' 'private-modules naming a repository plans modules'
+  plan 'PRIVATE_MODULES="go-secret"'
+  want_exit 1
+  want_says 'go-release-proof: refused: private-modules is not a JSON list of repository names'
 
   plan OS_PROOF=always
   want_exit 1

@@ -189,6 +189,7 @@ jobs:
           NODE_VERSION: ${{ inputs.node-version }}
           NODE_VERSION_FILE: ${{ inputs.node-version-file }}
           CLEANUP: ${{ inputs.cleanup }}
+          PRIVATE_MODULES: ${{ inputs.private-modules }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-plan.sh"
       # validate-sha's checkout replaces the workspace; go-lib is out of it by now.
       - name: check out the tag's commit, on main
@@ -242,7 +243,7 @@ jobs:
   # its module cache, and no proxy or checksum database is asked for those modules.
   modules:
     needs: proof
-    if: needs.proof.result == 'success' && inputs.private-modules != '[]'
+    if: needs.proof.result == 'success' && fromJSON(needs.proof.outputs.run).modules
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -321,9 +322,9 @@ jobs:
   build-matrix:
     name: build-matrix ${{ matrix.target }}
     needs: [proof, modules]
-    if: >-
-      !cancelled() && needs.proof.result == 'success' && fromJSON(needs.proof.outputs.run).build-matrix
-      && (needs.modules.result == 'success' || (needs.modules.result == 'skipped' && inputs.private-modules == '[]'))
+    # !cancelled(): modules, which a call with no private-modules skips, comes first. A modules job that
+    # failed uploads nothing, so the download below is red.
+    if: ${{ !cancelled() && needs.proof.result == 'success' && fromJSON(needs.proof.outputs.run).build-matrix }}
     strategy:
       fail-fast: false
       matrix:
@@ -365,13 +366,13 @@ jobs:
         with:
           cache: off
       - name: this tag's private modules, from the modules job
-        if: inputs.private-modules != '[]'
+        if: fromJSON(needs.proof.outputs.run).modules
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-proof-modules
           path: ${{ runner.temp }}/private-modules
       - name: the private modules, in the module cache
-        if: inputs.private-modules != '[]'
+        if: fromJSON(needs.proof.outputs.run).modules
         env:
           STEP: use
           PRIVATE_MODULES: ${{ inputs.private-modules }}
@@ -408,9 +409,9 @@ jobs:
   # the tag being released is a new major version.
   api:
     needs: [proof, modules]
-    if: >-
-      !cancelled() && needs.proof.result == 'success' && fromJSON(needs.proof.outputs.run).api
-      && (needs.modules.result == 'success' || (needs.modules.result == 'skipped' && inputs.private-modules == '[]'))
+    # !cancelled(): modules, which a call with no private-modules skips, comes first. A modules job that
+    # failed uploads nothing, so the download below is red.
+    if: ${{ !cancelled() && needs.proof.result == 'success' && fromJSON(needs.proof.outputs.run).api }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -448,13 +449,13 @@ jobs:
         with:
           cache: off
       - name: this tag's private modules, from the modules job
-        if: inputs.private-modules != '[]'
+        if: fromJSON(needs.proof.outputs.run).modules
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-proof-modules
           path: ${{ runner.temp }}/private-modules
       - name: the private modules, in the module cache
-        if: inputs.private-modules != '[]'
+        if: fromJSON(needs.proof.outputs.run).modules
         env:
           STEP: use
           PRIVATE_MODULES: ${{ inputs.private-modules }}
@@ -493,9 +494,9 @@ jobs:
   extra-check:
     name: extra-check ${{ matrix.task }} ${{ matrix.runner }}
     needs: [proof, modules]
-    if: >-
-      !cancelled() && needs.proof.result == 'success' && fromJSON(needs.proof.outputs.run).extra-check
-      && (needs.modules.result == 'success' || (needs.modules.result == 'skipped' && inputs.private-modules == '[]'))
+    # !cancelled(): modules, which a call with no private-modules skips, comes first. A modules job that
+    # failed uploads nothing, so the download below is red.
+    if: ${{ !cancelled() && needs.proof.result == 'success' && fromJSON(needs.proof.outputs.run).extra-check }}
     strategy:
       fail-fast: false
       matrix:
@@ -548,13 +549,13 @@ jobs:
         with:
           cache: off
       - name: this tag's private modules, from the modules job
-        if: inputs.private-modules != '[]'
+        if: fromJSON(needs.proof.outputs.run).modules
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-proof-modules
           path: ${{ runner.temp }}/private-modules
       - name: the private modules, in the module cache
-        if: inputs.private-modules != '[]'
+        if: fromJSON(needs.proof.outputs.run).modules
         env:
           STEP: use
           PRIVATE_MODULES: ${{ inputs.private-modules }}

@@ -299,6 +299,7 @@ jobs:
       # only prepare writes cannot be listed without it (selection would fall back to everything).
       # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
       - name: set up Node and read npm's cache
+        id: node
         if: inputs.prepare != '' && (inputs.node-version != '' || inputs.node-version-file != '')
         uses: ./../../_temp/birdtable-ci/actions/setup-node-npm # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
