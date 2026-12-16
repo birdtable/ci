@@ -76,7 +76,7 @@ concurrency:
   want_exit 1
   want_says 'is not pinned by a full commit'
 
-  mutate '    needs: [changes, supply-chain, target, target-macos]' '    needs: [changes, target, target-macos]' gate.yml
+  mutate '    needs: [changes, supply-chain, leaks, target, target-macos]' '    needs: [changes, supply-chain, target, target-macos]' gate.yml
   rules gate.yml
   want_exit 1
   want_says 'job gate: it does not need every other job'

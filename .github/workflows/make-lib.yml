@@ -3,6 +3,7 @@
 # lockfiles for known vulnerabilities. Its page: docs/make-lib.md.
 #
 #   changes ─┬─► supply-chain   OSV-Scanner over the repository's lockfiles
+#            ├─► leaks          gitleaks and hatch over the commits the run brings (go-lib.yml's scan)
 #            ├─► target         each row of targets off macOS: make <target>, in order, on its runner
 #            └─► target-macos   the macOS rows, target's steps word for word, at most macos-max-parallel at once
 #                     │
@@ -68,6 +69,10 @@ on:
         description: At most this many macOS runners in one run at once (docs/make-lib.md, "macOS runners").
         type: number
         default: 2
+      secrets-config:
+        description: The rules file the leak scan reads at the base alone, a slash path below the repository's top, as go-lib.yml's.
+        type: string
+        default: .gitleaks.toml
     outputs:
       skip:
         description: true when only non-code files changed and no row matched its paths.
@@ -194,6 +199,61 @@ jobs:
         with:
           scan-args: ${{ needs.changes.outputs.osv-args }}
 
+  # Leaks: go-lib.yml's leak scan, go-lib/leaks.sh with the content preset's pinned gitleaks and hatch,
+  # over the commits the pull request or the push brings, by the rules file (secrets-config) of the base
+  # a pull request goes into, so a pull request cannot loosen its own scan. On every run, whatever
+  # changes answered: a key in a file no target reads is still out. A dispatch brings no commit of its
+  # own, so it scans nothing and says so.
+  leaks:
+    needs: [changes]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: name the workflow's own commit
+        env:
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=make-lib::the workflow cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+      - name: a dispatch brings no commit to scan
+        if: github.event_name == 'workflow_dispatch'
+        run: echo "make-lib leaks, a workflow_dispatch run brings no commit of its own; its pull request or push was scanned"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name != 'workflow_dispatch'
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name != 'workflow_dispatch'
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          sparse-checkout: |
+            content
+            go-lib
+          persist-credentials: false
+      - name: move the workflow out of the caller's tree
+        if: github.event_name != 'workflow_dispatch'
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: scan
+        if: github.event_name != 'workflow_dispatch'
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+          SECRETS_CONFIG: ${{ inputs.secrets-config }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/leaks.sh" "$RUNNER_TEMP/tools"
+
   # Each row of targets off macOS: the caller's checkout at the commit under test, the toolchain
   # recorded in the job summary, then make <target> for each of the row's targets in order
   # (make-lib/make.sh). Nothing is installed.
@@ -300,7 +360,7 @@ jobs:
   # never green, so a draft's run cannot stand for the ready pull request's.
   gate:
     if: always()
-    needs: [changes, supply-chain, target, target-macos]
+    needs: [changes, supply-chain, leaks, target, target-macos]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

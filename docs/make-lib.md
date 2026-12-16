@@ -7,6 +7,7 @@ for known vulnerabilities on every run.
 
 ```
   changes ─┬─► supply-chain   OSV-Scanner over the repository's lockfiles, on every run
+           ├─► leaks          gitleaks and hatch over the commits the run brings (go-lib.yml's scan)
            ├─► target         each row of targets off macOS: make <target>, in order, on its runner
            └─► target-macos   the macOS rows, target's steps word for word, at most macos-max-parallel at once
                     │
@@ -16,7 +17,7 @@ for known vulnerabilities on every run.
 
 `changes` reads the diff with `select: paths` ([selection.md](selection.md)). Any change to code
 runs every row, and every push runs every row. A pull request that changes only non-code files (an
-image, `CHANGELOG.md`, a Markdown file) runs `supply-chain` alone, beside `changes` and `gate`, unless
+image, `CHANGELOG.md`, a Markdown file) runs `supply-chain` and `leaks` alone, beside `changes` and `gate`, unless
 a changed file matches a row's `paths`: that row runs. make-lib only narrows: a row never runs less
 than on every change to code. Selection goes no finer than the row, since make knows nothing of
 packages. `Makefile` is tree-wide ([selection.md](selection.md#inputs)), so a change to it runs every
@@ -82,6 +83,7 @@ macOS rows run at once.
 | `toolchain` | string | empty | The toolchain to install. Empty, the only value taken today, installs nothing, and the runner's own toolchain is recorded and used ([The toolchain](#the-toolchain)). |
 | `osv-lockfiles` | string | empty | The lockfiles OSV-Scanner reads, one path a line, from the repository's root: `[A-Za-z0-9._/-]`, not absolute, with no empty, `.` or `..` part and no leading `-`. Empty scans the whole tree (`--recursive ./`). |
 | `macos-max-parallel` | number | `2` | The most macOS runners one run holds at once ([macOS runners](#macos-runners)). A whole number of 1 or more. |
+| `secrets-config` | a slash path below the repository's top | `.gitleaks.toml` | The rules file `leaks` reads at the base alone, as go-lib.yml's ([go-lib.md](go-lib.md#inputs)). A range that changes it is red. |
 | `select` | string | `paths` | How `changes` selects: `paths`, or `off` to run every row always ([selection.md](selection.md#the-grains)). |
 
 ## Outputs
@@ -143,6 +145,7 @@ no chain to build, as go-nightly's is ([go-nightly.md](go-nightly.md#macos-runne
 |---|---|---|---|
 | `changes` | the pull request is not a draft | Refuses a setting it cannot take (`make-lib/settings.sh`), reads the diff, and plans the rows that run. | `ubuntu-latest`, 10 minutes |
 | `supply-chain` | on every run but a draft's, whatever `changes` answered | OSV-Scanner v2.7.1 (`google/osv-scanner-action` at its commit), over `osv-lockfiles`, or the whole tree when it is empty. Red on a known vulnerability, and on a lockfile it cannot read. | `ubuntu-latest`, 10 minutes |
+| `leaks` | on every pull request and push but a draft's, whatever `changes` answered; a `workflow_dispatch` run scans nothing and says so, as it brings no commit of its own | go-lib.yml's leak scan, `go-lib/leaks.sh` at `job.workflow_sha`: the content preset's pinned gitleaks and hatch over the commits the pull request or push brings, by the rules file (`secrets-config`) of the base a pull request goes into, so a pull request cannot loosen its own scan ([go-lib.md](go-lib.md#leaks)). | `ubuntu-latest`, 10 minutes |
 | `make <targets> <runner>` (`target`) | a row off macOS runs | The row's targets, in order ([targets](#targets)). | the row's `runner`, its `timeout` |
 | `make <targets> <runner>` (`target-macos`) | a macOS row runs | The same, at most `macos-max-parallel` at once. | the row's `runner`, its `timeout` |
 | `gate` | always | `actions/verdict` over the four: red unless each is green, or skipped where `changes` ordered it. On a draft, red with a message. | `ubuntu-latest`, 5 minutes |
@@ -199,6 +202,7 @@ checkout out of the caller's tree before the caller's make runs.
 | `refused: osv-lockfiles holds '<path>', which is not a path from the repository's root of [A-Za-z0-9._/-]` (or `... which has an empty, . or .. part`) | `changes` | Write each lockfile from the repository's root, one a line. |
 | any `changes` message ([selection.md](selection.md#failure-messages)) | `changes` | A setting or the domains file is wrong: read the message. |
 | OSV-Scanner's table of vulnerabilities | `supply-chain` | A dependency the lockfile pins has a known vulnerability: move it to a fixed version, and read the advisory. |
+| a finding of gitleaks, naming the file and the rule | `leaks` | A commit of the range adds what reads as a key or token: take it out in a new commit, and rotate the key, which the push already published if it was a push. |
 | `make <targets> <runner>: make <target> exited <n>: its output is in the group above` | target | The target failed: read its group of the log. The row's later targets did not run. |
 | `a draft pull request runs public-text alone, and nothing here: ...` | `gate` | Mark the pull request ready for review. |
 | `❌ <job> → 🔴 failure` (verdict) | `gate` | Read that job's log. |
