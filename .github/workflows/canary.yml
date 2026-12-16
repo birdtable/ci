@@ -563,7 +563,8 @@ jobs:
           cmp "$a" "$b" || { echo "::error title=canary::engine-image: $TARGET: two builds in the container differ"; exit 1; }
           grep -q 'statically linked' <<<"$(file "$a")" || { echo "::error title=canary::engine-image: $TARGET: the engine is not static"; exit 1; }
           [ -O "$a" ] || { echo "::error title=canary::engine-image: $TARGET: the engine is not the runner's user's"; exit 1; }
-          [ "$("$a")" = "cgo-fixture engine" ]
+          said=$("$a")
+          [ "$said" = "cgo-fixture engine" ] || { echo "::error title=canary::engine-image: $TARGET: the engine says '$said', not 'cgo-fixture engine'"; exit 1; }
 
   # This head's go-lib/userns.sh on ubuntu-latest, as go-lib's test jobs run it, then a test under go-testkit's
   # NoNetwork with no system let off (tests/userns-fixture): the image refuses an unprivileged user namespace

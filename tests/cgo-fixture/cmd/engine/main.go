@@ -4,7 +4,8 @@ package main
 
 /*
 #include <stdio.h>
-static void hello(void) { puts("cgo-fixture engine"); }
+// Flushed here: a Go program exits without flushing C stdio, and a pipe buffers it.
+static void hello(void) { puts("cgo-fixture engine"); fflush(stdout); }
 */
 import "C"
 
