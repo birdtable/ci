@@ -57,7 +57,7 @@ concurrency:
   want_says 'the file sets concurrency:'
 
   # A secret is read in any form: by name, by index, or whole, with or without a space after the braces.
-  for read in ' secrets.TOKEN ' " secrets['TOKEN'] " ' toJSON(secrets) ' "secrets['TOKEN']"; do
+  for read in ' secrets.TOKEN ' " secrets['TOKEN'] " ' toJSON(secrets) ' "secrets['TOKEN']" " SECRETS['TOKEN'] " ' toJSON(Secrets) ' " fromJSON('{}') || toJSON(secrets) " " format('{0}', secrets) "; do
     mutate 'permissions:
   contents: read
 ' "permissions:

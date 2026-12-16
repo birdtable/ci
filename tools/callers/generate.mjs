@@ -677,6 +677,8 @@ function huntSettings(name, job, wf) {
   if (/^\$\{?TEST\}?$|^\$\{\{\s*(github\.event\.)?inputs\.test\s*\}\}$/.test(pat)) {
     if (!dispatched) return { block: `job \`${name}\` hunts \`${pat}\`, and the file has no \`test\` dispatch input to pass on` };
     settings.test = '${{ inputs.test }}';
+  } else if (/\$[{(A-Za-z_]/.test(pat)) {
+    return { block: `job \`${name}\` hunts \`${pat}\`, which names a variable the call cannot pass on: \`test\` takes the pattern itself` };
   } else settings.test = pat;
   let count = Number(/-count[= ](\d+)/.exec(run)?.[1] ?? 1);
   const flags = [];

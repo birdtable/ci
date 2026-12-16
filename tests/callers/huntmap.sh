@@ -25,6 +25,14 @@ check() {
   grep -qF -- '      systems' "$w" && fail "flake-hunt.yml: systems is set, and macos-26-intel was the only other runner than the default"
   grep -qF -- '`macos-26-intel` isn' "$work/r.md" || fail "r.md: it does not say macos-26-intel is no hunt runner"
   grep -qF -- 'at most 10' "$work/r.md" || fail "r.md: it does not say a hunt job has at most 10 minutes"
+
+  # A pattern that names a shell variable is no pattern the call can carry: the file stays as it is.
+  put v/go.mod 'module example.com/v'
+  put v/.github/workflows/flake-hunt.yml 'name: flake-hunt' 'on:' '  workflow_dispatch:' \
+    'jobs:' '  hunt:' '    runs-on: ubuntu-latest' '    steps:' '      - run: go test -count=100 -run "$PATTERN" ./...'
+  gen v
+  grep -qF -- 'go-flake-hunt.yml@' "$work/v/.github/workflows/flake-hunt.yml" && fail "v flake-hunt.yml: a \$PATTERN became a call"
+  grep -qF -- 'which names a variable' "$work/v.md" || fail "v.md: it does not say why the file is left"
 }
 break_file=tools/callers/generate.mjs
 break_from="const HUNT_MINUTES = 10;"

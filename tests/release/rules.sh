@@ -260,6 +260,17 @@ check() {
   want_exit 1
   want_says 'secrets read by index or whole; name each one as secrets.<name>'
 
+  # The name is read without regard to case, and a } earlier in the expression ends nothing.
+  mutate '          OS_COMMAND: ${{ inputs.os-command }}' "          OS_COMMAND: \${{ SECRETS['modules-app-key'] }}" secret-case.yml
+  rules secret-case.yml
+  want_exit 1
+  want_says 'secrets read by index or whole; name each one as secrets.<name>'
+
+  mutate '          OS_COMMAND: ${{ inputs.os-command }}' "          OS_COMMAND: \${{ format('{0}', secrets) }}" secret-brace.yml
+  rules secret-brace.yml
+  want_exit 1
+  want_says 'secrets read by index or whole; name each one as secrets.<name>'
+
   mutate '          OS_COMMAND: ${{ inputs.os-command }}' '          OS_COMMAND: ${{ toJSON(secrets) }}' secret-whole.yml
   rules secret-whole.yml
   want_exit 1
