@@ -261,7 +261,7 @@ differ by a few bytes, and `check` was red with no code change.
 - **`system-packages`** are installed in the container at each pass, from the image's apt sources: pin a
   `=version` when a package's bytes reach the engine.
 - **The record:** each pass uploads `runner-image-<pass>-<target>`: the runner's `ImageOS` and
-  `ImageVersion`, the container, and the id docker resolved for the runner's architecture. When a
+  `ImageVersion`, the container, and the image id docker reports with the platform it ran as (`linux/arm64`). When a
   target's two passes differ and so do their records, `check` names both: `… does not build to the
   same bytes; linux_arm64: the runner images differ: build ran on ubuntu24 20261207.207, container …
   (sha256:…), rebuild on ubuntu24 20261213.212, container … (sha256:…)`. The same record on both

@@ -17,7 +17,8 @@
 # own checkout is in it), and the cgo row's CGO_ENABLED, GOFLAGS, CGO_CFLAGS, CGO_LDFLAGS and
 # SOURCE_DATE_EPOCH, and any GOPROXY, GOPRIVATE, GONOPROXY, GONOSUMDB, GONOSUMCHECK, GOSUMDB and
 # GOINSECURE, which pass in as they are.
-# Out: engine-command's exit status; container-id (the image's id on this runner) to $GITHUB_OUTPUT.
+# Out: engine-command's exit status; container-id (the image's id as docker reports it, and the platform
+# it runs as on this runner) to $GITHUB_OUTPUT.
 set -uo pipefail
 # shellcheck source=go-lib/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -40,7 +41,7 @@ ci=${RUNNER_TEMP:-}/birdtable-ci
 
 echo "engine-image: pulling $ENGINE_IMAGE"
 docker pull --quiet "$ENGINE_IMAGE" >/dev/null || refuse "docker could not pull $ENGINE_IMAGE"
-id=$(docker image inspect --format '{{.Id}}' "$ENGINE_IMAGE") || refuse "docker cannot read $ENGINE_IMAGE's id"
+id=$(docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' "$ENGINE_IMAGE") || refuse "docker cannot read $ENGINE_IMAGE's id"
 echo "engine-image: $TARGET builds in $ENGINE_IMAGE ($id)"
 summary "engine-image: $TARGET builds in $ENGINE_IMAGE ($id)"
 [ -z "${GITHUB_OUTPUT:-}" ] || echo "container-id=$id" >>"$GITHUB_OUTPUT"
