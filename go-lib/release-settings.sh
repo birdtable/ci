@@ -4,7 +4,7 @@
 # Its page: docs/go-release.md.
 #
 # In (environment): TAG (empty on a dry run); DRY_RUN (true or false), REF_TYPE, REF_NAME, GIT_SHA (a dry run: on main); NOTES_DIR; GO_VERSION_FILE; NODE_VERSION; ENGINE_TARGETS (JSON list of
-# {target, os}), ENGINE_COMMAND, ENGINE_PATH; BUILD_COMMAND; DIST, ASSETS (one glob a line, inside
+# {target, os, cgo}), ENGINE_COMMAND, ENGINE_PATH, ENGINE_IMAGE (an image@sha256 digest, or empty), SYSTEM_PACKAGES; BUILD_COMMAND; DIST, ASSETS (one glob a line, inside
 # DIST), CHECKSUMS (a file name inside DIST); INSTALL (JSON list of {os, archive}, an archive holding
 # {version} for the tag without its v), INSTALL_COMMAND, INSTALL_DIGEST (JSON list of install's runners);
 # OS (JSON list of runner labels), OS_COMMAND, OS_TIMEOUT_MINUTES; PRIVATE_MODULES (JSON list of
@@ -58,6 +58,19 @@ if [ "$engines" -gt 0 ]; then
   inside "${ENGINE_PATH:-}" || refuse "engine-path is not a folder inside the repository"
 fi
 
+# engine-image: the container a linux_* engine row builds in, named by its digest so both passes
+# take the same bytes (a tag can move between them); empty builds on the runner, as before.
+image_re='^[a-z0-9]+([._-][a-z0-9]+)*(/[a-z0-9]+([._-][a-z0-9]+)*)*(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?@sha256:[0-9a-f]{64}$'
+[ -z "${ENGINE_IMAGE:-}" ] || [[ $ENGINE_IMAGE =~ $image_re ]] ||
+  refuse "engine-image '$ENGINE_IMAGE' is not an image named by its digest (<name>[:<tag>]@sha256:<64 hex>), or empty for the runner's own toolchain"
+
+# system-packages: Debian package names, with =version or without, as setup-go-lib reads them.
+read -r -a system_packages <<<"$(printf '%s' "${SYSTEM_PACKAGES:-}" | tr '\n\t' '  ')"
+for p in ${system_packages[@]+"${system_packages[@]}"}; do
+  [[ $p =~ ^[a-z0-9][a-z0-9+.-]*[a-z0-9+.](=[A-Za-z0-9]([A-Za-z0-9.+~:-]*[A-Za-z0-9.+~:])?)?$ ]] ||
+    refuse "system-packages holds '$p', which is not a Debian package name, with =version or without"
+done
+
 # The cgo-* settings reach $GITHUB_ENV: one line each.
 for v in CGO_GOFLAGS CGO_CFLAGS CGO_LDFLAGS CGO_LDFLAGS_DARWIN CGO_LDFLAGS_WINDOWS; do
   [[ ${!v:-} != *$'\n'* ]] || refuse "$(tr 'A-Z_' 'a-z-' <<<"$v") holds a newline: it is one line of flags"
@@ -107,7 +120,9 @@ modules=$(jq length <<<"$PRIVATE_MODULES")
 [ "$modules" -eq 0 ] || [ "${VISIBILITY:-}" = private ] ||
   refuse "private-modules is set, but the repository is '${VISIBILITY:-}', not private: the modules' copy is a run artifact, and a public repository's run serves its artifacts to anyone"
 
-engine=$(jq -c '[.[] as $t | ("build", "rebuild") | {pass: ., target: $t.target, os: $t.os, cgo: ($t.cgo // false)}]' <<<"$ENGINE_TARGETS")
+# container: engine-image for a linux_* row, empty for any other row or with engine-image empty.
+engine=$(jq -c --arg image "${ENGINE_IMAGE:-}" '[.[] as $t | ("build", "rebuild") | {pass: ., target: $t.target, os: $t.os, cgo: ($t.cgo // false),
+  container: (if ($t.target | startswith("linux_")) then $image else "" end)}]' <<<"$ENGINE_TARGETS")
 # {version} is the tag without its v, as GoReleaser's .Version names it in an archive's name.
 install=$(jq -c --arg v "$version" --argjson d "$INSTALL_DIGEST" \
   '[.[] | {os, archive: (.archive | gsub("\\{version\\}"; $v)), digest: (.os as $o | $d | index($o) != null)}]' <<<"$INSTALL")
@@ -125,4 +140,4 @@ out os "$os"
   echo "$DIST/$CHECKSUMS"
   echo "RELEASE_UPLOAD_EOF"
 } >>"${GITHUB_OUTPUT:-/dev/stdout}"
-echo "release-settings: ${TAG:-a dry run}; private modules $(jq -r 'if length > 0 then join(" ") else "none" end' <<<"$PRIVATE_MODULES"); engine $(jq -r 'if length > 0 then [.[].target] | join(" ") else "off" end' <<<"$ENGINE_TARGETS"); install $(jq -r 'if length > 0 then [.[].os] | join(" ") else "off" end' <<<"$INSTALL"); install digest $(jq -r 'if length > 0 then join(" ") else "off" end' <<<"$INSTALL_DIGEST"); os $(jq -r 'if length > 0 then join(" ") else "off" end' <<<"$OS"); assets ${globs[*]} and $CHECKSUMS in $DIST"
+echo "release-settings: ${TAG:-a dry run}; private modules $(jq -r 'if length > 0 then join(" ") else "none" end' <<<"$PRIVATE_MODULES"); engine $(jq -r 'if length > 0 then [.[].target] | join(" ") else "off" end' <<<"$ENGINE_TARGETS"); install $(jq -r 'if length > 0 then [.[].os] | join(" ") else "off" end' <<<"$INSTALL"); install digest $(jq -r 'if length > 0 then join(" ") else "off" end' <<<"$INSTALL_DIGEST"); os $(jq -r 'if length > 0 then join(" ") else "off" end' <<<"$OS"); assets ${globs[*]} and $CHECKSUMS in $DIST; engine image ${ENGINE_IMAGE:-off}"
