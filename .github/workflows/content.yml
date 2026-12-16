@@ -109,6 +109,12 @@ on:
           the first red. 0: no cap.
         type: number
         default: 0
+      fail-fast:
+        description: >-
+          true: the extra-check and js matrices stop at their first red leg whatever max-jobs is. false: only
+          max-jobs 1 does.
+        type: boolean
+        default: false
     outputs:
       skip:
         description: true when only non-code files changed and nothing here ran but changes and gate.
@@ -380,7 +386,7 @@ jobs:
     needs: [changes]
     if: needs.changes.outputs.extra-check == 'true'
     strategy:
-      fail-fast: ${{ inputs.max-jobs == 1 }}
+      fail-fast: ${{ inputs.fail-fast || inputs.max-jobs == 1 }}
       max-parallel: ${{ inputs.max-jobs > 0 && inputs.max-jobs || 256 }}
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.extra) }}
@@ -472,7 +478,7 @@ jobs:
     needs: [changes]
     if: needs.changes.outputs.js-check == 'true'
     strategy:
-      fail-fast: ${{ inputs.max-jobs == 1 }}
+      fail-fast: ${{ inputs.fail-fast || inputs.max-jobs == 1 }}
       max-parallel: ${{ inputs.max-jobs > 0 && inputs.max-jobs || 256 }}
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.js) }}
