@@ -20,5 +20,5 @@ check() {
 }
 # The timeout is never read, so e2e moves to a job that is refused, or cut short at 10 minutes.
 break_file=tools/callers/generate.mjs
-break_from='      if (Number(minutes) > EXTRA_MINUTES) {'
+break_from='      if (Number(minutes) > cap) {'
 break_to='      if (false) {'

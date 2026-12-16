@@ -69,8 +69,8 @@ on:
         description: At most this many macOS runners in one run at once (docs/make-lib.md, "macOS runners").
         type: number
         default: 2
-      secrets-config:
-        description: The rules file the leak scan reads at the base alone, a slash path below the repository's top, as go-lib.yml's.
+      leaks-config:
+        description: The rules file the leak scan reads at the base alone, a slash path below the repository's top, as go-lib.yml's secrets-config (named so make-lib's text names no secret).
         type: string
         default: .gitleaks.toml
     outputs:
@@ -200,7 +200,7 @@ jobs:
           scan-args: ${{ needs.changes.outputs.osv-args }}
 
   # Leaks: go-lib.yml's leak scan, go-lib/leaks.sh with the content preset's pinned gitleaks and hatch,
-  # over the commits the pull request or the push brings, by the rules file (secrets-config) of the base
+  # over the commits the pull request or the push brings, by the rules file (leaks-config) of the base
   # a pull request goes into, so a pull request cannot loosen its own scan. On every run, whatever
   # changes answered: a key in a file no target reads is still out. A dispatch brings no commit of its
   # own, so it scans nothing and says so.
@@ -251,7 +251,8 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha }}
           BEFORE: ${{ github.event.before }}
           SHA: ${{ github.sha }}
-          SECRETS_CONFIG: ${{ inputs.secrets-config }}
+          SECRETS_CONFIG: ${{ inputs.leaks-config }}
+          CONFIG_SETTING: leaks-config
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/leaks.sh" "$RUNNER_TEMP/tools"
 
   # Each row of targets off macOS: the caller's checkout at the commit under test, the toolchain

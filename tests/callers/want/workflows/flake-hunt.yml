@@ -1,11 +1,28 @@
+# .github/workflows/flake-hunt.yml: the go-flake-hunt preset, written by birdtable/ci tools/callers from this file's
+# earlier jobs. What each job does and every setting: birdtable/ci docs/go-flake-hunt.md
 name: flake-hunt
 on:
   workflow_dispatch:
     inputs:
       test:
         type: string
+# birdtable/ci's standard concurrency block, skein's: a newer run of a drain's ready pull request, or of
+# a pull request labelled ci:full, cancels the older one; no other run is ever cancelled, and each
+# group starts with this file's name. What it reads: birdtable/ci docs/own-ci.md
+concurrency:
+  group: >-
+    ${{ github.event_name != 'pull_request' && github.ref_type == 'tag' && format('flake-hunt-release-{0}', github.ref_name)
+    || github.event_name != 'pull_request' && format('flake-hunt-{0}', github.run_id)
+    || github.event.action == 'labeled' && !contains(fromJSON('["ci:full","ci:os","ci:race-all"]'), github.event.label.name) && format('flake-hunt-label-{0}', github.run_id)
+    || github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.body && format('flake-hunt-unread-{0}', github.run_id)
+    || startsWith(github.head_ref, 'drain-') && (github.event.pull_request.draft != true && github.event.action != 'synchronize' || contains(github.event.pull_request.labels.*.name, 'ci:full')) && format('flake-hunt-{0}', github.ref)
+    || !startsWith(github.head_ref, 'drain-') && contains(github.event.pull_request.labels.*.name, 'ci:full') && format('flake-hunt-ci-full-{0}', github.ref)
+    || format('flake-hunt-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && (startsWith(github.head_ref, 'drain-') || contains(github.event.pull_request.labels.*.name, 'ci:full')) }}
+permissions:
+  contents: read
 jobs:
   hunt:
-    runs-on: ubuntu-latest
-    steps:
-      - run: go test -count=100 -run "$TEST" ./...
+    uses: birdtable/ci/.github/workflows/go-flake-hunt.yml@main
+    with:
+      test: '${{ inputs.test }}'

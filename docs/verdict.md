@@ -62,6 +62,7 @@ required check counts as passed. `needs` names every other job of the workflow.
 | `hunt` | string | empty | empty, or anything non-empty on a hunt dispatch | the repository, if it has a hunt dispatch | `${{ inputs.run }}` |
 | `call-skipped` | `true` · `false` | `false` | the caller's `if:` on its call, negated | the repository, when its call job has an `if:` | `${{ github.event.pull_request.draft == true }}` |
 | `drain-needs-label` | string | empty | empty, or the label a push to a ready drain needs to run the call | the repository, when its call skips a push to a ready drain without a label | `ci:full` |
+| `api-budget` | string | empty | empty, or a whole number of GitHub API calls | the repository, to make a run over that many calls red (docs/api-calls.md) | `2000` |
 | `proof` | `true` · `false` | `false` | `true` in a caller whose run can prove a tree | the repository: its test workflow's required job | `true` |
 | `own-ci` | `true` · `false` | `false` | `true` once every workflow of the repository is a call of birdtable/ci | the repository: its test workflow's required job | `true` |
 

@@ -443,6 +443,10 @@ else
     expect "secrets-config-name ($bad)" red "holds gitleaks.toml" -- env EVENT=pull_request BASE="$base" HEAD="$c" SECRETS_CONFIG="$bad" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
   done
   expect secrets-config-empty red "secrets-config is empty" -- env EVENT=pull_request BASE="$base" HEAD="$c" SECRETS_CONFIG= bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  # make-lib names the setting leaks-config: a refusal names the caller's own setting.
+  expect leaks-config-empty red "leaks-config is empty" -- env EVENT=pull_request BASE="$base" HEAD="$c" SECRETS_CONFIG= CONFIG_SETTING=leaks-config bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  expect leaks-config-path red "leaks-config '../x'" -- env EVENT=pull_request BASE="$base" HEAD="$c" SECRETS_CONFIG=../x CONFIG_SETTING=leaks-config bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  expect config-setting-bad red "CONFIG_SETTING 'a;b' is not a setting name" -- env EVENT=pull_request BASE="$base" HEAD="$c" CONFIG_SETTING='a;b' bash "$sec" "$hatch" "$gitleaks" "$base_rules"
 
   # A link is never followed, at the base: the named file as a link, a folder above it as a link out of
   # the tree, and a root .gitleaks.toml that is a link.

@@ -83,7 +83,7 @@ macOS rows run at once.
 | `toolchain` | string | empty | The toolchain to install. Empty, the only value taken today, installs nothing, and the runner's own toolchain is recorded and used ([The toolchain](#the-toolchain)). |
 | `osv-lockfiles` | string | empty | The lockfiles OSV-Scanner reads, one path a line, from the repository's root: `[A-Za-z0-9._/-]`, not absolute, with no empty, `.` or `..` part and no leading `-`. Empty scans the whole tree (`--recursive ./`). |
 | `macos-max-parallel` | number | `2` | The most macOS runners one run holds at once ([macOS runners](#macos-runners)). A whole number of 1 or more. |
-| `secrets-config` | a slash path below the repository's top | `.gitleaks.toml` | The rules file `leaks` reads at the base alone, as go-lib.yml's ([go-lib.md](go-lib.md#inputs)). A range that changes it is red. |
+| `leaks-config` | a slash path below the repository's top | `.gitleaks.toml` | The rules file `leaks` reads at the base alone, as go-lib.yml's `secrets-config`, under a name that keeps make-lib's text free of the word its rules refuse ([go-lib.md](go-lib.md#inputs)). A range that changes it is red. |
 | `select` | string | `paths` | How `changes` selects: `paths`, or `off` to run every row always ([selection.md](selection.md#the-grains)). |
 
 ## Outputs
@@ -145,7 +145,7 @@ no chain to build, as go-nightly's is ([go-nightly.md](go-nightly.md#macos-runne
 |---|---|---|---|
 | `changes` | the pull request is not a draft | Refuses a setting it cannot take (`make-lib/settings.sh`), reads the diff, and plans the rows that run. | `ubuntu-latest`, 10 minutes |
 | `supply-chain` | on every run but a draft's, whatever `changes` answered | OSV-Scanner v2.7.1 (`google/osv-scanner-action` at its commit), over `osv-lockfiles`, or the whole tree when it is empty. Red on a known vulnerability, and on a lockfile it cannot read. | `ubuntu-latest`, 10 minutes |
-| `leaks` | on every pull request and push but a draft's, whatever `changes` answered; a `workflow_dispatch` run scans nothing and says so, as it brings no commit of its own | go-lib.yml's leak scan, `go-lib/leaks.sh` at `job.workflow_sha`: the content preset's pinned gitleaks and hatch over the commits the pull request or push brings, by the rules file (`secrets-config`) of the base a pull request goes into, so a pull request cannot loosen its own scan ([go-lib.md](go-lib.md#leaks)). | `ubuntu-latest`, 10 minutes |
+| `leaks` | on every pull request and push but a draft's, whatever `changes` answered; a `workflow_dispatch` run scans nothing and says so, as it brings no commit of its own | go-lib.yml's leak scan, `go-lib/leaks.sh` at `job.workflow_sha`: the content preset's pinned gitleaks and hatch over the commits the pull request or push brings, by the rules file (`leaks-config`) of the base a pull request goes into, so a pull request cannot loosen its own scan ([go-lib.md](go-lib.md#leaks)). | `ubuntu-latest`, 10 minutes |
 | `make <targets> <runner>` (`target`) | a row off macOS runs | The row's targets, in order ([targets](#targets)). | the row's `runner`, its `timeout` |
 | `make <targets> <runner>` (`target-macos`) | a macOS row runs | The same, at most `macos-max-parallel` at once. | the row's `runner`, its `timeout` |
 | `gate` | always | `actions/verdict` over the four: red unless each is green, or skipped where `changes` ordered it. On a draft, red with a message. | `ubuntu-latest`, 5 minutes |
