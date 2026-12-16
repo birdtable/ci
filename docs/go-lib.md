@@ -186,6 +186,7 @@ as the first row says. The rest are go-lib.yml's own:
 | `system-packages` | Debian package names, one a line or separated by spaces, each `name` or `name=version` | empty: none | Debian packages each Go job installs on a Linux leg before it sets up Go, with `apt-get install --no-install-recommends`, such as the GTK and WebKitGTK headers a Wails library builds against. Pin the list in the caller, never here: this workflow installs exactly what the caller names and nothing else. A name that is not a Debian package name (an option, a path, a pattern, a release suffix) is red before apt runs, and so is a failed install. macOS and Windows legs install nothing and say so. Empty changes nothing. Set by setup-go-lib's `system-packages` input. See "System packages". | `system-packages: libgtk-3-dev libwebkit2gtk-4.1-dev` |
 | `runner` | one runs-on label, `[A-Za-z0-9._-]` | `ubuntu-latest` | The Linux runner: every job that names no system of its own, the unit and race jobs, and `ubuntu-latest` wherever `os-pr`, `checks-os` or an extra check's `systems` name it, so no Linux job runs twice. A caller on a larger runner names its label, such as an 8-vCPU arm64 Linux runner for a full run on main. `changes` runs on this runner too, so a label no runner carries (a typo, a list, an expression) leaves the run queued, not red. See "Runner and legs at once". | `runner: linux-8core-arm64` |
 | `max-jobs` | a whole number, 0 to 256 | `0`: no cap | The most legs of one matrix job that run at once. `1` runs them in turn and stops at the first red, as a small runner wants; above 1 the legs run that many at a time, each to its end. See "Runner and legs at once". | `max-jobs: 1` |
+| `fail-fast` | boolean | `false` | `true`: every matrix job stops at its first red leg, whatever `max-jobs` is. `false`: only `max-jobs: 1` does, as before. See "Runner and legs at once". | `fail-fast: true` |
 | `failure-log-days` | empty, or a whole number, 0 to 90 | empty: 3 in a repository that is not public, none in a public one | The days a failed test job (unit, os-leg, os-report, race, live, hunt) keeps its `go test -json` events as the artifact `go-lib-failure-…`. A public repository's run serves its artifacts to anyone, so there it keeps none and may set only 0. 0 keeps none anywhere. | `failure-log-days: 7` |
 | `tools-key-files` | plain files of the repository, one per line or separated by spaces, or empty | empty: the lock alone | With `tools-bin`: files whose content joins `tools-lock` in the shared tools' cache key ([setup-go-lib](setup-go-lib.md), `shared-tools-key-files`), so a change to a pin file or a module's sums that the lock's tools are held to misses the entry and the nightly writes a new one; the same files give the same key whatever their order. | `tools-key-files: tools.yaml tools/go.sum` |
 | `tools-bin` | a folder of the repository, or empty | empty: none | A library whose `prepare` builds its tools from source in every job, 80 to 95 seconds each: the folder (such as `.tools/bin`) gets `task` and every tool of `tools.lock` that has a release-binary line for the runner, checked against its sha256 and put on PATH, from one cache entry the nightly writes ([setup-go-lib](setup-go-lib.md), `shared-tools`); a build line of the lock is left to the job's own tools step. `prepare` finds them there and builds what is missing. A pull request that misses the entry installs them and does not save them. Each download is checked against its sha256 when it is installed, which is when the entry is made; a restored entry is not checked again by the action, so a caller's `prepare` holds each tool to its pin on every run. | `tools-bin: .tools/bin` |
@@ -241,7 +242,15 @@ at once.
 - **max-jobs** is each matrix's `max-parallel`. At `1` a matrix also stops at its first red leg
   (`fail-fast`), so a narrow push on a small runner spends no minutes past a failure; above 1 every leg
   runs to its end, as at 0.
-- content.yml takes the same two settings (docs/content.md).
+- **fail-fast** `true` gives every matrix the same stop at its first red leg at any `max-jobs`
+  (unit, os-leg, os-report, race, static, gragas, build-matrix and extra-check: each matrix whose
+  `fail-fast` was tied to `max-jobs`; live and hunt set none). `false`, the default, leaves the tie as it was, so no caller changes.
+  It cannot turn the stop off at `max-jobs: 1`.
+- **GOPROXY** is `https://proxy.golang.org` in every job, set once for the workflow, so a job fetches the
+  caller's public modules through the public proxy alone, whatever the runner's own environment holds. A
+  private module (`private-modules`) still comes from the modules job's copy, and a caller's `GOPRIVATE` and
+  `GONOPROXY` still send a path past the proxy. `tests/go-lib/goproxy.sh` fails when a job sets it otherwise.
+- content.yml takes the same three settings, bar GOPROXY (docs/content.md).
 
 ### Private modules
 
