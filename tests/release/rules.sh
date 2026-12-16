@@ -158,7 +158,9 @@ check() {
   fold_fixture "$one" "$hashline"
   rules folded-hash-line.yml
   want_exit 1
-  want_says "folded-hash-line.yml:997: job publish: its folded if: holds a #, which YAML keeps as text in it"
+  # The line of the # in the copy, read from it: go-release.yml grows.
+  n=$(grep -nxF "      # x" "$work/folded-hash-line.yml" | cut -d: -f1)
+  want_says "folded-hash-line.yml:$n: job publish: its folded if: holds a #, which YAML keeps as text in it"
   hashafter="    if: >-
       $first
       $rest }} # x"
@@ -166,7 +168,8 @@ check() {
   fold_fixture "$one" "$hashafter"
   rules folded-hash-after.yml
   want_exit 1
-  want_says "folded-hash-after.yml:996: job publish: its folded if: holds a #, which YAML keeps as text in it"
+  n=$(grep -nxF "      $rest }} # x" "$work/folded-hash-after.yml" | cut -d: -f1)
+  want_says "folded-hash-after.yml:$n: job publish: its folded if: holds a #, which YAML keeps as text in it"
   # A one-line if: with a YAML comment after it is still read without the comment.
   mutate "$one" "$one # x" oneline-comment.yml
   fold_fixture "$one" "$one # x"
@@ -251,6 +254,23 @@ check() {
 
   mutate "          HAS_KEY: \${{ secrets.modules-app-key != '' }}" "          HAS_KEY: \${{ secrets['modules-app-key'] != '' }}" secret-index.yml
   rules secret-index.yml
+  want_exit 1
+  want_says 'secrets read by index or whole; name each one as secrets.<name>'
+
+  # No space after the opening braces: the same read, and no less red.
+  mutate '          OS_COMMAND: ${{ inputs.os-command }}' "          OS_COMMAND: \${{secrets['modules-app-key']}}" secret-tight.yml
+  rules secret-tight.yml
+  want_exit 1
+  want_says 'secrets read by index or whole; name each one as secrets.<name>'
+
+  # The name is read without regard to case, and a } earlier in the expression ends nothing.
+  mutate '          OS_COMMAND: ${{ inputs.os-command }}' "          OS_COMMAND: \${{ SECRETS['modules-app-key'] }}" secret-case.yml
+  rules secret-case.yml
+  want_exit 1
+  want_says 'secrets read by index or whole; name each one as secrets.<name>'
+
+  mutate '          OS_COMMAND: ${{ inputs.os-command }}' "          OS_COMMAND: \${{ format('{0}', secrets) }}" secret-brace.yml
+  rules secret-brace.yml
   want_exit 1
   want_says 'secrets read by index or whole; name each one as secrets.<name>'
 

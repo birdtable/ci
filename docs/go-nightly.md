@@ -135,6 +135,7 @@ differ or are the nightly's own:
 | `test-timeout` | Go duration | `30m` | Per test binary. |
 | `cache` | `read` or `off` | `read` | The test jobs' cache; cache-write writes regardless. |
 | `cgo` | `true` or `false` | `false` | A library with cgo code. Every job that sets up Go sets `CGO_ENABLED=1` for its later steps, and a Windows runner with no gcc gets MinGW (the image's, or 14.2.0 installed) on PATH, while a Windows arm64 runner is red with one line; the same setting as go-lib.yml's, passed to setup-go-lib's `cgo` input. `false` changes nothing. | `cgo: true` |
+| `system-packages` | Debian package names, one a line or separated by spaces, each `name` or `name=version` | empty: none | As go-lib.yml's: every Go job's Linux leg installs them before it sets up Go, such as the GTK and WebKitGTK headers a Wails library builds against; passed to setup-go-lib's `system-packages` input. Empty changes nothing. | `system-packages: libgtk-3-dev libwebkit2gtk-4.1-dev` |
 | `tools-bin` | a folder of the repository, or empty | empty: none | As go-lib.yml's. cache-write runs the caller's `prepare` and then writes the folder, as `prepare` leaves it, as the shared tools' entry that a pull request's jobs read. |
 | `tools-key-files` | plain files of the repository, or empty | empty: the lock alone | As go-lib.yml's: the files whose content joins the lock in the entry's key. |
 | `target-repository`, `target-ref` | string | empty | The canary's: another repository's tree, run as a dispatch. |
@@ -175,7 +176,7 @@ There is no time budget: a night has 60 minutes.
 
 | Job | Runs when | What it does |
 |---|---|---|
-| `changes` | always | Settings, `moved`, the night's runners (`os-pr` and `os-extra`), the changes action over the whole tree, and the plan. |
+| `changes` | always | Settings, `moved`, the night's runners (`os-pr` and `os-extra`), `prepare` when set (its Node first, when named), the changes action over the whole tree, and the plan. |
 | `unit`, `os-leg`, `os-report` | moved | As in go-lib.yml, with every package counted (`every-package`). `os-report` holds an Intel macOS runner's legs and never fails the night; it is the last of the [macOS chain](#macos-runners). |
 | `race` | moved | Race over every package. |
 | `cache-write-macos`, `os-leg-macos`, `race-macos`, `extra-check-macos` | as their source, and it has a macOS row | The macOS rows of `cache-write`, `os-leg`, `race` and `extra-check`, with their steps word for word, in the macOS chain with `os-report`: one job after another, each at most `macos-max-parallel` at once ([macOS runners](#macos-runners)). Check names are their source's. |

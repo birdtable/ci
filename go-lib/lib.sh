@@ -130,6 +130,27 @@ node_refusal() {
   esac
 }
 
+# private_modules_refusal checks private-modules, $1, and prints why not, returning 1, or prints nothing:
+# a JSON list (empty for none) of repository names of the caller's organization, each once, each of 1 to
+# 100 letters, digits, '.', '_' or '-', and not dots alone. Each workflow that takes private-modules runs
+# it before any app token is minted: the names become the token's repositories.
+private_modules_refusal() {
+  local bad
+  jq -e 'type == "array" and all(.[]; type == "string")' >/dev/null 2>&1 <<<"$1" || {
+    echo "private-modules is not a JSON list of repository names"
+    return 1
+  }
+  bad=$(jq -r 'first(.[] | select(test("^[A-Za-z0-9._-]{1,100}$") and (test("^\\.+$") | not) | not)) // empty | @json' <<<"$1")
+  [ -z "$bad" ] || {
+    echo "private-modules names $bad, which is not a repository name: 1 to 100 letters, digits, '.', '_' or '-', not dots alone"
+    return 1
+  }
+  jq -e 'length == (unique | length)' >/dev/null <<<"$1" || {
+    echo "private-modules names a repository twice"
+    return 1
+  }
+}
+
 # extra_checks_refusal checks extra-checks, $1, and prints why not, returning 1, or prints nothing. $2 is
 # the JSON list of runners an entry may name as a system, $3 what that list is called in the message,
 # $5 the most minutes an entry's timeout may be (10 when absent; go-nightly passes 60).

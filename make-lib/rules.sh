@@ -53,7 +53,7 @@ def readonly: . == {"contents": "read"};
   (j | to_entries[] | select(.value | has("permissions")) | select(.value.permissions | readonly | not)
     | "job \(.key): its permissions are not contents: read alone"),
   (if (.on.workflow_call.secrets // null) == null then empty else "workflow_call declares a secret; make-lib takes none" end),
-  (if ($text | test("secrets\\.")) then "a line reads a secret; make-lib takes none" else empty end),
+  (if ($text | test("secrets\\.|\\$\\{\\{.*secrets|(^|\\n)[ \\t]*(- )?if:.*secrets"; "i")) then "a line reads a secret; make-lib takes none" else empty end),
 
   (j | to_entries[] | .key as $j | (.value.steps // [])[] | select(has("uses")) | select(.uses | pinned | not)
     | "job \($j): \(.uses) is not pinned by a full commit"),

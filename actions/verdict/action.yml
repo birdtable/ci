@@ -45,6 +45,13 @@ inputs:
     required: false
     default: ''
 
+  api-budget:
+    description: >-
+      Empty, or a whole number of GitHub API calls: the verdict is red when the run's api-calls
+      artifacts add up to more. Empty only reports the total (docs/api-calls.md).
+    required: false
+    default: ''
+
   own-ci:
     description: >-
       true to also be red when a workflow of the repository is more than a call of birdtable/ci
@@ -60,6 +67,14 @@ outputs:
 runs:
   using: composite
   steps:
+    # The count each job of the run uploaded as api-calls-<job id> (docs/api-calls.md). A run with
+    # none is not an error: the total is then 0.
+    - name: the run's api-calls files
+      continue-on-error: true
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        pattern: api-calls-*
+        path: ${{ runner.temp }}/api-calls-in
     - name: the may-skip, skip and hunt rules
       id: rules
       shell: bash
@@ -71,6 +86,8 @@ runs:
         CALL_SKIPPED: ${{ inputs.call-skipped }}
         PROOF: ${{ inputs.proof }}
         DRAIN_NEEDS_LABEL: ${{ inputs.drain-needs-label }}
+        API_BUDGET: ${{ inputs.api-budget }}
+        API_CALLS_DIR: ${{ runner.temp }}/api-calls-in
         EVENT_NAME: ${{ github.event_name }}
         EVENT_ACTION: ${{ github.event.action }}
         HEAD_REF: ${{ github.head_ref }}

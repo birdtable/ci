@@ -149,6 +149,19 @@ GONOSUMDB=github.com/birdtable/corelib" ] || fail "GITHUB_ENV: got '$(tr '\n' '|
   run go-lib/release-modules.sh STEP=use 'PRIVATE_MODULES=["corelib", "uilib"]' OWNER=birdtable "MODULES=$work/copy" "GITHUB_ENV=$work/env"
   want_exit 1
   want_says 'the copy of the modules lacks uilib'
+
+  # check, go-lib.yml's step before its token: each name judged, nothing fetched, no token asked for.
+  run go-lib/release-modules.sh STEP=check 'PRIVATE_MODULES=["corelib", "Nest.ui_2"]' OWNER=birdtable
+  want_exit 0
+  want_says 'modules: private-modules corelib Nest.ui_2 of birdtable, each a repository name'
+  for bad in '["corelib,uilib"]' '[".."]' '["a/b"]'; do
+    run go-lib/release-modules.sh STEP=check "PRIVATE_MODULES=$bad" OWNER=birdtable
+    want_exit 1
+    want_says ", which is not a repository name"
+  done
+  run go-lib/release-modules.sh STEP=check 'PRIVATE_MODULES=[]' OWNER=birdtable
+  want_exit 1
+  want_says 'modules: private-modules names no repository'
 }
 break_file=go-lib/release-modules.sh
 break_from='[ "$code" = 204 ] ||'

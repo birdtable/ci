@@ -99,6 +99,11 @@ on:
       cgo:
         type: boolean
         default: false
+      # Debian packages each Go job installs on Linux before building, pinned in the caller: a Wails
+      # app's GTK and WebKit headers. Empty: none (docs/go-lib.md, "System packages").
+      system-packages:
+        type: string
+        default: ''
       tools-bin:
         type: string
         default: ''
@@ -229,6 +234,8 @@ jobs:
           mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
           echo "go-lib: testing $(git rev-parse HEAD)"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: count API calls
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" start
       - name: go-lib's settings
         id: settings
         env:
@@ -287,8 +294,25 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
+      # prepare before selection: the selector lists the head's packages, and a package that embeds a file
+      # only prepare writes cannot be listed without it (selection would fall back to everything).
+      # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
+      - name: set up Node and read npm's cache
+        id: node
+        if: inputs.prepare != '' && (inputs.node-version != '' || inputs.node-version-file != '')
+        uses: ./../../_temp/birdtable-ci/actions/setup-node-npm # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version-file }}
+          cache: ${{ inputs.cache }}
+      - name: prepare
+        if: inputs.prepare != ''
+        env:
+          PREPARE: ${{ inputs.prepare }}
+        run: bash "$PREPARE"
       - name: changes
         id: changes
         uses: ./../../_temp/birdtable-ci/actions/changes # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
@@ -350,6 +374,20 @@ jobs:
           EXTRA_CHECKS: ${{ inputs.extra-checks }}
           SPLIT_PLAN: ${{ steps.split.outputs.split }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/plan.sh"
+      - name: report API calls
+        if: always()
+        env:
+          JOB: changes
+        run: |
+          [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
+      - name: keep the API call count
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-calls-${{ job.check_run_id }}
+          path: ${{ runner.temp }}/api-calls-out/count
+          if-no-files-found: ignore
+          retention-days: 1
 
   # The reached packages of each domain, on Linux.
   unit:
@@ -398,11 +436,14 @@ jobs:
             echo "::error title=go-lib::fetch-depth is 0 and this checkout is shallow"
             exit 1
           fi
+      - name: count API calls
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" start
       - name: set up Go, the cache (read) and the tools
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
@@ -496,6 +537,20 @@ jobs:
         env:
           CLEANUP: ${{ inputs.cleanup }}
         run: bash "$CLEANUP"
+      - name: report API calls
+        if: always()
+        env:
+          JOB: unit ${{ matrix.domain }}
+        run: |
+          [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
+      - name: keep the API call count
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-calls-${{ job.check_run_id }}
+          path: ${{ runner.temp }}/api-calls-out/count
+          if-no-files-found: ignore
+          retention-days: 1
 
   # The unit job on each other runner of os, over the same packages.
   os-leg:
@@ -544,11 +599,14 @@ jobs:
             echo "::error title=go-lib::fetch-depth is 0 and this checkout is shallow"
             exit 1
           fi
+      - name: count API calls
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" start
       - name: set up Go, the cache (read) and the tools
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
@@ -649,6 +707,20 @@ jobs:
         env:
           CLEANUP: ${{ inputs.cleanup }}
         run: bash "$CLEANUP"
+      - name: report API calls
+        if: always()
+        env:
+          JOB: os-leg ${{ matrix.runner }} ${{ matrix.domain }}
+        run: |
+          [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
+      - name: keep the API call count
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-calls-${{ job.check_run_id }}
+          path: ${{ runner.temp }}/api-calls-out/count
+          if-no-files-found: ignore
+          retention-days: 1
 
   # os-leg's macOS rows, in the macOS chain (docs/go-nightly.md, "macOS runners"): after cache-write-macos,
   # at most macos-max-parallel at once. os-leg's steps, word for word.
@@ -699,11 +771,14 @@ jobs:
             echo "::error title=go-lib::fetch-depth is 0 and this checkout is shallow"
             exit 1
           fi
+      - name: count API calls
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" start
       - name: set up Go, the cache (read) and the tools
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
@@ -804,6 +879,20 @@ jobs:
         env:
           CLEANUP: ${{ inputs.cleanup }}
         run: bash "$CLEANUP"
+      - name: report API calls
+        if: always()
+        env:
+          JOB: os-leg ${{ matrix.runner }} ${{ matrix.domain }}
+        run: |
+          [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
+      - name: keep the API call count
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-calls-${{ job.check_run_id }}
+          path: ${{ runner.temp }}/api-calls-out/count
+          if-no-files-found: ignore
+          retention-days: 1
 
   # An Intel macOS runner's legs: run and printed, never read by gate, which does not need this job,
   # and never failing the call (continue-on-error). The last of the macOS chain (docs/go-nightly.md,
@@ -858,11 +947,14 @@ jobs:
             echo "::error title=go-lib::fetch-depth is 0 and this checkout is shallow"
             exit 1
           fi
+      - name: count API calls
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" start
       - name: set up Go, the cache (read) and the tools
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
@@ -933,6 +1025,20 @@ jobs:
         env:
           CLEANUP: ${{ inputs.cleanup }}
         run: bash "$CLEANUP"
+      - name: report API calls
+        if: always()
+        env:
+          JOB: os-report ${{ matrix.runner }} ${{ matrix.domain }}
+        run: |
+          [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
+      - name: keep the API call count
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-calls-${{ job.check_run_id }}
+          path: ${{ runner.temp }}/api-calls-out/count
+          if-no-files-found: ignore
+          retention-days: 1
 
   # The race parts' packages under -race, on Linux, or on every runner of os with race: all.
   race:
@@ -981,11 +1087,14 @@ jobs:
             echo "::error title=go-lib::fetch-depth is 0 and this checkout is shallow"
             exit 1
           fi
+      - name: count API calls
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" start
       - name: set up Go, the cache (read) and the tools
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
@@ -1079,6 +1188,20 @@ jobs:
         env:
           CLEANUP: ${{ inputs.cleanup }}
         run: bash "$CLEANUP"
+      - name: report API calls
+        if: always()
+        env:
+          JOB: race ${{ matrix.runner }} ${{ matrix.domain }}
+        run: |
+          [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
+      - name: keep the API call count
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-calls-${{ job.check_run_id }}
+          path: ${{ runner.temp }}/api-calls-out/count
+          if-no-files-found: ignore
+          retention-days: 1
 
   # race's macOS rows, in the macOS chain (docs/go-nightly.md, "macOS runners"): after os-leg-macos, at
   # most macos-max-parallel at once. race's steps, word for word.
@@ -1129,11 +1252,14 @@ jobs:
             echo "::error title=go-lib::fetch-depth is 0 and this checkout is shallow"
             exit 1
           fi
+      - name: count API calls
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" start
       - name: set up Go, the cache (read) and the tools
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
@@ -1227,6 +1353,20 @@ jobs:
         env:
           CLEANUP: ${{ inputs.cleanup }}
         run: bash "$CLEANUP"
+      - name: report API calls
+        if: always()
+        env:
+          JOB: race ${{ matrix.runner }} ${{ matrix.domain }}
+        run: |
+          [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
+      - name: keep the API call count
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-calls-${{ job.check_run_id }}
+          path: ${{ runner.temp }}/api-calls-out/count
+          if-no-files-found: ignore
+          retention-days: 1
 
   # The tests that need a real system, built with live-tags, after prepare, over the whole of each module.
   live:
@@ -1273,11 +1413,14 @@ jobs:
             echo "::error title=go-lib::fetch-depth is 0 and this checkout is shallow"
             exit 1
           fi
+      - name: count API calls
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" start
       - name: set up Go, the cache (read) and the tools
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
@@ -1343,6 +1486,20 @@ jobs:
         env:
           CLEANUP: ${{ inputs.cleanup }}
         run: bash "$CLEANUP"
+      - name: report API calls
+        if: always()
+        env:
+          JOB: live
+        run: |
+          [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
+      - name: keep the API call count
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-calls-${{ job.check_run_id }}
+          path: ${{ runner.temp }}/api-calls-out/count
+          if-no-files-found: ignore
+          retention-days: 1
 
   # The repository's own checks, extra-checks: each task on each of its systems, on a night that ran
   # in full. A night is the whole tree, so an entry's paths do not narrow it.
@@ -1392,6 +1549,8 @@ jobs:
             echo "::error title=go-lib::fetch-depth is 0 and this checkout is shallow"
             exit 1
           fi
+      - name: count API calls
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" start
       # In a repository that is not public, the lint's base commit (new-from-rev), fetched with the job's token
       # before any of the caller's code runs, in this step alone; a public one is fetched by the check, without
       # a credential, as before (go-lib/lint-base.sh).
@@ -1407,6 +1566,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
           # The entry cache-write fills for this system's test jobs.
@@ -1445,6 +1605,20 @@ jobs:
         env:
           CLEANUP: ${{ inputs.cleanup }}
         run: bash "$CLEANUP"
+      - name: report API calls
+        if: always()
+        env:
+          JOB: extra-check ${{ matrix.task }}${{ matrix.rep > 0 && format(' {0}{1}', '#', matrix.rep) || '' }} ${{ matrix.runner }}
+        run: |
+          [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
+      - name: keep the API call count
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-calls-${{ job.check_run_id }}
+          path: ${{ runner.temp }}/api-calls-out/count
+          if-no-files-found: ignore
+          retention-days: 1
 
   # extra-check's macOS rows, in the macOS chain (docs/go-nightly.md, "macOS runners"): after race-macos,
   # at most macos-max-parallel at once. extra-check's steps, word for word.
@@ -1495,6 +1669,8 @@ jobs:
             echo "::error title=go-lib::fetch-depth is 0 and this checkout is shallow"
             exit 1
           fi
+      - name: count API calls
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" start
       # In a repository that is not public, the lint's base commit (new-from-rev), fetched with the job's token
       # before any of the caller's code runs, in this step alone; a public one is fetched by the check, without
       # a credential, as before (go-lib/lint-base.sh).
@@ -1510,6 +1686,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
           # The entry cache-write fills for this system's test jobs.
@@ -1548,6 +1725,20 @@ jobs:
         env:
           CLEANUP: ${{ inputs.cleanup }}
         run: bash "$CLEANUP"
+      - name: report API calls
+        if: always()
+        env:
+          JOB: extra-check ${{ matrix.task }}${{ matrix.rep > 0 && format(' {0}{1}', '#', matrix.rep) || '' }} ${{ matrix.runner }}
+        run: |
+          [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
+      - name: keep the API call count
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-calls-${{ job.check_run_id }}
+          path: ${{ runner.temp }}/api-calls-out/count
+          if-no-files-found: ignore
+          retention-days: 1
 
   # Each fuzz target of each module for fuzztime, on Linux. A failing input is uploaded as fuzz-inputs.
   fuzz:
@@ -1594,11 +1785,14 @@ jobs:
             echo "::error title=go-lib::fetch-depth is 0 and this checkout is shallow"
             exit 1
           fi
+      - name: count API calls
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" start
       - name: set up Go, the cache (read) and the tools
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
@@ -1641,6 +1835,20 @@ jobs:
         env:
           CLEANUP: ${{ inputs.cleanup }}
         run: bash "$CLEANUP"
+      - name: report API calls
+        if: always()
+        env:
+          JOB: fuzz ${{ matrix.runner }}
+        run: |
+          [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
+      - name: keep the API call count
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-calls-${{ job.check_run_id }}
+          path: ${{ runner.temp }}/api-calls-out/count
+          if-no-files-found: ignore
+          retention-days: 1
 
   # Checksums, tidiness and known vulnerabilities of each module, every night, moved or not: the plan
   # orders deps always, and its vuln and vuln-sha are the call's outputs (SPEC §8).
@@ -1688,11 +1896,14 @@ jobs:
             echo "::error title=go-lib::fetch-depth is 0 and this checkout is shallow"
             exit 1
           fi
+      - name: count API calls
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" start
       - name: set up Go, the cache (read) and the tools
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
@@ -1735,6 +1946,20 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 30
+      - name: report API calls
+        if: always()
+        env:
+          JOB: deps
+        run: |
+          [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
+      - name: keep the API call count
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-calls-${{ job.check_run_id }}
+          path: ${{ runner.temp }}/api-calls-out/count
+          if-no-files-found: ignore
+          retention-days: 1
 
   # The only writer of the cache: for each test job a pull request runs (unit on Linux, an os-leg on
   # each other runner, race), that job's entry, by its scope, warmed by building every package and its
@@ -1785,12 +2010,15 @@ jobs:
             echo "::error title=go-lib::fetch-depth is 0 and this checkout is shallow"
             exit 1
           fi
+      - name: count API calls
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" start
       - name: set up Go, the cache (read) and the tools
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           scope: ${{ matrix.scope }}
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       # With tools-bin, the folder is saved as prepare leaves it (the tools the caller's prepare builds beside the
@@ -1823,6 +2051,20 @@ jobs:
           done < <(jq -r '.[]' <<<"$MODULES" | tr -d '\r')
       - name: write the cache
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib/save # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+      - name: report API calls
+        if: always()
+        env:
+          JOB: cache-write ${{ matrix.runner }}
+        run: |
+          [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
+      - name: keep the API call count
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-calls-${{ job.check_run_id }}
+          path: ${{ runner.temp }}/api-calls-out/count
+          if-no-files-found: ignore
+          retention-days: 1
 
   # cache-write's macOS rows, the first of the macOS chain (docs/go-nightly.md, "macOS runners"), at most
   # macos-max-parallel at once. cache-write's steps, word for word.
@@ -1872,12 +2114,15 @@ jobs:
             echo "::error title=go-lib::fetch-depth is 0 and this checkout is shallow"
             exit 1
           fi
+      - name: count API calls
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" start
       - name: set up Go, the cache (read) and the tools
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           scope: ${{ matrix.scope }}
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       # With tools-bin, the folder is saved as prepare leaves it (the tools the caller's prepare builds beside the
@@ -1910,6 +2155,20 @@ jobs:
           done < <(jq -r '.[]' <<<"$MODULES" | tr -d '\r')
       - name: write the cache
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib/save # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+      - name: report API calls
+        if: always()
+        env:
+          JOB: cache-write ${{ matrix.runner }}
+        run: |
+          [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
+      - name: keep the API call count
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-calls-${{ job.check_run_id }}
+          path: ${{ runner.temp }}/api-calls-out/count
+          if-no-files-found: ignore
+          retention-days: 1
 
   # A domain split by parts=N: between them its parts ran every test once.
   parts:
@@ -1938,6 +2197,8 @@ jobs:
           persist-credentials: false
       - name: move go-lib out of the tree
         run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: count API calls
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" start
       - name: the parts' records
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -1974,6 +2235,20 @@ jobs:
         env:
           JOB: parts
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/budget.sh"
+      - name: report API calls
+        if: always()
+        env:
+          JOB: parts
+        run: |
+          [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
+      - name: keep the API call count
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-calls-${{ job.check_run_id }}
+          path: ${{ runner.temp }}/api-calls-out/count
+          if-no-files-found: ignore
+          retention-days: 1
 
   # One result for the call. Red when any job failed, was cancelled, or was skipped while the plan said
   # it should run. os-report is not among its needs: an Intel macOS leg is report-only.
@@ -2005,6 +2280,8 @@ jobs:
           persist-credentials: false
       - name: move go-lib out of the caller's tree
         run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: count API calls
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" start
       - name: gate
         id: gate
         env:
@@ -2024,6 +2301,20 @@ jobs:
         env:
           SKIPS_DIR: ${{ runner.temp }}/go-lib-skips
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/unused-skips.sh"
+      - name: report API calls
+        if: always()
+        env:
+          JOB: gate
+        run: |
+          [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
+      - name: keep the API call count
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-calls-${{ job.check_run_id }}
+          path: ${{ runner.temp }}/api-calls-out/count
+          if-no-files-found: ignore
+          retention-days: 1
 
   # Names the tree a green night proved, as the proof-tree output: never on an unmoved main, which
   # tested nothing. It uploads nothing: the caller's required job does, through the verdict action's
@@ -2062,6 +2353,8 @@ jobs:
           persist-credentials: false
       - name: move go-lib out of the caller's tree
         run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: count API calls
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" start
       - name: proof
         id: proof
         env:
@@ -2072,3 +2365,17 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: |
           TREE=$(git rev-parse 'HEAD^{tree}') bash "$RUNNER_TEMP/birdtable-ci/go-lib/proof.sh"
+      - name: report API calls
+        if: always()
+        env:
+          JOB: proof
+        run: |
+          [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
+      - name: keep the API call count
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-calls-${{ job.check_run_id }}
+          path: ${{ runner.temp }}/api-calls-out/count
+          if-no-files-found: ignore
+          retention-days: 1

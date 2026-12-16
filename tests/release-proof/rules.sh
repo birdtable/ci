@@ -52,6 +52,19 @@ check() {
   rules perms.yml
   want_exit 1
   want_says 'permissions does not hold actions: read'
+
+  # private-modules: the app token read by a job besides modules, and modules run whatever the plan says.
+  mutate '          STEP: use
+          PRIVATE_MODULES: ${{ inputs.private-modules }}' '          STEP: use
+          TOKEN: ${{ steps.app.outputs.token }}
+          PRIVATE_MODULES: ${{ inputs.private-modules }}' token.yml
+  rules token.yml
+  want_exit 1
+  want_says 'an app token is read outside job modules'
+  mutate "    if: needs.proof.result == 'success' && fromJSON(needs.proof.outputs.run).modules" "    if: needs.proof.result == 'success'" modif.yml
+  rules modif.yml
+  want_exit 1
+  want_says "job modules: if: is not needs.proof.result == 'success' && fromJSON(needs.proof.outputs.run).modules"
 }
 break_file=go-lib/rules.sh
 break_from='validate > treeproof) bad'

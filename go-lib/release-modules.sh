@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
-# release-modules: the private modules of go-release.yml, for a private repository whose go.mod requires
+# release-modules: the private modules of go-release.yml, go-release-proof.yml and go-lib.yml, for a private repository whose go.mod requires
 # modules of its organization's private repositories. Its page: docs/go-release.md, "Private modules".
 #
+#   check  in go-lib.yml's modules job, before the app token is minted: each name of private-modules
+#          (lib.sh's private_modules_refusal) and the owner, which go-release.yml's guard and
+#          go-release-proof.yml's plan judge before their modules job.
 #   fetch  in the modules job, after the app token is minted, and only in a private repository: the
 #          modules' copy is a run artifact, and a public repository's run serves its artifacts to
 #          anyone. go mod download, with the token in the environment of that one command alone (git's
@@ -27,9 +30,8 @@ set -uo pipefail
 refuse() { red "modules: $*"; }
 
 [[ ${OWNER:-} =~ ^[A-Za-z0-9-]+$ ]] || refuse "the organization '${OWNER:-}' is not a GitHub owner name"
-jq -e 'type == "array" and length > 0 and all(.[]; type == "string" and test("^[A-Za-z0-9_.-]+$") and (test("^\\.+$") | not))
-  and (length == (unique | length))' >/dev/null 2>&1 <<<"${PRIVATE_MODULES:-}" ||
-  refuse "private-modules is not a JSON list of repository names, each once"
+why=$(private_modules_refusal "${PRIVATE_MODULES:-}") || refuse "$why"
+[ "$(jq length <<<"$PRIVATE_MODULES")" -gt 0 ] || refuse "private-modules names no repository"
 repos=()
 while IFS= read -r r; do repos+=("$r"); done < <(jq -r '.[]' <<<"$PRIVATE_MODULES")
 paths=$(printf "github.com/$OWNER/%s," "${repos[@]}")
@@ -39,6 +41,11 @@ esc() { printf "%s" "$1" | sed "s/[[:upper:]]/!&/g" | tr "[:upper:]" "[:lower:]"
 owner=$(esc "$OWNER")
 
 case ${STEP:-} in
+check)
+  # Before the token is minted: the checks above, which judge every name it would be minted for, and
+  # nothing more.
+  echo "modules: private-modules ${repos[*]} of $OWNER, each a repository name"
+  ;;
 fetch)
   # From here, any exit revokes a token not yet revoked: a refusal, a failed download, or a cancel.
   revoked='' pid='' log=''
@@ -102,5 +109,5 @@ use)
   for v in GOPRIVATE GONOPROXY GONOSUMDB; do echo "$v=$paths"; done >>"${GITHUB_ENV:-/dev/stdout}"
   echo "modules: ${repos[*]} of $OWNER from the modules job's copy, in the module cache; no proxy or checksum database asked for them"
   ;;
-*) refuse "no step '${STEP:-}': fetch or use" ;;
+*) refuse "no step '${STEP:-}': check, fetch or use" ;;
 esac

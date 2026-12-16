@@ -84,6 +84,7 @@ leaves the tags pushed and the records pull request unopened. own-ci is red on a
 | `pr-title` | string | empty | The records pull request's title. Required when `records` is not empty; one line, 200 characters at most. |
 | `task-vars` | string | empty | Variables for every task of `tasks` and `verify-tasks`, one `NAME=value` a line, at most 16, passed to each task as `task <name> NAME=value`. `NAME` is a capital letter, then capitals, digits and `_`, and none twice. A value is `A-Z a-z 0-9 . _ / @ + , ~ -` and does not start with a dash, or is empty: no space, quote, `$`, backtick, `;` or line break. Read before the caller's code is fetched. See "Re-running one plugin". |
 | `verify-tasks` | string | empty | Taskfile tasks to run after the tags are pushed, in the `verify` job, one name a line, named like `tasks`. Empty runs no `verify` job. |
+| `secrets-config` | a slash path below the repository's top | `.gitleaks.toml` | The rules file `make`'s leak scan reads on the default branch alone, as go-lib.yml's ([go-lib.md](go-lib.md#inputs)). |
 
 ## Re-running one plugin
 
@@ -110,6 +111,7 @@ re-run cannot move a tag.
      make     (contents: read)  full clone at source ─► tasks, in order ─► the tags they made
                                 ─► bundle of those tags alone ─► artifact + sha256 as an output
                                 ─► the records files ─► artifact + sha256 as an output
+                                ─► leak scan of the new commits and the records (red: no upload)
         ▼ green
      push     (contents: write) both the bundle's digest checked ─► unbundled ─► each tag at source
                                 or past it ─► git ls-remote: none exists ─► git push --atomic
@@ -129,6 +131,14 @@ re-run cannot move a tag.
    tasks started. It writes them to a bundle holding those tags and their objects and nothing else, and
    the records files to a second artifact. Both artifacts' sha256 digests are job outputs. It never
    holds a write token, and no task of `tasks` is run by any other job.
+   Before either artifact is uploaded, `go-lib/tag-push-leaks.sh` scans what the run would publish
+   with `content/secrets.sh`, the leak scan of go-lib.yml and content.yml, as a pull request into the
+   default branch would be scanned, by the default branch's rules file (`secrets-config`): each tag's
+   commits the default branch does not hold (a task may commit past `source`, and `source` need only be
+   on some branch of the remote), and the records as one commit on the default branch, as `records-pr`
+   would make it. That commit is made with `git commit-tree` and pushed nowhere. A tag the default
+   branch holds, and records that change nothing there, are not scanned: the caller's own leak scan read
+   them on the default branch. A red scan uploads nothing, so `push` and `records-pr` never run.
 2. `push` is the one job that pushes tags. It downloads the bundle, holds it to make's digest, unbundles
    it, and checks each tag's commit is `source` or a descendant of it. It asks the remote with `git
    ls-remote` and refuses any tag that exists there. It pushes `refs/tags/<tag>` for each tag, together

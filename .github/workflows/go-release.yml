@@ -137,6 +137,11 @@ on:
       os-timeout-minutes:
         type: number
         default: 60
+      # The caller's prepare script, a repository-relative path, run in each os job before os-command (with
+      # Node first when node-version names one), as go-lib.yml runs it before the tests. Empty: none.
+      prepare:
+        type: string
+        default: ''
       # The repositories of the caller's organization whose private modules go.mod requires, a JSON
       # list of names: the modules job fetches them with an app token, contents: read on these alone.
       private-modules:
@@ -238,6 +243,8 @@ jobs:
           persist-credentials: false
       - name: move go-lib out of the caller's tree
         run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: count API calls
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" start
       - name: the settings and the plan
         id: plan
         env:
@@ -321,6 +328,20 @@ jobs:
           MODE: ${{ steps.tag.outputs.mode }}
           GUARD_COMMAND: ${{ inputs.guard-command }}
         run: bash -euo pipefail -c "$GUARD_COMMAND"
+      - name: report API calls
+        if: always()
+        env:
+          JOB: guard
+        run: |
+          [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
+      - name: keep the API call count
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-calls-${{ job.check_run_id }}
+          path: ${{ runner.temp }}/api-calls-out/count
+          if-no-files-found: ignore
+          retention-days: 1
 
   # validate-sha at the tag's commit (on main), then tree-proof for its tree among the caller's runs.
   # No test runs: the tree was proved once, by the whole-tree run tree-proof finds.
@@ -352,6 +373,8 @@ jobs:
           persist-credentials: false
       - name: move go-lib out of the caller's tree
         run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: count API calls
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" start
       - name: check out the tag's commit, on main
         uses: ./../../_temp/birdtable-ci/actions/validate-sha # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
@@ -378,6 +401,20 @@ jobs:
           SHA: ${{ needs.guard.outputs.sha }}
           NIGHTLY: ${{ inputs.nightly-vuln }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-nightly.sh"
+      - name: report API calls
+        if: always()
+        env:
+          JOB: verdict
+        run: |
+          [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
+      - name: keep the API call count
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-calls-${{ job.check_run_id }}
+          path: ${{ runner.temp }}/api-calls-out/count
+          if-no-files-found: ignore
+          retention-days: 1
 
   # The private modules, when private-modules names any, in a private repository alone: an app token
   # with contents: read on those repositories alone, go mod download with it, the token revoked (on any
@@ -411,6 +448,8 @@ jobs:
           persist-credentials: false
       - name: move go-lib out of the caller's tree
         run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: count API calls
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" start
       - name: check out the tag's commit, on main
         uses: ./../../_temp/birdtable-ci/actions/validate-sha # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
@@ -455,6 +494,20 @@ jobs:
           path: ${{ runner.temp }}/private-modules
           if-no-files-found: error
           retention-days: 1
+      - name: report API calls
+        if: always()
+        env:
+          JOB: modules
+        run: |
+          [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
+      - name: keep the API call count
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-calls-${{ job.check_run_id }}
+          path: ${{ runner.temp }}/api-calls-out/count
+          if-no-files-found: ignore
+          retention-days: 1
 
   # engine-command for each target of engine-targets, on its own runner, once for build and once for
   # rebuild, each on a runner of its own, so check's comparison of the two builds holds it too.
@@ -490,6 +543,8 @@ jobs:
           persist-credentials: false
       - name: move go-lib out of the caller's tree
         run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: count API calls
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" start
       - name: check out the tag's commit, on main
         uses: ./../../_temp/birdtable-ci/actions/validate-sha # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
@@ -541,6 +596,20 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 7
+      - name: report API calls
+        if: always()
+        env:
+          JOB: engine ${{ matrix.os }}
+        run: |
+          [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
+      - name: keep the API call count
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-calls-${{ job.check_run_id }}
+          path: ${{ runner.temp }}/api-calls-out/count
+          if-no-files-found: ignore
+          retention-days: 1
 
   # The build whose files check stages: prebuild-command, then build-command, then check-command on
   # what it made, at the tag's commit with every commit and tag, with no cache. It uploads the assets
@@ -573,6 +642,8 @@ jobs:
           persist-credentials: false
       - name: move go-lib out of the caller's tree
         run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: count API calls
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" start
       - name: check out the tag's commit, on main, with every commit and tag
         uses: ./../../_temp/birdtable-ci/actions/validate-sha # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
@@ -641,6 +712,20 @@ jobs:
           path: ${{ needs.guard.outputs.upload }}
           if-no-files-found: error
           retention-days: 7
+      - name: report API calls
+        if: always()
+        env:
+          JOB: build
+        run: |
+          [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
+      - name: keep the API call count
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-calls-${{ job.check_run_id }}
+          path: ${{ runner.temp }}/api-calls-out/count
+          if-no-files-found: ignore
+          retention-days: 1
 
   # A second build of the same tag, on a runner of its own, from rebuild's own engines. It uploads
   # its checksums file alone, which check compares with build's.
@@ -672,6 +757,8 @@ jobs:
           persist-credentials: false
       - name: move go-lib out of the caller's tree
         run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: count API calls
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" start
       - name: check out the tag's commit, on main, with every commit and tag
         uses: ./../../_temp/birdtable-ci/actions/validate-sha # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
@@ -730,6 +817,20 @@ jobs:
           path: ${{ inputs.dist }}/${{ inputs.checksums }}
           if-no-files-found: error
           retention-days: 7
+      - name: report API calls
+        if: always()
+        env:
+          JOB: rebuild
+        run: |
+          [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
+      - name: keep the API call count
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-calls-${{ job.check_run_id }}
+          path: ${{ runner.temp }}/api-calls-out/count
+          if-no-files-found: ignore
+          retention-days: 1
 
   # install-command on each runner of install, with build's files in DIST and the matrix's archive
   # in ARCHIVE, at the tag's commit.
@@ -764,6 +865,8 @@ jobs:
           persist-credentials: false
       - name: move go-lib out of the caller's tree
         run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: count API calls
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" start
       - name: check out the tag's commit, on main
         uses: ./../../_temp/birdtable-ci/actions/validate-sha # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
@@ -817,6 +920,20 @@ jobs:
           path: ${{ runner.temp }}/install-digest.txt
           if-no-files-found: error
           retention-days: 7
+      - name: report API calls
+        if: always()
+        env:
+          JOB: install ${{ matrix.os }}
+        run: |
+          [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
+      - name: keep the API call count
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-calls-${{ job.check_run_id }}
+          path: ${{ runner.temp }}/api-calls-out/count
+          if-no-files-found: ignore
+          retention-days: 1
 
   # os-command on each runner of os, at the tag's commit, with no cache: the systems the whole-tree
   # proof left out.
@@ -852,6 +969,8 @@ jobs:
           persist-credentials: false
       - name: move go-lib out of the caller's tree
         run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: count API calls
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" start
       - name: check out the tag's commit, on main
         uses: ./../../_temp/birdtable-ci/actions/validate-sha # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
@@ -877,12 +996,44 @@ jobs:
           OWNER: ${{ github.repository_owner }}
           MODULES: ${{ runner.temp }}/private-modules
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-modules.sh"
+      - name: set up Node for prepare, with no cache
+        if: inputs.prepare != '' && inputs.node-version != ''
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ inputs.node-version }}
+          package-manager-cache: false
+      - name: the caller's prepare script
+        if: inputs.prepare != ''
+        env:
+          PREPARE: ${{ inputs.prepare }}
+        run: bash "$PREPARE"
+      # A GitHub-hosted Ubuntu runner lets a test make a user namespace, as go-testkit's NoNetwork does (docs/go-lib.md, "User namespaces on Ubuntu").
+      - name: let a test make a user namespace
+        env:
+          LABEL: ${{ matrix.os }}
+          RUNNER_OS: ${{ runner.os }}
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/userns.sh"
       - name: the caller's os-command
         env:
           VERSION: ${{ needs.guard.outputs.version }}
           DRY_RUN: ${{ inputs.dry-run && '1' || '' }}
           OS_COMMAND: ${{ inputs.os-command }}
         run: bash -euo pipefail -c "$OS_COMMAND"
+      - name: report API calls
+        if: always()
+        env:
+          JOB: os ${{ matrix.os }}
+        run: |
+          [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
+      - name: keep the API call count
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-calls-${{ job.check_run_id }}
+          path: ${{ runner.temp }}/api-calls-out/count
+          if-no-files-found: ignore
+          retention-days: 1
 
   # The two builds the same byte for byte, build's files held to its checksums file, each asset
   # named in it; then the assets and the notes staged and uploaded as one artifact, which publish
@@ -920,6 +1071,8 @@ jobs:
           persist-credentials: false
       - name: move go-lib out of the caller's tree
         run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: count API calls
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" start
       - name: check out the tag's commit, on main
         uses: ./../../_temp/birdtable-ci/actions/validate-sha # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
@@ -978,6 +1131,20 @@ jobs:
           path: ${{ runner.temp }}/release
           if-no-files-found: error
           retention-days: ${{ inputs.dry-run && 3 || 7 }}
+      - name: report API calls
+        if: always()
+        env:
+          JOB: check
+        run: |
+          [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
+      - name: keep the API call count
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-calls-${{ job.check_run_id }}
+          path: ${{ runner.temp }}/api-calls-out/count
+          if-no-files-found: ignore
+          retention-days: 1
 
   # The one job that writes, on the tag alone: guard says the run is on the tag, and guard, verdict
   # and check are green. Its if: starts with !cancelled(): without a status function GitHub adds
@@ -1029,6 +1196,8 @@ jobs:
           persist-credentials: false
       - name: move go-lib out of the caller's tree
         run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: count API calls
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" start
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.check.outputs.artifact }}
@@ -1050,3 +1219,17 @@ jobs:
         env:
           STAGE: ${{ runner.temp }}/release
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-publish.sh" public
+      - name: report API calls
+        if: always()
+        env:
+          JOB: publish
+        run: |
+          [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
+      - name: keep the API call count
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-calls-${{ job.check_run_id }}
+          path: ${{ runner.temp }}/api-calls-out/count
+          if-no-files-found: ignore
+          retention-days: 1
