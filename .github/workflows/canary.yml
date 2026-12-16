@@ -14,6 +14,9 @@
 #   cgo           this head's setup-go-lib with cgo: true, then tests/cgo-fixture tested on each system
 #   engine-image  this head's go-lib/release-container.sh in go-release's default engine-image, on amd64
 #                 and arm64: a static cgo engine built twice to the same bytes, with system-packages
+#   apt-sources   this head's setup-go-lib/packages.sh with real apt and a broken source planted (no
+#                 Release file: a plain update is red), on ubuntu-24.04, ubuntu-22.04 and in the default
+#                 engine-image: it installs, and a missing package is red
 #   go-lib        this head's go-lib.yml, called on go-run's main, the whole tree, both modules
 #   go-lib-lint-task  the same, with lint-task and extra-checks naming go-run's own lint task
 #   node-prepare  this head's setup-node-npm, as go-lib's prepare jobs run it, on this pull request, on
@@ -566,6 +569,42 @@ jobs:
           said=$("$a")
           [ "$said" = "cgo-fixture engine" ] || { echo "::error title=canary::engine-image: $TARGET: the engine says '$said', not 'cgo-fixture engine'"; exit 1; }
 
+  # This head's setup-go-lib/packages.sh with real apt, with a broken source planted in
+  # sources.list.d, a file: folder with no Release file, which a plain apt-get update counts as an
+  # error, as it counted a runner's 403 (tests/actions/canary/apt-sources.sh): on each hosted Ubuntu's layout (24.04's
+  # ubuntu.sources, 22.04's sources.list) through sudo, and in go-release's default engine-image as
+  # root, as release-container.sh runs it. It installs a package all the same, and a missing one is red.
+  apt-sources:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            in: runner
+          - os: ubuntu-22.04
+            in: runner
+          - os: ubuntu-latest
+            in: engine-image
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: packages.sh with a broken source planted, on the runner
+        if: matrix.in == 'runner'
+        run: CI=$PWD bash tests/actions/canary/apt-sources.sh
+      - name: packages.sh with a broken source planted, in go-release's default engine-image
+        if: matrix.in == 'engine-image'
+        run: |
+          image=$(yq '.on.workflow_call.inputs.engine-image.default' .github/workflows/go-release.yml)
+          case $image in *@sha256:*) ;; *) echo "::error title=canary::go-release.yml's engine-image default '$image' is not by digest"; exit 1 ;; esac
+          echo "engine-image: $image"
+          docker run --rm -v "$PWD:/ci:ro" -e CI=/ci -e SUDO= "$image" bash /ci/tests/actions/canary/apt-sources.sh
+
   # This head's go-lib/userns.sh on ubuntu-latest, as go-lib's test jobs run it, then a test under go-testkit's
   # NoNetwork with no system let off (tests/userns-fixture): the image refuses an unprivileged user namespace
   # before the script, and the test is held to loopback after it.
@@ -673,7 +712,7 @@ jobs:
   # The check a ruleset requires, by this name: red unless every job above is green.
   canary:
     if: ${{ always() }}
-    needs: [public-text-workflow, public-text-go-run, go-lib-private, cgo, engine-image, go-run, go-lib, go-lib-lint-task, node-prepare, userns, go-nightly, go-flake-hunt, release-proof, publish-if, golden-update, content-workflow, make-lib-workflow, table]
+    needs: [public-text-workflow, public-text-go-run, go-lib-private, cgo, engine-image, apt-sources, go-run, go-lib, go-lib-lint-task, node-prepare, userns, go-nightly, go-flake-hunt, release-proof, publish-if, golden-update, content-workflow, make-lib-workflow, table]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

@@ -303,6 +303,13 @@ A pinned version (`libwebkit2gtk-4.1-dev=2.48.1-0ubuntu0.24.04.1`) installs that
 Each name is held to a Debian package name, with or without `=version`, so the input can pass no
 option or file to apt. The install runs `apt-get update` first and `--no-install-recommends`.
 
+Both read the system's own apt sources alone: `/etc/apt/sources.list`, and
+`sources.list.d/ubuntu.sources` or `debian.sources`. Any other list in `sources.list.d`, such as the
+`packages.microsoft.com` one a hosted runner comes with, is in neither, so its outage does not turn the
+job red and no package comes from it; the update leaves that list's files as they were, for a later step.
+A package that only a third-party source has is not installed: install it in a step of your own.
+A system with none of those sources is red before apt runs.
+
 ### Node before prepare
 
 A library whose tests read what npm builds, such as a Wails library whose `go:embed` reads its

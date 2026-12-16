@@ -258,8 +258,10 @@ differ by a few bytes, and `check` was red with no code change.
   row's flags and any `GOPROXY`, `GOPRIVATE`, `GONOPROXY`, `GONOSUMDB`, `GOSUMDB` and
   `GOINSECURE`. `system-packages` are installed as root first; `engine-command` then runs as the
   runner's user, so what it writes stays the runner's. The network is docker's default.
-- **`system-packages`** are installed in the container at each pass, from the image's apt sources: pin a
-  `=version` when a package's bytes reach the engine.
+- **`system-packages`** are installed in the container at each pass, from the image's own distribution
+  sources alone (`/etc/apt/sources.list`, and `sources.list.d/ubuntu.sources` or `debian.sources`; any
+  other list the image adds is not read, as on a runner: [go-lib's "System packages"](go-lib.md#system-packages)):
+  pin a `=version` when a package's bytes reach the engine.
 - **The record:** each pass uploads `runner-image-<pass>-<target>`: the runner's `ImageOS` and
   `ImageVersion`, the container, and the image id docker reports with the platform it ran as (`linux/arm64`). When a
   target's two passes differ and so do their records, `check` names both: `… does not build to the
