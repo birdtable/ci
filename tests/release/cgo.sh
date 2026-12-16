@@ -32,6 +32,14 @@ check() {
   [ -z "$(env_of CGO_LDFLAGS)" ] || fail "CGO_LDFLAGS on linux: got '$(env_of CGO_LDFLAGS)'"
   [ "$(env_of SOURCE_DATE_EPOCH)" = 1765000000 ] || fail "SOURCE_DATE_EPOCH: got '$(env_of SOURCE_DATE_EPOCH)'"
 
+  # A row that builds in engine-image gets the same flags, and the runner's libc is not read: the
+  # image's is, by release-container.sh.
+  cgo_env 'CONTAINER=buildpack-deps:jammy@sha256:7b731556cb32e12f5fb5b1a312c7c7b98f5adeb869a37800d7a89623164f6a18'
+  want_exit 0
+  want_not_says 'glibc'
+  [ "$(env_of CGO_ENABLED)" = 1 ] || fail "container row CGO_ENABLED: got '$(env_of CGO_ENABLED)'"
+  [ "$(env_of CGO_CFLAGS)" = "-ffile-prefix-map=$work/a=." ] || fail "container row CGO_CFLAGS: got '$(env_of CGO_CFLAGS)'"
+
   # Each OS's own linker flag, after the caller's.
   cgo_env TARGET=darwin_arm64 RUNNER_OS=macOS RUNNER_ARCH=ARM64 LDFLAGS_IN=-v
   want_exit 0
