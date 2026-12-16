@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="t d">
+  <title id="t">ci</title>
+  <desc id="d">A loop arrow coming round, a check inside it in teal.</desc>
+  <rect width="256" height="256" rx="56" fill="#161a1f"/><g transform="translate(128 128) scale(1.6) translate(-179.5 -154.2)"><path d="M207.6 126.9 A36 36 0 1 1 156.9 122.4 M143 123.6 L156.9 122.4 L153.3 135.9" fill="none" stroke="#ffffff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/><path d="M165 152 L176 163 L196 140" fill="none" stroke="#22d3ee" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></g>
+</svg>
