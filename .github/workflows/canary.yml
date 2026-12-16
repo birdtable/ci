@@ -14,9 +14,9 @@
 #   cgo           this head's setup-go-lib with cgo: true, then tests/cgo-fixture tested on each system
 #   engine-image  this head's go-lib/release-container.sh in go-release's default engine-image, on amd64
 #                 and arm64: a static cgo engine built twice to the same bytes, with system-packages
-#   apt-sources   this head's setup-go-lib/packages.sh with real apt and an unreachable source planted,
-#                 on ubuntu-24.04, ubuntu-22.04 and in the default engine-image: it installs, and a
-#                 missing package is red
+#   apt-sources   this head's setup-go-lib/packages.sh with real apt and a broken source planted (no
+#                 Release file: a plain update is red), on ubuntu-24.04, ubuntu-22.04 and in the default
+#                 engine-image: it installs, and a missing package is red
 #   go-lib        this head's go-lib.yml, called on go-run's main, the whole tree, both modules
 #   go-lib-lint-task  the same, with lint-task and extra-checks naming go-run's own lint task
 #   node-prepare  this head's setup-node-npm, as go-lib's prepare jobs run it, on this pull request, on
@@ -569,8 +569,9 @@ jobs:
           said=$("$a")
           [ "$said" = "cgo-fixture engine" ] || { echo "::error title=canary::engine-image: $TARGET: the engine says '$said', not 'cgo-fixture engine'"; exit 1; }
 
-  # This head's setup-go-lib/packages.sh with real apt, with an unreachable source planted in
-  # sources.list.d (tests/actions/canary/apt-sources.sh): on each hosted Ubuntu's layout (24.04's
+  # This head's setup-go-lib/packages.sh with real apt, with a broken source planted in
+  # sources.list.d, a file: folder with no Release file, which a plain apt-get update counts as an
+  # error, as it counted a runner's 403 (tests/actions/canary/apt-sources.sh): on each hosted Ubuntu's layout (24.04's
   # ubuntu.sources, 22.04's sources.list) through sudo, and in go-release's default engine-image as
   # root, as release-container.sh runs it. It installs a package all the same, and a missing one is red.
   apt-sources:
@@ -593,10 +594,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: packages.sh with an unreachable source planted, on the runner
+      - name: packages.sh with a broken source planted, on the runner
         if: matrix.in == 'runner'
         run: CI=$PWD bash tests/actions/canary/apt-sources.sh
-      - name: packages.sh with an unreachable source planted, in go-release's default engine-image
+      - name: packages.sh with a broken source planted, in go-release's default engine-image
         if: matrix.in == 'engine-image'
         run: |
           image=$(yq '.on.workflow_call.inputs.engine-image.default' .github/workflows/go-release.yml)
