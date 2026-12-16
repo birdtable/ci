@@ -107,6 +107,7 @@ and the caller's `verdict` then needs `[ci, checkers]`, with `may-skip: '["check
 | `js` | JSON object | `{}` | JavaScript legs, each its own job and all off by default ([js](#js)). `{}` runs none, so no current caller changes. |
 | `runner` | string | `ubuntu-latest` | The Linux runner, one runs-on label, of every job here: an extra check's legs and the js legs too, with their names unchanged ([Runner and legs at once](#runner-and-legs-at-once)). A label no runner carries leaves the run queued, not red. |
 | `max-jobs` | number | `0` | The most extra-check or js legs that run at once; `1` runs them in turn and stops at the first red. `0` is no cap. |
+| `fail-fast` | boolean | `false` | `true`: the extra-check and js matrices stop at their first red leg whatever `max-jobs` is. `false`: only `max-jobs: 1` does. |
 | `tools-file` | path | empty | A YAML file whose top-level `go` and `node` keys give the versions every extra-check installs ([tools-file](#tools-file)). Not with an entry's `go-version-file` or `node-version-file`. |
 | `select` | string | `paths` | How `changes` selects: `paths`, or `off` to run everything always ([selection.md](selection.md#the-grains)). |
 | `domains-file` | string | `.github/ci/domains.txt` | The domains file `changes` reads at the base commit: `<domain> <glob>` lines. Without one, any change to a non-code file runs everything. |
