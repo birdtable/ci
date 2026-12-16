@@ -5,7 +5,8 @@
 # the caller lets be skipped; SKIP, the JSON list of job ids the changes job ordered skipped, or
 # empty when no changes job ran; HUNT, non-empty on a hunt dispatch; CALL_SKIPPED, true when the
 # caller's if: skipped its whole call; PROOF, true when this required job uploads the proof;
-# DRAIN_NEEDS_LABEL, empty or the label a push to a ready drain needs; and the run's event:
+# DRAIN_NEEDS_LABEL, empty or the label a push to a ready drain needs; API_BUDGET, empty or a whole
+# number of GitHub API calls the run may make; and the run's event:
 # EVENT_NAME (pull_request, merge_group, push), EVENT_ACTION, HEAD_REF, DRAFT (true, false or empty) and LABELS (a JSON list of the pull request's
 # label names, or null).
 # Out: to $GITHUB_OUTPUT (stdout when unset) allowed-skips=<JSON list>, whole-call-skipped=true or
@@ -105,6 +106,22 @@ jq -r --argjson allowed "$allowed" --argjson may "$may_skip" --arg changes "${SK
   else
     "\($j): skipped, and should have run: not in may-skip"
   end' <<<"$NEEDS"
+
+# The run's GitHub API calls: the sum of the api-calls outputs of the needs (go-lib/api-calls.sh). It
+# is printed and put in the summary; a need with no such output counts none. With API_BUDGET, a whole
+# number, the verdict is red when the sum is over it. Unset, it only reports.
+api_budget=${API_BUDGET:-}
+if [ -n "$api_budget" ] && ! [[ $api_budget =~ ^[0-9]{1,9}$ ]]; then
+  red "api-budget is not a whole number"
+fi
+api_calls=$(jq -r '[.[] | .outputs["api-calls"] // empty | tostring | select(test("^[0-9]{1,9}$")) | tonumber] | add // 0' <<<"$NEEDS")
+api_line="api-calls: run $api_calls"
+[ -z "$api_budget" ] || api_line="$api_line (budget $api_budget)"
+echo "$api_line"
+echo "$api_line" >>"${GITHUB_STEP_SUMMARY:-/dev/null}"
+if [ -n "$api_budget" ] && [ "$api_calls" -gt "$api_budget" ]; then
+  red "the run made $api_calls GitHub API calls, over api-budget $api_budget"
+fi
 
 # The proof (SPEC §8): with proof: true, the tree a need's proof-tree output names is uploaded as
 # proved-tree-<tree> only when every need succeeded, so a red job of the caller's own beside the call

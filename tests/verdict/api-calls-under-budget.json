@@ -1,0 +1,10 @@
+{
+  "why": "two jobs' api-calls add up to 70, under a budget of 100",
+  "needs": {
+    "lint": {"result": "success", "outputs": {"api-calls": "30"}},
+    "test": {"result": "success", "outputs": {"api-calls": "40"}}
+  },
+  "api-budget": "100",
+  "expect": "green",
+  "rules": {"says": "api-calls: run 70 (budget 100)", "allowed-skips": []}
+}

@@ -45,6 +45,13 @@ inputs:
     required: false
     default: ''
 
+  api-budget:
+    description: >-
+      Empty, or a whole number of GitHub API calls: the verdict is red when the needs' api-calls
+      outputs add up to more. Empty only reports the total (docs/api-calls.md).
+    required: false
+    default: ''
+
   own-ci:
     description: >-
       true to also be red when a workflow of the repository is more than a call of birdtable/ci
@@ -71,6 +78,7 @@ runs:
         CALL_SKIPPED: ${{ inputs.call-skipped }}
         PROOF: ${{ inputs.proof }}
         DRAIN_NEEDS_LABEL: ${{ inputs.drain-needs-label }}
+        API_BUDGET: ${{ inputs.api-budget }}
         EVENT_NAME: ${{ github.event_name }}
         EVENT_ACTION: ${{ github.event.action }}
         HEAD_REF: ${{ github.head_ref }}

@@ -31,6 +31,7 @@ judge() {
     CALL_SKIPPED=$(jq -r '.["call-skipped"] // false' "$f") \
     PROOF=$(jq -r '.proof // false' "$f") \
     DRAIN_NEEDS_LABEL=$(jq -r '.["drain-needs-label"] // ""' "$f") \
+    API_BUDGET=$(jq -r '.["api-budget"] // ""' "$f") \
     EVENT_NAME=$(jq -r '.event.name // ""' "$f") \
     EVENT_ACTION=$(jq -r '.event.action // ""' "$f") \
     HEAD_REF=$(jq -r '.event.head_ref // ""' "$f") \

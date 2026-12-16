@@ -745,7 +745,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fixture: [all-green, cancelled, drain-label-not-a-drain, empty-needs, failure, hunt, may-skip-not-ids, may-skip-unknown, needs-not-object, not-code, skipped-not-in-may-skip, skipped-not-ordered, whole-call-skip-no-needs, whole-call-skip-not-set, whole-call-skip-one-failed]
+        fixture: [all-green, api-budget-not-a-number, api-calls-no-budget, api-calls-over-budget, api-calls-under-budget, cancelled, drain-label-not-a-drain, empty-needs, failure, hunt, may-skip-not-ids, may-skip-unknown, needs-not-object, not-code, skipped-not-in-may-skip, skipped-not-ordered, whole-call-skip-no-needs, whole-call-skip-not-set, whole-call-skip-one-failed]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -763,6 +763,7 @@ jobs:
             echo "hunt=$(jq -r '.hunt // ""' "$FIXTURE")"
             echo "call-skipped=$(jq -r '.["call-skipped"] // false' "$FIXTURE")"
             echo "drain-needs-label=$(jq -r '.["drain-needs-label"] // ""' "$FIXTURE")"
+            echo "api-budget=$(jq -r '.["api-budget"] // ""' "$FIXTURE")"
             echo "expect=$(jq -r '.expect' "$FIXTURE")"
             echo "why=$(jq -r '.why' "$FIXTURE")"
           } >> "$GITHUB_OUTPUT"
@@ -777,6 +778,7 @@ jobs:
           hunt: ${{ steps.f.outputs.hunt }}
           call-skipped: ${{ steps.f.outputs.call-skipped }}
           drain-needs-label: ${{ steps.f.outputs.drain-needs-label }}
+          api-budget: ${{ steps.f.outputs.api-budget }}
       - name: the verdict is the fixture's expect
         shell: bash
         env:

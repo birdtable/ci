@@ -1,0 +1,8 @@
+{
+  "why": "no api-budget: the total is reported and the run is green however high it is",
+  "needs": {
+    "test": {"result": "success", "outputs": {"api-calls": "9999"}}
+  },
+  "expect": "green",
+  "rules": {"says": "api-calls: run 9999", "allowed-skips": []}
+}
