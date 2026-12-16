@@ -226,7 +226,7 @@ BEGIN {
 # A line all # that is indented past a folded if: is part of it, never a comment (see ifcont).
 line ~ /^[ \t]*#/ && ifcont && line ~ /^     / { bad(NR, "job " job ": its folded if: holds a #, which YAML keeps as text in it") }
 line ~ /^[ \t]*#/ { if (NR <= 5 && index(line, "docs/" profile ".md")) header = 1; next }
-{ code = strip(line) }
+{ code = strip(line); low = tolower(code) }
 code ~ /(^|[ \t])concurrency:/ { bad(NR, "concurrency: is set; a called workflow sets none") }
 # go-release.yml alone declares secrets, two by name for the app of private-modules, and job modules
 # alone reads them, as it alone reads the token they mint.
@@ -235,14 +235,16 @@ secblock && code ~ /^      [a-z-]+:/ {
   if (code !~ /^      modules-app-(id|key):[ \t]*$/) bad(NR, "a secret declared besides modules-app-id and modules-app-key")
 }
 app && !injobs && code ~ /^    secrets:[ \t]*$/ { secblock = 1; next }
-code ~ /secrets\./ || code ~ /^[ \t]+secrets:/ {
+low ~ /secrets\./ || low ~ /^[ \t]+secrets:/ {
   if (!app) bad(NR, "a secret is read; go-lib asks for none")
-  else if (job != "modules" || code ~ /^[ \t]+secrets:/ || nonapp(code))
+  else if (job != "modules" || low ~ /^[ \t]+secrets:/ || nonapp(low))
     bad(NR, "a secret is read outside job modules, or one besides modules-app-id and modules-app-key")
 }
 # A secret read by index or whole (secrets[\047name\047], toJSON(secrets)) names none the rule above can
 # judge: red in every profile. Only an expression is read, ${{ }} or an if:, so a job named secrets is no read.
-code ~ /\$\{\{[^}]*(^|[^A-Za-z0-9_.-])secrets[ \t]*[^ \t.A-Za-z0-9_-]/ || code ~ /^[ \t]*(- )?if:.*(^|[^A-Za-z0-9_.-])secrets[ \t]*[^ \t.A-Za-z0-9_-]/ {
+# Names are read without regard to case, as the expression parser reads them, and a } earlier in the
+# expression, one inside a string literal, ends nothing: a false red is the safe side.
+low ~ /\$\{\{(.*[^a-z0-9_.-])?secrets[ \t]*[^ \t.a-z0-9_-]/ || low ~ /^[ \t]*(- )?if:.*(^|[^a-z0-9_.-])secrets[ \t]*[^ \t.a-z0-9_-]/ {
   bad(NR, "secrets read by index or whole; name each one as secrets.<name>")
 }
 code ~ /steps\.[A-Za-z0-9_-]+\.outputs\.token/ && !(app && job == "modules") { bad(NR, "an app token is read outside job modules") }
