@@ -28,8 +28,8 @@
 #                     among them.
 #   changes           the changes action's fixtures (tests/run.sh changes): every case green, and
 #                     each case's planted break red.
-#   script-tests      tests/run.sh's verdict, test-counts, validate-sha, tree-proof, actions, callers and
-#                     make-lib suites:
+#   script-tests      tests/run.sh's verdict, test-counts, validate-sha, tree-proof, actions, callers,
+#                     make-lib and ref-against-base suites:
 #                     verdict's rules over each fixture of tests/verdict, test-counts' over each
 #                     stream of tests/test-counts, validate-sha's over each case of
 #                     tests/validate-sha, tree-proof's over each case of tests/tree-proof (GitHub's
@@ -40,6 +40,8 @@
 #                     runner's own node and yq.
 #                     make-lib's over make-lib.yml's scripts and its own rules (tests/make-lib), with
 #                     the runner's own jq and the yq it fetches: every case green, each planted break red.
+#                     ref-against-base's over ref-against-base.yml's inputs, table and rules
+#                     (tests/ref-against-base): every case green, each planted break red.
 #   go-lib-scripts    go-lib's scripts (tests/run.sh go-lib, deadline, proof, os, nightly,
 #                     release-proof, release, flake-hunt, module-live, golden and tagpush): every case green, and each
 #                     case's planted break red. release's offline case and module-live's install and
@@ -641,7 +643,7 @@ jobs:
           YQ: ${{ runner.temp }}/bin/yq
         run: |
           red=0
-          for suite in verdict test-counts validate-sha tree-proof actions own-ci callers make-lib; do
+          for suite in verdict test-counts validate-sha tree-proof actions own-ci callers make-lib ref-against-base; do
             bash tests/run.sh "$suite" || red=1
           done
           [ "$red" = 0 ]

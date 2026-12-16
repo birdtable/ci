@@ -1,0 +1,8 @@
+{
+  "exit": 1,
+  "says": "birdtable/ci@0123456789012345678901234567890123456789: sticky-comment.yml: comment: writes and names an action at a ref that is not a 40-hex commit: a job that writes pull-requests checks nothing out and runs no script",
+  "break": {
+    "from": "(act | test(\"^[^./][^@]*@[0-9a-f]{40}\\\\z\") | not)",
+    "to": "false"
+  }
+}

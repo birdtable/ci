@@ -1,0 +1,51 @@
+# .github/workflows/budget-run.yml: the budget test at a pull request's head and at its base, with
+# birdtable/ci. What each step does and every setting: birdtable/ci docs/ref-against-base.md
+name: budget-run
+on:
+  pull_request:
+    types: [labeled, synchronize]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: the branch, tag or commit to measure against the default branch
+        required: true
+        type: string
+# birdtable/ci's standard concurrency block: a superseded run of a drain or a ci:full pull request is
+# cancelled, and no other run ever is. What it reads: birdtable/ci docs/own-ci.md
+concurrency:
+  group: >-
+    ${{ github.event_name != 'pull_request' && github.ref_type == 'tag' && format('budget-run-release-{0}', github.ref_name)
+    || github.event_name != 'pull_request' && format('budget-run-{0}', github.run_id)
+    || github.event.action == 'labeled' && !contains(fromJSON('["ci:full","ci:os","ci:race-all"]'), github.event.label.name) && format('budget-run-label-{0}', github.run_id)
+    || github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.body && format('budget-run-unread-{0}', github.run_id)
+    || startsWith(github.head_ref, 'drain-') && (github.event.pull_request.draft != true && github.event.action != 'synchronize' || contains(github.event.pull_request.labels.*.name, 'ci:full')) && format('budget-run-{0}', github.ref)
+    || !startsWith(github.head_ref, 'drain-') && contains(github.event.pull_request.labels.*.name, 'ci:full') && format('budget-run-ci-full-{0}', github.ref)
+    || format('budget-run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && (startsWith(github.head_ref, 'drain-') || contains(github.event.pull_request.labels.*.name, 'ci:full')) }}
+permissions:
+  contents: read
+jobs:
+  table:
+    if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'ci:budget') }}
+    uses: birdtable/ci/.github/workflows/ref-against-base.yml@383e7cf74137130f9ed07e93df96f70a707f09b2 # main
+    permissions:
+      contents: read
+    with:
+      command: go test -count=1 -run '^TestBudget$' ./internal/budget
+      marker: '^budget table:$'
+      end: '^--- (PASS|FAIL)'
+      ref: ${{ inputs.ref }}
+      title: budget, ref against base
+      name: budget
+      fixtures-key: budget-fixtures
+      fixtures-hash: internal/budget/testdata/**
+      go-version-file: go.mod
+  comment:
+    if: ${{ always() && github.event_name == 'pull_request' && needs.table.outputs.comment-artifact != '' }}
+    needs: table
+    uses: birdtable/ci/.github/workflows/sticky-comment.yml@383e7cf74137130f9ed07e93df96f70a707f09b2 # main
+    permissions:
+      pull-requests: write
+    with:
+      header: budget
+      body-artifact: ${{ needs.table.outputs.comment-artifact }}
