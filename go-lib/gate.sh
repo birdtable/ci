@@ -7,7 +7,7 @@
 #
 # In (environment): NEEDS (toJSON(needs) of the gate job), RUN (the plan's run object, empty when
 # changes did not run), DRAFT_SKIP (true when the call skipped changes because the pull request is a
-# draft), HUNT (non-empty on a hunt).
+# draft that is not labelled ci:full), HUNT (non-empty on a hunt).
 # Out: gate=success or gate=failure to $GITHUB_OUTPUT, one line per job, exit 1 on failure.
 set -uo pipefail
 # shellcheck source=go-lib/lib.sh
