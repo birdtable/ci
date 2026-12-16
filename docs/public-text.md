@@ -186,7 +186,7 @@ matched. A place that itself holds a hit is printed as `entry <n>'s place`.
 |---|---|
 | 0 | no entry holds a hit, and nothing is printed |
 | 1 | an entry holds a hit |
-| 2 | a usage, parse or patterns error: no `--patterns`; `--repo`, `--gitleaks`, `--exceptions` or `--names-list` beside `--texts`; a file that is not JSON; an empty list or no list; an entry that is not an object, has no place or no text, or whose place holds a line break or a control character or starts with `::`; a patterns file that is not JSON or not patterns |
+| 2 | a usage, parse or patterns error: no `--patterns`; `--repo`, `--gitleaks`, `--exceptions` or `--names-list` beside `--texts`; a file that is not JSON; an empty list or no list; an entry that is not an object, has no place or no text, or whose place holds a line break or a control character, starts with `::` or holds `##[` anywhere; a patterns file that is not JSON or not patterns |
 
 An error is one fixed line that ends `so nothing was checked` and quotes none of either file, so a
 texts or patterns file that cannot be parsed is never echoed. `--texts` reads no names list: it is
