@@ -767,6 +767,14 @@ jobs:
             echo "expect=$(jq -r '.expect' "$FIXTURE")"
             echo "why=$(jq -r '.why' "$FIXTURE")"
           } >> "$GITHUB_OUTPUT"
+          # The counts the fixture's jobs uploaded, where the verdict action's download leaves them.
+          rm -rf "$RUNNER_TEMP/api-calls-in"
+          i=0
+          for n in $(jq -r '.["api-calls-files"] // [] | .[]' "$FIXTURE"); do
+            mkdir -p "$RUNNER_TEMP/api-calls-in/api-calls-$i"
+            echo "$n" > "$RUNNER_TEMP/api-calls-in/api-calls-$i/count"
+            i=$((i + 1))
+          done
       - name: verdict on the fixture
         id: v
         continue-on-error: true

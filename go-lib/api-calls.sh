@@ -59,6 +59,11 @@ report)
   echo "$line"
   echo "$line" >>"${GITHUB_STEP_SUMMARY:-/dev/null}"
   echo "api-calls=$calls" >>"${GITHUB_OUTPUT:-/dev/stdout}"
+  # The file the job uploads as the artifact api-calls-<job id>, which verdict adds up.
+  if [ -n "${RUNNER_TEMP:-}" ]; then
+    mkdir -p "$RUNNER_TEMP/api-calls-out"
+    echo "$calls" >"$RUNNER_TEMP/api-calls-out/count"
+  fi
   ;;
 *)
   echo "usage: api-calls.sh start|report" >&2

@@ -1,8 +1,17 @@
 {
   "why": "no api-budget: the total is reported and the run is green however high it is",
   "needs": {
-    "test": {"result": "success", "outputs": {"api-calls": "9999"}}
+    "test": {
+      "result": "success",
+      "outputs": {}
+    }
   },
   "expect": "green",
-  "rules": {"says": "api-calls: run 9999", "allowed-skips": []}
+  "rules": {
+    "says": "api-calls: run 9999",
+    "allowed-skips": []
+  },
+  "api-calls-files": [
+    "9999"
+  ]
 }

@@ -107,14 +107,22 @@ jq -r --argjson allowed "$allowed" --argjson may "$may_skip" --arg changes "${SK
     "\($j): skipped, and should have run: not in may-skip"
   end' <<<"$NEEDS"
 
-# The run's GitHub API calls: the sum of the api-calls outputs of the needs (go-lib/api-calls.sh). It
-# is printed and put in the summary; a need with no such output counts none. With API_BUDGET, a whole
+# The run's GitHub API calls: the sum of the files named count under API_CALLS_DIR, one per job that
+# counted (go-lib/api-calls.sh), which the action downloads from the run's api-calls-* artifacts. It
+# is printed and put in the summary; no file counts none. With API_BUDGET, a whole
 # number, the verdict is red when the sum is over it. Unset, it only reports.
 api_budget=${API_BUDGET:-}
 if [ -n "$api_budget" ] && ! [[ $api_budget =~ ^[0-9]{1,9}$ ]]; then
   red "api-budget is not a whole number"
 fi
-api_calls=$(jq -r '[.[] | .outputs["api-calls"] // empty | tostring | select(test("^[0-9]{1,9}$")) | tonumber] | add // 0' <<<"$NEEDS")
+api_calls=0
+if [ -n "${API_CALLS_DIR:-}" ] && [ -d "$API_CALLS_DIR" ]; then
+  while IFS= read -r f; do
+    n=$(tr -d '[:space:]' <"$f")
+    [[ $n =~ ^[0-9]{1,9}$ ]] || red "an api-calls file does not hold a whole number"
+    api_calls=$((api_calls + 10#$n))
+  done < <(find "$API_CALLS_DIR" -type f -name count | sort)
+fi
 api_line="api-calls: run $api_calls"
 [ -z "$api_budget" ] || api_line="$api_line (budget $api_budget)"
 echo "$api_line"

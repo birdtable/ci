@@ -23,6 +23,11 @@ fail() { echo "FAIL $1: $2"; fails=$((fails + 1)); }
 judge() {
   local f=$1 run=$2 out status want_exit says
   out=$(mktemp)
+  # "api-calls-files": the counts the run's jobs uploaded, each put in a folder of its own as verdict
+  # finds them after its download.
+  calls_dir=$(mktemp -d)
+  jq -r '(.["api-calls-files"] // []) | to_entries[] | "\(.key) \(.value)"' "$f" |
+    while read -r i n; do mkdir -p "$calls_dir/api-calls-$i" && echo "$n" >"$calls_dir/api-calls-$i/count"; done
   set +e
   NEEDS=$(jq -c '.needs' "$f") \
     MAY_SKIP=$(jq -c '.["may-skip"] // []' "$f") \
@@ -37,10 +42,12 @@ judge() {
     HEAD_REF=$(jq -r '.event.head_ref // ""' "$f") \
     DRAFT=$(jq -r '.event.draft // ""' "$f") \
     LABELS=$(jq -c '.event.labels' "$f") \
+    API_CALLS_DIR=$calls_dir \
     GITHUB_OUTPUT=/dev/stdout \
     bash "$run" >"$out" 2>&1
   status=$?
   set -e
+  rm -rf "$calls_dir"
   want_exit=$(jq -r '.rules.exit // 0' "$f")
   says=$(jq -r '.rules.says // ""' "$f")
   if [ "$status" != "$want_exit" ]; then
