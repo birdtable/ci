@@ -4,8 +4,9 @@
 # Four jobs. make runs the caller's Taskfile tasks in a full clone at `source` with a token that
 # reads contents, keeps no credential, and then bundles the tags the tasks made (git bundle, those
 # tags and their objects alone) and the records files the caller names, as two artifacts, with each
-# one's sha256 as an output. push holds contents: write on its own job: it checks the bundle's
-# digest, unbundles, checks each tag's target is source or a descendant of it, refuses a tag the
+# one's sha256 as an output, once a leak scan (go-lib/tag-push-leaks.sh) of each tag's commits the
+# default branch does not hold, and of the records, is green. push holds contents: write on its own
+# job: it checks the bundle's digest, unbundles, checks each tag's target is source or a descendant of it, refuses a tag the
 # remote has (git ls-remote), and pushes refs/tags/<tag> and nothing else, no force. records-pr holds
 # contents: write and pull-requests: write on its own job: it puts the records on a new branch
 # release-records/<first tag> and opens a pull request to the default branch; it never pushes the
@@ -52,6 +53,10 @@ on:
         description: the Taskfile tasks to run after the tags are pushed, one name a line; empty runs none
         type: string
         default: ''
+      secrets-config:
+        description: the rules file the leak scan reads on the default branch alone, a slash path below the repository's top, as go-lib.yml's
+        type: string
+        default: .gitleaks.toml
     outputs:
       source:
         description: the commit the tags descend from, and the tasks ran at
@@ -151,6 +156,16 @@ jobs:
           OUT: ${{ runner.temp }}/tag-push-out
           RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/tag-push-made.sh"
+      # Before either upload, so a red scan pushes nothing: each tag's commits the default branch does
+      # not hold, and the records as one commit on it, scanned as a pull request into it would be.
+      - name: no leak in the tags or the records
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          TAGS: ${{ steps.made.outputs.tags }}
+          RECORDS_DIR: ${{ runner.temp }}/tag-push-out/records
+          SECRETS_CONFIG: ${{ inputs.secrets-config }}
+          TOOLS: ${{ runner.temp }}/tag-push-scan
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/tag-push-leaks.sh"
       - name: upload the bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
