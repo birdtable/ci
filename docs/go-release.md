@@ -251,12 +251,7 @@ differ by a few bytes, and `check` was red with no code change.
 - **Another image:** `engine-image: <name>[:<tag>]@sha256:<64 hex>`. A tag alone is refused, since a tag
   can move between the two passes. The image needs bash, `setpriv` (util-linux) and, for
   `system-packages`, apt-get; a cgo row needs gcc or cc in it.
-- **Opting out:** `engine-image: ''` builds every row on its runner, as before this input:
-
-  ```yaml
-      engine-image: ''
-  ```
-
+- **Opting out:** `engine-image: ''` builds every row on its runner, as before this input (below).
 - **What the container sees:** the checkout, the Go that setup-go installed (read only) and the module
   cache, each at its path on the runner, so `-ffile-prefix-map` and `-trimpath` read as they do there;
   a new, empty `HOME` and `GOCACHE`; `GOTOOLCHAIN=local`; and `TARGET`, `VERSION`, `DRY_RUN`, a cgo
@@ -271,6 +266,13 @@ differ by a few bytes, and `check` was red with no code change.
   same bytes; linux_arm64: the runner images differ: build ran on ubuntu24 20261207.207, container …
   (sha256:…), rebuild on ubuntu24 20261213.212, container … (sha256:…)`. The same record on both
   passes leaves the line as it was.
+
+To opt out, a caller's `with:` names the input empty:
+
+```yaml
+    with:
+      engine-image: ''
+```
 
 ## Private modules
 

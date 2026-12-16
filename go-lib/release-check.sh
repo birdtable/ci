@@ -43,14 +43,14 @@ if [ -n "${ENGINES:-}" ]; then
   # rollout of the runner image during the run then reads as one. Records that are the same add
   # nothing to the line.
   image_of() { # $1 pass, $2 target -> "<ImageOS> <ImageVersion>, container <ref> (<id>)", or "" with no record
-    local f="$RUNNER_IMAGES/runner-image-$1-$2/image" os version container id
+    local f="$RUNNER_IMAGES/runner-image-$1-$2/image" os image_version container id
     [ -f "$f" ] || return 0
     os=$(sed -n 's/^os=//p' "$f" | head -n 1)
-    version=$(sed -n 's/^version=//p' "$f" | head -n 1)
+    image_version=$(sed -n 's/^version=//p' "$f" | head -n 1)
     container=$(sed -n 's/^container=//p' "$f" | head -n 1)
     id=$(sed -n 's/^container-id=//p' "$f" | head -n 1)
     if [ -n "$container" ]; then container="container $container (${id:-no id})"; else container="no container"; fi
-    printf '%s %s, %s' "${os:-unknown}" "${version:-unknown}" "$container"
+    printf '%s %s, %s' "${os:-unknown}" "${image_version:-unknown}" "$container"
   }
   images=
   if [ -n "${RUNNER_IMAGES:-}" ]; then

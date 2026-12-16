@@ -543,7 +543,7 @@ jobs:
           sha256sum "$a" "$b"
           file "$a"
           cmp "$a" "$b" || { echo "::error title=canary::engine-image: $TARGET: two builds in the container differ"; exit 1; }
-          file "$a" | grep -q 'statically linked' || { echo "::error title=canary::engine-image: $TARGET: the engine is not static"; exit 1; }
+          grep -q 'statically linked' <<<"$(file "$a")" || { echo "::error title=canary::engine-image: $TARGET: the engine is not static"; exit 1; }
           [ -O "$a" ] || { echo "::error title=canary::engine-image: $TARGET: the engine is not the runner's user's"; exit 1; }
           [ "$("$a")" = "cgo-fixture engine" ]
 
