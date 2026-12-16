@@ -41,10 +41,9 @@ jobs:
       issues: write
       actions: write
     steps:
-      # The report writes, so it runs at a full commit, passed again as ref.
+      # The report writes, so it runs at a full commit.
       - uses: birdtable/ci/actions/nightly-report@e4c23e22d7999b6abb0f7abe73446f3263454941 # main
         with:
-          ref: e4c23e22d7999b6abb0f7abe73446f3263454941
           result: ${{ needs.nightly.result }}
           moved: ${{ needs.nightly.outputs.moved }}
           unused-skips: ${{ needs.nightly.outputs.unused-skips }}

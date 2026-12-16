@@ -14,7 +14,7 @@ own `report` job, with the caller's token, and never inside a shared workflow. I
 
 ```
   caller's report job (issues: write, actions: write)
-    1 · loaded-ref.sh   loaded at the 40-hex commit passed as ref?  ── no ──► red, nothing written
+    1 · loaded-ref.sh   loaded at a 40-hex commit?                   ── no ──► red, nothing written
     2 · report.sh       red night  ──► comment on the standing issue (open or reopen it)
                         green night ─► comment, close it
                         green, main unmoved ─► nothing
@@ -35,7 +35,6 @@ own `report` job, with the caller's token, and never inside a shared workflow. I
     steps:
       - uses: birdtable/ci/actions/nightly-report@e4c23e22d7999b6abb0f7abe73446f3263454941 # main
         with:
-          ref: e4c23e22d7999b6abb0f7abe73446f3263454941
           result: ${{ needs.nightly.result }}
           moved: ${{ needs.nightly.outputs.moved }}
           unused-skips: ${{ needs.nightly.outputs.unused-skips }}
@@ -46,14 +45,14 @@ The whole caller is in [go-nightly.md](go-nightly.md#a-caller).
 
 ## Called at a commit
 
-A shared action that writes is called at a full commit, and that commit is passed again as `ref`
-(SPEC.md, section 9). Its first step, `loaded-ref.sh`, reads the commit it was loaded at from
+A shared action that writes is called at a full commit (SPEC.md, section 9). It reads that commit
+itself, so nothing repeats it: the old `ref` input is deprecated, accepted and ignored, and a step
+that still passes it gets a `::notice`. Its first step, `loaded-ref.sh`, reads the commit it was loaded at from
 `github.action_path`: the runner unpacks an action into `_actions/<owner>/<repo>/<ref>/`. The step
 takes the one segment after `_actions/<owner>/<repo>/`, never the path's last, which for this
 action is its folder, `nightly-report`. It stops when any of these holds:
 
 - that segment is empty, or not 40 hex (`@main`);
-- the segment differs from `ref`;
 - it differs from `github.action_ref`, where GitHub fills that in;
 - the action was called by a local path (`./actions/...`).
 
@@ -63,7 +62,7 @@ So the action never runs at a moving `main`.
 
 | Input | Default | Notes |
 |---|---|---|
-| `ref` | required | The 40-hex commit of birdtable/ci in the step's `uses:` line. |
+| `ref` | empty | Deprecated, accepted and ignored, with a `::notice`; removed in a later release. The commit is the one the action was loaded at. Drop it. |
 | `result` | required | The nightly call's result: `success` (green), `failure` or `cancelled` (red), `skipped` (nothing). |
 | `moved` | empty | The nightly's `moved` output. `false` with `success` writes nothing on the issue. Needed when `result` is `success`; empty is allowed on a red or skipped night, when the call stopped before it. |
 | `vuln` | empty | The nightly's `vuln` output; `failure` is named in the comment. |
@@ -103,10 +102,8 @@ Each is an `::error` line.
 
 | Message | Why | What to do |
 |---|---|---|
-| `nightly-report: refused: ref is '<ref>', not a 40-hex commit: …` | `ref` is not a commit | Pass the commit from the `uses:` line. |
 | `nightly-report: refused: it was loaded at '<segment>', not a 40-hex commit: …` | the step's `uses:` line names a branch or tag | Call it at a commit. |
 | `nightly-report: refused: its path names no commit after _actions/<owner>/<repo>/: …` | the path is not the runner's usual | Report it. |
-| `nightly-report: refused: it was loaded at <commit> but ref is <ref>` | the `uses:` commit and `ref` differ | Make them the same commit. |
 | `nightly-report: refused: it was loaded at <commit> but github.action_ref is '<ref>'` | GitHub disagrees with the path | Report it. |
 | `nightly-report: refused: it was not loaded from a uses: line at a commit: …` | a local path | Call it as `birdtable/ci/actions/nightly-report@<commit>`. |
 | `nightly-report: refused: mode is not one of issue summary off` · `keeper is not true or false` · `result is '<r>', …` · `moved …` · `keep-days …` · `sha …` | an input | Pass a value the table above allows. |
