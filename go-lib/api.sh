@@ -14,7 +14,8 @@
 # "Jobs" and "Failure messages".
 #
 # In (environment): MODULES (JSON list), RELEASE_TAG (empty but on a release), API_NEXT (empty, or a
-# tag such as v0.8.0 or <folder>/v0.8.0), RUNNER_TEMP. Run from
+# tag such as v0.8.0 or <folder>/v0.8.0), PREPARE (empty, or the caller's prepare script, a
+# repository-relative path, run in the earlier tag's tree before it is read), RUNNER_TEMP. Run from
 # the caller's checkout, with its tags.
 # Out: "api: <change>" per incompatible change, and exit 1 on any.
 set -uo pipefail
@@ -96,6 +97,17 @@ while IFS= read -r m; do
     bad "api: module $m: $tag could not be checked out"
     continue
   }
+  # The earlier tag's tree is prepared as the head's was, by its own copy of the prepare script, so a
+  # package that embeds what prepare writes reads at the tag too. A tag from before the script needed none.
+  if [ -n "${PREPARE:-}" ]; then
+    if [ ! -f "$old/$PREPARE" ]; then
+      echo "api: module $m: $tag holds no $PREPARE, so its tree is read as it is"
+    elif ! (cd "$old" && bash "$PREPARE"); then
+      bad "api: module $m: prepare ($PREPARE) failed at $tag"
+      git worktree remove --force "$old"
+      continue
+    fi
+  fi
   echo "api: module $m ($path) against $tag"
   # shellcheck disable=SC2086 # apidiff is a command and its arguments
   if ! (cd "$old/$m" && $apidiff -m -w "$tmp/$i.export" "$path"); then
