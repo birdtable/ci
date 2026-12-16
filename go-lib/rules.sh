@@ -79,6 +79,11 @@
 #                           an if: whose needs, however far back, hold a job with an if: starts its
 #                           own with !cancelled() or always(). canary-publish-if.yml, beside it, has
 #                           publish's needs: and if: word for word.
+#   the engine image        go-release.yml's engine job keeps its container step (id: container,
+#                           if: matrix.container != '' word for word, running release-container.sh)
+#                           and the upload of its record (runner-image-${{ matrix.pass }}-${{
+#                           matrix.target }}, no if:, if-no-files-found: error), which check reads.
+#                           No CI run goes through that wiring before a caller's release or dry run.
 #   the golden update       go-golden-update.yml has one job, update: contents: read at the top and nothing
 #                           else, no secret, no `git push`, no ${{ }} in a run: script, setup-go with
 #                           cache: false. The caller's code is checked out at steps.head.outputs.sha alone, the
@@ -189,6 +194,10 @@ function endstep(  nt) {
   if ((profile == "go-release" || gd) && gostep && !gonocache) bad(gostep, "job " job ": setup-go is not given cache: false")
   if (profile == "go-release" && nodestep && !nodenocache) bad(nodestep, "job " job ": setup-node is not given package-manager-cache: false")
   if (tp && tpuses && tpgh) bad(tpgh, "job " job ": a step that uses an action is given the token")
+  # The engine job: the step that builds in engine-image, and the upload of the pass\047s record.
+  if (engrun && engid && nt == "matrix.container != \047\047") engcontainer = engrun
+  if (engup && engupname && engupfiles && nt == "") engrecord = engup
+  engrun = 0; engid = 0; engup = 0; engupname = 0; engupfiles = 0
   tpuses = 0; tpgh = 0
   chstep = 0; upstep = 0; upfiles = 0; coref = 0; costep = 0; copath = 0; cocaller = 0; codepth = 0; gostep = 0; gonocache = 0; nodestep = 0; nodenocache = 0
 }
@@ -400,6 +409,13 @@ injobs && job != "" {
   if (upstep && code ~ /^          if-no-files-found:[ \t]*error[ \t]*$/) upfiles = 1
   if (gd && code ~ /(^|[^A-Za-z0-9_-])git[ \t]+push([ \t]|$)/) bad(NR, "git push; the golden update pushes nothing")
   if (job == "deps" && index(code, "          name: vuln-${{ steps.deps.outputs.vuln-sha }}") == 1) record = 1
+  if (profile == "go-release" && job == "engine") {
+    if (code ~ /^        run: bash "\$RUNNER_TEMP\/birdtable-ci\/go-lib\/release-container\.sh"[ \t]*$/) engrun = NR
+    if (code ~ /^(      - |        )id:[ \t]*container[ \t]*$/) engid = 1
+    if (code ~ /^(      - |        )uses:[ \t]*actions\/upload-artifact@/) engup = NR
+    if (engup && index(code, "          name: runner-image-${{ matrix.pass }}-${{ matrix.target }}") == 1) engupname = 1
+    if (engup && code ~ /^          if-no-files-found:[ \t]*error[ \t]*$/) engupfiles = 1
+  }
   if (costep && index(code, "          repository: ${{ inputs.target-repository ||") == 1) cocaller = 1
   if (costep && (code ~ /^          fetch-depth: 0[ \t]*$/ || index(code, "          fetch-depth: ${{ inputs.fetch-depth }}") == 1)) codepth = 1
   if (costep && code ~ /path:[ \t]*\.birdtable-ci[ \t]*$/) copath = 1
@@ -447,6 +463,10 @@ END {
     if (!pubwrite) bad(jobline["publish"], "job publish: permissions is not contents: write")
     if (ifs["publish"] != pubif) bad(ifline["publish"] ? ifline["publish"] : jobline["publish"], "job publish: if: is not " pubif)
     if (!publishes) bad(jobline["publish"], "job publish does not run release-publish.sh")
+  }
+  if (profile == "go-release" && ("engine" in jobline)) {
+    if (!engcontainer) bad(jobline["engine"], "job engine: no step runs release-container.sh with id: container and if: matrix.container != \047\047, the build in engine-image")
+    if (!engrecord) bad(jobline["engine"], "job engine: does not upload runner-image-${{ matrix.pass }}-${{ matrix.target }} with no if: and if-no-files-found: error, the record check reads")
   }
   # A job with an if: after a job that can be skipped starts its if: with !cancelled() or always():
   # with no status function GitHub adds success(), which skips it whenever any job before it, however

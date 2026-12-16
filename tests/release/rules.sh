@@ -8,8 +8,9 @@
 # than contents: write or for none, or a job besides publish that sets permissions or publishes. So is
 # a secret declared besides modules-app-id and modules-app-key, secrets read by index or whole, a secret or the app token read outside
 # job modules, a token asking more than contents: read or not scoped to private-modules, a
-# building job that does not need modules, and a guard or modules job that does not
-# pass the repository's visibility.
+# building job that does not need modules, a guard or modules job that does not
+# pass the repository's visibility, and an engine job whose container step loses its id or
+# release-container.sh, or whose record upload is gone or no longer if-no-files-found: error.
 wf=.github/workflows/go-release.yml
 mutate() { # $1 text of the file (its first place), $2 what it becomes, $3 the copy's name in work
   mkdir -p "$work"
@@ -324,6 +325,45 @@ check() {
   rules vis-modules.yml
   want_exit 1
   want_says 'job modules does not pass VISIBILITY: ${{ github.event.repository.visibility }}'
+
+  # The engine job's wiring, which no CI run goes through before a caller's release: its container
+  # step and the upload of its record.
+  mutate "      - name: the caller's engine-command, in engine-image
+        id: container
+        if: matrix.container != ''
+" "      - name: the caller's engine-command, in engine-image
+        if: matrix.container != ''
+" engine-id.yml
+  rules engine-id.yml
+  want_exit 1
+  want_says 'job engine: no step runs release-container.sh with id: container'
+
+  mutate "        run: bash \"\$RUNNER_TEMP/birdtable-ci/go-lib/release-container.sh\"
+" '        run: bash -euo pipefail -c "$ENGINE_COMMAND"
+' engine-container.yml
+  rules engine-container.yml
+  want_exit 1
+  want_says 'job engine: no step runs release-container.sh with id: container'
+
+  mutate '      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: runner-image-${{ matrix.pass }}-${{ matrix.target }}
+          path: ${{ runner.temp }}/runner-image
+          if-no-files-found: error
+          retention-days: 7
+' '' engine-record.yml
+  rules engine-record.yml
+  want_exit 1
+  want_says 'job engine: does not upload runner-image-${{ matrix.pass }}-${{ matrix.target }}'
+
+  mutate '          name: runner-image-${{ matrix.pass }}-${{ matrix.target }}
+          path: ${{ runner.temp }}/runner-image
+          if-no-files-found: error' '          name: runner-image-${{ matrix.pass }}-${{ matrix.target }}
+          path: ${{ runner.temp }}/runner-image
+          if-no-files-found: ignore' engine-record-files.yml
+  rules engine-record-files.yml
+  want_exit 1
+  want_says 'job engine: does not upload runner-image-${{ matrix.pass }}-${{ matrix.target }}'
 }
 break_file=go-lib/rules.sh
 break_from='if (builds[j] && !tagged[j])'
