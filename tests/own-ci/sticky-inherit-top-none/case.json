@@ -1,0 +1,7 @@
+{
+  "says": "own-ci: green",
+  "break": {
+    "from": "def top: if has(\"permissions\") then",
+    "to": "def top: if false then"
+  }
+}

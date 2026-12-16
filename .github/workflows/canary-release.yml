@@ -11,12 +11,22 @@
 # and this run is on a branch with a tag guard refuses, so nothing is written. It holds no secret,
 # and no checkout keeps a credential.
 # It also calls this head's tag-push.yml on a source no repository has: red at make, nothing pushed.
+# And it calls this head's sticky-comment.yml, which may write a pull request, so it cannot be a leg of
+# canary.yml either: twice with one header on the pull request this commit belongs to (or the
+# dispatch's pr), first with a body and then with an artifact's, and once with no body, red by design.
+# One comment must hold the header, the token's, edited to the second body, and none the refused one's.
 name: canary-release
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      pr:
+        description: the pull request sticky-comment.yml posts to (empty, the one this commit belongs to)
+        required: false
+        type: string
+        default: ''
 
 concurrency:
   group: canary-release-${{ github.ref }}
@@ -99,3 +109,121 @@ jobs:
             echo "::error title=canary-release::tag-push on a missing source: want refused by make (failure, no tags, no pull request)"
             exit 1
           fi
+
+  # The pull request sticky-comment.yml posts to: the dispatch's pr, else the one this commit belongs to
+  # (on main, the pull request that merged it; on a branch, its open one).
+  sticky-pr:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      pr: ${{ steps.pr.outputs.pr }}
+    steps:
+      - id: pr
+        env:
+          PR_INPUT: ${{ inputs.pr }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pr=$PR_INPUT
+          if [ -z "$pr" ]; then
+            pr=$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '[.[].number][0] // empty')
+          fi
+          if ! [[ $pr =~ ^[1-9][0-9]{0,9}$ ]]; then
+            echo "::error title=canary-release::no pull request for $SHA: dispatch with -f pr=<number>"
+            exit 1
+          fi
+          echo "pr=$pr" >>"$GITHUB_OUTPUT"
+          echo "canary-release: sticky-comment posts to pull request $pr"
+
+  # This head's sticky-comment.yml, as a caller's comment job calls it: first with a body.
+  sticky-body:
+    needs: [sticky-pr]
+    permissions:
+      pull-requests: write
+    uses: ./.github/workflows/sticky-comment.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+    with:
+      header: canary-sticky
+      pr: ${{ needs.sticky-pr.outputs.pr }}
+      body: 'canary-release: first body, run ${{ github.run_id }}-${{ github.run_attempt }}'
+
+  # The second body, as ref-against-base.yml's table job uploads one: a file in an artifact of the run.
+  sticky-artifact-make:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/sticky"
+          printf '%s\n' "canary-release: second body, run $RUN" '' '```' 'a fence the action posts as text' '```' >"$RUNNER_TEMP/sticky/comment.md"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: canary-sticky-body
+          path: ${{ runner.temp }}/sticky/comment.md
+
+  # The same header again, its body from the artifact: the comment the first call made is edited.
+  sticky-artifact:
+    needs: [sticky-pr, sticky-body, sticky-artifact-make]
+    permissions:
+      pull-requests: write
+    uses: ./.github/workflows/sticky-comment.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+    with:
+      header: canary-sticky
+      pr: ${{ needs.sticky-pr.outputs.pr }}
+      body-artifact: canary-sticky-body
+
+  # Red by design: no body at all, so check refuses it and nothing is posted.
+  sticky-no-body:
+    name: sticky-no-body, red by design
+    needs: [sticky-pr]
+    permissions:
+      pull-requests: write
+    uses: ./.github/workflows/sticky-comment.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+    with:
+      header: canary-sticky-none
+      pr: ${{ needs.sticky-pr.outputs.pr }}
+
+  # One comment holds the header, written by the workflow's token and holding the second body alone,
+  # and none holds the refused call's header.
+  sticky:
+    if: ${{ always() }}
+    needs: [sticky-pr, sticky-body, sticky-artifact, sticky-no-body]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+      issues: read
+    steps:
+      - name: one comment, edited, and none for the refused call
+        env:
+          PR: ${{ needs.sticky-pr.outputs.pr }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+          BODY: ${{ needs.sticky-body.result }}
+          ARTIFACT: ${{ needs.sticky-artifact.result }}
+          NONE: ${{ needs.sticky-no-body.result }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "canary-release: sticky-comment on pull request '$PR': body $BODY, artifact $ARTIFACT, no body $NONE"
+          bad=0
+          want() { echo "::error title=canary-release::sticky-comment: $*"; bad=1; }
+          [[ $PR =~ ^[1-9][0-9]*$ ]] || { want "no pull request"; exit 1; }
+          [ "$BODY" = success ] || want "the call with a body: want success"
+          [ "$ARTIFACT" = success ] || want "the call with an artifact: want success"
+          [ "$NONE" = failure ] || want "the call with no body: want failure, refused by check"
+          gh api --paginate "repos/$REPO/issues/$PR/comments" \
+            --jq '.[] | {login: .user.login, body: .body}' >"$RUNNER_TEMP/comments.jsonl"
+          mine=$(jq -s -c '[.[] | select(.body | contains("<!-- Sticky Pull Request Commentcanary-sticky -->"))]' "$RUNNER_TEMP/comments.jsonl")
+          [ "$(jq length <<<"$mine")" = 1 ] || want "want one comment with the header canary-sticky, got $(jq length <<<"$mine")"
+          jq -e '.[0].login == "github-actions[bot]"' >/dev/null <<<"$mine" || want "the comment is not the workflow token's"
+          jq -e --arg run "$RUN" '.[0].body | contains("canary-release: second body, run " + $run)' >/dev/null <<<"$mine" ||
+            want "the comment does not hold this run's second body"
+          jq -e '.[0].body | contains("first body") | not' >/dev/null <<<"$mine" || want "the comment still holds the first body: it was added to, not edited"
+          ! jq -s -e 'any(.[]; .body | contains("Sticky Pull Request Commentcanary-sticky-none"))' >/dev/null "$RUNNER_TEMP/comments.jsonl" ||
+            want "the refused call posted a comment"
+          [ "$bad" = 0 ] || exit 1
+          echo "canary-release: sticky-comment: one comment, edited to this run's second body"

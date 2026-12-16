@@ -1,0 +1,100 @@
+# sticky-comment: one comment on a pull request, kept up to date by its header: the first call makes
+# it, each later call with the same header edits it. Its page: docs/sticky-comment.md, with every
+# input, refusal and a caller's file.
+#
+# It wraps marocchino/sticky-pull-request-comment (MIT), pinned by its commit. That action finds the
+# comment by a hidden line holding the header, written by the same account as the token's, so no
+# comment of anyone else is ever edited. check holds no permission: it reads the header, the number
+# and which body was given, never the body itself. comment is the one job that may write a pull
+# request, and holds pull-requests: write and nothing else. It checks nothing out and has no run:
+# step, so no code of the pull request's runs with that token: the body is a string the action posts,
+# given as an input or as a file of an artifact of the same run. own-ci holds this shape: a caller may
+# grant pull-requests: write to a call of this file at a commit of main, and own-ci reads the file at
+# that commit and is red on a checkout or a run: in a job that writes. A called workflow sets no
+# concurrency: the caller's file does.
+name: sticky-comment
+
+on:
+  workflow_call:
+    inputs:
+      header:
+        description: the comment's name, 1 to 64 of [A-Za-z0-9._-]; a call with the same header edits the same comment
+        required: true
+        type: string
+      body:
+        description: the comment's text (give this or body-artifact)
+        required: false
+        type: string
+        default: ''
+      body-artifact:
+        description: an artifact of this run holding the comment's text as body-file (give this or body)
+        required: false
+        type: string
+        default: ''
+      body-file:
+        description: the file of body-artifact that holds the text
+        required: false
+        type: string
+        default: comment.md
+      pr:
+        description: the pull request's number (empty, the pull request the run is for)
+        required: false
+        type: string
+        default: ''
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      pr: ${{ steps.check.outputs.pr }}
+    steps:
+      - name: a header, one body and a pull request
+        id: check
+        env:
+          HEADER: ${{ inputs.header }}
+          HAS_BODY: ${{ inputs.body != '' }}
+          ARTIFACT: ${{ inputs.body-artifact }}
+          FILE: ${{ inputs.body-file }}
+          PR: ${{ inputs.pr != '' && inputs.pr || github.event.pull_request.number }}
+        run: |
+          red() { echo "::error title=sticky-comment::$*"; exit 1; }
+          [[ $HEADER =~ ^[A-Za-z0-9._-]{1,64}$ ]] || red "header is not 1 to 64 of [A-Za-z0-9._-]"
+          if [ "$HAS_BODY" = true ]; then
+            [ -z "$ARTIFACT" ] || red "body and body-artifact are both given: give one"
+          else
+            [ -n "$ARTIFACT" ] || red "neither body nor body-artifact is given: give one"
+            [[ $ARTIFACT =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || red "body-artifact is not an artifact name of [A-Za-z0-9._-]"
+            [[ $FILE =~ ^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$ ]] || red "body-file is not a file name of [A-Za-z0-9._-], with no folder"
+          fi
+          [[ $PR =~ ^[1-9][0-9]{0,9}$ ]] || red "no pull request: the run is not for one and pr is '${PR//[^0-9]/?}'"
+          echo "pr=$PR" >>"$GITHUB_OUTPUT"
+          echo "sticky-comment: header $HEADER on pull request $PR"
+
+  # The one job that may write a pull request. No checkout and no run: step.
+  comment:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - run: cat "$RUNNER_TEMP/sticky-comment/comment.md"
+      - if: ${{ inputs.body-artifact != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.body-artifact }}
+          path: ${{ runner.temp }}/sticky-comment
+      - uses: marocchino/sticky-pull-request-comment@c3e6139e1aa911ef0265c0fbefdcf036f68acdfe # v4.0.2
+        with:
+          header: ${{ inputs.header }}
+          number_force: ${{ needs.check.outputs.pr }}
+          message: ${{ inputs.body-artifact == '' && inputs.body || '' }}
+          path: ${{ inputs.body-artifact != '' && format('{0}/sticky-comment/{1}', runner.temp, inputs.body-file) || '' }}
