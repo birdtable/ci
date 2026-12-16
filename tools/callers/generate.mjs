@@ -638,8 +638,8 @@ function nightlyCaller(file, wf, on, call, settings, pins) {
     `  verdict:\n    if: always()\n    needs: nightly\n    runs-on: ubuntu-latest\n    steps:\n` +
     `      - uses: birdtable/ci/actions/verdict@${verdictPin(wf, pins.verdict)} # main\n        with:\n          needs: \${{ toJSON(needs) }}\n          proof: true\n` + (verdictHas(wf, "own-ci") ? "          own-ci: true\n" : "") +
     `  report:\n    if: always()\n    needs: nightly\n    runs-on: ubuntu-latest\n    permissions:\n      issues: write\n      actions: write\n    steps:\n` +
-    `      # The report writes, so it runs at a full commit, passed again as ref.\n` +
-    `      - uses: birdtable/ci/actions/nightly-report@${pins.report} # main\n        with:\n          ref: ${pins.report}\n` +
+    `      # The report writes, so it runs at a full commit.\n` +
+    `      - uses: birdtable/ci/actions/nightly-report@${pins.report} # main\n        with:\n` +
     '          result: ${{ needs.nightly.result }}\n          moved: ${{ needs.nightly.outputs.moved }}\n          unused-skips: ${{ needs.nightly.outputs.unused-skips }}\n          vuln: ${{ needs.nightly.outputs.vuln }}\n';
 }
 
