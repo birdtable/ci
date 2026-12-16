@@ -181,6 +181,11 @@ on:
       max-jobs:
         type: number
         default: 0
+      # true: a matrix job stops at its first red leg whatever max-jobs is. false: only max-jobs 1 does
+      # (docs/go-lib.md, "Runner and legs at once").
+      fail-fast:
+        type: boolean
+        default: false
       # go-lib's Linux runner, a runs-on label: every job that names no system of its own, and the unit
       # and race legs. An os-pr or checks-os list names its own runners (docs/go-lib.md, "Runner and legs
       # at once").
@@ -307,6 +312,10 @@ defaults:
     shell: bash
 
 env:
+  # Every job fetches the caller's modules through the public proxy alone. A private module keeps its own
+  # GOPRIVATE and GONOPROXY, which send it past the proxy; no job sets GOPROXY again
+  # (tests/go-lib/goproxy.sh).
+  GOPROXY: https://proxy.golang.org
   CI_STAGE: ${{ github.event_name == 'pull_request' && 'pr' || github.event_name == 'schedule' && 'nightly' || github.event_name == 'workflow_dispatch' && 'dispatch' || startsWith(github.ref, 'refs/tags/') && 'tag' || 'batch' }}
   CI_BASE: ${{ inputs.target-repository == '' && github.event.pull_request.base.sha || '' }}
   # setup-go-lib puts the modules job's copy into each job's module cache when this is not empty.
@@ -642,7 +651,7 @@ jobs:
     if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).unit }}
     strategy:
       max-parallel: ${{ inputs.max-jobs > 0 && inputs.max-jobs || 256 }}
-      fail-fast: ${{ inputs.max-jobs == 1 }}
+      fail-fast: ${{ inputs.fail-fast || inputs.max-jobs == 1 }}
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.unit) }}
     runs-on: ${{ matrix.runner }}
@@ -806,7 +815,7 @@ jobs:
     if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).os-leg }}
     strategy:
       max-parallel: ${{ inputs.max-jobs > 0 && inputs.max-jobs || 256 }}
-      fail-fast: ${{ inputs.max-jobs == 1 }}
+      fail-fast: ${{ inputs.fail-fast || inputs.max-jobs == 1 }}
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.legs) }}
     runs-on: ${{ matrix.runner }}
@@ -978,7 +987,7 @@ jobs:
     continue-on-error: true
     strategy:
       max-parallel: ${{ inputs.max-jobs > 0 && inputs.max-jobs || 256 }}
-      fail-fast: ${{ inputs.max-jobs == 1 }}
+      fail-fast: ${{ inputs.fail-fast || inputs.max-jobs == 1 }}
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.report) }}
     runs-on: ${{ matrix.runner }}
@@ -1128,7 +1137,7 @@ jobs:
     if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).race }}
     strategy:
       max-parallel: ${{ inputs.max-jobs > 0 && inputs.max-jobs || 256 }}
-      fail-fast: ${{ inputs.max-jobs == 1 }}
+      fail-fast: ${{ inputs.fail-fast || inputs.max-jobs == 1 }}
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.race) }}
     runs-on: ${{ matrix.runner }}
@@ -1335,7 +1344,7 @@ jobs:
     if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).static }}
     strategy:
       max-parallel: ${{ inputs.max-jobs > 0 && inputs.max-jobs || 256 }}
-      fail-fast: ${{ inputs.max-jobs == 1 }}
+      fail-fast: ${{ inputs.fail-fast || inputs.max-jobs == 1 }}
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.static-jobs) }}
     runs-on: ${{ matrix.runner }}
@@ -1429,7 +1438,7 @@ jobs:
     if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).gragas }}
     strategy:
       max-parallel: ${{ inputs.max-jobs > 0 && inputs.max-jobs || 256 }}
-      fail-fast: ${{ inputs.max-jobs == 1 }}
+      fail-fast: ${{ inputs.fail-fast || inputs.max-jobs == 1 }}
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.gragas-job) }}
     runs-on: ${{ matrix.runner }}
@@ -1840,7 +1849,7 @@ jobs:
     if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).build-matrix }}
     strategy:
       max-parallel: ${{ inputs.max-jobs > 0 && inputs.max-jobs || 256 }}
-      fail-fast: ${{ inputs.max-jobs == 1 }}
+      fail-fast: ${{ inputs.fail-fast || inputs.max-jobs == 1 }}
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.build-targets) }}
     runs-on: ${{ inputs.runner }}
@@ -2054,7 +2063,7 @@ jobs:
     if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).extra-check }}
     strategy:
       max-parallel: ${{ inputs.max-jobs > 0 && inputs.max-jobs || 256 }}
-      fail-fast: ${{ inputs.max-jobs == 1 }}
+      fail-fast: ${{ inputs.fail-fast || inputs.max-jobs == 1 }}
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.extra-job) }}
     runs-on: ${{ matrix.runner }}
