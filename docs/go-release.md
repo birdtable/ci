@@ -172,6 +172,7 @@ from a branch builds, checks and proves the release, and `publish` is skipped. A
 | `os` | JSON list | `[]` | Runners `os-command` runs on; `[]` runs no `os`. |
 | `os-command` | command | `go test -count=1 -timeout 45m ./...` | The tests for each runner of `os`. |
 | `os-timeout-minutes` | number | `60` | The `os` job's timeout. |
+| `prepare` | a repository-relative path, or empty | empty: none | The caller's prepare script, run in each `os` job at the tag's commit before `os-command` (with Node first when `node-version` names a release), as go-lib.yml runs it before the tests: a package that embeds a file only `prepare` writes builds there. `build` and `rebuild` keep `prebuild-command`. |
 | `private-modules` | JSON list | `[]` | The repositories of the caller's organization whose private modules `go.mod` requires, by name (`["corelib"]`): [private modules](#private-modules). `[]` runs no `modules`, and no job reads a secret. |
 
 ## A dry run
@@ -391,7 +392,7 @@ caller's code only through validate-sha at the tag's commit, with `on-main: true
 | `build` | `verdict` and every `engine` are green | validate-sha with every commit and tag, setup-go (and setup-node) with no cache, the `engine-build-*` artifacts into `engine-path`, `prebuild-command`, `build-command`, `check-command`; uploads the assets and the checksums file as `release-build`. |
 | `rebuild` | as `build` | the same on a runner of its own, with the `engine-rebuild-*` artifacts and no `check-command`; uploads the checksums file as `release-rebuild`. |
 | `install <os>` | `build` is green and `install` is not empty | `release-build` into `dist`, then `install-command` with the matrix's `ARCHIVE`; on a runner of `install-digest`, `go-lib/release-digest.sh record` and the digest uploaded as `install-digest-<os>`. |
-| `os <os>` | `verdict` is green and `os` is not empty | setup-go with no cache, then `os-command`, within `os-timeout-minutes`. |
+| `os <os>` | `verdict` is green and `os` is not empty | setup-go with no cache, then `prepare` when named, then user namespaces on a GitHub-hosted Ubuntu runner ([go-lib.md](go-lib.md#user-namespaces-on-ubuntu)), then `os-command`, within `os-timeout-minutes`. |
 | `check` | `build` and `rebuild` are green, and `install` and `os` are green or not asked for | with `install-digest` set, `go-lib/release-digest.sh compare` first; then `go-lib/release-check.sh`: the two checksums files the same, build's files held to it, each asset named in it; then `assets/` and `notes.md` (the notes without their heading) uploaded as `release-<tag>`. |
 | `publish` | the run is on the tag itself, and `guard`, `verdict` and `check` are green, whatever was skipped before them (a `modules` with no `private-modules`) | with `contents: write` alone: `release-<tag>` downloaded, then `go-lib/release-publish.sh hold` (the proved commit on main, by validate-sha's check run again, and `<notes-dir>/<version>.md` a file at it, unless `notes-command` wrote it; the tag still at that commit; no release of it yet, the files `check` staged, each held to the checksums file), `create` (`gh release create --verify-tag --draft`, a pre-release for a candidate), `read` (GitHub's draft read back) and `public` (a release tag's draft read back again and the tag checked, made public by its id, and read back not a draft; a test tag's stays a draft). |
 

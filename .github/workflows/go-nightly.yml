@@ -99,6 +99,11 @@ on:
       cgo:
         type: boolean
         default: false
+      # Debian packages each Go job installs on Linux before building, pinned in the caller: a Wails
+      # app's GTK and WebKit headers. Empty: none (docs/go-lib.md, "System packages").
+      system-packages:
+        type: string
+        default: ''
       tools-bin:
         type: string
         default: ''
@@ -287,6 +292,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       # prepare before selection: the selector lists the head's packages, and a package that embeds a file
@@ -418,6 +424,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
@@ -564,6 +571,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
@@ -719,6 +727,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
@@ -878,6 +887,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
@@ -1001,6 +1011,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
@@ -1149,6 +1160,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
@@ -1293,6 +1305,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
@@ -1422,6 +1435,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
           # The entry cache-write fills for this system's test jobs.
@@ -1525,6 +1539,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
           # The entry cache-write fills for this system's test jobs.
@@ -1614,6 +1629,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
@@ -1708,6 +1724,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
@@ -1806,6 +1823,7 @@ jobs:
           scope: ${{ matrix.scope }}
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       # With tools-bin, the folder is saved as prepare leaves it (the tools the caller's prepare builds beside the
@@ -1893,6 +1911,7 @@ jobs:
           scope: ${{ matrix.scope }}
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       # With tools-bin, the folder is saved as prepare leaves it (the tools the caller's prepare builds beside the

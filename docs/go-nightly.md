@@ -136,6 +136,7 @@ differ or are the nightly's own:
 | `test-timeout` | Go duration | `30m` | Per test binary. |
 | `cache` | `read` or `off` | `read` | The test jobs' cache; cache-write writes regardless. |
 | `cgo` | `true` or `false` | `false` | A library with cgo code. Every job that sets up Go sets `CGO_ENABLED=1` for its later steps, and a Windows runner with no gcc gets MinGW (the image's, or 14.2.0 installed) on PATH, while a Windows arm64 runner is red with one line; the same setting as go-lib.yml's, passed to setup-go-lib's `cgo` input. `false` changes nothing. | `cgo: true` |
+| `system-packages` | Debian package names, one a line or separated by spaces, each `name` or `name=version` | empty: none | As go-lib.yml's: every Go job's Linux leg installs them before it sets up Go, such as the GTK and WebKitGTK headers a Wails library builds against; passed to setup-go-lib's `system-packages` input. Empty changes nothing. | `system-packages: libgtk-3-dev libwebkit2gtk-4.1-dev` |
 | `tools-bin` | a folder of the repository, or empty | empty: none | As go-lib.yml's. cache-write runs the caller's `prepare` and then writes the folder, as `prepare` leaves it, as the shared tools' entry that a pull request's jobs read. |
 | `tools-key-files` | plain files of the repository, or empty | empty: the lock alone | As go-lib.yml's: the files whose content joins the lock in the entry's key. |
 | `target-repository`, `target-ref` | string | empty | The canary's: another repository's tree, run as a dispatch. |
