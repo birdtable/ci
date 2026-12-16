@@ -393,7 +393,7 @@ version, and a result that changed with no change in the library can be traced t
 | Job | Runs when | What it does | Runner |
 |---|---|---|---|
 | `public-text` | always, from the caller's own public-text workflow | Private names, secrets and wording in the branch name, the title, the body and the diff. | Linux |
-| `changes` | the pull request is ready (or `draft: full`, or labelled `ci:full`) | Reads the diff and decides the rest: [selection.md](selection.md). | Linux, under a minute |
+| `changes` | the pull request is ready (or `draft: full`, or labelled `ci:full`) | Runs `prepare` when set (its Node first, when named), so the package graph sees what it writes, then reads the diff and decides the rest: [selection.md](selection.md). The base's graph is read unprepared, and a base whose packages fail to load sends the run to everything. | Linux, under a minute |
 | `unit <domain>` | `test`, one job per entry of `domains` | `go test -json -shuffle=on` over the domain's reached packages of each module (`domain-pkgs`), or the `task` target when one is named. Then `actions/test-counts`, at `job.workflow_sha`, over its events and exit status: a failed or skipped test, a package with no passing test, a package that failed with no test failed, a non-zero exit with every package green, or no test at all is red. | Linux |
 | `os-leg <runner> <domain>` | `test`, for each runner of `os` other than Linux | The unit job on that system, over the same packages (under `-race` with `race: all` or `legs`, a `windows` arm runner apart). The first leg of a runner that `leg-script` names then runs that script. | Windows, macOS, and any runner added to `os-pr` |
 | `os-report <runner> <domain>` | an Intel macOS runner is among `os` | The unit job there, report-only: it prints `os: <runner> is report-only`, never fails the call (`continue-on-error`), and is not among `gate`'s needs. | Intel macOS |
@@ -691,7 +691,7 @@ by the rules below, and `go-nightly.yml`, `go-release-proof.yml`, `go-release.ym
 For `go-lib.yml`:
 
 - no `concurrency:` (a group set in a called workflow can cancel its caller);
-- `permissions: contents: read`, once, at the top; no job sets its own, nothing is `write`, no secret is read (the text `secrets.` or a `secrets:` key, anywhere in the file: so the leak scan's job is `leaks` and its step runs `go-lib/leaks.sh`, which names `content/secrets.sh` where this rule does not read);
+- `permissions: contents: read`, once, at the top; no job sets its own, nothing is `write`, no secret is read (the text `secrets.` or a `secrets:` key, anywhere in the file: so the leak scan's job is `leaks` and its step runs `go-lib/leaks.sh`, which names `content/secrets.sh` where this rule does not read), but for the two of `private-modules`, `modules-app-id` and `modules-app-key`, declared by the file and read by job `modules` alone, as is the app token they mint (go-release-proof.yml keeps the same rule);
 - each job's first step refuses a commit it cannot name (its `if` line and `exit 1`) and prints
   `birdtable/ci at <sha>`, and each checkout of go-lib is at `job.workflow_sha`;
 - no cache save but npm's, and every setup-go-lib is given `cache: ${{ inputs.cache }}`. npm's save takes

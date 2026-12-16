@@ -99,6 +99,11 @@ on:
       cgo:
         type: boolean
         default: false
+      # Debian packages each Go job installs on Linux before building, pinned in the caller: a Wails
+      # app's GTK and WebKit headers. Empty: none (docs/go-lib.md, "System packages").
+      system-packages:
+        type: string
+        default: ''
       tools-bin:
         type: string
         default: ''
@@ -289,8 +294,25 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
+      # prepare before selection: the selector lists the head's packages, and a package that embeds a file
+      # only prepare writes cannot be listed without it (selection would fall back to everything).
+      # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
+      - name: set up Node and read npm's cache
+        id: node
+        if: inputs.prepare != '' && (inputs.node-version != '' || inputs.node-version-file != '')
+        uses: ./../../_temp/birdtable-ci/actions/setup-node-npm # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version-file }}
+          cache: ${{ inputs.cache }}
+      - name: prepare
+        if: inputs.prepare != ''
+        env:
+          PREPARE: ${{ inputs.prepare }}
+        run: bash "$PREPARE"
       - name: changes
         id: changes
         uses: ./../../_temp/birdtable-ci/actions/changes # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
@@ -421,6 +443,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
@@ -583,6 +606,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
@@ -754,6 +778,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
@@ -929,6 +954,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
@@ -1068,6 +1094,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
@@ -1232,6 +1259,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
@@ -1392,6 +1420,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
@@ -1537,6 +1566,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
           # The entry cache-write fills for this system's test jobs.
@@ -1656,6 +1686,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
           # The entry cache-write fills for this system's test jobs.
@@ -1761,6 +1792,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
@@ -1871,6 +1903,7 @@ jobs:
         with:
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
@@ -1985,6 +2018,7 @@ jobs:
           scope: ${{ matrix.scope }}
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       # With tools-bin, the folder is saved as prepare leaves it (the tools the caller's prepare builds beside the
@@ -2088,6 +2122,7 @@ jobs:
           scope: ${{ matrix.scope }}
           cache: ${{ inputs.cache }}
           cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
       # With tools-bin, the folder is saved as prepare leaves it (the tools the caller's prepare builds beside the

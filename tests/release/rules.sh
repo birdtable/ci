@@ -158,7 +158,9 @@ check() {
   fold_fixture "$one" "$hashline"
   rules folded-hash-line.yml
   want_exit 1
-  want_says "folded-hash-line.yml:1141: job publish: its folded if: holds a #, which YAML keeps as text in it"
+  # The line of the # in the copy, read from it: go-release.yml grows.
+  n=$(grep -nxF "      # x" "$work/folded-hash-line.yml" | cut -d: -f1)
+  want_says "folded-hash-line.yml:$n: job publish: its folded if: holds a #, which YAML keeps as text in it"
   hashafter="    if: >-
       $first
       $rest }} # x"
@@ -166,7 +168,8 @@ check() {
   fold_fixture "$one" "$hashafter"
   rules folded-hash-after.yml
   want_exit 1
-  want_says "folded-hash-after.yml:1140: job publish: its folded if: holds a #, which YAML keeps as text in it"
+  n=$(grep -nxF "      $rest }} # x" "$work/folded-hash-after.yml" | cut -d: -f1)
+  want_says "folded-hash-after.yml:$n: job publish: its folded if: holds a #, which YAML keeps as text in it"
   # A one-line if: with a YAML comment after it is still read without the comment.
   mutate "$one" "$one # x" oneline-comment.yml
   fold_fixture "$one" "$one # x"

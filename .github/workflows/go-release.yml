@@ -137,6 +137,11 @@ on:
       os-timeout-minutes:
         type: number
         default: 60
+      # The caller's prepare script, a repository-relative path, run in each os job before os-command (with
+      # Node first when node-version names one), as go-lib.yml runs it before the tests. Empty: none.
+      prepare:
+        type: string
+        default: ''
       # The repositories of the caller's organization whose private modules go.mod requires, a JSON
       # list of names: the modules job fetches them with an app token, contents: read on these alone.
       private-modules:
@@ -991,6 +996,24 @@ jobs:
           OWNER: ${{ github.repository_owner }}
           MODULES: ${{ runner.temp }}/private-modules
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-modules.sh"
+      - name: set up Node for prepare, with no cache
+        if: inputs.prepare != '' && inputs.node-version != ''
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ inputs.node-version }}
+          package-manager-cache: false
+      - name: the caller's prepare script
+        if: inputs.prepare != ''
+        env:
+          PREPARE: ${{ inputs.prepare }}
+        run: bash "$PREPARE"
+      # A GitHub-hosted Ubuntu runner lets a test make a user namespace, as go-testkit's NoNetwork does (docs/go-lib.md, "User namespaces on Ubuntu").
+      - name: let a test make a user namespace
+        env:
+          LABEL: ${{ matrix.os }}
+          RUNNER_OS: ${{ runner.os }}
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/userns.sh"
       - name: the caller's os-command
         env:
           VERSION: ${{ needs.guard.outputs.version }}

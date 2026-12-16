@@ -28,9 +28,9 @@ check() {
     want_says 'prepare runs with no setup-node-npm step just before it'
   done
 
-  # The jobs that load packages and run prepare since #93: each one's Node step gone.
+  # The jobs that load packages and run prepare since #93, and the changes jobs since: each one's Node step gone.
   local j
-  for j in go-lib:static go-lib:gragas go-lib:deps go-lib:api go-lib:build-matrix go-nightly:deps \
+  for j in go-lib:changes go-lib:static go-lib:gragas go-lib:deps go-lib:api go-lib:build-matrix go-nightly:changes go-nightly:deps \
     go-release-proof:build-matrix go-release-proof:api; do
     w=${j%%:*}
     mutate_one "$w" "(?s)\\n  ${j#*:}:\\n(?:(?!\\n  [a-z][a-z0-9-]*:\\n).)*?\\K$node_step"
@@ -49,7 +49,7 @@ check() {
   mutate_one go-lib '          node-version-file: \$\{\{ inputs.node-version-file \}\}\n'
   run go-lib/rules.sh WORKFLOW=go-lib.yml
   want_exit 1
-  want_says 'job unit: prepare runs with no setup-node-npm step just before it'
+  want_says 'job changes: prepare runs with no setup-node-npm step just before it'
 
   # Another action under id node.
   mutate_one go-release-proof '_temp/birdtable-ci/actions/setup-node-npm' '_temp/birdtable-ci/actions/setup-go-lib'

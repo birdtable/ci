@@ -7,8 +7,9 @@
 # (JSON list of module folders), EXTRA_CHECKS (the extra-checks list; a system an entry names is one of OS),
 # PREPARE and CLEANUP (paths of scripts the extra-check jobs run before and after, inside the repository),
 # NODE_VERSION and NODE_VERSION_FILE (the Node set up before prepare: one or neither, lib.sh's node_refusal),
-# EXTRA_CHECKS_HISTORY (true or false: the extra-check jobs take the whole history and its tags).
-# Out: run={"build-matrix": <any target>, "api": <api>, "extra-check": <any entry>}, targets=[{"target": ...}],
+# EXTRA_CHECKS_HISTORY (true or false: the extra-check jobs take the whole history and its tags),
+# PRIVATE_MODULES (JSON list, empty for none).
+# Out: run={"modules": <private-modules names any>, "build-matrix": <any target>, "api": <api>, "extra-check": <any entry>}, targets=[{"target": ...}],
 # depth (0 when EXTRA_CHECKS_HISTORY is true, else 1: the extra-check jobs' fetch-depth), version (TAG,
 # which is empty or vX.Y.Z or vX.Y.Z-rc.N: the VERSION the extra-check tasks get)
 # and extra=[{task, runner, minutes}] to
@@ -53,7 +54,10 @@ why=$(extra_checks_refusal "${EXTRA_CHECKS:-[]}" "$OS" os "" 60) || refuse "$why
 extra=$(extra_checks "${EXTRA_CHECKS:-[]}" | jq -c '[.[] | {task, runner, minutes}]')
 
 targets=$(jq -c '[unique[] | {target: .}]' <<<"$BUILD_TARGETS")
-run=$(jq -n -c --argjson t "$targets" --argjson api "${API:-true}" --argjson extra "$extra" '{"build-matrix": ($t | length > 0), api: $api, "extra-check": ($extra | length > 0)}')
+# private-modules: release-modules.sh judges each name in job modules; here only whether the list names any.
+pm=${PRIVATE_MODULES:-[]}
+jq -e 'type == "array" and all(.[]; type == "string")' >/dev/null 2>&1 <<<"$pm" || refuse "private-modules is not a JSON list of repository names"
+run=$(jq -n -c --argjson t "$targets" --argjson api "${API:-true}" --argjson extra "$extra" --argjson pm "$pm" '{modules: ($pm | length > 0), "build-matrix": ($t | length > 0), api: $api, "extra-check": ($extra | length > 0)}')
 out run "$run"
 out targets "$targets"
 out extra "$extra"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# release-modules: the private modules of go-release.yml, for a private repository whose go.mod requires
+# release-modules: the private modules of go-release.yml and go-release-proof.yml, for a private repository whose go.mod requires
 # modules of its organization's private repositories. Its page: docs/go-release.md, "Private modules".
 #
 #   fetch  in the modules job, after the app token is minted, and only in a private repository: the

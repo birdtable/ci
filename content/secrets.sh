@@ -36,15 +36,18 @@ zero=0000000000000000000000000000000000000000
 # empty, . or .. part, no trailing /, and only letters, digits, '.', '_', '-' and '/', so no pathspec
 # magic, glob or revision syntax reaches git. A name holding gitleaks.toml, other than the root
 # .gitleaks.toml, is refused as hatch refuses it.
+# CONFIG_SETTING names the setting in a refusal: make-lib calls it leaks-config, as its text names no secret.
+setting=${CONFIG_SETTING:-secrets-config}
+[[ $setting =~ ^[a-z-]+$ ]] || refuse "CONFIG_SETTING '$setting' is not a setting name"
 config=${SECRETS_CONFIG-.gitleaks.toml}
-[ -n "$config" ] || refuse "secrets-config is empty: leave it out for .gitleaks.toml, or name the rules file"
-[[ $config =~ ^[A-Za-z0-9._/-]+$ ]] || refuse "secrets-config '$config' holds a character other than letters, digits, '.', '_', '-' and '/'"
+[ -n "$config" ] || refuse "$setting is empty: leave it out for .gitleaks.toml, or name the rules file"
+[[ $config =~ ^[A-Za-z0-9._/-]+$ ]] || refuse "$setting '$config' holds a character other than letters, digits, '.', '_', '-' and '/'"
 case "/$config/" in
-*//* | */./* | */../*) refuse "secrets-config '$config' is not a slash path below the repository's top: no leading or trailing /, and no empty, . or .. part" ;;
+*//* | */./* | */../*) refuse "$setting '$config' is not a slash path below the repository's top: no leading or trailing /, and no empty, . or .. part" ;;
 esac
 lower=$(printf '%s' "$config" | tr '[:upper:]' '[:lower:]')
 if [ "$config" != .gitleaks.toml ] && [[ $lower == *gitleaks.toml* ]]; then
-	refuse "secrets-config '$config' holds gitleaks.toml, which gitleaks's own allow-list skips unread: name it another way"
+	refuse "$setting '$config' holds gitleaks.toml, which gitleaks's own allow-list skips unread: name it another way"
 fi
 
 case ${EVENT:-} in
