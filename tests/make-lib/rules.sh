@@ -56,6 +56,20 @@ concurrency:
   want_exit 1
   want_says 'the file sets concurrency:'
 
+  # A secret is read in any form: by name, by index, or whole, with or without a space after the braces.
+  for read in ' secrets.TOKEN ' " secrets['TOKEN'] " ' toJSON(secrets) ' "secrets['TOKEN']"; do
+    mutate 'permissions:
+  contents: read
+' "permissions:
+  contents: read
+env:
+  X: \${{$read}}
+" secret.yml
+    rules secret.yml
+    want_exit 1
+    want_says 'a line reads a secret; make-lib takes none'
+  done
+
   mutate '    timeout-minutes: 5
     permissions:
       contents: read' '    timeout-minutes: 5

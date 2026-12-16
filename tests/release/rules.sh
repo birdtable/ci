@@ -254,6 +254,12 @@ check() {
   want_exit 1
   want_says 'secrets read by index or whole; name each one as secrets.<name>'
 
+  # No space after the opening braces: the same read, and no less red.
+  mutate '          OS_COMMAND: ${{ inputs.os-command }}' "          OS_COMMAND: \${{secrets['modules-app-key']}}" secret-tight.yml
+  rules secret-tight.yml
+  want_exit 1
+  want_says 'secrets read by index or whole; name each one as secrets.<name>'
+
   mutate '          OS_COMMAND: ${{ inputs.os-command }}' '          OS_COMMAND: ${{ toJSON(secrets) }}' secret-whole.yml
   rules secret-whole.yml
   want_exit 1
