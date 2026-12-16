@@ -1,0 +1,27 @@
+{
+  "why": "two jobs' api-calls add up to 140, over a budget of 100",
+  "needs": {
+    "lint": {
+      "result": "success",
+      "outputs": {}
+    },
+    "test": {
+      "result": "success",
+      "outputs": {}
+    }
+  },
+  "api-budget": "100",
+  "expect": "red",
+  "rules": {
+    "exit": 1,
+    "says": "the run made 140 GitHub API calls, over api-budget 100"
+  },
+  "api-calls-files": [
+    "60",
+    "80"
+  ],
+  "break": {
+    "from": "-gt \"$api_budget\" ]",
+    "to": "-gt 999999999 ]"
+  }
+}
