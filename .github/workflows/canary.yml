@@ -516,6 +516,23 @@ jobs:
           echo "engine-image: $image"
           case $image in *@sha256:*) ;; *) echo "::error title=canary::go-release.yml's engine-image default '$image' is not by digest"; exit 1 ;; esac
           echo "image=$image" >>"$GITHUB_OUTPUT"
+      # As go-release's engine job runs a cgo row: release-cgo.sh's flags at go-release's defaults
+      # (CONTAINER set, so it leaves the compiler and libc to the container), written to GITHUB_ENV.
+      - name: the cgo row's flags, as go-release's defaults set them
+        env:
+          TARGET: ${{ matrix.target }}
+          WORKSPACE: ${{ github.workspace }}
+          GOFLAGS_IN: -trimpath -ldflags=-buildid=
+          CFLAGS_IN: -ffile-prefix-map=${WORKSPACE}=.
+          LDFLAGS_IN: ''
+          LDFLAGS_DARWIN: -Wl,-no_uuid
+          LDFLAGS_WINDOWS: -Wl,--no-insert-timestamp
+          EPOCH_IN: ''
+          CONTAINER: ${{ steps.image.outputs.image }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-cgo.sh"
+      # Each pass's engine is moved out of the checkout after it is built, so the second pass sees the
+      # clean tree the first did (go stamps vcs.modified), as each pass of go-release has a checkout of
+      # its own.
       - name: the static engine, built twice in engine-image
         env:
           ENGINE_IMAGE: ${{ steps.image.outputs.image }}
@@ -523,23 +540,24 @@ jobs:
           VERSION: v0.0.0-ci-test.0
           DRY_RUN: '1'
           CGO: 'true'
-          CGO_ENABLED: '1'
           SYSTEM_PACKAGES: jq
           WORKSPACE: ${{ github.workspace }}
         run: |
           for pass in a b; do
             ENGINE_COMMAND="command -v jq >/dev/null
-          out=\$PWD/.tools/$pass/\$TARGET
-          mkdir -p \"\$out\"
+          mkdir -p .tools/engine
           cd tests/cgo-fixture
-          go build -trimpath -ldflags='-buildid= -linkmode external -extldflags -static' -o \"\$out/engine\" ./cmd/engine
-          \"\$out/engine\"" bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-container.sh"
+          go build -ldflags='-buildid= -linkmode external -extldflags -static' -o ../../.tools/engine/engine ./cmd/engine
+          ../../.tools/engine/engine" bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-container.sh"
+            mkdir -p "$RUNNER_TEMP/engines/$pass"
+            mv .tools/engine/engine "$RUNNER_TEMP/engines/$pass/engine"
+            git status --porcelain --ignored
           done
       - name: the same bytes twice, static, and the runner's
         env:
           TARGET: ${{ matrix.target }}
         run: |
-          a=.tools/a/$TARGET/engine b=.tools/b/$TARGET/engine
+          a=$RUNNER_TEMP/engines/a/engine b=$RUNNER_TEMP/engines/b/engine
           sha256sum "$a" "$b"
           file "$a"
           cmp "$a" "$b" || { echo "::error title=canary::engine-image: $TARGET: two builds in the container differ"; exit 1; }
