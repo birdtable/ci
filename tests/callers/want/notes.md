@@ -5,12 +5,14 @@ Written by birdtable/ci `tools/callers/generate.mjs` from the workflows on main.
 | File | Was | Now |
 |---|---|---|
 | `public-text.yml` | 1 job, 0 with steps | public-text.yml@main |
+| `release-tier.yml` | 1 job, 1 with steps | go-release-proof.yml |
 | `test.yml` | 6 jobs, 5 with steps | go-lib.yml@main |
 
 ### Extra checks (Taskfile.yml)
 
 | Task | From | Systems | Owed input |
 |---|---|---|---|
+| `release-tier` | `release-tier.yml` tier | ubuntu-latest, macos-latest | none: a product check |
 | `check-checks` | `test.yml` checks | ubuntu-latest, windows-latest | none: a product check |
 | `check-databases` | `test.yml` databases | ubuntu-latest | none: a product check |
 
@@ -24,13 +26,13 @@ Written by birdtable/ci `tools/callers/generate.mjs` from the workflows on main.
 
 ### To port by hand
 
+- `release-tier.yml` tier (task `release-tier`): it set no timeout-minutes, and an extra-checks job has 10
 - `test.yml` databases (task `check-databases`): it set no timeout-minutes, and an extra-checks job has 10; job `services:`, which a task does not start; step 2: `uses: example/duckdb-action@2222222222222222222222222222222222222222`; step 3 runs only `if: runner.os == 'Linux'`
 
 ### Left as they are
 
 - `daily.yml`: kept as it is, since a caller would drop work: job `stress` has timeout-minutes 240, over the 10 an extra-checks job has, and a cap is not a run time: measure it, then move it at 10, or split it; job `hunt` is a flake hunt
 - `flake-hunt.yml`: no preset fits it (a dispatch tool or a reusable workflow of the repository's own)
-- `release-tier.yml`: kept as it is, since a caller would drop work: job `tier` runs steps beyond the proof ('task release'), which go-release-proof has no input for
 
 ### Notes
 
@@ -40,4 +42,3 @@ Written by birdtable/ci `tools/callers/generate.mjs` from the workflows on main.
 ### Owed inputs
 
 - go-flake-hunt
-- extra-checks on go-release-proof

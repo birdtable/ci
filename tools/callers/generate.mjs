@@ -424,6 +424,7 @@ function pathsOf(wf, job, flags) {
 const presetDocs = {};
 // go-lib's extra-checks: a job has at most this many minutes (go-lib/settings.sh, docs/go-lib.md).
 const EXTRA_MINUTES = 10;
+const PROOF_EXTRA_MINUTES = 60;
 
 function presetDoc(name) {
   presetDocs[name] ??= yamlToJSON(join(ciRoot, '.github', 'workflows', `${name}.yml`)) ?? {};
@@ -888,6 +889,10 @@ export function generate(dir, { leave = [], pending = [], private: priv = false,
       if ((job.steps ?? []).some((st) => /\bneeds\.[\w-]+\.result\b/.test(JSON.stringify([st.env ?? {}, st.run ?? ''])))) {
         acc.dropped.push({ file, job: name, why: "a join of other jobs' results: the verdict joins the preset's jobs" }); continue;
       }
+      // A release-tier job with no step of its own is the tag's proof, which go-release-proof runs itself.
+      if (kind === 'go-release-proof' && /^(tier|release|release-tier|tag-checks)$/.test(name) && !(job.steps ?? []).some((s) => s.run !== undefined)) {
+        acc.dropped.push({ file, job: name, why: "go-release-proof: the tag's proof from its pull request, nightly and os legs" }); continue;
+      }
       const same = SAME[kind]?.[name];
       if (same) { acc.dropped.push({ file, job: name, why: same }); continue; }
       const flags = [];
@@ -964,7 +969,9 @@ export function generate(dir, { leave = [], pending = [], private: priv = false,
       // An extra-checks job has at most 10 minutes. A longer cap is not a run time: the job is left whole
       // until its run is measured, then moved at 10 or split by hand, never cut short.
       const minutes = job['timeout-minutes'];
-      if (Number(minutes) > EXTRA_MINUTES) { block(acc, `job \`${name}\` has timeout-minutes ${minutes}, over the ${EXTRA_MINUTES} an extra-checks job has, and a cap is not a run time: measure it, then move it at ${EXTRA_MINUTES}, or split it`); continue; }
+      // go-release-proof's take up to 60 (docs/go-release-proof.md); go-lib's and go-nightly's, 10.
+      const cap = kind === 'go-release-proof' ? PROOF_EXTRA_MINUTES : EXTRA_MINUTES;
+      if (Number(minutes) > cap) { block(acc, `job \`${name}\` has timeout-minutes ${minutes}, over the ${cap} an extra-checks job has, and a cap is not a run time: measure it, then move it at ${cap}, or split it`); continue; }
       if (/gragas/.test(name) && kind === 'go-lib') {
         acc.hand.push({ file, job: name, flags: ["go-lib's gragas step now adds the plugins named in `.gragas/plugins`, and `lint-goos` lints each system: set `gragas` and `lint-goos` from this job, then drop its task"] });
       }
@@ -977,7 +984,7 @@ export function generate(dir, { leave = [], pending = [], private: priv = false,
       if (owed) acc.owed.add(owed);
       acc.tasks.push({ task, ...t });
       const paths = kind === 'go-lib' ? pathsOf(wf, job, flags) : undefined;
-      entries.push({ task, systems, timeout: timeout < EXTRA_MINUTES ? timeout : 0, paths });
+      entries.push({ task, systems, timeout: timeout === EXTRA_MINUTES ? 0 : timeout, paths });
       acc.extra.push({ task, file, job: name, systems, owed });
       if (flags.length || t.flags.length) acc.hand.push({ file, job: name, task, flags: [...flags, ...t.flags] });
     }
@@ -1080,13 +1087,18 @@ export function generate(dir, { leave = [], pending = [], private: priv = false,
         if (!src.includes('label')) src.push('label');
         settings['proof-sources'] = src.join(',');
       }
-      for (const [name, job] of Object.entries(wf.jobs ?? {})) {
-        if (presetCall(job)) continue;
-        const runs = (job.steps ?? []).filter((s) => s.run !== undefined).map((s) => `'${s.name ?? s.run.split('\n')[0]}'`);
-        if (publishes(name, job) && !/^(release|release-tier)$/.test(name)) block(acc, `job \`${name}\` cuts a release or publishes`, "go-release's publish");
-        else if (!/^(tier|release|release-tier|tag-checks)$/.test(name)) block(acc, `job \`${name}\` has no go-release-proof input (${runs.join(', ') || 'no run step'})`, 'extra-checks on go-release-proof');
-        else if (runs.length) block(acc, `job \`${name}\` runs steps beyond the proof (${runs.join(', ')}), which go-release-proof has no input for`, 'extra-checks on go-release-proof');
-        else acc.dropped.push({ file, job: name, why: "go-release-proof: the tag's proof from its pull request, nightly and os legs" });
+      // A job with steps of its own is a task go-release-proof's extra-checks run at the tag's commit,
+      // each on its systems, up to 60 minutes; one with none is the proof itself.
+      const entries = sortJobs(file, 'go-release-proof', 'release', acc, settings);
+      if (entries.length) {
+        // A system an entry names is a runner of `os`, whose default is the nightly's six: only a list the
+        // file sets is added to.
+        if (settings.os) {
+          const os = new Set(JSON.parse(settings.os));
+          entries.forEach((e) => e.systems.forEach((s) => os.add(s)));
+          settings.os = JSON.stringify([...os]).replace(/","/g, '", "');
+        }
+        settings['extra-checks'] = extraChecksValue(entries);
       }
       finish(file, acc, proofCaller(file, wf, on.text, { ref: refFor(file, own?.repo === 'ci' ? own.ref : undefined, acc) }, settings),
         { file, was: describe(wf), now: 'go-release-proof.yml' });
