@@ -368,6 +368,13 @@ jobs:
         run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
       - name: count API calls
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" start
+      # Before the token is minted: each name it would be minted for (lib.sh's private_modules_refusal).
+      - name: each private module a repository name
+        env:
+          STEP: check
+          PRIVATE_MODULES: ${{ inputs.private-modules }}
+          OWNER: ${{ github.repository_owner }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-modules.sh"
       - name: set up Go, with no cache
         # go mod download alone runs here: no setup-go-lib, which would put the cache in.
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0

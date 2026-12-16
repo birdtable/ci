@@ -271,6 +271,10 @@ app, the token's one use, the copy and why the repository must be private), with
 - The `modules` job runs first, at the commit the call tests, and `changes` needs it: every other job
   runs after it, and none holds a token. A failed `modules` skips `changes`, and `gate` is red naming it.
   A draft that `changes` skips skips `modules`.
+- No planner runs before it, so `modules` judges each name itself, before its token step
+  (`go-lib/release-modules.sh` with `STEP: check`, by the same check as go-release's `guard`):
+  `go-lib: modules: private-modules names "<name>", which is not a repository name: …` and the
+  rest of [go-release's messages](go-release.md#failure-messages).
 - The copy is the artifact `go-lib-private-modules`, one day's retention. `setup-go-lib` puts it into
   each job's module cache, and the listed repositories are `GOPRIVATE`, `GONOPROXY` and `GONOSUMDB`.
   One call per workflow run may set `private-modules`: a second upload of the name fails.

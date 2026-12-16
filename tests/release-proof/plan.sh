@@ -25,6 +25,9 @@ check() {
   plan 'PRIVATE_MODULES="go-secret"'
   want_exit 1
   want_says 'go-release-proof: refused: private-modules is not a JSON list of repository names'
+  plan 'PRIVATE_MODULES=["go-secret,other"]'
+  want_exit 1
+  want_says "go-release-proof: refused: private-modules names \"go-secret,other\", which is not a repository name"
 
   plan OS_PROOF=always
   want_exit 1

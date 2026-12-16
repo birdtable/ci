@@ -93,10 +93,24 @@ check() {
   want_exit 0
   want_jq run '.modules == true' 'modules: true'
   want_says 'private modules corelib Nest.ui_2;'
-  for bad in '[".."]' '["corelib", "corelib"]' '["birdtable/corelib"]' '["../x"]' '"corelib"' '[""]' ''; do
+  # Each name as the token's repositories take it: a comma would add a repository to the token.
+  local long
+  long=$(printf 'a%.0s' {1..101})
+  for bad in '[".."]' '["birdtable/corelib"]' '["../x"]' '[""]' '["corelib,uilib"]' '["corelib", "a b"]' "[\"$long\"]"; do
     settings "PRIVATE_MODULES=$bad"
     want_exit 1
-    want_says "private-modules is not a JSON list of repository names, each once"
+    want_says "go-release: refused: private-modules names "
+    want_says ", which is not a repository name: 1 to 100 letters, digits, '.', '_' or '-', not dots alone"
+  done
+  settings "PRIVATE_MODULES=[\"${long:1}\"]"
+  want_exit 0
+  settings 'PRIVATE_MODULES=["corelib", "corelib"]'
+  want_exit 1
+  want_says 'go-release: refused: private-modules names a repository twice'
+  for bad in '"corelib"' '[1]' ''; do
+    settings "PRIVATE_MODULES=$bad"
+    want_exit 1
+    want_says 'go-release: refused: private-modules is not a JSON list of repository names'
   done
 
   settings TAG=v1.4.0-rc.2-ci-test.3

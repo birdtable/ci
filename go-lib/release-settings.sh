@@ -101,9 +101,7 @@ oses=$(jq length <<<"$OS")
 [ "$oses" -eq 0 ] || [ -n "${OS_COMMAND//[[:space:]]/}" ] || refuse "os names runners but os-command is empty"
 [[ ${OS_TIMEOUT_MINUTES:-} =~ ^[1-9][0-9]{0,2}$ ]] || refuse "os-timeout-minutes is not a number of minutes from 1 to 999"
 
-jq -e --arg l "$label" 'type == "array" and all(.[]; type == "string" and test($l) and (test("^\\.+$") | not)) and (length == (unique | length))' \
-  >/dev/null 2>&1 <<<"${PRIVATE_MODULES:-}" ||
-  refuse "private-modules is not a JSON list of repository names, each once"
+why=$(private_modules_refusal "${PRIVATE_MODULES:-}") || refuse "$why"
 modules=$(jq length <<<"$PRIVATE_MODULES")
 # The modules job uploads their source as a run artifact, which a public repository's run serves to anyone.
 [ "$modules" -eq 0 ] || [ "${VISIBILITY:-}" = private ] ||
