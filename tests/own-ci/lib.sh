@@ -21,7 +21,7 @@ judge() {
   # The planted break runs from a copy elsewhere, so the standard concurrency block is named, not found
   # beside it.
   out=$(CASE_DIR=$d WORKFLOWS_DIR=$d GITHUB_REPOSITORY=$(jq -r '.repo // ""' "$d/case.json") PRIVATE=$(jq -r '.private // false' "$d/case.json") EXCEPTIONS_FILE=$d/exceptions \
-    CONCURRENCY_FILE=actions/verdict/concurrency.yml bash "$script" 2>&1) || status=$?
+    CONCURRENCY_FILE=actions/verdict/concurrency.yml TEST_CALLER_FILE=actions/verdict/test-caller.yml bash "$script" 2>&1) || status=$?
   want=$(jq -r '.exit // 0' "$d/case.json")
   says=$(jq -r '.says' "$d/case.json")
   if [ "$status" != "$want" ]; then
@@ -33,10 +33,21 @@ judge() {
 
 # A stand-in for gh: birdtable/ci's compare/<sha>...main says ahead for each sha (main is ahead of a commit
 # it holds), diverged for a sha the case lists in its forks file (a commit in a fork alone), and behind
-# for one in its past file (a commit past main's tip).
+# for one in its past file (a commit past main's tip). A called workflow, read raw from
+# birdtable/ci/contents/.github/workflows/<file>?ref=<sha>, is the case's called/<file>, or this
+# repository's own .github/workflows/<file> when the case has none: the file as it is, judged. A case
+# holding called-fails cannot read it.
 stub=$(mktemp -d)
 cat >"$stub/gh" <<'STUB'
 #!/usr/bin/env bash
+if [ "$2" = -H ]; then
+  [ ! -e "$CASE_DIR/called-fails" ] || exit 1
+  file=${4#repos/birdtable/ci/contents/.github/workflows/}
+  file=${file%%\?ref=*}
+  [[ $file =~ ^[A-Za-z0-9._-]+$ ]] || exit 1
+  if [ -f "$CASE_DIR/called/$file" ]; then cat "$CASE_DIR/called/$file"; else cat ".github/workflows/$file"; fi
+  exit
+fi
 sha=${2#repos/birdtable/ci/compare/}
 sha=${sha%...main}
 if grep -qx "$sha" "$CASE_DIR/fails" 2>/dev/null; then exit 1; fi
@@ -71,6 +82,14 @@ for d in tests/own-ci/*/; do
     continue
     ;;
   esac
+  # The copy, unbroken, must hold where it runs: a file it cannot find beside it would turn every case
+  # red whatever the break.
+  printf '%s\n' "$text" >"$broken"
+  why=$(judge "$d" "$broken")
+  if [ -n "$why" ]; then
+    fail "$name" "the copy that takes the break is red unbroken: $why"
+    continue
+  fi
   printf '%s\n' "${text%%"$from"*}$to${text#*"$from"}" >"$broken"
   red_line=$(judge "$d" "$broken")
   if [ -z "$red_line" ]; then

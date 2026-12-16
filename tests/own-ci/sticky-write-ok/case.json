@@ -1,0 +1,7 @@
+{
+  "says": "own-ci: green",
+  "break": {
+    "from": "sticky and $w == [\"pull-requests\"]",
+    "to": "false"
+  }
+}
