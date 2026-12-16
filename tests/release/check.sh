@@ -105,6 +105,38 @@ check() {
   want_exit 1
   want_says 'the two builds of v1.4.0 differ in engine windows_amd64: that target'"'"'s engine-command does not build to the same bytes'
   want_not_says 'linux_amd64: that'
+
+  # With the runner-image records: two passes on different runner images name both images; the
+  # same image on both passes leaves the line as it is; a missing record is said, not guessed.
+  put engines/engine-rebuild-linux_amd64/engine 'linux_amd64 engine, other libc.a'
+  put images/runner-image-build-linux_amd64/image os=ubuntu24 version=20261207.207 \
+    'container=buildpack-deps:jammy@sha256:7b731556cb32e12f5fb5b1a312c7c7b98f5adeb869a37800d7a89623164f6a18' container-id=sha256:a8de
+  put images/runner-image-rebuild-linux_amd64/image os=ubuntu24 version=20261213.212 \
+    'container=buildpack-deps:jammy@sha256:7b731556cb32e12f5fb5b1a312c7c7b98f5adeb869a37800d7a89623164f6a18' container-id=sha256:a8de
+  put images/runner-image-build-windows_amd64/image os=win25 version=20261207.88 container=
+  put images/runner-image-rebuild-windows_amd64/image os=win25 version=20261207.88 container=
+  stage ENGINES=engines RUNNER_IMAGES=images
+  want_exit 1
+  want_says 'the two builds of v1.4.0 differ in engine linux_amd64 windows_amd64: that target'"'"'s engine-command does not build to the same bytes; linux_amd64: the runner images differ: build ran on ubuntu24 20261207.207, container buildpack-deps:jammy@sha256:7b731556cb32e12f5fb5b1a312c7c7b98f5adeb869a37800d7a89623164f6a18 (sha256:a8de), rebuild on ubuntu24 20261213.212, container buildpack-deps:jammy@sha256:7b731556cb32e12f5fb5b1a312c7c7b98f5adeb869a37800d7a89623164f6a18 (sha256:a8de)'
+  want_not_says 'windows_amd64: the runner images differ'
+  put images/runner-image-rebuild-linux_amd64/image os=ubuntu24 version=20261207.207 \
+    'container=buildpack-deps:jammy@sha256:7b731556cb32e12f5fb5b1a312c7c7b98f5adeb869a37800d7a89623164f6a18' container-id=sha256:a8de
+  put engines/engine-rebuild-windows_amd64/engine 'windows_amd64 engine'
+  stage ENGINES=engines RUNNER_IMAGES=images
+  want_exit 1
+  want_says 'the two builds of v1.4.0 differ in engine linux_amd64: that target'"'"'s engine-command does not build to the same bytes'
+  want_not_says 'runner images differ'
+  want_not_says 'bytes;'
+  rm -rf "$work/images/runner-image-rebuild-linux_amd64"
+  stage ENGINES=engines RUNNER_IMAGES=images
+  want_exit 1
+  want_says 'same bytes; linux_amd64: no runner-image record for rebuild'
+  # Different images whose two passes are the same bytes stay green.
+  put engines/engine-rebuild-linux_amd64/engine 'linux_amd64 engine'
+  put images/runner-image-rebuild-linux_amd64/image os=ubuntu24 version=20261213.212 container=
+  stage ENGINES=engines RUNNER_IMAGES=images
+  want_exit 0
+  put engines/engine-rebuild-windows_amd64/engine 'windows_amd64 engine, with a timestamp'
   rm -rf "$work/engines/engine-rebuild-windows_amd64"
   stage ENGINES=engines
   want_exit 1

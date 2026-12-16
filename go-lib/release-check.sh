@@ -38,8 +38,33 @@ if [ -n "${ENGINES:-}" ]; then
     [ -d "$ENGINES/engine-rebuild-$t" ] || refuse "engine $t: rebuild left no files"
     [ "$(tree_sum "$b")" = "$(tree_sum "$ENGINES/engine-rebuild-$t")" ] || differ+=("$t")
   done
+  # A target that differs is told with each pass's runner image and container, from the engine
+  # job's runner-image-<pass>-<target>/image, when the two passes' records are not the same: a
+  # rollout of the runner image during the run then reads as one. Records that are the same add
+  # nothing to the line.
+  image_of() { # $1 pass, $2 target -> "<ImageOS> <ImageVersion>, container <ref> (<id>)", or "" with no record
+    local f="$RUNNER_IMAGES/runner-image-$1-$2/image" os image_version container id
+    [ -f "$f" ] || return 0
+    os=$(sed -n 's/^os=//p' "$f" | head -n 1)
+    image_version=$(sed -n 's/^version=//p' "$f" | head -n 1)
+    container=$(sed -n 's/^container=//p' "$f" | head -n 1)
+    id=$(sed -n 's/^container-id=//p' "$f" | head -n 1)
+    if [ -n "$container" ]; then container="container $container (${id:-no id})"; else container="no container"; fi
+    printf '%s %s, %s' "${os:-unknown}" "${image_version:-unknown}" "$container"
+  }
+  images=
+  if [ -n "${RUNNER_IMAGES:-}" ]; then
+    for t in ${differ[@]+"${differ[@]}"}; do
+      b=$(image_of build "$t") r=$(image_of rebuild "$t")
+      if [ -z "$b" ] || [ -z "$r" ]; then
+        images+="; $t: no runner-image record for$([ -n "$b" ] || printf ' build')$([ -n "$b" ] || [ -n "$r" ] || printf ' or')$([ -n "$r" ] || printf ' rebuild')"
+      elif [ "$b" != "$r" ]; then
+        images+="; $t: the runner images differ: build ran on $b, rebuild on $r"
+      fi
+    done
+  fi
   [ "${#differ[@]}" -eq 0 ] ||
-    refuse "the two builds of $TAG differ in engine ${differ[*]}: that target's engine-command does not build to the same bytes"
+    refuse "the two builds of $TAG differ in engine ${differ[*]}: that target's engine-command does not build to the same bytes$images"
 fi
 
 [ -f "$BUILT/$CHECKSUMS" ] || refuse "build made no $CHECKSUMS"

@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# release-container: go-release.yml's engine job, for a linux_* row while engine-image is set. It
+# runs engine-command in that image, named by its digest, so a row's two passes build with the same
+# C toolchain and libc whatever runner image each lands on. Its page: docs/go-release.md,
+# "engine-image".
+#
+# The image runs on the runner's own architecture (a multi-arch digest gives each its own image).
+# Inside it, as root, system-packages are installed with apt-get (actions/setup-go-lib/packages.sh);
+# a cgo row then prints its C compiler and the glibc it links against, the image's; then
+# engine-command runs as the runner's user, so what it writes stays the runner's. The checkout, the
+# Go that setup-go installed (read only) and the module cache are mounted at their own paths, so
+# paths and the cgo row's -ffile-prefix-map read as they do on the runner. HOME and GOCACHE are new
+# and empty in the container; GOTOOLCHAIN is local.
+#
+# In (environment): ENGINE_IMAGE (<name>[:<tag>]@sha256:<64 hex>), ENGINE_COMMAND, TARGET, VERSION,
+# DRY_RUN, CGO (true for a cgo row), SYSTEM_PACKAGES, WORKSPACE (the checkout), RUNNER_TEMP (go-lib's
+# own checkout is in it), and the cgo row's CGO_ENABLED, GOFLAGS, CGO_CFLAGS, CGO_LDFLAGS and
+# SOURCE_DATE_EPOCH, and any GOPROXY, GOPRIVATE, GONOPROXY, GONOSUMDB, GONOSUMCHECK, GOSUMDB and
+# GOINSECURE, which pass in as they are.
+# Out: engine-command's exit status; container-id (the image's id as docker reports it, and the platform
+# it runs as on this runner) to $GITHUB_OUTPUT.
+set -uo pipefail
+# shellcheck source=go-lib/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+refuse() { red "go-release: engine-image: ${TARGET:-?}: $*"; }
+
+image_re='^[a-z0-9]+([._-][a-z0-9]+)*(/[a-z0-9]+([._-][a-z0-9]+)*)*(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?@sha256:[0-9a-f]{64}$'
+[[ ${ENGINE_IMAGE:-} =~ $image_re ]] || refuse "'${ENGINE_IMAGE:-}' is not an image named by its digest"
+case ${TARGET:-} in linux_*) ;; *) refuse "a container builds a linux_* row only" ;; esac
+[ "${RUNNER_OS:-Linux}" = Linux ] || refuse "the runner is ${RUNNER_OS:-}, not Linux"
+[ -n "${ENGINE_COMMAND//[[:space:]]/}" ] || refuse "engine-command is empty"
+ws=${WORKSPACE:-}
+[ -d "$ws" ] || refuse "no WORKSPACE"
+command -v docker >/dev/null 2>&1 || refuse "no docker on the runner"
+goroot=$(go env GOROOT) || refuse "go env GOROOT failed: set up Go first"
+modcache=$(go env GOMODCACHE) || refuse "go env GOMODCACHE failed"
+mkdir -p "$modcache"
+ci=${RUNNER_TEMP:-}/birdtable-ci
+[ -f "$ci/actions/setup-go-lib/packages.sh" ] || refuse "go-lib's own checkout is not in RUNNER_TEMP"
+
+echo "engine-image: pulling $ENGINE_IMAGE"
+docker pull --quiet "$ENGINE_IMAGE" >/dev/null || refuse "docker could not pull $ENGINE_IMAGE"
+id=$(docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' "$ENGINE_IMAGE") || refuse "docker cannot read $ENGINE_IMAGE's id"
+echo "engine-image: $TARGET builds in $ENGINE_IMAGE ($id)"
+summary "engine-image: $TARGET builds in $ENGINE_IMAGE ($id)"
+[ -z "${GITHUB_OUTPUT:-}" ] || echo "container-id=$id" >>"$GITHUB_OUTPUT"
+
+# The script the container runs as root: packages, the cgo row's compiler and libc, then the
+# caller's command as the runner's user.
+# shellcheck disable=SC2016
+inner='
+set -euo pipefail
+SUDO= RUNNER_OS_NAME=Linux bash "$BIRDTABLE_CI/actions/setup-go-lib/packages.sh"
+mkdir -p "$HOME" "$GOCACHE"
+chown "$RUN_AS" "$HOME" "$GOCACHE"
+if [ "$CGO" = true ]; then
+  cc=gcc; command -v gcc >/dev/null 2>&1 || cc=cc
+  command -v "$cc" >/dev/null 2>&1 || { echo "::error title=go-lib::go-release: engine-image: $TARGET: no C compiler (gcc or cc) in the image"; exit 1; }
+  echo "cgo: $("$cc" --version | head -n 1)"
+  glibc=$(getconf GNU_LIBC_VERSION 2>/dev/null | awk "{print \$2}")
+  echo "cgo: $TARGET links against glibc ${glibc:-unknown} (its floor, the image'"'"'s)"
+fi
+command -v setpriv >/dev/null 2>&1 || { echo "::error title=go-lib::go-release: engine-image: $TARGET: no setpriv in the image, to run engine-command as the runner'"'"'s user"; exit 1; }
+exec setpriv --reuid="${RUN_AS%:*}" --regid="${RUN_AS#*:}" --clear-groups bash -euo pipefail -c "$ENGINE_COMMAND"
+'
+
+envs=(-e "ENGINE_COMMAND" -e "TARGET" -e "VERSION" -e "DRY_RUN" -e "SYSTEM_PACKAGES" -e "CGO=${CGO:-false}"
+  -e "BIRDTABLE_CI=$ci" -e "RUN_AS=$(id -u):$(id -g)" -e "HOME=/tmp/engine-home" -e "GOCACHE=/tmp/engine-gocache"
+  -e "GOMODCACHE=$modcache" -e "GOTOOLCHAIN=local" -e "GOROOT=$goroot"
+  -e "PATH=$goroot/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+# The cgo row's flags and the module settings, each passed only when it is set.
+for v in CGO_ENABLED GOFLAGS CGO_CFLAGS CGO_LDFLAGS SOURCE_DATE_EPOCH GOPROXY GOPRIVATE GONOPROXY GONOSUMDB GONOSUMCHECK GOSUMDB GOINSECURE; do
+  [ -z "${!v+set}" ] || envs+=(-e "$v")
+done
+
+docker run --rm --pull never \
+  -v "$ws:$ws" -w "$ws" \
+  -v "$goroot:$goroot:ro" \
+  -v "$modcache:$modcache" \
+  -v "$ci:$ci:ro" \
+  "${envs[@]}" \
+  "$ENGINE_IMAGE" bash -c "$inner"
+status=$?
+[ "$status" -eq 0 ] || echo "::error title=go-lib::go-release: engine-image: $TARGET: engine-command exited $status in $ENGINE_IMAGE"
+exit "$status"

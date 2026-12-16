@@ -14,7 +14,7 @@
 # of the tag's commit), the inputs GOFLAGS_IN (cgo-goflags), CFLAGS_IN (cgo-cflags, with ${WORKSPACE}
 # replaced by the checkout's path), LDFLAGS_IN (cgo-ldflags), LDFLAGS_DARWIN, LDFLAGS_WINDOWS, EPOCH_IN
 # (source-date-epoch, empty for the commit's time: the tag's, and on a dry run the run's, main's head),
-# GITHUB_ENV.
+# GITHUB_ENV, and CONTAINER (the row's engine-image, empty when it builds on the runner).
 # Out: CGO_ENABLED, GOFLAGS, CGO_CFLAGS, CGO_LDFLAGS and SOURCE_DATE_EPOCH to $GITHUB_ENV, and a line
 # for each; exit 1 on a runner that is not the target's or has no C compiler.
 set -uo pipefail
@@ -38,28 +38,32 @@ esac
 [ "${RUNNER_ARCH:-}" = "$want_arch" ] ||
   refuse "its runner is ${RUNNER_ARCH:-unknown}, not $want_arch: a cgo row builds on the target's own architecture"
 
-# The MinGW a Windows runner lacks is installed at one pinned version, so a pass and its rebuild
-# never take a newer package than the release was proved with.
-mingw_version=14.2.0
-if [ "$os" = windows ] && ! command -v gcc >/dev/null 2>&1; then
-  echo "cgo: no gcc on this Windows runner: installing MinGW $mingw_version"
-  command -v choco >/dev/null 2>&1 || refuse "no gcc, and no choco to install MinGW with"
-  choco install mingw --version="$mingw_version" --no-progress -y 2>&1 || refuse "choco could not install MinGW $mingw_version"
-  for d in /c/ProgramData/mingw64/mingw64/bin /c/ProgramData/chocolatey/bin; do
-    [ ! -x "$d/gcc.exe" ] || { export PATH="$d:$PATH"; [ -z "${GITHUB_PATH:-}" ] || cygpath -w "$d" >>"$GITHUB_PATH"; break; }
-  done
-fi
-command -v gcc >/dev/null 2>&1 || command -v cc >/dev/null 2>&1 || refuse "no C compiler (gcc or cc) on the runner"
-cc=gcc
-command -v gcc >/dev/null 2>&1 || cc=cc
-echo "cgo: $("$cc" --version | head -n 1)"
+# A row that builds in engine-image has its C compiler and libc there: release-container.sh checks
+# and prints them inside the image, so the runner's are not read here.
+if [ -z "${CONTAINER:-}" ]; then
+  # The MinGW a Windows runner lacks is installed at one pinned version, so a pass and its rebuild
+  # never take a newer package than the release was proved with.
+  mingw_version=14.2.0
+  if [ "$os" = windows ] && ! command -v gcc >/dev/null 2>&1; then
+    echo "cgo: no gcc on this Windows runner: installing MinGW $mingw_version"
+    command -v choco >/dev/null 2>&1 || refuse "no gcc, and no choco to install MinGW with"
+    choco install mingw --version="$mingw_version" --no-progress -y 2>&1 || refuse "choco could not install MinGW $mingw_version"
+    for d in /c/ProgramData/mingw64/mingw64/bin /c/ProgramData/chocolatey/bin; do
+      [ ! -x "$d/gcc.exe" ] || { export PATH="$d:$PATH"; [ -z "${GITHUB_PATH:-}" ] || cygpath -w "$d" >>"$GITHUB_PATH"; break; }
+    done
+  fi
+  command -v gcc >/dev/null 2>&1 || command -v cc >/dev/null 2>&1 || refuse "no C compiler (gcc or cc) on the runner"
+  cc=gcc
+  command -v gcc >/dev/null 2>&1 || cc=cc
+  echo "cgo: $("$cc" --version | head -n 1)"
 
-if [ "$os" = linux ]; then
-  glibc=$(getconf GNU_LIBC_VERSION 2>/dev/null | awk '{print $2}')
-  [ -n "$glibc" ] || glibc=$(ldd --version 2>&1 | head -n 1 | grep -Eo '[0-9]+\.[0-9]+$')
-  [ -n "$glibc" ] || refuse "cannot read the runner's glibc version"
-  echo "cgo: $TARGET links against glibc $glibc (its floor, the runner's)"
-  summary "cgo: $TARGET links against glibc $glibc"
+  if [ "$os" = linux ]; then
+    glibc=$(getconf GNU_LIBC_VERSION 2>/dev/null | awk '{print $2}')
+    [ -n "$glibc" ] || glibc=$(ldd --version 2>&1 | head -n 1 | grep -Eo '[0-9]+\.[0-9]+$')
+    [ -n "$glibc" ] || refuse "cannot read the runner's glibc version"
+    echo "cgo: $TARGET links against glibc $glibc (its floor, the runner's)"
+    summary "cgo: $TARGET links against glibc $glibc"
+  fi
 fi
 
 ws=${WORKSPACE:-}
