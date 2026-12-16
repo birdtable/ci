@@ -24,7 +24,7 @@ the count. `actions/verdict` adds the jobs' counts into one number for the run, 
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report
       - name: keep the API call count
         if: always()
-        uses: actions/upload-artifact@<pin>
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: api-calls-${{ job.check_run_id }}
           path: ${{ runner.temp }}/api-calls-out/count

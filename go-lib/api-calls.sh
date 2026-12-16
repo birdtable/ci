@@ -30,15 +30,17 @@ start)
   : >"$dir/log"
   # The path of the real gh is written into the shim, so the shim never finds itself.
   {
-    echo '#!/usr/bin/env bash'
-    echo 'case "${1:-}" in'
-    echo '  "" | auth | config | alias | completion | help | version | extension | ext | -h | --help | --version) ;;'
-    echo '  *)'
-    echo '    kind=call'
-    echo '    for a in "$@"; do [ "$a" = --paginate ] && kind=paginated; done'
-    echo '    echo "$kind" >>"$API_CALLS_LOG" 2>/dev/null || true'
-    echo '    ;;'
-    echo 'esac'
+    cat <<'SHIM'
+#!/usr/bin/env bash
+case "${1:-}" in
+  "" | auth | config | alias | completion | help | version | extension | ext | -h | --help | --version) ;;
+  *)
+    kind=call
+    for a in "$@"; do [ "$a" = --paginate ] && kind=paginated; done
+    echo "$kind" >>"$API_CALLS_LOG" 2>/dev/null || true
+    ;;
+esac
+SHIM
     printf 'exec %q "$@"\n' "$real"
   } >"$dir/bin/gh"
   chmod +x "$dir/bin/gh"
