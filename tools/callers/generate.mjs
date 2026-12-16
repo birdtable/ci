@@ -26,6 +26,10 @@
 //   the file that runs on pull_request          go-lib.yml (content.yml where it called content.yml)
 //   a file that runs on a schedule              go-nightly.yml
 //   a file that calls go-release-proof, or a release-tier file      go-release-proof.yml
+//                                               (a job with steps is an extra-checks task, up to 60 minutes)
+//   a file run by hand whose one job is a hunt  go-flake-hunt.yml (test, count, race and systems read from
+//                                               its go test line; a runner it does not take is left out, and
+//                                               a job over its 10 minutes becomes shards)
 //   release.yml                                 go-release.yml
 //   public-text.yml                             public-text.yml
 //
@@ -393,6 +397,9 @@ function kindOf(name, wf) {
   if (triggers.includes('workflow_call')) return null;
   if (calls.includes('go-release-proof') || /^release-tier\.ya?ml$/.test(name)) return 'go-release-proof';
   if (/^release\.ya?ml$/.test(name)) return 'go-release';
+  // A file run by hand alone whose every job is a hunt is a go-flake-hunt caller.
+  const jobs = Object.values(wf.jobs ?? {});
+  if (triggers.length && triggers.every((t) => t === 'workflow_dispatch') && jobs.length && jobs.every((j) => !j.uses && isHunt(Object.keys(wf.jobs).find((k) => wf.jobs[k] === j), j))) return 'go-flake-hunt';
   if (triggers.includes('pull_request')) return calls.includes('content') ? 'content' : 'go-lib';
   if (triggers.includes('schedule')) return 'go-nightly';
   return null;
@@ -449,6 +456,7 @@ const CARRIED = {
   'go-release-proof': ['push', 'workflow_dispatch'],
   'go-release': ['push', 'workflow_dispatch'],
   'public-text': ['push', 'pull_request', 'workflow_dispatch'],
+  'go-flake-hunt': ['workflow_dispatch'],
 };
 
 // A caller's on: block, from its file's own triggers: { text, blocks, lines }. A trigger the caller cannot
@@ -649,6 +657,56 @@ function proofCaller(file, wf, on, call, settings) {
   return HEAD(file, 'go-release-proof') + `name: ${scalar(name)}\n` + on + concurrency(file) +
     'permissions:\n  contents: read\n  actions: read\n' +
     `jobs:\n  proof:\n    uses: ${usesOf('go-release-proof', call.ref)}\n` + withBlock(settings, writtenWith(wf, 'go-release-proof'));
+}
+
+// go-flake-hunt's runners and its job's cap (docs/go-flake-hunt.md, Inputs): any other runner, macos-26-intel
+// among them, is refused, and a hunt job has at most 10 minutes, so a longer hunt is shards.
+const HUNT_RUNNERS = ['ubuntu-latest', 'windows-latest', 'macos-latest', 'macos-15-intel', 'ubuntu-24.04-arm', 'windows-11-arm'];
+const HUNT_MINUTES = 10;
+
+// One dispatch hunt job read as go-flake-hunt's inputs: { settings, lines } or { block } with the reason.
+function huntSettings(name, job, wf) {
+  const runs = (job.steps ?? []).map((s) => s.run).filter((r) => typeof r === 'string' && /\bgo test\b/.test(r));
+  if (runs.length !== 1) return { block: `job \`${name}\` has ${runs.length || 'no'} \`go test\` step${runs.length === 1 ? '' : 's'}, and a go-flake-hunt call reads exactly one` };
+  const run = runs[0];
+  const lines = [];
+  const pat = /-run[= ]("[^"]*"|'[^']*'|\S+)/.exec(run)?.[1]?.replace(/^(["'])(.*)\1$/, '$2');
+  if (!pat) return { block: `job \`${name}\` runs every test, and go-flake-hunt hunts the tests \`test\` or \`find-task\` names` };
+  const dispatched = Object.keys(triggersOf(wf).workflow_dispatch?.inputs ?? {}).includes('test');
+  const settings = {};
+  if (/^\$\{?TEST\}?$|^\$\{\{\s*(github\.event\.)?inputs\.test\s*\}\}$/.test(pat)) {
+    if (!dispatched) return { block: `job \`${name}\` hunts \`${pat}\`, and the file has no \`test\` dispatch input to pass on` };
+    settings.test = '${{ inputs.test }}';
+  } else settings.test = pat;
+  let count = Number(/-count[= ](\d+)/.exec(run)?.[1] ?? 1);
+  const flags = [];
+  const wanted = systemsOf(job, flags);
+  const systems = wanted.filter((s) => HUNT_RUNNERS.includes(s));
+  const refused = wanted.filter((s) => !HUNT_RUNNERS.includes(s));
+  if (refused.length) lines.push(`${name}: ${list(refused)} ${refused.length === 1 ? "isn't a go-flake-hunt runner" : "aren't go-flake-hunt runners"} (${list(HUNT_RUNNERS)}), so ${refused.length === 1 ? 'it is' : 'they are'} left out of \`systems\`: say if a hunt there is still wanted.`);
+  if (!systems.length) return { block: `job \`${name}\` hunts only on ${list(wanted)}, none a go-flake-hunt runner` };
+  if (flags.length) lines.push(`${name}: ${flags.join('; ')}.`);
+  const minutes = Number(job['timeout-minutes'] ?? HUNT_MINUTES);
+  let shards = 1;
+  if (minutes > HUNT_MINUTES) {
+    shards = Math.min(10, Math.ceil(minutes / HUNT_MINUTES));
+    count = Math.ceil(count / shards);
+    lines.push(`${name}: timeout-minutes ${minutes}, and a go-flake-hunt job has at most ${HUNT_MINUTES}: \`shards: ${shards}\` runs the tests \`count: ${count}\` times in each of ${shards} jobs per runner, ${shards * count} runs in all, so a shard runs ${HUNT_MINUTES} minutes at most.`);
+  }
+  if (count !== 100) settings.count = String(count);
+  if (shards > 1) settings.shards = shards;
+  if (systems.length !== 1 || systems[0] !== 'ubuntu-latest') settings.systems = JSON.stringify(systems).replace(/","/g, '", "');
+  if (/\s-race\b/.test(run)) settings.race = true;
+  const tags = /-tags[= ]("[^"]*"|'[^']*'|\S+)/.exec(run)?.[1]?.replace(/^(["'])(.*)\1$/, '$2');
+  if (tags) settings.tags = tags.replace(/\s+/g, ',');
+  return { settings, lines };
+}
+
+function huntCaller(file, wf, on, call, settings) {
+  const name = wf.name ?? file.replace(/\.ya?ml$/, '');
+  return HEAD(file, 'go-flake-hunt') + `name: ${scalar(name)}\n` + on + concurrency(file) +
+    'permissions:\n  contents: read\n' +
+    `jobs:\n  hunt:\n    uses: ${usesOf('go-flake-hunt', call.ref)}\n` + withBlock(settings, writtenWith(wf, 'go-flake-hunt'));
 }
 
 function releaseCaller(file, wf, on, call, settings) {
@@ -1102,6 +1160,22 @@ export function generate(dir, { leave = [], pending = [], private: priv = false,
       }
       finish(file, acc, proofCaller(file, wf, on.text, { ref: refFor(file, own?.repo === 'ci' ? own.ref : undefined, acc) }, settings),
         { file, was: describe(wf), now: 'go-release-proof.yml' });
+      continue;
+    }
+    if (kind === 'go-flake-hunt') {
+      const hunts = Object.entries(wf.jobs ?? {});
+      const settings = {};
+      if (hunts.length > 1) block(acc, `${hunts.length} hunt jobs (${list(hunts.map(([n]) => n))}), and a go-flake-hunt caller is one call`);
+      for (const [name, job] of hunts.slice(0, 1)) {
+        const got = huntSettings(name, job, wf);
+        if (got.block) { block(acc, got.block, 'go-flake-hunt input'); continue; }
+        Object.assign(settings, got.settings);
+        acc.lines.push(...got.lines);
+        acc.dropped.push({ file, job: name, why: "go-flake-hunt's hunt job, over the inputs read from it" });
+      }
+      const own = ownCall(file, 'go-flake-hunt');
+      finish(file, acc, huntCaller(file, wf, on.text, { ref: refFor(file, own?.ref, acc) }, settings),
+        { file, was: describe(wf), now: 'go-flake-hunt.yml' });
       continue;
     }
     if (kind === 'go-release') {

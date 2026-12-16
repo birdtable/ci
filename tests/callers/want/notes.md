@@ -4,6 +4,7 @@ Written by birdtable/ci `tools/callers/generate.mjs` from the workflows on main.
 
 | File | Was | Now |
 |---|---|---|
+| `flake-hunt.yml` | 1 job, 1 with steps | go-flake-hunt.yml |
 | `public-text.yml` | 1 job, 0 with steps | public-text.yml@main |
 | `release-tier.yml` | 1 job, 1 with steps | go-release-proof.yml |
 | `test.yml` | 6 jobs, 5 with steps | go-lib.yml@main |
@@ -20,6 +21,7 @@ Written by birdtable/ci `tools/callers/generate.mjs` from the workflows on main.
 
 | Job | Why |
 |---|---|
+| `flake-hunt.yml` hunt | go-flake-hunt's hunt job, over the inputs read from it |
 | `test.yml` scope | go-lib selects what a change reaches (`select`) |
 | `test.yml` govulncheck | go-lib's deps, once for each system of `vuln-goos` (darwin, linux, windows) |
 | `test.yml` verdict | written again: the verdict action at a commit |
@@ -32,7 +34,6 @@ Written by birdtable/ci `tools/callers/generate.mjs` from the workflows on main.
 ### Left as they are
 
 - `daily.yml`: kept as it is, since a caller would drop work: job `stress` has timeout-minutes 240, over the 10 an extra-checks job has, and a cap is not a run time: measure it, then move it at 10, or split it; job `hunt` is a flake hunt
-- `flake-hunt.yml`: no preset fits it (a dispatch tool or a reusable workflow of the repository's own)
 
 ### Notes
 
