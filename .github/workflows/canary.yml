@@ -12,6 +12,8 @@
 #   go-run        this head's setup-go-lib, set up on go-run's main on each system go-run tests on,
 #                 then go-run's build, vet and tests there
 #   cgo           this head's setup-go-lib with cgo: true, then tests/cgo-fixture tested on each system
+#   engine-image  this head's go-lib/release-container.sh in go-release's default engine-image, on amd64
+#                 and arm64: a static cgo engine built twice to the same bytes, with system-packages
 #   go-lib        this head's go-lib.yml, called on go-run's main, the whole tree, both modules
 #   go-lib-lint-task  the same, with lint-task and extra-checks naming go-run's own lint task
 #   node-prepare  this head's setup-node-npm, as go-lib's prepare jobs run it, on this pull request, on
@@ -479,6 +481,72 @@ jobs:
           test "$(go env CGO_ENABLED)" = 1
           go test -count=1 -v ./...
 
+  # This head's go-lib/release-container.sh on each Linux architecture, as go-release's engine job runs
+  # it in its default engine-image (read from go-release.yml): tests/cgo-fixture/cmd/engine linked
+  # statically against the image's libc, twice, into two folders, the same bytes both times, written as
+  # the runner's user, with a system-packages package installed in the container first.
+  engine-image:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: linux_amd64
+          - os: ubuntu-24.04-arm
+            target: linux_arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./actions/setup-go-lib # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+        with:
+          working-directory: tests/cgo-fixture
+          cache: off
+      - name: go-lib's own files where go-release puts them, and its default engine-image
+        id: image
+        run: |
+          mkdir -p "$RUNNER_TEMP/birdtable-ci"
+          cp -R actions go-lib "$RUNNER_TEMP/birdtable-ci/"
+          image=$(yq '.on.workflow_call.inputs.engine-image.default' .github/workflows/go-release.yml)
+          echo "engine-image: $image"
+          case $image in *@sha256:*) ;; *) echo "::error title=canary::go-release.yml's engine-image default '$image' is not by digest"; exit 1 ;; esac
+          echo "image=$image" >>"$GITHUB_OUTPUT"
+      - name: the static engine, built twice in engine-image
+        env:
+          ENGINE_IMAGE: ${{ steps.image.outputs.image }}
+          TARGET: ${{ matrix.target }}
+          VERSION: v0.0.0-ci-test.0
+          DRY_RUN: '1'
+          CGO: 'true'
+          CGO_ENABLED: '1'
+          SYSTEM_PACKAGES: jq
+          WORKSPACE: ${{ github.workspace }}
+        run: |
+          for pass in a b; do
+            ENGINE_COMMAND="command -v jq >/dev/null
+          out=\$PWD/.tools/$pass/\$TARGET
+          mkdir -p \"\$out\"
+          cd tests/cgo-fixture
+          go build -trimpath -ldflags='-buildid= -linkmode external -extldflags -static' -o \"\$out/engine\" ./cmd/engine
+          \"\$out/engine\"" bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-container.sh"
+          done
+      - name: the same bytes twice, static, and the runner's
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          a=.tools/a/$TARGET/engine b=.tools/b/$TARGET/engine
+          sha256sum "$a" "$b"
+          file "$a"
+          cmp "$a" "$b" || { echo "::error title=canary::engine-image: $TARGET: two builds in the container differ"; exit 1; }
+          file "$a" | grep -q 'statically linked' || { echo "::error title=canary::engine-image: $TARGET: the engine is not static"; exit 1; }
+          [ -O "$a" ] || { echo "::error title=canary::engine-image: $TARGET: the engine is not the runner's user's"; exit 1; }
+          [ "$("$a")" = "cgo-fixture engine" ]
+
   # This head's go-lib/userns.sh on ubuntu-latest, as go-lib's test jobs run it, then a test under go-testkit's
   # NoNetwork with no system let off (tests/userns-fixture): the image refuses an unprivileged user namespace
   # before the script, and the test is held to loopback after it.
@@ -586,7 +654,7 @@ jobs:
   # The check a ruleset requires, by this name: red unless every job above is green.
   canary:
     if: ${{ always() }}
-    needs: [public-text-workflow, public-text-go-run, go-lib-private, cgo, go-run, go-lib, go-lib-lint-task, node-prepare, userns, go-nightly, go-flake-hunt, release-proof, publish-if, golden-update, content-workflow, make-lib-workflow, table]
+    needs: [public-text-workflow, public-text-go-run, go-lib-private, cgo, engine-image, go-run, go-lib, go-lib-lint-task, node-prepare, userns, go-nightly, go-flake-hunt, release-proof, publish-if, golden-update, content-workflow, make-lib-workflow, table]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
