@@ -14,13 +14,14 @@ settings() { # $@ NAME=value over skein's settings
   *.rpm  " CHECKSUMS=checksums.txt \
     'INSTALL=[{"os":"ubuntu-latest","archive":"skein_linux_amd64.tar.gz"},{"os":"macos-latest","archive":"skein_darwin_arm64.tar.gz"}]' \
     'INSTALL_COMMAND=go test -run TestTheReleaseArchiveRunsInAFreshHome ./internal/smoke' 'INSTALL_DIGEST=[]' \
-    'OS=["macos-latest"]' 'OS_COMMAND=go test -count=1 ./...' OS_TIMEOUT_MINUTES=60 'PRIVATE_MODULES=[]' VISIBILITY=private "$@"
+    'OS=["macos-latest"]' 'OS_COMMAND=go test -count=1 ./...' OS_TIMEOUT_MINUTES=60 'PRIVATE_MODULES=[]' VISIBILITY=private \
+    "ENGINE_IMAGE=buildpack-deps:jammy@sha256:7b731556cb32e12f5fb5b1a312c7c7b98f5adeb869a37800d7a89623164f6a18" SYSTEM_PACKAGES= "$@"
 }
 check() {
   settings
   want_exit 0
   want_out run '{"modules":false,"engine":true,"install":true,"os":true,"digest":false}'
-  want_out engine '[{"pass":"build","target":"linux_amd64","os":"ubuntu-latest","cgo":false},{"pass":"rebuild","target":"linux_amd64","os":"ubuntu-latest","cgo":false},{"pass":"build","target":"darwin_arm64","os":"macos-15","cgo":false},{"pass":"rebuild","target":"darwin_arm64","os":"macos-15","cgo":false}]'
+  want_out engine '[{"pass":"build","target":"linux_amd64","os":"ubuntu-latest","cgo":false,"container":"buildpack-deps:jammy@sha256:7b731556cb32e12f5fb5b1a312c7c7b98f5adeb869a37800d7a89623164f6a18"},{"pass":"rebuild","target":"linux_amd64","os":"ubuntu-latest","cgo":false,"container":"buildpack-deps:jammy@sha256:7b731556cb32e12f5fb5b1a312c7c7b98f5adeb869a37800d7a89623164f6a18"},{"pass":"build","target":"darwin_arm64","os":"macos-15","cgo":false,"container":""},{"pass":"rebuild","target":"darwin_arm64","os":"macos-15","cgo":false,"container":""}]'
   want_out install '[{"os":"ubuntu-latest","archive":"skein_linux_amd64.tar.gz","digest":false},{"os":"macos-latest","archive":"skein_darwin_arm64.tar.gz","digest":false}]'
   want_out os '[{"os":"macos-latest"}]'
   want_says 'release-settings: v1.4.0; private modules none; engine linux_amd64 darwin_arm64; install ubuntu-latest macos-latest; install digest off; os macos-latest; assets *.tar.gz *.deb *.rpm and checksums.txt in dist'
@@ -171,7 +172,33 @@ check() {
   # A cgo row: the windows_amd64 row first, each row's cgo carried into its two passes; cgo is a boolean.
   settings 'ENGINE_TARGETS=[{"target":"windows_amd64","os":"windows-latest","cgo":true},{"target":"linux_amd64","os":"ubuntu-22.04"}]'
   want_exit 0
-  want_out engine '[{"pass":"build","target":"windows_amd64","os":"windows-latest","cgo":true},{"pass":"rebuild","target":"windows_amd64","os":"windows-latest","cgo":true},{"pass":"build","target":"linux_amd64","os":"ubuntu-22.04","cgo":false},{"pass":"rebuild","target":"linux_amd64","os":"ubuntu-22.04","cgo":false}]'
+  want_out engine '[{"pass":"build","target":"windows_amd64","os":"windows-latest","cgo":true,"container":""},{"pass":"rebuild","target":"windows_amd64","os":"windows-latest","cgo":true,"container":""},{"pass":"build","target":"linux_amd64","os":"ubuntu-22.04","cgo":false,"container":"buildpack-deps:jammy@sha256:7b731556cb32e12f5fb5b1a312c7c7b98f5adeb869a37800d7a89623164f6a18"},{"pass":"rebuild","target":"linux_amd64","os":"ubuntu-22.04","cgo":false,"container":"buildpack-deps:jammy@sha256:7b731556cb32e12f5fb5b1a312c7c7b98f5adeb869a37800d7a89623164f6a18"}]'
+  # engine-image: a linux_* row builds in it and no other row does; empty builds every row on its
+  # runner; a tag with no digest, or a digest that is not 64 hex, is refused.
+  settings ENGINE_IMAGE= 'ENGINE_TARGETS=[{"target":"linux_arm64","os":"ubuntu-24.04-arm"}]'
+  want_exit 0
+  want_out engine '[{"pass":"build","target":"linux_arm64","os":"ubuntu-24.04-arm","cgo":false,"container":""},{"pass":"rebuild","target":"linux_arm64","os":"ubuntu-24.04-arm","cgo":false,"container":""}]'
+  want_says 'engine image off'
+  settings ENGINE_IMAGE=ghcr.io/birdtable/build:1@sha256:0000000000000000000000000000000000000000000000000000000000000000
+  want_exit 0
+  want_says 'engine image ghcr.io/birdtable/build:1@sha256:0000000000000000000000000000000000000000000000000000000000000000'
+  settings ENGINE_IMAGE=buildpack-deps:jammy
+  want_exit 1
+  want_says "refused: engine-image 'buildpack-deps:jammy' is not an image named by its digest"
+  settings ENGINE_IMAGE=buildpack-deps@sha256:7b73
+  want_exit 1
+  want_says "refused: engine-image 'buildpack-deps@sha256:7b73' is not an image named by its digest"
+  # system-packages: Debian names, =version or not, by spaces or lines; anything apt-get reads as
+  # an option or a removal is refused.
+  settings "SYSTEM_PACKAGES=libgtk-3-dev libwebkit2gtk-4.1-dev=2.44.0-2
+g++"
+  want_exit 0
+  settings 'SYSTEM_PACKAGES=libgtk-3-dev --allow-unauthenticated'
+  want_exit 1
+  want_says "refused: system-packages holds '--allow-unauthenticated', which is not a Debian package name"
+  settings 'SYSTEM_PACKAGES=gcc-'
+  want_exit 1
+  want_says "refused: system-packages holds 'gcc-'"
   settings 'ENGINE_TARGETS=[{"target":"windows_amd64","os":"windows-latest","cgo":"yes"}]'
   want_exit 1
   want_says 'refused: engine-targets is not a JSON list'
@@ -188,5 +215,5 @@ check() {
   want_exit 0
 }
 break_file=go-lib/release-settings.sh
-break_from='engine=$(jq -c '\''[.[] as $t | ("build", "rebuild") |'
-break_to='engine=$(jq -c '\''[.[] as $t | ("build") |'
+break_from='engine=$(jq -c --arg image "${ENGINE_IMAGE:-}" '\''[.[] as $t | ("build", "rebuild") |'
+break_to='engine=$(jq -c --arg image "${ENGINE_IMAGE:-}" '\''[.[] as $t | ("build") |'

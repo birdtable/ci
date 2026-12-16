@@ -60,6 +60,7 @@ commit, never `@main`.
 - [Inputs](#inputs)
 - [A dry run](#a-dry-run)
 - [cgo rows](#cgo-rows)
+- [engine-image](#engine-image)
 - [Private modules](#private-modules)
 - [nightly-vuln](#nightly-vuln)
 - [Install digests](#install-digests)
@@ -154,6 +155,8 @@ from a branch builds, checks and proves the release, and `publish` is skipped. A
 | `engine-targets` | JSON list | `[]` | `{"target": "<os>_<arch>", "os": "<runner>"}` for each part built on its own system, with `"cgo": true` for a [cgo row](#cgo-rows); `[]` runs no `engine`. |
 | `engine-command` | command | empty | Builds one target into `engine-path`. |
 | `engine-path` | folder | `.tools/engine` | What `engine` uploads, and where `build` and `rebuild` put their pass's engines. |
+| `engine-image` | image by digest | `buildpack-deps:jammy@sha256:7b73…6a18` | The container every `linux_*` row of `engine-targets` builds in, so both passes link the same toolchain and libc: [engine-image](#engine-image). `''` builds on the runner. |
+| `system-packages` | Debian packages | empty | Installed with apt-get before a `linux_*` row's `engine-command`, in `engine-image` (or on the runner when it is `''`), each with an optional `=version`. |
 | `cgo-goflags` | flags | `-trimpath -ldflags=-buildid=` | A cgo row's `GOFLAGS`. |
 | `cgo-cflags` | flags | `-ffile-prefix-map=${WORKSPACE}=.` | A cgo row's `CGO_CFLAGS`; `${WORKSPACE}` is the checkout's path. |
 | `cgo-ldflags` | flags | empty | A cgo row's `CGO_LDFLAGS` on every system. |
@@ -227,6 +230,49 @@ Before `engine-command` the row has:
 
 `check` compares each target's two passes before the checksums files, and names the target that differs:
 `the two builds of v1.4.0 differ in engine windows_amd64`.
+
+With `engine-image` set (the default), a `linux_*` row builds in that container, not on its runner: its C
+compiler and its glibc floor are the image's, printed in the log from inside it. The default image gives
+glibc 2.35, the floor `ubuntu-22.04` gives. A caller that wants its runner row to set the floor sets
+`engine-image: ''`.
+
+## engine-image
+
+A `linux_*` row of `engine-targets` (cgo or not: a static link takes the libc's `libc.a` too) runs
+`engine-command` in a container named by its digest, so the row's two passes build with the same C
+toolchain and libc even when GitHub rolls out a new runner image between them. Without it, two passes
+that landed on different runner images (`20261207.207` and `20261213.212`) could link libraries that
+differ by a few bytes, and `check` was red with no code change.
+
+- **The default** is `buildpack-deps:jammy@sha256:7b731556cb32e12f5fb5b1a312c7c7b98f5adeb869a37800d7a89623164f6a18`:
+  Ubuntu 22.04, with gcc, libc6-dev (`libc.a` included), git and glibc 2.35, for amd64 and arm64 under
+  one digest. It changes only on purpose, in a birdtable/ci pull request of its own, and a caller
+  takes it when it re-pins birdtable/ci.
+- **Another image:** `engine-image: <name>[:<tag>]@sha256:<64 hex>`. A tag alone is refused, since a tag
+  can move between the two passes. The image needs bash, `setpriv` (util-linux) and, for
+  `system-packages`, apt-get; a cgo row needs gcc or cc in it.
+- **Opting out:** `engine-image: ''` builds every row on its runner, as before this input (below).
+- **What the container sees:** the checkout, the Go that setup-go installed (read only) and the module
+  cache, each at its path on the runner, so `-ffile-prefix-map` and `-trimpath` read as they do there;
+  a new, empty `HOME` and `GOCACHE`; `GOTOOLCHAIN=local`; and `TARGET`, `VERSION`, `DRY_RUN`, a cgo
+  row's flags and any `GOPROXY`, `GOPRIVATE`, `GONOPROXY`, `GONOSUMDB`, `GONOSUMCHECK`, `GOSUMDB` and
+  `GOINSECURE`. `system-packages` are installed as root first; `engine-command` then runs as the
+  runner's user, so what it writes stays the runner's. The network is docker's default.
+- **`system-packages`** are installed in the container at each pass, from the image's apt sources: pin a
+  `=version` when a package's bytes reach the engine.
+- **The record:** each pass uploads `runner-image-<pass>-<target>`: the runner's `ImageOS` and
+  `ImageVersion`, the container, and the image id docker reports with the platform it ran as (`linux/arm64`). When a
+  target's two passes differ and so do their records, `check` names both: `… does not build to the
+  same bytes; linux_arm64: the runner images differ: build ran on ubuntu24 20261207.207, container …
+  (sha256:…), rebuild on ubuntu24 20261213.212, container … (sha256:…)`. The same record on both
+  passes leaves the line as it was.
+
+To opt out, a caller's `with:` names the input empty:
+
+```yaml
+    with:
+      engine-image: ''
+```
 
 ## Private modules
 
@@ -388,7 +434,7 @@ caller's code only through validate-sha at the tag's commit, with `on-main: true
 | `guard` | always | `go-lib/release-settings.sh` (the settings, and the plan), `go-lib/release-guard.sh tag` (a dry run: `dry-run`; from GitHub, so a private repository needs no credential in git), validate-sha with every commit and tag, `go-lib/release-guard.sh notes-command` when `notes-command` is set, `go-lib/release-guard.sh notes`, then `guard-command`. |
 | `verdict` | `guard` is green, and the run is not a dry run | validate-sha, then tree-proof with `sha` and `tag-sha` the tag's commit, then, with `nightly-vuln` set, `go-lib/release-nightly.sh`. |
 | `modules` | `verdict` is green and `private-modules` is not empty | validate-sha, setup-go with no cache, the two secrets checked passed, the app token minted (`contents: read` on `private-modules`), then `go-lib/release-modules.sh fetch`; uploads `release-modules`. |
-| `engine <pass> <target>` | `verdict` is green and `engine-targets` is not empty | setup-go with no cache, on a cgo row `go-lib/release-cgo.sh`, `engine-command`, and uploads `engine-path` as `engine-<pass>-<target>`. |
+| `engine <pass> <target>` | `verdict` is green and `engine-targets` is not empty | setup-go with no cache, on a cgo row `go-lib/release-cgo.sh`, `engine-command` (on a `linux_*` row in `engine-image`, by `go-lib/release-container.sh`), and uploads `engine-path` as `engine-<pass>-<target>` and the pass's runner image as `runner-image-<pass>-<target>`. |
 | `build` | `verdict` and every `engine` are green | validate-sha with every commit and tag, setup-go (and setup-node) with no cache, the `engine-build-*` artifacts into `engine-path`, `prebuild-command`, `build-command`, `check-command`; uploads the assets and the checksums file as `release-build`. |
 | `rebuild` | as `build` | the same on a runner of its own, with the `engine-rebuild-*` artifacts and no `check-command`; uploads the checksums file as `release-rebuild`. |
 | `install <os>` | `build` is green and `install` is not empty | `release-build` into `dist`, then `install-command` with the matrix's `ARCHIVE`; on a runner of `install-digest`, `go-lib/release-digest.sh record` and the digest uploaded as `install-digest-<os>`. |
