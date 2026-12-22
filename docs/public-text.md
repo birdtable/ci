@@ -137,8 +137,8 @@ script and never through env, which the runner prints.
 | `agent` | an agent name | the same |
 | `private` | a private tracker's issue or a private repository's url | the same |
 | `plan` | a plan id, `g<n>.<n>` | the same |
-| `milestone` | a milestone id, `G<n>`, but not a gosec rule id (`G` and 101 to 699, or 700 to 709) | the same |
-| `bare-decision` | a bare decision id, `D<n>` | the same |
+| `milestone` | a milestone id, `G<n>`, but not a gosec rule id (`G` and 100 to 799); a gosec group, `G` and one digit, is red | the same |
+| `bare-decision` | a bare decision id, `D<n>`, but not a code point (`U+` right before it) | the same |
 | `secret` | what gitleaks 8.30.1 finds | the gitleaks pin, in `public-text.yml` and standard-test.yml together |
 
 gitleaks reads each file of a diff on its own, so a rule's keyword in one file never arms it on
