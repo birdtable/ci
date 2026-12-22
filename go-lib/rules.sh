@@ -99,13 +99,14 @@
 #                           The first and the last have no if:, the two between them only
 #                           if: fromJSON(needs.guard.outputs.run).digest, and none has a key besides those it needs
 #                           (no shell:, no working-directory:). Nothing else is uploaded there but the API call count.
-#   continue-on-error       in go-release.yml's engine and check jobs, no line of code holds the word, on the job, on a
+#   continue-on-error       in every job of go-release.yml, no line of code holds the word, on the job, on a
 #                           step or in a script, but the one step that keeps the API call count.
-#   defaults:               go-release.yml's is run: shell: bash, at the top, and nothing else; no job sets its own.
+#   defaults:               go-release.yml has one, run: shell: bash, at the top, and nothing else; no job sets its own.
+#                           Without it a run: step on Linux has no pipefail.
 #                           Another shell or folder there would be that of every run: step.
 #   the keys                in every .yml beside the file, outside a block scalar (a run: |, an if: >-), a key is
 #                           written plain: no quotes, no ? before it, no space before its colon, and not in a {...}
-#                           mapping; no dash alone on its line, no anchor, no alias, no tag. GitHub reads each of
+#                           mapping, its { last on the line or not; no dash alone on its line, no anchor, no alias, no tag. GitHub reads each of
 #                           those as the same key, and the rules here, which read text, do not.
 #   the golden update       go-golden-update.yml has one job, update: contents: read at the top and nothing
 #                           else, no secret, no `git push`, no ${{ }} in a run: script, setup-go with
@@ -215,7 +216,7 @@ function checkstep(ak,  keys, digestif, n) {
 function endstep(  nt, ak) {
   timesend()
   # The step that keeps the API call count, known by its name or its artifact, is that step word for word (the
-  # commit of upload-artifact aside). In the engine and check jobs it alone has continue-on-error: any other step that
+  # commit of upload-artifact aside). In go-release.yml it alone has continue-on-error: any other step that
   # has it is red, one that takes its name or its artifact too.
   ak = steptext; sub(/actions\/upload-artifact@[^ \n]+/, "actions/upload-artifact@", ak)
   if ((index(steptext, "name: keep the API call count") || index(steptext, "name: api-calls-")) && ak != akwant) bad(stepline, "job " job ": the step that keeps the API call count is not if: always(), continue-on-error: true and the upload of api-calls-${{ job.check_run_id }}, word for word; without continue-on-error a count that cannot be uploaded turns the job red")
@@ -300,7 +301,9 @@ line ~ /^[ \t]*#/ { if (NR <= 5 && index(line, "docs/" profile ".md")) header = 
 { code = strip(line); low = tolower(code) }
 indef && code ~ /^[^ \t]/ { indef = 0 }
 profile == "go-release" && (code ~ /^    defaults:/ || indef && code !~ /^(  run:|    shell: bash)?[ \t]*$/) { bad(NR, "defaults: is more than the file\047s own run: shell: bash; another shell or folder there is that of every run: step, the ones that refuse a release among them") }
-code ~ /^defaults:/ { indef = 1 }
+code ~ /^defaults:/ { indef = 1; defrun = 0 }
+indef && code ~ /^  run:[ \t]*$/ { defrun = 1 }
+indef && defrun && code ~ /^    shell: bash[ \t]*$/ { defshell = 1 }
 code ~ /(^|[ \t])concurrency:/ { bad(NR, "concurrency: is set; a called workflow sets none") }
 # The workflows that take private-modules declare secrets, two by name for its app, and job modules
 # alone reads them, as it alone reads the token they mint. The others declare none.
@@ -475,7 +478,7 @@ injobs && job != "" {
   if (gd && code ~ /(^|[^A-Za-z0-9_-])git[ \t]+push([ \t]|$)/) bad(NR, "git push; the golden update pushes nothing")
   if (job == "deps" && index(code, "          name: vuln-${{ steps.deps.outputs.vuln-sha }}") == 1) record = 1
   # In a step it is judged when the step ends (endstep); on the job, or written any other way, it is red here.
-  if (profile == "go-release" && (job == "engine" || job == "check") && index(low, "continue-on-error")) {
+  if (profile == "go-release" && index(low, "continue-on-error")) {
     if (steps && code ~ /^        continue-on-error: true$/) coe = NR
     else bad(NR, coemsg())
   }
@@ -542,6 +545,7 @@ END {
   # publish asks nothing of install and os itself, so check asks it for them on a release. A dry run publishes nothing.
   if (profile == "go-release" && ("check" in jobline) && ifs["check"] != checkif) bad(ifline["check"] ? ifline["check"] : jobline["check"], "job check: if: is not " checkif ", which keeps a red install or os from a release, and on a dry run still compares the two builds")
   if (profile == "go-release" && ("check" in jobline) && checkorder != "1234") bad(jobline["check"], "job check: its steps are not, once each and in this order, release-check.sh with no if:, the download of install-digest-* and release-digest.sh compare, each if: fromJSON(needs.guard.outputs.run).digest, and the upload of the release with no if:; each has the keys it needs alone, and nothing else is uploaded but the API call count")
+  if (profile == "go-release" && !defshell) bad(1, "no defaults: run: shell: bash at the top; without it a run: step on Linux has no pipefail, and a command that fails before a | leaves its step green")
   if (profile == "go-release" && ("engine" in jobline)) {
     if (!engcontainer) bad(jobline["engine"], "job engine: no step runs release-container.sh with id: container and if: matrix.container != \047\047, the build in engine-image")
     if (!engrecord) bad(jobline["engine"], "job engine: does not upload runner-image-${{ matrix.pass }}-${{ matrix.target }} with no if: and if-no-files-found: error, the record check reads")
@@ -745,7 +749,7 @@ t ~ /^[A-Za-z_][A-Za-z0-9_-]*[ \t]+:([ \t]|$)/ { bad("a space before its colon")
 t ~ /^\?([ \t]|$)/ { bad("after a ?") }
 t ~ /^-?[ \t]*(#.*)?$/ { bad("a dash alone on its line") }
 v ~ /^[&*!]/ { bad("an anchor, an alias or a tag") }
-flow ~ /^[[{].*[^ \t]/ && flow !~ /^\{[ \t]*\}$/ && flow ~ /\{/ { bad("in a {...} mapping") }
+flow ~ /^\{/ && flow !~ /^\{[ \t]*\}$/ || flow ~ /^\[.*\{/ { bad("in a {...} mapping") }
 v ~ /^[|>][-+0-9]*[ \t]*(#.*)?$/ { block = 1 }
 END { exit broken }
 ' "${wfs[@]}" || broken=1
