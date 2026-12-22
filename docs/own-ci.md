@@ -1,8 +1,8 @@
 # own-ci
 
 No repository owns CI: every workflow file of a repository calls birdtable/ci and holds nothing of
-its own. `actions/verdict` checks it with `own-ci: true`, and a weekly sweep checks every public
-repository.
+its own. `actions/verdict` checks it on every run unless its step has `own-ci: false`, and a weekly
+sweep checks every public repository.
 
 ## What a thin caller is
 
@@ -132,17 +132,28 @@ schedule or by `workflow_dispatch`, never on a pull request, a label or a push.
 
 ## Use
 
-On the verdict step of the test workflow, the one a ruleset requires:
+The verdict step of the test workflow, the one a ruleset requires, runs it with no input:
 
 ```yaml
       - uses: birdtable/ci/actions/verdict@main
         with:
           needs: ${{ toJSON(needs) }}
-          own-ci: true
 ```
 
-It judges every workflow file of the repository, not only the one the step is in, so one verdict
-step switches it on. Without the input nothing is checked.
+It judges every workflow file of the repository, not only the one the step is in. An `own-ci: true`
+that a caller still has says what the default does, and may go with the caller's next change.
+
+A repository that has a workflow with steps of its own turns the check off by name:
+
+```yaml
+          own-ci: false
+```
+
+The verdict then says so in its log and its job summary on every run:
+`own-ci: off, by own-ci: false on this step: it does not check that the repository's workflows are calls of birdtable/ci`.
+Nothing else turns it off: any value but `true` or `false`, an empty one too, is red, naming the
+input. The `gate` job of `content.yml` and of `make-lib.yml` has `own-ci: false`, since it judges
+that workflow's own jobs; the caller's verdict step checks the caller.
 
 The check reads the workflow files of the run's commit from GitHub, not from a checkout, so the job
 needs `contents: read` and no checkout. It needs `yq` v4 and `jq`, which `ubuntu-latest` has.
@@ -151,7 +162,7 @@ needs `contents: read` and no checkout. It needs `yq` v4 and `jq`, which `ubuntu
 
 `.github/workflows/own-ci-sweep.yml` runs each Monday, and by hand. It applies the same rules to the
 default branch of every public, unarchived repository of the organisation but `ci` and `.github`,
-whether or not the repository's verdict passes `own-ci`, and its summary has each repository, green
+whether or not the repository's verdict has `own-ci: false`, and its summary has each repository, green
 or red. A private repository is not read, since the run's token cannot and it holds no other; its
 own verdict step checks it.
 

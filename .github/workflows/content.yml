@@ -603,6 +603,9 @@ jobs:
           exit 1
       - uses: ./../../_temp/birdtable-ci/actions/verdict # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
         with:
+          # This judges the jobs above, in the caller's repository: whether its workflows are calls of
+          # birdtable/ci is for the caller's own verdict step.
+          own-ci: false
           needs: ${{ toJSON(needs) }}
           may-skip: '["validate", "links", "secrets", "extra-check", "js"]'
           skip: ${{ needs.changes.outputs.skipped }}

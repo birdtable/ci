@@ -1,0 +1,20 @@
+{
+  "why": "own-ci: false: the log and the summary name the opt-out",
+  "needs": {
+    "test": {
+      "result": "success",
+      "outputs": {}
+    }
+  },
+  "own-ci": false,
+  "expect": "green",
+  "rules": {
+    "allowed-skips": [],
+    "says": "own-ci: off, by own-ci: false on this step",
+    "summary": "own-ci: off, by own-ci: false on this step"
+  },
+  "break": {
+    "from": "echo \"$own_ci_off\" >>\"${GITHUB_STEP_SUMMARY:-/dev/null}\"",
+    "to": ":"
+  }
+}

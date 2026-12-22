@@ -101,7 +101,7 @@ for d in tests/own-ci/*/; do
 done
 rm -rf "$broken" "$stub"
 
-# The action runs the check when own-ci is true, and before the proof is written.
+# The action runs the check unless own-ci is false, and before the proof is written.
 at() { awk -v t="$1" 'index($0, t) { print NR; exit }' actions/verdict/action.yml; }
 check=$(at 'GITHUB_ACTION_PATH/own-ci.sh"')
 proof=$(at '- name: write the proof')

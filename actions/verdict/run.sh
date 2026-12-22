@@ -6,7 +6,8 @@
 # empty when no changes job ran; HUNT, non-empty on a hunt dispatch; CALL_SKIPPED, true when the
 # caller's if: skipped its whole call; PROOF, true when this required job uploads the proof;
 # DRAIN_NEEDS_LABEL, empty or the label a push to a ready drain needs; API_BUDGET, empty or a whole
-# number of GitHub API calls the run may make; and the run's event:
+# number of GitHub API calls the run may make; OWN_CI, true or false, whether the action runs own-ci.sh
+# after this (action.yml's default is true); and the run's event:
 # EVENT_NAME (pull_request, merge_group, push), EVENT_ACTION, HEAD_REF, DRAFT (true, false or empty) and LABELS (a JSON list of the pull request's
 # label names, or null).
 # Out: to $GITHUB_OUTPUT (stdout when unset) allowed-skips=<JSON list>, whole-call-skipped=true or
@@ -18,6 +19,19 @@ red() {
   echo "::error title=verdict::$*"
   exit 1
 }
+
+# own-ci is on unless the caller writes own-ci: false, and that opt-out is named in the log and in the
+# summary, first, so a run that is red for another reason names it too. Any other value is red: a typo
+# must neither turn the check off nor pass unseen. The value is not echoed.
+case ${OWN_CI:-} in
+true) ;;
+false)
+  own_ci_off="own-ci: off, by own-ci: false on this step: it does not check that the repository's workflows are calls of birdtable/ci"
+  echo "$own_ci_off"
+  echo "$own_ci_off" >>"${GITHUB_STEP_SUMMARY:-/dev/null}"
+  ;;
+*) red "own-ci is not true or false" ;;
+esac
 
 # A hunt dispatch runs named tests to see a guard go red, so it proves nothing about the tree. A
 # green verdict at the head it ran on would stand for a whole run, so it is red whatever its jobs

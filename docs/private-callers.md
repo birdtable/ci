@@ -177,4 +177,7 @@ jobs:
       - uses: birdtable/ci/actions/verdict@main
         with:
           needs: ${{ toJSON(needs) }}
+          # own-scripts has steps of its own, so this caller is more than calls of birdtable/ci
+          # (docs/own-ci.md). The verdict's log and summary say that the check is off.
+          own-ci: false
 ```

@@ -54,10 +54,11 @@ inputs:
 
   own-ci:
     description: >-
-      true to also be red when a workflow of the repository is more than a call of birdtable/ci
-      (docs/own-ci.md). Needs contents: read.
+      true, the default: also red when a workflow of the repository is more than a call of
+      birdtable/ci (docs/own-ci.md). Needs contents: read. Only false turns it off, and the log and
+      the job summary say so; any other value is red.
     required: false
-    default: 'false'
+    default: 'true'
 
 outputs:
   proof-tree:
@@ -87,6 +88,7 @@ runs:
         PROOF: ${{ inputs.proof }}
         DRAIN_NEEDS_LABEL: ${{ inputs.drain-needs-label }}
         API_BUDGET: ${{ inputs.api-budget }}
+        OWN_CI: ${{ inputs.own-ci }}
         API_CALLS_DIR: ${{ runner.temp }}/api-calls-in
         EVENT_NAME: ${{ github.event_name }}
         EVENT_ACTION: ${{ github.event.action }}
@@ -113,7 +115,8 @@ runs:
       with:
         jobs: ${{ inputs.needs }}
         allowed-skips: ${{ steps.rules.outputs.allowed-skips }}
-    # Before the proof, so a red repository proves nothing.
+    # Before the proof, so a red repository proves nothing. On unless own-ci is exactly false, which the
+    # rules step has named; it has refused any value but true and false.
     - name: own-ci, no workflow but a thin caller
       if: inputs.own-ci != 'false'
       shell: bash
