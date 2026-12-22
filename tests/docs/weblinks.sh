@@ -7,6 +7,8 @@
 # under docs/ that git tracks, with three retries, and is red when one does not answer with
 # success. Relative links are content/links.sh's, offline, over every Markdown file git tracks.
 set -euo pipefail
+# shellcheck source=/dev/null
+. "$(dirname "${BASH_SOURCE[0]}")/../git-env.sh"
 
 [ "$#" -eq 1 ] || { echo "::error title=docs::usage: weblinks.sh <lychee>"; exit 1; }
 lychee=$1

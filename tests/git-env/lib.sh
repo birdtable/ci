@@ -17,6 +17,16 @@ state() {
 	git -C "$tmp/victim" for-each-ref
 	[ ! -f "$tmp/victim/.git/index" ] || git hash-object "$tmp/victim/.git/index"
 }
+# The two helpers hold one list each, the same one.
+sh_names=$(sed -n 's/^unset //p' "$root/tests/git-env.sh" | tr ' ' '\n')
+node_names=$(grep -o '"GIT_[A-Z_]*"' "$root/public-text/git-env.mjs" | tr -d '"')
+if [ -n "$sh_names" ] && [ "$sh_names" = "$node_names" ]; then
+	echo "ok   the two helpers name the same variables"
+else
+	echo "FAIL tests/git-env.sh and public-text/git-env.mjs name different variables"
+	exit 1
+fi
+
 state >"$tmp/before"
 
 red=0

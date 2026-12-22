@@ -14,6 +14,8 @@
 # name after each, `saved` (save). Each key of a unit is documented on its page, in the section of
 # its kind, and the page documents no key that none of the units naming it has. yq reads the YAML.
 set -euo pipefail
+# shellcheck source=/dev/null
+. "$(dirname "${BASH_SOURCE[0]}")/../git-env.sh"
 
 [ "$#" -eq 1 ] || { echo "::error title=docs::usage: units.sh <yq>"; exit 1; }
 yq=$1
