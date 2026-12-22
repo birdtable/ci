@@ -258,6 +258,51 @@ else
     expect "secrets-magic-after ($kind)" 0 "" -- env EVENT=pull_request BASE="$(git -C "$r" rev-parse "$c~1")" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
   done
 
+  # The text of each commit of the range is read, a merge's too, and a finding there is named by its rule and
+  # its commit, never by its value. The same history with clean messages is green.
+  new_repo
+  printf 'base\n' >"$r/a.txt"
+  commit base
+  base=$c
+  merged() { # merged <the commit's message> <the merge's message>: a branch merged into another, from base
+    git -C "$r" switch -q --detach "$base"
+    printf 'side\n' >"$r/side.txt"
+    commit "$1"
+    side=$c
+    git -C "$r" switch -q --detach "$base"
+    printf 'own\n' >>"$r/a.txt"
+    commit own
+    git -C "$r" -c user.name=t -c user.email=t@example.invalid merge -q --no-ff -m "$2" "$side"
+    c=$(git -C "$r" rev-parse HEAD)
+  }
+  merged side merge
+  expect secrets-message-clean 0 "3 commits scanned, no secret found" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  merged "side
+
+token = $token" merge
+  expect secrets-message red "rule github-pat in commit $side" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  expect secrets-message-push red "rule github-pat in commit $side" -- env EVENT=push BEFORE="$base" SHA="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  merged side "merge
+
+token = $token"
+  expect secrets-message-merge red "rule github-pat in commit $c" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  (cd "$r" && env RUNNER_TEMP="$scratch" EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules") >"$scratch/message.txt" 2>&1 || true
+  if [ ! -s "$scratch/message.txt" ] || grep -qF "$token" "$scratch/message.txt"; then
+    fail content/secrets-message-not-shown "the log is empty or holds the token"
+  else
+    pass content/secrets-message-not-shown
+  fi
+
+  # A file past hatch's own size cap (10 MB, so 11 MB and up) is read like any other.
+  new_repo
+  printf 'base\n' >"$r/a.txt"
+  commit base
+  base=$c
+  awk 'BEGIN { for (i = 0; i < 500000; i++) print "a line of a large file" }' >"$r/f.txt"
+  printf '\ntoken = "%s"\n' "$token" >>"$r/f.txt"
+  commit past-the-cap
+  expect secrets-large red ":f.txt:github-pat:" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+
   # Past gitleaks's first read of a file (100 kB) and a pipe's buffer: the token at the end of a large
   # magic-headed file is found, and the same file rebuilt clean in a later commit passes.
   new_repo
@@ -424,12 +469,19 @@ else
   printf 'token = "%s"\n' "$token" >"$r/b.txt"
   commit added
   expect secrets-config-added red "change the rules file gate/leaks.toml" -- env EVENT=pull_request BASE="$base" HEAD="$c" SECRETS_CONFIG=gate/leaks.toml bash "$sec" "$hatch" "$gitleaks" "$base_rules"
-  # With a named rules file, a root .gitleaks.toml the range adds is still refused, by hatch, by its path.
+  # With a named rules file, a root .gitleaks.toml the range adds or changes is still refused, even taken out again;
+  # a range that only deletes one is not.
   cfg_repo
   printf '[allowlist]\npaths = ["b.txt"]\n' >"$r/.gitleaks.toml"
   printf 'token = "%s"\n' "$token" >"$r/b.txt"
   commit root-rules
-  expect secrets-config-root-added red '".gitleaks.toml" holds gitleaks.toml' -- env EVENT=pull_request BASE="$base" HEAD="$c" SECRETS_CONFIG=gate/leaks.toml bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  expect secrets-config-root-added red "adds or changes a root .gitleaks.toml, and the rules here are gate/leaks.toml" -- env EVENT=pull_request BASE="$base" HEAD="$c" SECRETS_CONFIG=gate/leaks.toml bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  git -C "$r" rm -q .gitleaks.toml b.txt
+  commit root-rules-out
+  expect secrets-config-root-added-out red "adds or changes a root .gitleaks.toml" -- env EVENT=pull_request BASE="$base" HEAD="$c" SECRETS_CONFIG=gate/leaks.toml bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  expect secrets-config-root-deleted 0 "hatch secrets: green" -- env EVENT=pull_request BASE="$(git -C "$r" rev-parse HEAD~1)" HEAD="$c" SECRETS_CONFIG=gate/leaks.toml bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  git -C "$r" reset -q --hard "$base"
+  c=$base
   # A named file the base lacks is red, never gitleaks's rules alone.
   expect secrets-config-missing red "the rules file gate/other.toml is not at $base" -- env EVENT=pull_request BASE="$base" HEAD="$c" SECRETS_CONFIG=gate/other.toml bash "$sec" "$hatch" "$gitleaks" "$base_rules"
 

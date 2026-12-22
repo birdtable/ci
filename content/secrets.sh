@@ -16,9 +16,10 @@
 # commit, so a pull request cannot loosen its own scan; with no .gitleaks.toml there, gitleaks's own
 # rules less their allowances by path (the third argument), which a rules file's useDefault takes too.
 # A rules file named other than .gitleaks.toml must be there. hatch is red unless gitleaks scanned
-# what git says the range adds, reads gitleaks:allow as any line, and refuses a .gitleaksignore and
-# any path holding gitleaks.toml in what it scans; this script refuses a range whose commits change
-# the named rules file. Either way a range that changes the rules file is red whatever the change, so
+# what git says the range adds and the text of each of its commits (message, author, every header), reads
+# gitleaks:allow as any line, and refuses a .gitleaksignore and any path holding gitleaks.toml in what it
+# scans, but a root .gitleaks.toml, which this script refuses; this script refuses a range whose commits
+# change the named rules file. Either way a range that changes the rules file is red whatever the change, so
 # the rules never change in a range scanned.
 set -euo pipefail
 
@@ -82,6 +83,22 @@ changed=$(git log -m --no-renames --format= --name-only "$range" -- ":(literal)$
 	refuse "the commits of $range cannot be listed"
 [ -z "$changed" ] || refuse "the commits of $range change the rules file $config, which is read at the base alone: change it in a pull request of its own, scanned by the rules it replaces"
 
+# A root .gitleaks.toml that is not the rules here is still what other scans read by its name, and hatch lets
+# one by when --config names the rules: a range that adds or changes one is red, and one that only deletes
+# it is not. A merge counts when its copy differs from every parent's.
+if [ "$config" != .gitleaks.toml ]; then
+	listed=$(git log --diff-merges=combined --full-history --no-renames --format='commit %H' --name-only "$range" -- ':(literal).gitleaks.toml') ||
+		refuse "the commits of $range cannot be listed"
+	while read -r word c; do
+		case $word in
+		commit) at=$c && continue ;;
+		"") continue ;;
+		esac
+		left=$(git ls-tree "$at" -- .gitleaks.toml) || refuse "the tree of $at cannot be read"
+		[ -z "$left" ] || refuse "$at adds or changes a root .gitleaks.toml, and the rules here are $config: take it out of the range"
+	done <<<"$listed"
+fi
+
 # The rules file as the base holds it: a regular file, under folders that are folders, never a link,
 # so the base's own copy is what is read and no link is followed out of the tree. A folder above it
 # that the base holds as a link is red by name; git ls-tree never reads through one.
@@ -117,7 +134,8 @@ cp "$defaults_src" "$defaults"
 # (an escape can spell a key), the word extend in any letter case but on a line that is exactly
 # [extend], and in that table any line but useDefault = true or false. A lone carriage return ends a
 # line here, as it does for gitleaks.
-args=(secrets --range "$range" --gitleaks "$gitleaks")
+# No file is left unread for its size (--max-target-megabytes 0): hatch names one past its cap and stays green.
+args=(secrets --range "$range" --gitleaks "$gitleaks" --max-target-megabytes 0)
 if [ -n "$listing" ]; then
 	rules="$dir/rules.toml"
 	if ! why=$(git cat-file blob "$rules_at:$config" | tr '\r' '\n' | awk -v defaults="$defaults" -v rules="$rules" '
