@@ -292,8 +292,46 @@ once the script has ended green, for 7 days. Without the field nothing is upload
 and no leak scan reads it: put nothing in the folder that the repository itself may not show.
 
 **A release takes it only from a run it can trust.** The same job runs on a pull request, where the script is
-the pull request's own. So a release fetches the artifact only from a run on the default branch or on the
-tag, at the commit it releases, and checks the sha256 of what it fetched.
+the pull request's own, and the test caller runs nothing on a push to the default branch. So a release's
+artifact has a caller of its own, run by hand and beside the test caller, that names the one script:
+
+```yaml caller=tests/docs/callers/content-artifact.yml
+name: bundle
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: >-
+    ${{ github.event_name != 'pull_request' && github.ref_type == 'tag' && format('bundle-release-{0}', github.ref_name)
+    || github.event_name != 'pull_request' && format('bundle-{0}', github.run_id)
+    || github.event.action == 'labeled' && !contains(fromJSON('["ci:full","ci:os","ci:race-all"]'), github.event.label.name) && format('bundle-label-{0}', github.run_id)
+    || github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.body && format('bundle-unread-{0}', github.run_id)
+    || startsWith(github.head_ref, 'drain-') && (github.event.pull_request.draft != true && github.event.action != 'synchronize' || contains(github.event.pull_request.labels.*.name, 'ci:full')) && format('bundle-{0}', github.ref)
+    || !startsWith(github.head_ref, 'drain-') && contains(github.event.pull_request.labels.*.name, 'ci:full') && format('bundle-ci-full-{0}', github.ref)
+    || format('bundle-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && (startsWith(github.head_ref, 'drain-') || contains(github.event.pull_request.labels.*.name, 'ci:full')) }}
+jobs:
+  bundle:
+    uses: birdtable/ci/.github/workflows/content.yml@main
+    with:
+      validate: "true"
+      links: false
+      extra-checks: '[{"run": ".github/ci/bundle.sh", "artifact": "dist/bundle"}]'
+```
+
+Start it on the default branch, or on the tag, with `gh workflow run bundle.yml --ref <branch or tag>`. It
+takes no input: a run is of the tip of the ref it is started on. Before a release takes the artifact, its
+script checks four things of the run, and then the sha256 of what it fetched:
+
+- its workflow file (`path`) is this one;
+- its `event` is `workflow_dispatch`;
+- its `head_branch` is the default branch, or the tag;
+- its `head_sha` is the commit being released.
+
+When the default branch has moved on, release its new tip, or start the run on the tag. own-ci accepts this
+file as it stands, and not with an input, an `if:`, a `name:` or a job of another kind added
+([own-ci.md](own-ci.md#the-test-caller)).
 
 go-lib.yml and go-nightly.yml refuse the field.
 
