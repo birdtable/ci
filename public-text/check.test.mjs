@@ -545,7 +545,7 @@ test("run: anything but a pull_request event, a bad sha, a bad patterns file or 
 });
 
 // fake writes a stand-in for gitleaks that checks how it was called, and reports each line of its
-// input that holds FAKE-SECRET, as rule fake-rule under gitleaks.toml and fake-testdata-rule under
+// input that holds FAKE-SECRET, as rule fake-rule under secrets-rules.toml and fake-testdata-rule under
 // gitleaks-testdata.toml, or exits 3 when its input holds FAIL. Like the real one, it finds the canary on
 // the line that is the canary, and it passes over an input that holds SKIPPED, unread, as gitleaks
 // passes over one it takes for a binary file.
@@ -560,7 +560,7 @@ const a = process.argv.slice(2);
 const at = (f) => a[a.indexOf(f) + 1];
 const want = ["stdin", "--config", "--gitleaks-ignore-path", "--ignore-gitleaks-allow", "--redact", "--exit-code", "--report-path"];
 for (const w of want) if (!a.includes(w)) { console.error("missing " + w); process.exit(4); }
-const configs = { ${JSON.stringify(join(here, "gitleaks.toml"))}: "fake-rule", ${JSON.stringify(join(here, "gitleaks-testdata.toml"))}: "fake-testdata-rule", ${JSON.stringify(join(here, "gitleaks-gosum.toml"))}: "fake-gosum-rule" };
+const configs = { ${JSON.stringify(join(here, "secrets-rules.toml"))}: "fake-rule", ${JSON.stringify(join(here, "gitleaks-testdata.toml"))}: "fake-testdata-rule", ${JSON.stringify(join(here, "gitleaks-gosum.toml"))}: "fake-gosum-rule" };
 const rule = configs[at("--config")];
 if (!rule) { console.error("config"); process.exit(4); }
 if (fs.realpathSync(at("--gitleaks-ignore-path")) !== fs.realpathSync(process.cwd()) || fs.readdirSync(process.cwd()).length !== 0) { console.error("cwd"); process.exit(4); }
@@ -627,7 +627,7 @@ test("testdataPath is a golangci-lint plugin's testdata JSON at the repository's
   }
 });
 
-test("run: a testdata JSON's added lines go to gitleaks with gitleaks-testdata.toml, and its path and every other line with gitleaks.toml", () => {
+test("run: a testdata JSON's added lines go to gitleaks with gitleaks-testdata.toml, and its path and every other line with secrets-rules.toml", () => {
   const bin = fake();
   const td = "plugins/golangci-lint/v2.6.0/testdata/cases/a/response.json";
   const r = repo(
@@ -680,7 +680,7 @@ test("gosumPath is go.sum or go.work.sum in any folder, or a .sum file in tools/
   }
 });
 
-test("run: a checksum file's added lines go to gitleaks with gitleaks-gosum.toml, and its path and every other line with gitleaks.toml", () => {
+test("run: a checksum file's added lines go to gitleaks with gitleaks-gosum.toml, and its path and every other line with secrets-rules.toml", () => {
   const bin = fake();
   const r = repo(
     {

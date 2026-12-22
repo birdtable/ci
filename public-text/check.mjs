@@ -260,8 +260,8 @@ const numstatFlags = ["--no-color", "--no-ext-diff", "--no-textconv", "-M", "--n
 // findings is the hits in entries, the paths and added lines of a diff that scanDiff read, whose
 // paths are files: patterns.json's classes in each one's text, and, given gitleaks, gitleaks's
 // findings, with gitleaks-testdata.toml for the lines added to a file at testdataPath,
-// gitleaks-gosum.toml for the lines added to a file at gosumPath, and gitleaks.toml for every path
-// and every other line. Each hit is {file, line, cls, what}, at its entry's file and line, line 0 for
+// gitleaks-gosum.toml for the lines added to a file at gosumPath, and secrets-rules.toml for every
+// path and every other line. Each hit is {file, line, cls, what}, at its entry's file and line, line 0 for
 // a path. name is the name of a file by its index, for a gitleaks run that fails: its number, never
 // its path, which may be what a hit is about.
 function findings(classes, files, entries, bin, name = (i) => `file ${i + 1}`) {
@@ -407,14 +407,14 @@ const escape = (s, prop) => {
   return out;
 };
 
-// The gitleaks configs beside this file. gitleaks.toml is gitleaks's own rules, for every line but
+// The gitleaks configs beside this file. secrets-rules.toml is gitleaks's own rules, for every line but
 // those below. gitleaks-testdata.toml is the same rules and one allowlist entry, for the lines a pull
 // request adds to a file whose path is testdataPath: a golangci-lint plugin's recorded JSON.
 // gitleaks-gosum.toml is the same rules and one allowlist entry, for the lines a pull request adds to
 // a file whose path is gosumPath: a Go checksum file, go.sum or go.work.sum in any folder, or a tool's
 // .sum file in tools/. gitleaks reads text on its stdin and sees no path, so the path is decided here,
 // from git's diff; gitleaks's own paths allowlist for go.sum never matches.
-const gitleaksConfig = join(dirname(fileURLToPath(import.meta.url)), "gitleaks.toml");
+const gitleaksConfig = join(dirname(fileURLToPath(import.meta.url)), "secrets-rules.toml");
 const gitleaksTestdataConfig = join(dirname(fileURLToPath(import.meta.url)), "gitleaks-testdata.toml");
 const gitleaksGosumConfig = join(dirname(fileURLToPath(import.meta.url)), "gitleaks-gosum.toml");
 export const testdataPath = /^plugins\/golangci-lint\/[^/]+\/testdata\/.+\.json$/;
