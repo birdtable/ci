@@ -16,14 +16,14 @@
 # commit, so a pull request cannot loosen its own scan; with no .gitleaks.toml there, gitleaks's own
 # rules less their allowances by path (the third argument), which a rules file's useDefault takes too.
 # A rules file named other than .gitleaks.toml must be there. hatch is red unless gitleaks scanned
-# what git says the range adds, reads gitleaks:allow as any line, and refuses a .gitleaksignore and
-# any path holding gitleaks.toml in what it scans; this script refuses a range whose commits change
-# the named rules file, but for one: a range that changes that file and nothing else, where a reviewer
+# what git says the range adds and the text of each of its commits (message, author, every header), reads
+# gitleaks:allow as any line, and refuses a .gitleaksignore and any path holding gitleaks.toml in what it
+# scans, but a root .gitleaks.toml, which this script refuses. This script refuses a range whose commits
+# change the named rules file, but for one: a range that changes that file and nothing else, where a reviewer
 # reads it (RULES_ALONE=reviewed, which content.yml and go-lib/leaks.sh set, and tag-push does not).
 # That range is scanned by the rules it replaces, a push by those at BEFORE, and can be green. The job
 # then says in a warning, and in its summary with the file's diff, that the rules change and need a
-# reviewer's verdict: this script does not hold such a change, only review does. A root .gitleaks.toml
-# never changes here, as hatch refuses its path.
+# reviewer's verdict: this script does not hold such a change, only review does.
 set -euo pipefail
 
 refuse() {
@@ -103,7 +103,7 @@ changed=$(paths ":(literal)$config") || refuse "the commits of $range cannot be 
 if [ -n "$changed" ]; then
 	why="the commits of $range change the rules file $config, which is read at the base alone"
 	[ "$config" != .gitleaks.toml ] ||
-		refuse "$why: a root .gitleaks.toml cannot change yet, not even in a pull request of its own, as hatch refuses every path holding gitleaks.toml, so take it out of the range"
+		refuse "$why: a root .gitleaks.toml cannot change yet, not even in a pull request of its own: take it out of the range"
 	how="change it in a pull request that changes no other file in any of its commits, for a reviewer to read"
 	[ "${RULES_ALONE:-}" = reviewed ] || refuse "$why, and no reviewer reads this range: $how"
 	others=$(paths . ":(exclude,literal)$config") || refuse "the commits of $range cannot be listed"
@@ -126,6 +126,22 @@ if [ -n "$changed" ]; then
 		esac
 	done <<<"$commits"
 	rules_change=1
+fi
+
+# A root .gitleaks.toml that is not the rules here is still what other scans read by its name, and hatch lets
+# one by when --config names the rules: a range that adds or changes one is red, and one that only deletes
+# it is not. A merge counts when its copy differs from every parent's.
+if [ "$config" != .gitleaks.toml ]; then
+	listed=$(git log --diff-merges=combined --full-history --no-renames --format='commit %H' --name-only "$range" -- ':(literal).gitleaks.toml') ||
+		refuse "the commits of $range cannot be listed"
+	while read -r word c; do
+		case $word in
+		commit) at=$c && continue ;;
+		"") continue ;;
+		esac
+		left=$(git ls-tree "$at" -- .gitleaks.toml) || refuse "the tree of $at cannot be read"
+		[ -z "$left" ] || refuse "$at adds or changes a root .gitleaks.toml, and the rules here are $config: take it out of the range"
+	done <<<"$listed"
 fi
 
 # The rules file as the base holds it: a regular file, under folders that are folders, never a link,
@@ -188,7 +204,8 @@ read_rules() {
 		refuse "the rules file $config at $1 is refused, ${bad:-as it could not be read}"
 	fi
 }
-args=(secrets --range "$range" --gitleaks "$gitleaks")
+# No file is left unread for its size (--max-target-megabytes 0): hatch names one past its cap and stays green.
+args=(secrets --range "$range" --gitleaks "$gitleaks" --max-target-megabytes 0)
 if [ -n "$listing" ]; then
 	rules="$dir/rules.toml"
 	read_rules "$rules_at" "$rules"

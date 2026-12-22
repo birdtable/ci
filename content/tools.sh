@@ -15,13 +15,14 @@
 # one, take the linux x86_64 archive's line from the new release's checksums (lychee publishes a
 # .sha256 file beside each archive; gitleaks a gitleaks_<version>_checksums.txt). hatch has no
 # release binary: it is built from its module at the pinned version with a Go that is itself a
-# pinned archive, and refused unless go mod download reports the pinned go.sum hash. hatch v0.19.2
-# is newer than the v0.15.0 rulebook's own CI ran: it refuses all that v0.15.0 refuses, and is red
-# besides on a range that changes the file --config names, on an [extend] path in the rules, and
-# past 1 GiB of patch. Its pass for a config in the tree's root that a --config names never
-# applies here: secrets.sh passes the rules from outside the tree. From v0.19.2 it reads a file
-# renamed in the range whole, under its new name (a pure rename had shown no line), and no longer
-# refuses a path holding gitleaks.toml that a change only deletes or renames away. lychee and gitleaks are Linux
+# pinned archive, and refused unless go mod download reports the pinned go.sum hash. hatch
+# v0.22.1's secrets --range reads what each commit of the range adds to files, a file renamed in it
+# whole, and each commit's own text: its message, its author and its other headers. It is red on a
+# path holding gitleaks.toml that the range adds or changes, on an [extend] path in the rules, on a
+# commit that holds a NUL byte, and when gitleaks did not read every commit's text. Two things it lets by
+# are held by secrets.sh: a file past its size cap, for which the cap is set to none, and a root
+# .gitleaks.toml in the range when --config names the rules, as secrets.sh always does. To move hatch, read
+# its changelog for both kinds: what is newly red, and what is no longer. lychee and gitleaks are Linux
 # x86_64 only, as content.yml runs on ubuntu-latest; Go is pinned for linux/amd64 and darwin/arm64,
 # so hatch builds on a Mac too, and the content suite tests its refusal there.
 set -euo pipefail
@@ -34,8 +35,8 @@ GITLEAKS_RULES_SHA256=e163e53b9e7e8a8511e77271e2b323ed057759542a6d988258afe3a1fa
 GO_VERSION=1.27.5
 GO_SHA256_LINUX_AMD64=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
 GO_SHA256_DARWIN_ARM64=fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0
-HATCH_VERSION=v0.19.2
-HATCH_SUM=h1:OGoYHW6y0DhCYZwqMhOVkvFLeBMKbuxqxkNX3oh2HMA=
+HATCH_VERSION=v0.22.1
+HATCH_SUM=h1:TQjWjoX0/0zKVtNfYV/gPO2Fs0Er3WPVo3mk6Chye1Q=
 
 refuse() {
 	echo "::error title=content::tools.sh: $1"

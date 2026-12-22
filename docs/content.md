@@ -130,7 +130,7 @@ and the caller's `verdict` then needs `[ci, checkers]`, with `may-skip: '["check
 | `changes` | the pull request is not a draft | Reads the diff, and decides which checks run. | `ubuntu-latest` |
 | `validate` | `skip` is false | Checks the repository out at the commit under test, with its whole history; runs `prepare`, then `validate`. `CI_BASE` is the commit the change is read against (a pull request's base, a push's earlier commit, or empty) and `CI_FULL` whether `changes` ran everything. | `ubuntu-latest`, 30 minutes |
 | `links` | `skip` is false and `links` is true | lychee 0.24.2, `--offline --include-fragments`, over every Markdown file git tracks, each given as `./<path>` after `--`. A web link is not followed; a relative link must name a file that exists, and an anchor a heading or id in it. | `ubuntu-latest`, 10 minutes |
-| `secrets` | `secrets-range` is true, on every change, whatever `changes` answered | hatch v0.19.2's `secrets --range` with gitleaks 8.30.1, over a pull request's commits from its base to its head, or a push's from the earlier commit to the pushed one (the pushed commit alone when no earlier one is named). The rules are the rules file (`secrets-config`, `.gitleaks.toml` by default) of the base the pull request goes into, or gitleaks's own less their allowances by path (`gitleaks-base.toml`, which `content/tools.sh` writes) when there is no `.gitleaks.toml`. | `ubuntu-latest`, 15 minutes |
+| `secrets` | `secrets-range` is true, on every change, whatever `changes` answered | hatch v0.22.1's `secrets --range` with gitleaks 8.30.1, over what a pull request's commits add to files and over each commit's own text (its message, author and other headers), from its base to its head, or a push's from the earlier commit to the pushed one (the pushed commit alone when no earlier one is named). The rules are the rules file (`secrets-config`, `.gitleaks.toml` by default) of the base the pull request goes into, or gitleaks's own less their allowances by path (`gitleaks-base.toml`, which `content/tools.sh` writes) when there is no `.gitleaks.toml`. | `ubuntu-latest`, 15 minutes |
 | `extra-check <task> ubuntu-latest` | `extra-checks` names a task, and `skip` is false (an entry with `paths`: a changed file matches one, `skip` or not) | The repository at the commit under test, the task runner from `tools.lock`, `prepare`, then the task; the job's minutes are the entry's `timeout` (at most 10, default 10). | `ubuntu-latest` |
 | `js <leg>` | `js` names the leg, `skip` is false, and `changes` switched the leg's check on (a leg of a run that is not narrowed always runs) | The repository at the commit under test with its whole history, the Node the setting's `node-version-file` names and the npm cache restored, by [setup-node-npm](setup-node-npm.md), then the leg ([js](#js)); the job's minutes are the setting's `timeout`. | `ubuntu-latest` |
 | `gate` | always | `actions/verdict` over the six: red unless each is green, or skipped where `changes` ordered it. On a draft, red with a message. | `ubuntu-latest`, 5 minutes |
@@ -144,7 +144,16 @@ Go 1.27.5 checked against its sha256.
 saying so. It is never green, so a draft's run cannot stand for the ready pull request's. Marking it
 ready runs everything again when the caller's types list `ready_for_review`.
 
-**What secrets refuses.** hatch reads `gitleaks:allow` as any other line. It is red on a
+**What secrets reads.** Each file a commit of the range adds or changes, whatever its size, and the text
+of each commit itself, a merge's too: its message, its author and its other headers. The same rules read
+both. A finding in a commit's text names the rule and the commit, never the value. An allowance on the
+rule or on the matched text applies there as in a file; one by path does not, as a commit has no path. An
+allowance by path so broad that it covers any name in the root (`^[^/]+$`, `.*`) covers the commits' texts
+too, so they go unread and every range is red: narrow it. The message of an annotated tag is not read here,
+nor in tag-push.yml's scan, which reads the commits a tag brings.
+
+**What secrets refuses.** hatch reads `gitleaks:allow` as any other line. It is red on a commit that
+holds a NUL byte, past which git shows a reader nothing, on a
 `.gitleaksignore` anywhere in what it scans, and on any path holding `gitleaks.toml`. So a pull
 request that changes a root `.gitleaks.toml` itself is red at `secrets`, whatever the change, in a pull
 request of its own too: no such change can land yet. A rules file by another name can change, [alone and
@@ -162,7 +171,7 @@ takes `gitleaks-base.toml`, and what could take rules some other way is refused 
 `.gitleaks.toml` (below). The name is a slash path below the top, of letters, digits, `.`, `_`, `-`
 and `/`, with no empty, `.` or `..` part and no leading or trailing `/`; a name holding
 `gitleaks.toml`, but the root's, is refused as hatch refuses it. A root `.gitleaks.toml` the range
-adds is still red by hatch, whatever file is named.
+adds or changes is still red, whatever file is named; a range that only deletes one is not.
 
 <a id="rules-change"></a>**How the rules file changes: alone, and on review.** A range that changes the
 file `secrets-config` names, and nothing else, can be green. **The check does not hold such a change: only
@@ -321,8 +330,12 @@ go-lib.yml. With neither set a run is as before.
 | `secrets runs on pull_request and push, and this run is '<event>'` | `secrets` | As for `changes`. |
 | `the pull request's base is not a full commit sha`, `... head ...`, `the pushed commit ...` | `secrets` | The event carries no commit to scan from. Re-run; if it stays, report it. |
 | `<sha> is not a commit in the clone` | `secrets` | The range's end is not in the history. Re-run; a force push can cause it. |
-| `hatch secrets: red: gitleaks exited 1: it found a secret, or failed`, after gitleaks's findings | `secrets` | A commit of the range adds a secret. Removing it in a later commit does not clear the range: revoke the secret, and open the change again from a branch no commit of which holds it. |
-| `hatch secrets: red: "<path>" holds gitleaks.toml, ...` or `... is a .gitleaksignore ...` | `secrets` | Rename or delete the file. A change of a root `.gitleaks.toml` itself cannot pass here yet. |
+| `hatch secrets: red: gitleaks exited 1: it found a secret: <n> finding(s), named by rule and place, ...` | `secrets` | A commit of the range adds a secret. Removing it in a later commit does not clear the range: revoke the secret, and open the change again from a branch no commit of which holds it. |
+| `hatch secrets: red: gitleaks exited 1: it found a secret: <n> finding(s), named by rule and object, ...: rule <rule> in commit <sha>` | `secrets` | That commit's message or another of its headers holds a secret. Revoke it, and open the change again from a branch with the message written anew: a later commit does not clear the range. For a false positive, reword the message, or allow the matched text in the rules file. |
+| `hatch secrets: red: commit <sha> holds a NUL byte, ...` | `secrets` | Write that commit again without it. |
+| `hatch secrets: red: gitleaks did not read all of the commit and tag objects, ...` · `gitleaks did not read commit <sha>, ...` | `secrets` | Most often an allowance by path in the rules file covers any name in the root: narrow it to the paths it is for. |
+| `<sha> adds or changes a root .gitleaks.toml, and the rules here are <path>: ...` | `secrets` | The rules file is the one `secrets-config` names. Take the root file out of every commit of the range. |
+| `hatch secrets: red: "<path>" holds gitleaks.toml, ...` or `... is a .gitleaksignore ...` | `secrets` | Rename or delete the file. A change of `.gitleaks.toml` itself cannot pass here. |
 | `the commits of <range> change the rules file <path>, ...` | `secrets` | The range changes the rules file, and the rest of the line says what else is wrong. Change it in place, in a pull request that changes no other file in any commit, and land it on review ([how](#rules-change)). A root `.gitleaks.toml` cannot change yet: take it out of the range. |
 | `gitleaks cannot load the rules file <path> at <sha>, ...` | `secrets` | The new rules are no TOML, or hold a pattern gitleaks cannot compile: its error is the line above. |
 | a warning, `the secrets rules change here, in <path>, ...` | `secrets` | Nothing is wrong with the scan. The range changes the rules file alone: land it only on a reviewer's verdict that names the file. |
@@ -348,10 +361,12 @@ go-lib.yml. With neither set a run is as before.
     file's rule and allowance apply and a token beside allowed text is red; a change to it, a change put
     back, a deletion, a folder above it turned into a link and the file added are red; a named file the
     base lacks, a link at the base (the file, a folder above it, a root `.gitleaks.toml`), and every bad
-    name are refused; a root `.gitleaks.toml` added beside it is red by hatch. A
+    name are refused; a root `.gitleaks.toml` added beside it is red, and one deleted is not. A
     change to the named file alone is green with its warning and its diff, in a pull request, in the push
     that lands it and in a push of a merge commit, and red with another file in any commit, with a secret
-    in it, with rules the next scan could not read, and in tag-push's scan. A token in a change to
+    in it, with rules the next scan could not read, and in tag-push's scan. A
+    token in a commit's message and in a merge commit's is red, named by its commit and not shown, and the
+    same history with clean messages is green; a token in a file past hatch's size cap is red. A token in a change to
     `CHANGELOG.md` alone is caught. An event it does not take, a short sha and a commit not in the
     clone are refused;
   - plan.sh ordering `secrets` when `changes` says skip, and leaving it out only by `secrets-range`;
