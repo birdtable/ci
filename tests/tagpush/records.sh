@@ -6,13 +6,8 @@
 # asks gh for a pull request to the default branch with the caller's title. Main never moves. A folder
 # that is not the one named (digest, an extra file, a missing file), a branch that already exists and a
 # records branch that is the default branch are refused.
-rec() { run go-lib/tag-push-records.sh "STEP=$1" RECORDS=records/x.json "RECORDS_DIR=$out/rec" DEFAULT_BRANCH=main FIRST_TAG=v1 \
-  "RECORDS_DIGEST=${rdig:-}" 'TAGS=["v1"]' GH_TOKEN=t REPO=o/r "SOURCE=$SRC" 'PR_TITLE=Release records for v1' REMOTE="$rem"; }
 check() {
-  fresh
-  mkdir -p "$out/rec/records"
-  printf '{"v":1}\n' >"$out/rec/records/x.json"
-  rdig=$(digest_of "$out/rec")
+  records_ready
   stub_cmd gh "printf '%s\n' \"\$*\" >>'$stub/calls'; echo https://github.com/o/r/pull/9"
   local main_before
   main_before=$(git -C "$rem" rev-parse refs/heads/main)

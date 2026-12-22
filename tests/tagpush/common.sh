@@ -62,3 +62,20 @@ push_clone() { # the push job's checkout: a new clone of the remote at SRC, with
 }
 
 hold() { run go-lib/tag-push-push.sh STEP=hold "SOURCE=$SRC" 'TAGS=["v1"]' "BUNDLE_DIR=$out/o/bundle" "BUNDLE_DIGEST=${1-$bdig}" REMOTE="$rem"; }
+
+records_ready() { # a fresh remote, and the records folder as make left it, with its digest
+  fresh
+  mkdir -p "$out/rec/records"
+  printf '{"v":1}\n' >"$out/rec/records/x.json"
+  rdig=$(digest_of "$out/rec")
+}
+
+rec() { run go-lib/tag-push-records.sh "STEP=$1" RECORDS=records/x.json "RECORDS_DIR=$out/rec" DEFAULT_BRANCH=main FIRST_TAG=v1 \
+  "RECORDS_DIGEST=${rdig:-}" 'TAGS=["v1"]' GH_TOKEN=t REPO=o/r "SOURCE=$SRC" 'PR_TITLE=Release records for v1' REMOTE="$rem"; }
+
+# The line gh writes where the settings let no workflow open a pull request, as a real run logged it.
+no_workflow='pull request create failed: GraphQL: GitHub Actions is not permitted to create or approve pull requests (createPullRequest)'
+
+gh_refused() { # $1 what gh writes to stderr before it exits 1
+  stub_cmd gh "printf '%s\n' $(printf '%q' "$1") >&2; exit 1"
+}
