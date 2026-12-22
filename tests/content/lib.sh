@@ -184,7 +184,7 @@ else
   git -C "$r" reset -q --hard "$base"
   printf '# looser\n' >>"$r/.gitleaks.toml"
   commit looser
-  expect secrets-rules-changed red "change the rules file .gitleaks.toml" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  expect secrets-rules-changed red "change the rules file .gitleaks.toml, which is read at the base alone: no such change can land yet" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
 
   # With no rules at the base, a .gitleaks.toml the head adds is refused: its allow-list would drop the
   # planted token. secrets.sh refuses a range that changes the rules file, as hatch refuses its path.
@@ -442,7 +442,7 @@ token = $token"
   printf 'token = "%s"\n' "$token" >"$r/b.txt"
   printf "\n[[allowlists]]\npaths = ['''^b\\\\.txt$''']\n" >>"$r/gate/leaks.toml"
   commit looser
-  expect secrets-config-changed red "change the rules file gate/leaks.toml" -- env EVENT=pull_request BASE="$base" HEAD="$c" SECRETS_CONFIG=gate/leaks.toml bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  expect secrets-config-changed red "change the rules file gate/leaks.toml, which is read at the base alone: no such change can land yet" -- env EVENT=pull_request BASE="$base" HEAD="$c" SECRETS_CONFIG=gate/leaks.toml bash "$sec" "$hatch" "$gitleaks" "$base_rules"
   expect secrets-config-changed-push red "change the rules file gate/leaks.toml" -- env EVENT=push BEFORE="$base" SHA="$c" SECRETS_CONFIG=gate/leaks.toml bash "$sec" "$hatch" "$gitleaks" "$base_rules"
   git -C "$r" show "$base:gate/leaks.toml" >"$r/gate/leaks.toml"
   commit restored

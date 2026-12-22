@@ -81,7 +81,7 @@ done
 # next range by rules it did. Merge commits are read against each parent.
 changed=$(git log -m --no-renames --format= --name-only "$range" -- ":(literal)$config") ||
 	refuse "the commits of $range cannot be listed"
-[ -z "$changed" ] || refuse "the commits of $range change the rules file $config, which is read at the base alone: change it in a pull request of its own, scanned by the rules it replaces"
+[ -z "$changed" ] || refuse "the commits of $range change the rules file $config, which is read at the base alone: no such change can land yet, not even in a pull request of its own, so take it out of the range"
 
 # A root .gitleaks.toml that is not the rules here is still what other scans read by its name, and hatch lets
 # one by when --config names the rules: a range that adds or changes one is red, and one that only deletes
