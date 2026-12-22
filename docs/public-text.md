@@ -74,7 +74,9 @@ This repository calls it the same way, at `@main` and not from its own tree
 `public-text/` is checked by main's copy, the check it would replace, so it cannot make its own
 required check pass. The edited copy is proved by standard-test.yml's `public-text-test` job, which
 runs `check.test.mjs`, and by the canary, which runs the edited workflow on the pull request
-(`docs/canary.md`).
+(`docs/canary.md`). It passes the names list to main's copy and to no other, and leaves
+`names-required` off, since Dependabot's pull requests here get no secret: such a run says in its log
+that it read no names, and reads the rest.
 
 ## Inputs
 
