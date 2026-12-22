@@ -107,39 +107,11 @@ Two rules keep the third from becoming a copy of the standard. A repository does
 workflow into itself. An extra job that turns up in three repositories is proposed for the standard, as a
 setting with a default that keeps behaviour.
 
-### A caller pinned by commit
+### At main
 
-`@main` is the default for the reusable workflows. An action is never called at a branch: a caller
-pins each `birdtable/ci/actions/<name>` at a full commit of main with the comment `# main`, as every
-example caller on these pages does, and the repository's Dependabot (`github-actions`) moves the commit
-on. A repository that requires full-sha actions refuses an action at `@main`, so the one form works in
-every repository. The docs check holds every page to it (`tests/docs/examples.sh`).
-
-A repository may instead pin every workflow call by commit for good, and move the pin in its
-own pull requests; a repository whose workflow linter asks for pinned `uses:` lines does so as a matter of
-course. The same caller as above, pinned:
-
-```yaml
-jobs:
-  ci:
-    uses: birdtable/ci/.github/workflows/go-lib.yml@0123456789abcdef0123456789abcdef01234567 # main, 2026-12-09
-    with:
-      modules: '[".", "tools/gate"]'
-  verdict:
-    if: always()
-    needs: [ci]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: birdtable/ci/actions/verdict@0123456789abcdef0123456789abcdef01234567 # main, 2026-12-09
-        with:
-          needs: ${{ toJSON(needs) }}
-```
-
-Every feature works the same pinned. A shared workflow at any ref is read-only and takes no secret, so a
-pin changes which version runs, never what it may do. Pin the workflow and the actions it is used with to
-the same commit; the comment after the commit says which line of `CHANGELOG.md` it was taken at. The cost
-is the repository's own bump pull requests.
+Every workflow and action of birdtable/ci is called at `@main`, the ones that write or take a secret
+included: [SPEC.md](../SPEC.md), section 9, says what protects main. Every other action is pinned at a full
+commit with its version in a comment. The docs check holds every page to both (`tests/docs/examples.sh`).
 
 **To hold still.** A repository on `main` writes a commit in place of `main` in the `uses:` line while a
 break is fixed. That is for holding still, not for staying behind.

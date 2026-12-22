@@ -9,8 +9,8 @@
 # request, and holds pull-requests: write and nothing else. It checks nothing out and has no run:
 # step, so no code of the pull request's runs with that token: the body is a string the action posts,
 # given as an input or as a file of an artifact of the same run. own-ci holds this shape: a caller may
-# grant pull-requests: write to a call of this file at a commit of main, and own-ci reads the file at
-# that commit and is red on a checkout or a run: in a job that writes. A called workflow sets no
+# grant pull-requests: write to a call of this file at main or a commit of main, and own-ci reads the
+# file at that ref and is red on a checkout or a run: in a job that writes. A called workflow sets no
 # concurrency: the caller's file does.
 name: sticky-comment
 

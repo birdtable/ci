@@ -52,8 +52,7 @@ The run stays green. With `every-package` false, a run of chosen tests, only a t
           status=0
           go test -json -count=1 ./... > "$RUNNER_TEMP/go-test.json" || status=$?
           echo "status=$status" >> "$GITHUB_OUTPUT"
-      # A commit of birdtable/ci's main, which Dependabot moves on.
-      - uses: birdtable/ci/actions/test-counts@077c7642edae75468549a600da9e600842b5730e # main
+      - uses: birdtable/ci/actions/test-counts@main
         if: ${{ !cancelled() }}
         with:
           json: ${{ runner.temp }}/go-test.json

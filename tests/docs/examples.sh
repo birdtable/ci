@@ -27,22 +27,23 @@ red() {
 }
 
 # pins reads each uses: line of the block in $work/body, the ```yaml block whose fence is line $2 of
-# page $1. An action is pinned at a full commit sha with a comment naming what the sha is, and an
-# action of birdtable/ci at a commit of main, "# main": some repositories refuse an action at a
-# branch, and Dependabot moves a pinned sha. A reusable workflow (a path under .github/workflows/)
-# and a local action (./) are left alone: a caller takes birdtable/ci's workflows at @main.
+# page $1. A workflow or an action of birdtable/ci is called at @main, exactly as written, and any other
+# action is pinned at a full commit sha with a comment naming what the sha is. A local action (./) and
+# another repository's reusable workflow (a path under .github/workflows/) are left alone.
 pins() {
 	local md=$1 line=$2 k=0 l ref
-	local sha_re='^[^@[:space:]]+@[0-9a-f]{40} # [^[:space:]]' main_re='@[0-9a-f]{40} # main(,.*)?$'
+	local sha_re='^[^@[:space:]]+@[0-9a-f]{40} # [^[:space:]]' main_re='^[^@[:space:]]+@main$'
 	while IFS= read -r l; do
 		k=$((k + 1))
 		[[ $l =~ ^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*(.*)$ ]] || continue
 		ref=${BASH_REMATCH[2]}
+		if [[ $ref == birdtable/ci/* ]]; then
+			[[ $ref =~ $main_re ]] || red "$md:$((line + k)): uses: $ref: call birdtable/ci at @main"
+			continue
+		fi
 		case $ref in ./* | docker://* | */.github/workflows/*) continue ;; esac
 		if ! [[ $ref =~ $sha_re ]]; then
-			red "$md:$((line + k)): uses: $ref: pin an action at a full commit sha, with a comment naming what it is (# v1.2.3, # main); Dependabot moves it"
-		elif [[ $ref == birdtable/ci/actions/* ]] && ! [[ $ref =~ $main_re ]]; then
-			red "$md:$((line + k)): uses: $ref: an action of birdtable/ci is pinned at a commit of main, with the comment # main"
+			red "$md:$((line + k)): uses: $ref: pin an action at a full commit sha, with a comment naming what it is (# v1.2.3); Dependabot moves it"
 		fi
 	done <"$work/body"
 }

@@ -78,13 +78,11 @@ jobs:
       contents: read
       actions: read
     steps:
-      # A commit of birdtable/ci's main, which Dependabot moves on.
-      - uses: birdtable/ci/actions/validate-sha@077c7642edae75468549a600da9e600842b5730e # main
+      - uses: birdtable/ci/actions/validate-sha@main
         with:
           sha: ${{ github.sha }}
       - id: proof
-        # A commit of birdtable/ci's main, which Dependabot moves on.
-        uses: birdtable/ci/actions/tree-proof@077c7642edae75468549a600da9e600842b5730e # main
+        uses: birdtable/ci/actions/tree-proof@main
         with:
           workflow-paths: '[".github/workflows/test.yml"]'
           batch-branch: drain-*

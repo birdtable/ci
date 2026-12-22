@@ -17,7 +17,7 @@ check() {
   [ "$status" = 0 ] || { fail "exit status: want 0, got $status: $(tr '\n' '|' <"$work/log")"; return; }
   local w=$work/repo/.github/workflows/ci.yml
   ! grep -q 'check-gate' "$work/repo/Taskfile.yml" 2>/dev/null || fail "Taskfile.yml: want no task for the gate job, got check-gate"
-  grep -qF -- '| `ci.yml` gate | written again: the verdict action at a commit |' "$work/notes.md" ||
+  grep -qF -- '| `ci.yml` gate | written again: the verdict action |' "$work/notes.md" ||
     fail "the notes do not say the gate job was written again"
   [ "$("${YQ:-yq}" -o=json -I=0 '.concurrency' "$w")" = "$("${YQ:-yq}" -o=json -I=0 '.concurrency | .group |= sub("@FILE@"; "ci")' "$CI/actions/verdict/concurrency.yml")" ] ||
     fail "ci.yml: want the standard concurrency block named for ci, whose group for a run on main is its own, got $(grep -A3 '^concurrency:' "$w" | tr '\n' '|')"

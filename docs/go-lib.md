@@ -77,8 +77,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      # A commit of birdtable/ci's main, which Dependabot moves on.
-      - uses: birdtable/ci/actions/verdict@077c7642edae75468549a600da9e600842b5730e # main
+      - uses: birdtable/ci/actions/verdict@main
         with:
           needs: ${{ toJSON(needs) }}
 ```
@@ -105,8 +104,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      # A commit of birdtable/ci's main, which Dependabot moves on.
-      - uses: birdtable/ci/actions/verdict@077c7642edae75468549a600da9e600842b5730e # main
+      - uses: birdtable/ci/actions/verdict@main
         with:
           needs: ${{ toJSON(needs) }}
 ```
@@ -201,10 +199,9 @@ as the first row says. The rest are go-lib.yml's own:
 | `target-repository`, `target-ref` | string | the caller | Only this repository's own canary, which runs a candidate `go-lib.yml` against a library at its main. Refused from any other caller, so no verdict is ever green on another repository's tree. | |
 | `canary-visibility` | `public` · `private` · `internal` | the repository's own | Only this repository's own canary: the visibility the jobs act on in place of the repository's, so the canary runs go-lib as a private caller over a public tree. The modules job never reads it, so no public run mints a modules token. Refused from any other caller. | |
 
-The commit of this repository that runs is written in the caller's `uses:` line: `@main` by default, or
-`@<40-hex commit>` for a caller that pins (every feature works the same pinned: [an
-example](presets.md#a-caller-pinned-by-commit)). GitHub allows no expression there, so a freeze or a pin
-move is always a one-line change to the caller.
+The commit of this repository that runs is written in the caller's `uses:` line: `@main`, or
+`@<40-hex commit>` of main to hold still while a break is fixed. GitHub allows no expression there, so a
+freeze is always a one-line change to the caller.
 
 ### Which systems a library runs
 
@@ -280,7 +277,7 @@ app, the token's one use, the copy and why the repository must be private), with
   One call per workflow run may set `private-modules`: a second upload of the name fails.
 - A job that saves the cache (`cache-write` in go-nightly) writes what `setup-go-lib` restored, the
   private modules among it, to the repository's Actions cache: the repository is private.
-- The caller sets `secrets:` and is pinned by a full commit: own-ci refuses secrets on `@main`.
+- The caller sets `secrets:` on a call at `@main` or a full commit: own-ci refuses any other ref.
 - A pull request from a fork has no secrets: `modules` is red, saying so. That holds while the repository's "Send secrets to workflows from fork pull requests" setting stays off; with it on, a fork's author controls both `private-modules` and `go.mod`, so leave it off.
 - `modules` runs `go mod download` at the pull request's own `go.mod`: a pull request that changes
   `go.mod` names what is fetched, the token holding `contents: read` on the listed repositories alone.

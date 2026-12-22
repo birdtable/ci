@@ -37,7 +37,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: birdtable/ci/actions/verdict@077c7642edae75468549a600da9e600842b5730e # main
+      - uses: birdtable/ci/actions/verdict@main
         with:
           needs: ${{ toJSON(needs) }}
 ```
@@ -57,7 +57,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: birdtable/ci/actions/verdict@077c7642edae75468549a600da9e600842b5730e # main
+      - uses: birdtable/ci/actions/verdict@main
         with:
           needs: ${{ toJSON(needs) }}
 ```
@@ -111,11 +111,10 @@ what a thin caller is.
 
 ## Versions
 
-- **`@main` by default.** A change merged here is in effect for every repository on its next run.
-- **A pin.** A repository may call a workflow at a full commit of main instead, and move the pin in its own
-  pull requests, to hold still while a break is fixed. Actions are always pinned at a commit of main with
-  the comment `# main`; Dependabot moves them. [docs/presets.md](docs/presets.md#a-caller-pinned-by-commit)
-  has the form.
+- **`@main`, for every workflow and action.** A change merged here is in effect for every repository on its
+  next run. SPEC.md, section 9, says what protects main.
+- **To hold still** while a break is fixed, a repository may call at a full commit of main instead, and move
+  back to `@main` after. A branch, a tag or a short sha is refused ([docs/own-ci.md](docs/own-ci.md)).
 - **A breaking change** ships behind a setting whose default is the old behaviour. The default flips once
   the callers have moved.
 - **Rollback** is a revert commit, in effect everywhere on the next run.

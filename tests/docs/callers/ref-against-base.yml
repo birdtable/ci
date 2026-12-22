@@ -27,7 +27,7 @@ permissions:
 jobs:
   table:
     if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'ci:budget') }}
-    uses: birdtable/ci/.github/workflows/ref-against-base.yml@383e7cf74137130f9ed07e93df96f70a707f09b2 # main
+    uses: birdtable/ci/.github/workflows/ref-against-base.yml@main
     permissions:
       contents: read
     with:
@@ -43,7 +43,7 @@ jobs:
   comment:
     if: ${{ always() && github.event_name == 'pull_request' && needs.table.outputs.comment-artifact != '' }}
     needs: table
-    uses: birdtable/ci/.github/workflows/sticky-comment.yml@383e7cf74137130f9ed07e93df96f70a707f09b2 # main
+    uses: birdtable/ci/.github/workflows/sticky-comment.yml@main
     permissions:
       pull-requests: write
     with:

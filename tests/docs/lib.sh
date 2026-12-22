@@ -253,22 +253,22 @@ examples_repo
 commit
 expect examples-shellcheck red "SC2086" -- bash "$examples" "$actionlint" "$shellcheck"
 
-# pins: every action in a yaml block is at a full commit sha with a comment, birdtable/ci's with
-# "# main". A reusable workflow at @main and a local action are left alone.
+# pins: every workflow and action of birdtable/ci in a yaml block is at @main, and any other action at a
+# full commit sha with a comment. A local action is left alone.
 sha=0123456789abcdef0123456789abcdef01234567
 caller=('name: p' 'on: push' 'permissions: {}' 'jobs:' '  w:' '    uses: birdtable/ci/.github/workflows/w.yml@main'
   '  j:' '    runs-on: ubuntu-latest' '    steps:'
-  "      - uses: actions/checkout@$sha # v7.0.1" "      - uses: birdtable/ci/actions/verdict@$sha # main, 2026-12-09"
+  "      - uses: actions/checkout@$sha # v7.0.1" '      - uses: birdtable/ci/actions/verdict@main'
   '      - uses: ./local')
 examples_repo
 commit
 expect examples-pinned 0 "docs: examples: 1 example callers" -- bash "$examples" "$actionlint" "$shellcheck"
 
 caller=('name: p' 'on: push' 'permissions: {}' 'jobs:' '  j:' '    runs-on: ubuntu-latest' '    steps:'
-  '      - uses: birdtable/ci/actions/verdict@main')
+  '      - uses: birdtable/ci/actions/verdict@my-branch')
 examples_repo
 commit
-expect examples-pin-branch red "docs/p.md:11: uses: birdtable/ci/actions/verdict@main: pin an action at a full commit sha" -- bash "$examples" "$actionlint" "$shellcheck"
+expect examples-pin-branch red "docs/p.md:11: uses: birdtable/ci/actions/verdict@my-branch: call birdtable/ci at @main" -- bash "$examples" "$actionlint" "$shellcheck"
 
 examples_repo
 put docs/r.md '# r' '' "${fence}yaml" 'steps:' "  - uses: actions/checkout@$sha" "$fence"
@@ -276,9 +276,9 @@ commit
 expect examples-pin-no-comment red "docs/r.md:5: uses: actions/checkout@$sha: pin an action" -- bash "$examples" "$actionlint" "$shellcheck"
 
 examples_repo
-put docs/r.md '# r' '' "${fence}yaml" 'steps:' "  - uses: birdtable/ci/actions/verdict@$sha # v1" "$fence"
+put docs/r.md '# r' '' "${fence}yaml" 'steps:' "  - uses: birdtable/ci/actions/verdict@$sha # main" "$fence"
 commit
-expect examples-pin-not-main red "docs/r.md:5: uses: birdtable/ci/actions/verdict@$sha # v1: an action of birdtable/ci is pinned at a commit of main" -- bash "$examples" "$actionlint" "$shellcheck"
+expect examples-pin-not-main red "docs/r.md:5: uses: birdtable/ci/actions/verdict@$sha # main: call birdtable/ci at @main" -- bash "$examples" "$actionlint" "$shellcheck"
 
 # ---------------------------------------------------------------------------------------------------
 # weblinks.sh: a web link that does not answer is red. The link is to a closed port of this machine,

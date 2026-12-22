@@ -23,8 +23,7 @@ Its first caller is skein's budget run, label `ci:budget`.
 skein's budget run: the label `ci:budget` runs it at a pull request's head against its base, and a
 dispatch runs it for any ref against the default branch. The `comment` job is the one that may write
 the pull request, and it holds `pull-requests: write` alone, through its call of `sticky-comment.yml`
-([own-ci.md](own-ci.md) allows that grant to that call at a commit, and reads the called file). Pin
-both calls at a full commit of main that holds them, never `@main` in a real file.
+([own-ci.md](own-ci.md) allows that grant to that call, and reads the called file).
 
 ```yaml caller=tests/docs/callers/ref-against-base.yml
 # .github/workflows/budget-run.yml: the budget test at a pull request's head and at its base, with
@@ -56,7 +55,7 @@ permissions:
 jobs:
   table:
     if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'ci:budget') }}
-    uses: birdtable/ci/.github/workflows/ref-against-base.yml@383e7cf74137130f9ed07e93df96f70a707f09b2 # main
+    uses: birdtable/ci/.github/workflows/ref-against-base.yml@main
     permissions:
       contents: read
     with:
@@ -72,7 +71,7 @@ jobs:
   comment:
     if: ${{ always() && github.event_name == 'pull_request' && needs.table.outputs.comment-artifact != '' }}
     needs: table
-    uses: birdtable/ci/.github/workflows/sticky-comment.yml@383e7cf74137130f9ed07e93df96f70a707f09b2 # main
+    uses: birdtable/ci/.github/workflows/sticky-comment.yml@main
     permissions:
       pull-requests: write
     with:

@@ -24,7 +24,7 @@ Written by birdtable/ci `tools/callers/generate.mjs` from the workflows on main.
 | `flake-hunt.yml` hunt | go-flake-hunt's hunt job, over the inputs read from it |
 | `test.yml` scope | go-lib selects what a change reaches (`select`) |
 | `test.yml` govulncheck | go-lib's deps, once for each system of `vuln-goos` (darwin, linux, windows) |
-| `test.yml` verdict | written again: the verdict action at a commit |
+| `test.yml` verdict | written again: the verdict action |
 
 ### To port by hand
 

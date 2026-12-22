@@ -22,12 +22,12 @@ permissions:
   actions: read
 jobs:
   # The one calling job, and the one grant of contents: write: go-release.yml's publish job takes it,
-  # on the tag alone, after a green verdict. Pinned at a full commit, never @main.
+  # on the tag alone, after a green verdict.
   release:
     permissions:
       contents: write
       actions: read
-    uses: birdtable/ci/.github/workflows/go-release.yml@fe65c45e2e9ef68517c00b183e32e8c02be56541 # main
+    uses: birdtable/ci/.github/workflows/go-release.yml@main
     with:
       tag: ${{ github.ref_name }}
       workflow-paths: '[".github/workflows/test.yml"]'
