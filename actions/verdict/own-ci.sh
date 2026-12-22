@@ -17,7 +17,8 @@
 # a file of content.yml calls run by dispatch alone, and a long run starts on a schedule or by dispatch
 # alone. Red too on anything it cannot read.
 # A call that turns the secrets scan off or names it another rules file is not red: a warning and the
-# job's summary name the file, the job, the setting and its value.
+# job's summary name the file, the job, the setting and its value. Nor is a second file that reports a
+# required check, for now: a warning and the summary name it and the file the check is meant for.
 # In (environment): WORKFLOWS_DIR, a folder of workflow files to read; when unset they are read from
 # the REPO (GITHUB_REPOSITORY) at REF (GITHUB_SHA; empty: its default branch) with gh api, which
 # needs GH_TOKEN with contents: read. NONE_OK=true (the sweep) makes a repository with no workflow
@@ -386,6 +387,45 @@ if [ -n "$settings" ]; then
   {
     printf '### Secrets scan settings\n\nThis check does not hold these settings: a change of one needs a reviewer'\''s verdict that names it.\n\n'
     printf '%s\n' "$settings" | sed 's/^/    /'
+    printf '\n'
+  } >>"${GITHUB_STEP_SUMMARY:-/dev/null}"
+fi
+
+# One file reports each required check, verdict and public-text / public-text. GitHub knows a check by its
+# name on a commit, whatever file it came from, and a skipped job is a pass: a second file's job of that name
+# could stand for the pull request's own with nothing tested. The file meant is the one that runs on
+# pull_request; where none does, or more than one, none can be told apart and each is named. A file run by
+# workflow_call alone reports under its caller's job, so it is left out. A call reports its own name, bare,
+# when it is skipped. Names are compared in lower case, and one that is an expression cannot be read. A
+# deferred workflow reports its checks too, so it is read here. A warning until every caller has moved.
+checks=$(jq -rs '
+  def events: (.on // empty) | if type == "string" then [.] elif type == "array" then . elif type == "object" then keys else [] end;
+  def names: (.name // .id | tostring | ascii_downcase) as $n
+    | $n, (select((.uses // "") | tostring | ascii_downcase | startswith("birdtable/ci/.github/workflows/public-text.yml@")) | $n + " / public-text");
+  [.[] | select(events != ["workflow_call"]) | .file as $file | (events | any(. == "pull_request")) as $pr
+    | .jobs | to_entries[] | {file: $file, pr: $pr, id: .key, job: (.value + {id: .key})}] as $jobs
+  | ($jobs[] | select(.job.name | strings | contains("${{"))
+      | "\(.file): \(.id): its name: is an expression, so whether it reports a required check cannot be read here"),
+    (("verdict", "public-text / public-text") as $check
+      | [$jobs[] | select(any(.job | names; . == $check))] as $by
+      | ($by | map(.file) | unique) as $files
+      | select(($files | length) > 1)
+      | ($by | map(select(.pr) | .file) | unique) as $meant
+      | $by[]
+      | if ($meant | length) == 1 then
+          select(.file != $meant[0])
+          | "\(.file): \(.id): reports the required check \($check), which is \($meant[0])\u0027s, the file that runs on pull_request: give this job a name of its own"
+        else
+          .file as $f
+          | "\(.file): \(.id): reports the required check \($check), and so does \($files - [$f] | join(", ")): \(if $meant == [] then "none" else "more than one" end) of them runs on pull_request, so the one meant cannot be told: one file reports it"
+        end)' "$tmp/all") || red "the required checks could not be read"
+if [ -n "$checks" ]; then
+  while IFS= read -r line; do
+    echo "::warning title=required checks::$line"
+  done <<<"$checks"
+  {
+    printf '### Required checks\n\nOne file reports each required check: a skipped job of the same name in another file could stand for it.\n\n'
+    printf '%s\n' "$checks" | sed 's/^/    /'
     printf '\n'
   } >>"${GITHUB_STEP_SUMMARY:-/dev/null}"
 fi

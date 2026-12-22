@@ -1,0 +1,2 @@
+{"exit": 0, "says": "own-ci: green",
+ "break": {"from": "any(.job | names; . == $check)", "to": "any(.job | names; endswith($check))"}}

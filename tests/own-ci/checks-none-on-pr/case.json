@@ -1,0 +1,4 @@
+{"exit": 0, "says": "own-ci: green",
+ "checks": ["a.yml: verdict: reports the required check verdict, and so does b.yml: none of them runs on pull_request, so the one meant cannot be told: one file reports it",
+   "b.yml: verdict: reports the required check verdict, and so does a.yml: none of them runs on pull_request, so the one meant cannot be told: one file reports it"],
+ "break": {"from": "any(. == \"pull_request\")) as $pr", "to": "any(. == \"schedule\")) as $pr"}}

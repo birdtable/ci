@@ -24,7 +24,7 @@ permissions:
 jobs:
   nightly:
     uses: birdtable/ci/.github/workflows/go-nightly.yml@main
-  verdict:
+  nightly-verdict:
     if: always()
     needs: nightly
     runs-on: ubuntu-latest

@@ -3,8 +3,8 @@
 #
 # Each tests/own-ci/<case>/ is a folder of workflow files and a case.json: "exit", "says", and
 # "break": {"from", "to"}, a text of own-ci.sh that, replaced once, must turn the case red: the
-# planted break. "summary" is a list of lines the job's summary has; a case without it writes none, and
-# has no warning on the settings of the secrets scan.
+# planted break. "summary" lists every warning on the settings of the secrets scan, and "checks" every
+# one on the required checks, each a line of the job's summary too; a case without a list has none.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -30,15 +30,21 @@ judge() {
     echo "exit $status, want $want: $(tr '\n' ' ' <<<"$out")"
   elif ! grep -qF -- "$says" <<<"$out"; then
     echo "no line '$says' in: $(tr '\n' ' ' <<<"$out")"
-  elif ! jq -e 'has("summary")' "$d/case.json" >/dev/null; then
-    if [ -s "$summary" ] || grep -qF 'title=secrets settings' <<<"$out"; then
-      echo "a warning or a summary where none is due: $(tr '\n' ' ' <<<"$out")$(tr '\n' ' ' <"$summary")"
-    fi
   else
-    while IFS= read -r line; do
-      grep -qxF -- "    $line" "$summary" || echo "no line '$line' in the summary: $(tr '\n' ' ' <"$summary")"
-      grep -qxF -- "::warning title=secrets settings::$line" <<<"$out" || echo "no warning '$line' in: $(tr '\n' ' ' <<<"$out")"
-    done < <(jq -r '.summary[]' "$d/case.json")
+    # Each list of case.json is every warning of its title, and each line of it is in the summary.
+    while IFS='|' read -r key title; do
+      while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        grep -qxF -- "    $line" "$summary" || echo "no line '$line' in the summary: $(tr '\n' ' ' <"$summary")"
+        grep -qxF -- "::warning title=$title::$line" <<<"$out" || echo "no warning '$line' in: $(tr '\n' ' ' <<<"$out")"
+      done < <(jq -r --arg k "$key" '.[$k] // [] | .[]' "$d/case.json")
+      due=$(jq -r --arg k "$key" '.[$k] // [] | length' "$d/case.json")
+      has=$(awk -v t="title=$title::" 'index($0, t) { n++ } END { print n + 0 }' <<<"$out")
+      [ "$has" = "$due" ] || echo "$has warnings titled $title, want $due: $(tr '\n' ' ' <<<"$out")"
+    done <<<$'summary|secrets settings\nchecks|required checks'
+    if ! jq -e 'has("summary") or has("checks")' "$d/case.json" >/dev/null && [ -s "$summary" ]; then
+      echo "a summary where none is due: $(tr '\n' ' ' <"$summary")"
+    fi
   fi
 }
 

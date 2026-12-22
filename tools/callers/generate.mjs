@@ -636,7 +636,7 @@ function nightlyCaller(file, wf, on, call, settings, pins) {
   return HEAD(file, 'go-nightly') + `name: ${scalar(name)}\n` + on + concurrency(file) +
     'permissions:\n  contents: read\n  actions: read\n' +
     `jobs:\n  nightly:\n    uses: ${usesOf('go-nightly', call.ref)}\n` + withBlock(settings, writtenWith(wf, 'go-nightly')) +
-    `  verdict:\n    if: always()\n    needs: nightly\n    runs-on: ubuntu-latest\n    steps:\n` +
+    `  nightly-verdict:\n    if: always()\n    needs: nightly\n    runs-on: ubuntu-latest\n    steps:\n` +
     `      - uses: birdtable/ci/actions/verdict${atRef(actionPin(wf, 'verdict', pins.verdict))}\n        with:\n          needs: \${{ toJSON(needs) }}\n          proof: true\n` + (verdictHas(wf, "own-ci") ? "          own-ci: true\n" : "") +
     `  report:\n    if: always()\n    needs: nightly\n    runs-on: ubuntu-latest\n    permissions:\n      issues: write\n      actions: write\n    steps:\n` +
     `      - uses: birdtable/ci/actions/nightly-report${atRef(actionPin(wf, 'nightly-report', pins.report))}\n        with:\n` +
