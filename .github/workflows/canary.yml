@@ -218,7 +218,7 @@ jobs:
   # setup-node-npm, one leg given node-version 24 and one tests/node-fixture/.nvmrc, then go-lib's prepare
   # step word for word, whose script is red unless node on PATH is that major, from actions/setup-node
   # (so red with setup-node gone), on each system go-lib's os-leg runs. Not a call of
-  # go-lib.yml: its jobs set up Go from the target's root go.mod, which this repository has none of. The
+  # go-lib.yml: its jobs set up Go from the target's root go.mod, and this repository's holds no package. The
   # go-lib calls above set no node input, so their jobs skip the Node step and run as they did.
   node-prepare:
     strategy:
@@ -484,6 +484,58 @@ jobs:
           test "$(go env CGO_ENABLED)" = 1
           go test -count=1 -v ./...
 
+  # This head's go-nightly.yml with cgo: true, over this repository's own head: tests/cgo-only-fixture
+  # builds only with cgo, so the scan is green only if each system's leg scans it on that system's own
+  # runner with cgo on. The rest of the night is cut to unit on Linux.
+  cgo-nightly:
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/go-nightly.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+    with:
+      target-repository: birdtable/ci
+      target-ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      modules: '["tests/cgo-only-fixture"]'
+      cgo: true
+      vuln-goos: '["linux", "darwin", "windows"]'
+      os-pr: '["ubuntu-latest"]'
+      race: off
+      fuzztime: off
+      cache: off
+
+  # A cgo leg's scan finds what it should: deps.sh, as a leg runs it, over tests/cgo-vuln-fixture, a
+  # module that builds only with cgo and calls a function with a known advisory. Green only when the
+  # scan is red and names it.
+  cgo-vuln:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./actions/setup-go-lib # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+        with:
+          working-directory: tests/cgo-vuln-fixture
+          cgo: true
+          cache: off
+      - name: the scan is red and names the advisory
+        env:
+          MODULES: '["tests/cgo-vuln-fixture"]'
+          VULN_GOOS: '["linux"]'
+          VULN_LEG: linux
+          VULN_ONLY: 'true'
+        run: |
+          status=0
+          bash go-lib/deps.sh > "$RUNNER_TEMP/scan.log" 2>&1 || status=$?
+          sed 's/^::error/error/' "$RUNNER_TEMP/scan.log"
+          if [ "$status" = 0 ] || ! grep -qx 'vuln=failure' "$GITHUB_OUTPUT" || ! grep -q GO-2022-1059 "$RUNNER_TEMP/scan.log"; then
+            echo "::error title=canary::cgo-vuln: want a red scan naming GO-2022-1059, got exit $status"
+            exit 1
+          fi
+
   # This head's go-lib/release-container.sh on each Linux architecture, as go-release's engine job runs
   # it in its default engine-image (read from go-release.yml): tests/cgo-fixture/cmd/engine linked
   # statically against the image's libc, twice, into two folders, the same bytes both times, written as
@@ -712,7 +764,7 @@ jobs:
   # The check a ruleset requires, by this name: red unless every job above is green.
   canary:
     if: ${{ always() }}
-    needs: [public-text-workflow, public-text-go-run, go-lib-private, cgo, engine-image, apt-sources, go-run, go-lib, go-lib-lint-task, node-prepare, userns, go-nightly, go-flake-hunt, release-proof, publish-if, golden-update, content-workflow, make-lib-workflow, table]
+    needs: [public-text-workflow, public-text-go-run, go-lib-private, cgo, cgo-nightly, cgo-vuln, engine-image, apt-sources, go-run, go-lib, go-lib-lint-task, node-prepare, userns, go-nightly, go-flake-hunt, release-proof, publish-if, golden-update, content-workflow, make-lib-workflow, table]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

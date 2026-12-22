@@ -95,6 +95,16 @@ goos_setting() {
 }
 [ -z "${LINT_GOOS:-}" ] || goos_setting lint-goos "$LINT_GOOS" "lint the runner's own system"
 [ -z "${VULN_GOOS:-}" ] || goos_setting vuln-goos "$VULN_GOOS" "scan the runner's own system"
+# go-nightly with cgo: true scans each system on its own runner, so a system with none is refused, never
+# left out of the scan.
+if [ "${NIGHTLY:-false}" = true ] && [ "${CGO:-false}" = true ] && [ -n "${VULN_GOOS:-}" ]; then
+  while IFS= read -r g; do
+    case $g in
+    linux | darwin | windows) ;;
+    *) refuse "vuln-goos names '$g', and with cgo: true each system is scanned on its own runner: linux, darwin or windows" ;;
+    esac
+  done < <(json_lines "$VULN_GOOS")
+fi
 
 # lint-task is one task's name, never a flag or a variable of the task runner, and replaces the
 # golangci-lint step, so that step's own settings do not go with it.

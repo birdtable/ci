@@ -58,10 +58,10 @@ check() {
   want_exit 1
   want_says 'job cache-write does not write the cache with setup-go-lib/save'
 
-  mutate 'extra-check-macos, fuzz, deps,' 'extra-check-macos, deps,' needs.yml
+  mutate 'extra-check-macos, fuzz, deps-leg,' 'extra-check-macos, deps-leg,' needs.yml
   rules needs.yml
   want_exit 1
-  want_says 'job gate: needs is not [changes, unit, os-leg, os-leg-macos, race, race-macos, live, extra-check, extra-check-macos, fuzz, deps, cache-write, cache-write-macos, parts]'
+  want_says 'job gate: needs is not [changes, unit, os-leg, os-leg-macos, race, race-macos, live, extra-check, extra-check-macos, fuzz, deps-leg, deps-leg-macos, deps, cache-write, cache-write-macos, parts]'
 
   # The macOS chain: each job capped at the plan's max-parallel (the first match is os-leg-macos's).
   mutate '      max-parallel: ${{ fromJSON(needs.changes.outputs.max-parallel) }}' '      max-parallel: 256' cap.yml
@@ -105,11 +105,27 @@ check() {
   want_exit 1
   want_says "job os-leg-macos: its name, runs-on, timeout-minutes and continue-on-error are not os-leg's"
 
+  # deps-leg-macos is in the chain too, and runs deps-leg's steps word for word.
+  mutate '    needs: [changes, deps-leg-macos]' '    needs: [changes, cache-write-macos]' legchain.yml
+  rules legchain.yml
+  want_exit 1
+  want_says 'job os-leg-macos: needs is not [changes, deps-leg-macos], its place in the macOS chain'
+  mutate '          VULN_ONLY: '"'"'true'"'" '          VULN_ONLY: '"'"'false'"'" legsteps.yml
+  rules legsteps.yml
+  want_exit 1
+  want_says "job deps-leg-macos: its steps are not deps-leg's, word for word"
+
+  # deps runs when a leg failed or was skipped, to say so: without the status function it would be skipped.
+  mutate "    if: \${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).deps }}" "    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).deps" depsif.yml
+  rules depsif.yml
+  want_exit 1
+  want_says "job deps: if: is not \${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).deps }}"
+
   # race's macOS rows have their own job, in the chain.
   mutate '  race-macos:' '  race-mac:' macjob.yml
   rules macjob.yml
   want_exit 1
-  want_says 'no job race-macos: the macOS chain is cache-write-macos, os-leg-macos, race-macos, extra-check-macos, os-report'
+  want_says 'no job race-macos: the macOS chain is cache-write-macos, deps-leg-macos, os-leg-macos, race-macos, extra-check-macos, os-report'
 
   mutate 'docs/go-nightly.md' 'docs/go-lib.md' header.yml
   rules header.yml

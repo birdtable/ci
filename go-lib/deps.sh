@@ -5,6 +5,14 @@
 #
 # In (environment): MODULES (JSON list), VULN_GOOS (JSON list of the GOOS values govulncheck reads;
 # empty: the runner's own). Run from the caller's checkout.
+#
+# go-nightly with cgo: true and vuln-goos scans each system on its own runner, since cgo needs that
+# system's C toolchain (docs/go-nightly.md, "A module that needs cgo"):
+#   a leg      VULN_LEG, the one system it scans, with VULN_ONLY=true: red unless the runner is that
+#              system, and scanned with cgo on.
+#   deps       VULN_CGO=true and no VULN_LEG: it verifies and tidies, scans nothing itself, and its
+#              vuln is success only when every leg job ended success. LEG_RESULT is deps-leg's result
+#              (linux and windows) and MACOS_LEG_RESULT deps-leg-macos's (darwin).
 # Out: one red line per module and check that fails, each starting "deps:", and exit 1 on any; and to
 # $GITHUB_OUTPUT vuln (success when govulncheck found nothing in any module, else failure) and vuln-sha
 # (the commit it read), which go-nightly.yml passes on as its own outputs (SPEC §8).
@@ -19,7 +27,19 @@ vuln=$(tool govulncheck golang.org/x/vuln/cmd/govulncheck@v1.9.0)
 # system go builds a go-run tool for, which then could not start here, so with a GOOS set the tool is
 # built first, for this system, and run by its path, as static.sh does for golangci-lint.
 goos_list=('')
-if [ -n "${VULN_GOOS:-}" ]; then
+scan=success
+join=false
+[ "${VULN_CGO:-false}" != true ] || [ -z "${VULN_GOOS:-}" ] || [ -n "${VULN_LEG:-}" ] || join=true
+if [ -n "${VULN_LEG:-}" ]; then
+  host=$(go env GOHOSTOS | tr -d '\r')
+  if [ "$host" != "$VULN_LEG" ]; then
+    out vuln failure
+    red "deps: govulncheck: the leg for $VULN_LEG runs on a '$host' runner, so nothing was scanned"
+  fi
+fi
+if [ "$join" = true ]; then
+  goos_list=()
+elif [ -n "${VULN_GOOS:-}" ]; then
   goos_list=()
   while IFS= read -r g; do goos_list+=("$g"); done < <(json_lines "$VULN_GOOS")
   # shellcheck disable=SC2086 # vuln and its tail are a command and its arguments, split on purpose
@@ -39,19 +59,22 @@ if [ -n "${VULN_GOOS:-}" ]; then
     ;;
   esac
 fi
-scan=success
 while IFS= read -r m; do
   echo "deps: module $m"
   if [ "${VULN_ONLY:-false}" != true ]; then
     (cd "$m" && go mod verify) || bad "deps: go mod verify: module $m: a module's files differ from its checksum"
     (cd "$m" && go mod tidy -diff) || bad "deps: go mod tidy: module $m: tidy would change go.mod or go.sum, as above"
   fi
-  for g in "${goos_list[@]}"; do
+  for g in ${goos_list[@]+"${goos_list[@]}"}; do
     env=()
     on=
     if [ -n "$g" ]; then
       env=("GOOS=$g")
-      [ "$g" = linux ] || env+=(CGO_ENABLED=0)
+      if [ -n "${VULN_LEG:-}" ]; then
+        env+=(CGO_ENABLED=1)
+      elif [ "$g" != linux ]; then
+        env+=(CGO_ENABLED=0)
+      fi
       on=" GOOS=$g:"
       echo "deps: govulncheck, module $m, GOOS=$g"
     fi
@@ -62,6 +85,23 @@ while IFS= read -r m; do
     }
   done
 done < <(json_lines "${MODULES:-[\".\"]}")
+# judge: $1 a leg job, $2 the systems it scans, $3 its result. Only success counts: a leg that failed,
+# was cancelled or skipped, or gave no result scanned nothing that can be vouched for.
+unvouched() { scan=failure; bad "deps: govulncheck: $*"; }
+judge() {
+  if [ "$3" = success ]; then
+    echo "deps: govulncheck: the leg job $1 ($2): success"
+  else
+    unvouched "the leg job $1 ($2) ended ${3:-with no result}, not success"
+  fi
+}
+if [ "$join" = true ]; then
+  systems=$(json_lines "$VULN_GOOS") || systems=
+  [ -n "$systems" ] || unvouched "vuln-goos names no system, so no leg scanned any"
+  others=$(grep -vx -e darwin -e '' <<<"$systems" | tr '\n' ' ')
+  [ -z "$others" ] || judge deps-leg "${others% }" "${LEG_RESULT:-}"
+  ! grep -qx darwin <<<"$systems" || judge deps-leg-macos darwin "${MACOS_LEG_RESULT:-}"
+fi
 out vuln "$scan"
 out vuln-sha "$(git rev-parse HEAD 2>/dev/null || true)"
 echo "deps: vuln=$scan"

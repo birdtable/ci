@@ -79,6 +79,7 @@ why() {
   case $1 in
   unit | os-leg | os-leg-macos | race | race-macos) echo "test=true" ;;
   extra-check | extra-check-macos) echo "test=true, or a change under an entry's paths" ;;
+  deps-leg | deps-leg-macos) echo "cgo: true and vuln-goos, a leg for its system" ;;
   workflow-lint) echo "full=true" ;;
   build-matrix) echo "targets=[...]" ;;
   hunt) echo "run=<test>" ;;
