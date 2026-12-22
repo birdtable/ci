@@ -219,8 +219,8 @@ REPO=<owner>/<name> REF= bash actions/verdict/own-ci.sh
 ## Tests
 
 `tests/own-ci/<case>/` holds one case per rule (`concurrency-missing`, `concurrency-other`,
-`concurrency-other-file`, `concurrency-one-line` and `concurrency-on-call` for the concurrency block,
-`shape-*` for the test caller, `secret-*` for a secret read in an expression, `merge-key-*` for a merge key, `release-secrets-*` for the
+`concurrency-other-file`, `concurrency-one-line` and `concurrency-on-call` for the concurrency block, `merge-key-*` for a merge key,
+`shape-*` for the test caller, `secret-*` for a secret read in an expression, `release-secrets-*` for the
 module secrets, `long-run-on-pr` for a long run, and `*-at-main` with a red neighbour at a
 branch or a tag for the ref), each a folder of workflow files, most with a planted
 break of `own-ci.sh`. `bash tests/run.sh own-ci` runs them; it needs `yq`. standard-test.yml's
