@@ -2,6 +2,8 @@
 # The validate-sha suite: bash tests/run.sh validate-sha from the repository's root. Needs bash, jq
 # and git. standard-test.yml's validate-sha job runs the whole action against this repository.
 set -euo pipefail
+# shellcheck source=/dev/null
+. "$(dirname "${BASH_SOURCE[0]}")/../git-env.sh"
 cd "$(dirname "$0")/../.."
 
 fails=0
