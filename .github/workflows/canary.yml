@@ -32,6 +32,8 @@
 #                 of os-extra, race, fuzz for 10s, deps
 #   go-flake-hunt this head's go-flake-hunt.yml, called on go-run's main: two of its exit package's
 #                 tests, 3 times in 2 shards on Linux and Windows on Arm, race where it runs
+#   go-flake-hunt-task  the same workflow on this repository, with task: the root Taskfile.yml's
+#                 hunt-fixture, once on Windows, and every-package
 #   release-proof-on-main, release-proof-off-main  this head's go-release-proof.yml on this
 #                 repository's commits: main's (validate-sha passes, tree-proof finds no proof) and
 #                 this pull request's head (validate-sha refuses it before tree-proof)
@@ -340,6 +342,17 @@ jobs:
       shards: '2'
       systems: '["ubuntu-latest", "windows-11-arm"]'
       race: true
+      minutes: '5'
+
+  # The same workflow with task, on this repository at this head: the root Taskfile.yml's hunt-fixture runs
+  # the two packages of tests/hunt-task-fixture, by the task runner the root tools.lock pins. On Windows,
+  # where a hunt of a library's own task is wanted most, and every-package holds each package to a passing test.
+  go-flake-hunt-task:
+    uses: ./.github/workflows/go-flake-hunt.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+    with:
+      task: hunt-fixture
+      systems: '["windows-latest"]'
+      every-package: true
       minutes: '5'
 
   # This head's go-release-proof.yml, as a library's release.yml calls it, on two of this
@@ -874,7 +887,7 @@ jobs:
   # The check a ruleset requires, by this name: red unless every job above is green.
   canary:
     if: ${{ always() }}
-    needs: [public-text-workflow, public-text-go-run, go-lib-private, cgo, cgo-nightly, cgo-vuln, engine-image, engine-darwin, apt-sources, go-run, go-lib, go-lib-lint-task, node-prepare, userns, go-nightly, go-flake-hunt, release-proof, publish-if, golden-update, content-workflow, content-artifact, make-lib-workflow, table]
+    needs: [public-text-workflow, public-text-go-run, go-lib-private, cgo, cgo-nightly, cgo-vuln, engine-image, engine-darwin, apt-sources, go-run, go-lib, go-lib-lint-task, node-prepare, userns, go-nightly, go-flake-hunt, go-flake-hunt-task, release-proof, publish-if, golden-update, content-workflow, content-artifact, make-lib-workflow, table]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
