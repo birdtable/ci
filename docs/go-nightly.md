@@ -27,6 +27,7 @@ own token.
 
 - [A caller](#a-caller)
 - [When main has not moved](#when-main-has-not-moved)
+- [A module that needs cgo](#a-module-that-needs-cgo)
 - [Inputs](#inputs)
 - [Outputs](#outputs)
 - [Jobs](#jobs)
@@ -159,6 +160,31 @@ differ or are the nightly's own:
 
 There is no time budget: a night has 60 minutes.
 
+## A module that needs cgo
+
+govulncheck reads the files a system's build selects, and type-checks them. A module that builds only
+with cgo does not type-check with cgo off, and cgo needs that system's own C toolchain. So with
+`cgo: true` and `vuln-goos` set, moved or not:
+
+- each listed system is scanned on its own runner (`linux` on `ubuntu-latest`, `darwin` on
+  `macos-latest`, `windows` on `windows-latest`), with cgo on, after the same set-up as `deps`: the
+  jobs `deps leg <goos>`, of `deps-leg` and, for darwin, `deps-leg-macos` in the
+  [macOS chain](#macos-runners). One system's failure cancels no other;
+- a `vuln-goos` system but those three is refused, since no runner would scan it;
+- `deps` verifies and tidies, scans nothing itself, and is red unless every leg job ended `success`:
+  its `vuln` is `success` only then, `vuln-sha` is the commit the legs read, and it uploads the
+  [scan's record](#the-scan-across-runs) as before.
+
+A leg reads one build: the one with cgo on, for its runner's own architecture. It does not read a file
+built only under `!cgo`, and `darwin` is read as `macos-latest`'s architecture, arm64. No second scan
+runs with cgo off: a caller that sets `cgo: true` has said its build is the cgo one.
+
+`deps` needs the leg jobs, so it starts after the [macOS chain](#macos-runners)'s first two jobs have
+ended, for every caller, with cgo or without: on a night that writes a macOS cache, it waits for the
+macOS runners. A night cancelled in that wait has no scan.
+
+Without `cgo`, or with `vuln-goos` empty, `deps` scans in its own job and no leg runs.
+
 ## Outputs
 
 | Output | Value |
@@ -179,12 +205,13 @@ There is no time budget: a night has 60 minutes.
 | `changes` | always | Settings, `moved`, the night's runners (`os-pr` and `os-extra`), `prepare` when set (its Node first, when named), the changes action over the whole tree, and the plan. |
 | `unit`, `os-leg`, `os-report` | moved | As in go-lib.yml, with every package counted (`every-package`). `os-report` holds an Intel macOS runner's legs and never fails the night; it is the last of the [macOS chain](#macos-runners). |
 | `race` | moved | Race over every package. |
-| `cache-write-macos`, `os-leg-macos`, `race-macos`, `extra-check-macos` | as their source, and it has a macOS row | The macOS rows of `cache-write`, `os-leg`, `race` and `extra-check`, with their steps word for word, in the macOS chain with `os-report`: one job after another, each at most `macos-max-parallel` at once ([macOS runners](#macos-runners)). Check names are their source's. |
+| `cache-write-macos`, `deps-leg-macos`, `os-leg-macos`, `race-macos`, `extra-check-macos` | as their source, and it has a macOS row | The macOS rows of `cache-write`, `os-leg`, `race` and `extra-check`, with their steps word for word, in the macOS chain with `os-report`: one job after another, each at most `macos-max-parallel` at once ([macOS runners](#macos-runners)). Check names are their source's. |
 | `parts` | moved, and a domain has `parts=N` | As go-lib.yml's: a domain a `domains-file` line gives `parts=N` runs in N jobs on each of its unit, os-leg and race jobs, and this job checks that between them they ran every test once ([go-lib.md](go-lib.md#parts-a-domain-in-n-jobs)). With `count`, a test that ran N times in its part counts once. It checks a system's [split](go-lib.md#split-a-systems-legs-on-a-basis) jobs as one, and on a green night of main by schedule or dispatch keeps each runner's test time a package for split's `time` basis. |
 | `live` | moved, and live tests exist | The live tests. |
 | `extra-check <task> <runner>` | moved, and `extra-checks` names a task | Each task of `extra-checks` on each of its systems, as in go-lib.yml (the checkout, Go and tools, the cache read, `prepare`, the task, `cleanup`), under the entry's `timeout`. An unmoved main runs none. |
 | `fuzz` | moved, and `fuzztime` is not `off` | Each `Fuzz<Name>` target of each module, alone, for `fuzztime`, on Linux. A failing target's inputs are uploaded as `fuzz-inputs`. Targets the job deadline would cut are named in the summary, not red. |
-| `deps` | every night | Checksums, tidiness and govulncheck of each module, once for each system of `vuln-goos`; outputs `vuln` and `vuln-sha`. |
+| `deps leg <goos>` | every night, with `cgo: true` and `vuln-goos` | govulncheck of each module for one system, on its runner, with cgo on ([a module that needs cgo](#a-module-that-needs-cgo)). |
+| `deps` | every night | Checksums, tidiness and govulncheck of each module, once for each system of `vuln-goos` (with `cgo: true`, by joining the legs' results); outputs `vuln` and `vuln-sha`. |
 | `cache-write` | moved | Warms and writes the cache entry each pull request's test job reads ([the cache](#the-cache)). |
 | `gate` | always | `actions/verdict` over every job above (and `extra-check`, which an unmoved night skips); then, when it is green and `allowed-skips` is set, joins the legs' records into `unused-skips`. |
 | `proof` | `gate` is green | Names `proof-tree` when main moved; uploads nothing. |
@@ -200,10 +227,11 @@ runners stay free for other work. A night with many macOS jobs takes longer.
 another, each capped at `macos-max-parallel`:
 
 1. `cache-write-macos`
-2. `os-leg-macos`
-3. `race-macos`
-4. `extra-check-macos`
-5. `os-report` (Intel macOS)
+2. `deps-leg-macos`
+3. `os-leg-macos`
+4. `race-macos`
+5. `extra-check-macos`
+6. `os-report` (Intel macOS)
 
 Each job needs the one before it and runs when that one failed or was skipped, unless the night is
 cancelled. So no two macOS jobs run at once, and one night holds at most `macos-max-parallel` macOS
@@ -211,7 +239,8 @@ runners.
 
 - **The split:** the plan splits the rows of os-leg, race, extra-check and cache-write by system (its
   outputs `legs-by-os`, `race-by-os`, `extra-by-os` and `cache-by-os`). The Linux and Windows rows stay in
-  `os-leg`, `race`, `extra-check` and `cache-write`, uncapped and unchained, as before.
+  `os-leg`, `race`, `extra-check` and `cache-write`, uncapped and unchained, as before. The cgo scan's legs
+  split the same way (`vuln-by-os`): `deps-leg` and `deps-leg-macos`.
 - **The copies:** each `-macos` job runs its source's steps word for word, with its name, so the check
   names are unchanged. `go-lib/rules.sh` holds the copies equal, the chain's order, `needs`, `if:` and
   cap, and refuses a job outside the chain that reads a list with macOS rows whole.
@@ -242,6 +271,9 @@ nightly adds:
 | `fuzz: <pkg> <Name> failed: the input is above, and go test wrote it to <pkg>'s testdata/fuzz/<Name>` | a fuzz target failed | Download `fuzz-inputs`, add the input to the package's `testdata/fuzz`, fix the code. |
 | `fuzz: module <m>: go list failed, as above` | the module does not list | Read the log above. |
 | `deps: govulncheck: module <m>: the findings are above` · `… GOOS=<goos>: the findings are above` | a known vulnerability is reachable | Update the dependency, or the Go version. |
+| `deps: govulncheck: the leg job <job> (<systems>) ended <result>, not success` · `… ended with no result, …` | a leg of the cgo scan failed, was cancelled or did not run | Read that job's log; run the night again if it was cancelled. |
+| `deps: govulncheck: the leg for <goos> runs on a '<goos>' runner, so nothing was scanned` | the leg's runner is another system | Report it: go-lib picks the legs' runners. |
+| `go-lib: refused: vuln-goos names '<goos>', and with cgo: true …` | no runner scans that system | Drop it from `vuln-goos`. |
 | `moved: ...` | not a failure: why the night ran or did not | Nothing. |
 
 ## The workflow's own rules
@@ -252,7 +284,8 @@ with these differences:
 - `permissions` holds `contents: read` and `actions: read`, and nothing else;
 - a cache save is allowed in `cache-write` alone, and `cache-write` must save with
   `setup-go-lib/save`;
-- `gate` needs `changes`, `unit`, `os-leg`, `race`, `live`, `fuzz`, `deps` and `cache-write`;
+- `gate` needs `changes`, `unit`, `os-leg`, `race`, `live`, `fuzz`, `deps-leg`, `deps` and `cache-write`,
+  and the macOS chain's jobs;
 - the file's first lines point to this page.
 
 ## Tests
@@ -267,6 +300,6 @@ takes it from a run of the library's nightly workflow on main, started by schedu
 holds `vuln` to `success`.
 
 `tests/nightly` holds the nightly's cases, each green on the repository and red under its planted
-break: `moved`, `plan`, `fuzz`, `settings`, `vuln`, `unmoved-proof`, `rules` and `vuln-record`:
+break: `moved`, `plan`, `fuzz`, `settings`, `vuln`, `unmoved-proof`, `rules`, `vuln-record`, `plan-vuln-legs` and `settings-vuln-cgo`:
 `bash tests/run.sh nightly`. standard-test runs them. The canary calls go-nightly.yml on go-run's
 main ([canary.md](canary.md)).
