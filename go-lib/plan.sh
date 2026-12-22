@@ -232,6 +232,7 @@ if [ "${NIGHTLY:-false}" = true ]; then
       '{runner: $runner, domain: "fuzz", minutes: 60, fuzztime: $fuzztime}')$nl
   fi
   if $test_on; then
+    # rules.sh reads the scopes from these cache_entry lines: each scope is a plain word here.
     cache_entry() { jq -n -c --arg runner "$1" --arg scope "$2" --arg race "$3" '{runner: $runner, scope: $scope, race: $race}'; }
     cache="$(cache_entry "$linux" unit false)$nl"
     for r in $os; do

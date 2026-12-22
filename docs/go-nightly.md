@@ -256,6 +256,28 @@ runners.
 commit, by schedule or dispatch ([setup-go-lib.md](setup-go-lib.md)), so the canary's call and any
 other event save nothing.
 
+An entry is found by its scope, which is the job's id when the setup step names none. So `os-leg` and
+`os-leg-macos` both name `scope: os-leg`, and `race` and `race-macos` both name `scope: race`: a macOS copy
+has another job id than its source, and by that id it finds nothing. `go-lib/rules.sh` is red when a job asks
+for a scope that `cache-write` does not write.
+
+These jobs start cold, and the rule lists them by name: `changes`, `live`, `fuzz`, `deps-leg`,
+`deps-leg-macos`, `deps` and `os-report`. No job writes an entry for them.
+
+**Why the Intel leg (`os-report`) starts cold:** its entry would need a warming job on an Intel Mac every
+night, and the logs do not show that it saves more Mac time than that job takes. Read on go-files, December 2026:
+
+| What | macos-latest | macos-26-intel |
+|---|---|---|
+| build every package and its tests, no entry | 31 s | 138 s at most (another build ran beside it) |
+| the same, with the entry | 18 s | not measured: no job has written one |
+| the whole warming job, with the entry | 39 s | not measured |
+
+On macos-latest the entry saves a leg 13 s of building and its warming job takes 39 s; there a pull request's
+legs read the entry too, and no pull request read so far has an Intel leg. The slowest build of that Intel leg,
+a tool one of its tests builds (449 s), would not be in the entry: `cache-write` builds the packages and their
+tests, not what a test builds as it runs.
+
 The `parts` job writes one more entry, `go-lib-times-v1-<run>-<attempt>`: each runner's test time a package, summed over its parts, from main's own commit by schedule or dispatch when the unit and os-leg jobs did not fail and the check wrote a time (its output `times`: `hashFiles` sees no file in the runner's temp folder). It is not setup-go-lib's key, so no test job reads it; the `changes` job of go-lib.yml and of this workflow reads the newest for [split](go-lib.md#split-a-systems-legs-on-a-basis)'s `time` basis. `go-lib/rules.sh` holds every other save to `cache-write`.
 
 ## Failure messages
@@ -285,6 +307,9 @@ with these differences:
 - `permissions` holds `contents: read` and `actions: read`, and nothing else;
 - a cache save is allowed in `cache-write` alone, and `cache-write` must save with
   `setup-go-lib/save`;
+- a job that reads the cache asks for a scope that `go-lib/plan.sh` gives `cache-write`, or is on the rule's
+  list of jobs that start cold ([The cache](#the-cache)). A name on that list whose scope is written, or that
+  reads no cache, is red too;
 - `gate` needs `changes`, `unit`, `os-leg`, `race`, `live`, `fuzz`, `deps-leg`, `deps` and `cache-write`,
   and the macOS chain's jobs;
 - the file's first lines point to this page.
@@ -301,6 +326,6 @@ takes it from a run of the library's nightly workflow on main, started by schedu
 holds `vuln` to `success`.
 
 `tests/nightly` holds the nightly's cases, each green on the repository and red under its planted
-break: `moved`, `plan`, `fuzz`, `settings`, `vuln`, `unmoved-proof`, `rules`, `vuln-record`, `plan-vuln-legs` and `settings-vuln-cgo`:
+break: `moved`, `plan`, `fuzz`, `settings`, `vuln`, `unmoved-proof`, `rules`, `cache-scopes`, `vuln-record`, `plan-vuln-legs` and `settings-vuln-cgo`:
 `bash tests/run.sh nightly`. standard-test runs them. The canary calls go-nightly.yml on go-run's
 main ([canary.md](canary.md)).

@@ -31,6 +31,10 @@
 #                           fail and it wrote a time. go-release-proof.yml passes cache: off.
 #                           go-release.yml gives each setup-go cache: false and each setup-node
 #                           package-manager-cache: false.
+#   the cache's scopes      in go-nightly.yml, a job that reads the cache asks for a scope that go-lib/plan.sh
+#                           gives cache-write (setup-go-lib's scope, the job's id when it names none); the jobs
+#                           that start cold are a list, by name and reason, and a name on it whose scope is
+#                           written, or that reads no cache, is red too.
 #   the macOS chain         in go-nightly.yml, the macOS rows run only in cache-write-macos,
 #                           os-leg-macos, race-macos, extra-check-macos and os-report, in that
 #                           order, one after another (needs the one before, if: !cancelled()), each
@@ -678,6 +682,61 @@ if [ "$profile" = go-nightly ]; then
     for (j in inc)
       if (!(j in inchain) && inc[j] ~ /outputs\.(legs|race|extra-job|cache|report)\)/)
         bad(incline[j], "job " j ": its matrix reads a list whole, macOS rows too, outside the macOS chain")
+    exit broken
+  }' "$f" || broken=1
+
+  # The cache's scopes: a job that reads the cache asks for an entry cache-write fills. setup-go-lib's
+  # key starts with the scope, the job's id when the step names none, so a job that asks for another
+  # name finds nothing, starts cold on every run, and stays green. The scopes written are the ones
+  # go-lib/plan.sh gives cache-write's rows (its cache_entry lines). The jobs on the list below read a
+  # scope nobody writes, each for the reason beside it; one leaves the list when its scope is written.
+  #   changes         plans the run: it lists packages and compiles no test.
+  #   live            builds with the live tags, on the nights of a caller that sets live.
+  #   fuzz            builds with the fuzzer's own instrumentation, which no test job's entry holds.
+  #   deps-leg        runs the vulnerability scan, no test; deps-leg-macos and deps likewise.
+  #   os-report       runs on Intel macOS, where the plan gives cache-write no row: the entry is not
+  #                   shown to save a Mac runner more than its own job takes (docs/go-nightly.md, "The
+  #                   cache"). A scope alone would not warm it: it needs the plan's row too.
+  cold='changes live fuzz deps-leg deps-leg-macos deps os-report'
+  written=$(awk '!/^[ \t]*#/ { while (match($0, /\$\(cache_entry "[^"]*" [a-z-]+ /)) {
+    split(substr($0, RSTART, RLENGTH), w, " "); printf "%s ", w[3]; $0 = substr($0, RSTART + RLENGTH) } }' \
+    "$(dirname "${BASH_SOURCE[0]}")/plan.sh")
+  awk -v f="$f" -v cold="$cold" -v written="$written" '
+  function bad(n, msg) { printf "rules: %s:%d: %s\n", f, n, msg; broken = 1 }
+  # judge: one scope a job asks for, against the ones written and the list.
+  function judge(n, j, s) {
+    if (j in iscold) { if (s in iswritten) bad(n, "job " j ": cache-write writes the scope " s ", so " j " is not one of the jobs that start cold: take it off the list in go-lib/rules.sh") }
+    else if (!(s in iswritten)) bad(n, "job " j ": it reads the cache under the scope " s ", which cache-write does not write (it writes " list "), so it starts cold on every run")
+  }
+  function endstep(   n, p) {
+    if (at) {
+      reads[job] = 1; n = scopeline ? scopeline : at
+      if (scope == "${{ matrix.scope }}" && (job == "cache-write" || job == "cache-write-macos")) n = 0
+      else if (!scopeline) judge(n, job, job)
+      else if (scope ~ /^[A-Za-z0-9._-]+$/) judge(n, job, scope)
+      else if (scope ~ /^\$\{\{ matrix\.runner == \047ubuntu-latest\047 && \047[a-z-]+\047 \|\| \047[a-z-]+\047 \}\}$/) {
+        split(scope, p, "\047"); judge(n, job, p[4]); judge(n, job, p[6])
+      }
+      else bad(n, "job " job ": setup-go-lib\047s scope is " scope ", which this rule cannot read")
+    }
+    at = 0; scope = ""; scopeline = 0
+  }
+  BEGIN {
+    n = split(written, w, " "); for (i = 1; i <= n; i++) if (!(w[i] in iswritten)) { iswritten[w[i]] = 1; list = list (list == "" ? "" : ", ") w[i] }
+    m = split(cold, c, " "); for (i = 1; i <= m; i++) iscold[c[i]] = 1
+    if (!n) bad(1, "go-lib/plan.sh names no scope for cache-write in a cache_entry line, so no job\047s scope can be judged")
+  }
+  /^[ \t]*(#|$)/ { next }
+  { code = $0; sub(/[ \t]+#.*$/, "", code); sub(/[ \t]+$/, "", code) }
+  /^jobs:/ { injobs = 1; next }
+  !injobs { next }
+  code ~ /^  [a-z][a-z0-9-]*:$/ { endstep(); job = code; gsub(/[ :]/, "", job); next }
+  code ~ /^      - / { endstep() }
+  code ~ /uses:.*actions\/setup-go-lib$/ { at = NR }
+  code ~ /^          scope:/ { scope = code; sub(/^ *scope:[ \t]*/, "", scope); scopeline = NR }
+  END {
+    endstep()
+    for (i = 1; i <= m; i++) if (!(c[i] in reads)) bad(1, "no job " c[i] " reads the cache: take it off the list of the jobs that start cold in go-lib/rules.sh")
     exit broken
   }' "$f" || broken=1
 fi
