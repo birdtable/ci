@@ -12,8 +12,9 @@
 #
 # No concurrency of its own: inside a called workflow github.workflow is the caller's, so a group set
 # here could cancel its caller. The token reads contents alone, no secret is asked for, and no
-# checkout keeps a credential. The cache is read, never written: no job here runs a cache save; the
-# merge to main or the nightly is the only writer.
+# checkout keeps a credential. Go's cache is read, never written: the merge to main or the nightly is its
+# only writer. npm's is saved, by the jobs whose prepare had Node set up (unit, os-leg, os-report, race,
+# live, extra-check and hunt), on a push of the caller's default branch alone.
 name: go-lib
 
 on:
