@@ -1,0 +1,8 @@
+{
+  "exit": 1,
+  "says": "test.yml: run-name: an expression reads a secret, and a caller reads one only in the secrets: of a call that takes it",
+  "break": {
+    "from": "jobs: .jobs, doc: .}",
+    "to": "jobs: .jobs, doc: {jobs}}"
+  }
+}
