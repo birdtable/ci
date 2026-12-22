@@ -87,7 +87,7 @@ while IFS= read -r line || [ -n "$line" ]; do
   if [ "$os" != "$goos" ] || [ "$arch" != "$goarch" ]; then continue; fi
 
   file="$work/$name.download"
-  curl -fsSL --proto '=https' --retry 3 -o "$file" "$url"
+  curl -fsSL --proto '=https' --retry 3 --retry-all-errors -o "$file" "$url"
   have=$(sha256 "$file")
   if [ "$have" != "$want" ]; then red "$LOCK:$n: $name for $goos/$goarch is sha256 $have, and the lock says $want"; fi
   out="$work/$name"

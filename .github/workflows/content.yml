@@ -74,7 +74,7 @@ on:
       secrets-config:
         description: >-
           The rules file of the secrets scan, a path below the repository's top, read at the base alone (docs/content.md,
-          "secrets-config"). A range that changes it is red.
+          "secrets-config"). A range that changes it and another file is red.
         type: string
         default: .gitleaks.toml
       tools-file:

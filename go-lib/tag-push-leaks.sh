@@ -7,8 +7,10 @@
 # the rules file of the default branch, which nothing scanned can change; a tag or a record that changes
 # it is red whatever else it changes (RULES_ALONE is empty), since no reviewer reads one here:
 #
-#   each tag   <default branch>..<the tag's commit>. A tag whose commit the default branch holds adds
-#              nothing: the caller's own leak scan read it there.
+#   each tag   <default branch>..<the tag's commit>, and the text of an annotated tag itself: its message,
+#              its tagger and its other headers, and those of a tag it names. When the default branch holds
+#              the commit, the caller's own leak scan read it there, and the tag's text alone is scanned; a
+#              lightweight tag has none, so there it adds nothing.
 #   records    <default branch>..R, where R is one commit on the default branch that holds the records
 #              at their paths, as records-pr's commit does. Made with git commit-tree and a scratch
 #              index, it is never pushed; records that change nothing there are not scanned.
@@ -37,24 +39,27 @@ jq -e 'type == "array" and all(.[]; type == "string")' >/dev/null 2>&1 <<<"${TAG
 content=$(cd "$(dirname "${BASH_SOURCE[0]}")/../content" && pwd) || refuse "leaks: go-lib's checkout holds no content folder"
 
 fetched=
-scan() { # <what> <commit>
+scan() { # <what> <commit> [<an annotated tag's object>]
   if [ -z "$fetched" ]; then
     bash "$content/tools.sh" "$tools" gitleaks hatch || refuse "leaks: gitleaks and hatch could not be fetched: the error is above"
     fetched=1
   fi
-  echo "tag-push: leaks: scanning $1, $base..$2, with the rules of $DEFAULT_BRANCH"
-  EVENT=pull_request BASE=$base HEAD=$2 SECRETS_CONFIG=${SECRETS_CONFIG:-.gitleaks.toml} RULES_ALONE='' \
+  echo "tag-push: leaks: scanning $1, $base..$2${3:+ and the text of the tag object $3}, with the rules of $DEFAULT_BRANCH"
+  EVENT=pull_request BASE=$base HEAD=$2 SECRETS_CONFIG=${SECRETS_CONFIG:-.gitleaks.toml} RULES_ALONE='' TAG_OBJECT=${3:-} \
     bash "$content/secrets.sh" "$tools/bin/hatch" "$tools/bin/gitleaks" "$tools/gitleaks-base.toml" ||
     refuse "leaks: the scan of $1 ($base..$2) is red: the lines above say why, and nothing is pushed"
 }
 
 while IFS= read -r t; do
   c=$(git rev-parse --verify --quiet "refs/tags/$t^{commit}") || refuse "leaks: the tag $t names no commit"
-  if git merge-base --is-ancestor "$c" "$base"; then
-    echo "tag-push: leaks: $t is at $c, which $DEFAULT_BRANCH ($base) holds: nothing to scan"
+  o=$(git rev-parse --verify --quiet "refs/tags/$t") || refuse "leaks: the tag $t cannot be read"
+  type=$(git cat-file -t "$o") || refuse "leaks: the object of the tag $t cannot be read"
+  [ "$type" = tag ] || o=
+  if [ -z "$o" ] && git merge-base --is-ancestor "$c" "$base"; then
+    echo "tag-push: leaks: $t is a lightweight tag at $c, which $DEFAULT_BRANCH ($base) holds: nothing to scan"
     continue
   fi
-  scan "the tag $t" "$c"
+  scan "the tag $t" "$c" "$o"
 done < <(jq -r '.[]' <<<"$TAGS")
 
 files=()

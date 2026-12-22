@@ -137,8 +137,8 @@ script and never through env, which the runner prints.
 | `agent` | an agent name | the same |
 | `private` | a private tracker's issue or a private repository's url | the same |
 | `plan` | a plan id, `g<n>.<n>` | the same |
-| `milestone` | a milestone id, `G<n>`, but not a gosec rule id (`G` and 101 to 699, or 700 to 709) | the same |
-| `bare-decision` | a bare decision id, `D<n>` | the same |
+| `milestone` | a milestone id, `G<n>`, but not a gosec rule id (`G` and 100 to 799); a gosec group, `G` and one digit, is red | the same |
+| `bare-decision` | a bare decision id, `D<n>`, but not a code point (`U+` right before it) | the same |
 | `secret` | what gitleaks 8.30.1 finds | the gitleaks pin, in `public-text.yml` and standard-test.yml together |
 
 gitleaks reads each file of a diff on its own, so a rule's keyword in one file never arms it on
@@ -153,6 +153,9 @@ on the last line is the proof that gitleaks read the text to its end, so a text 
 read as clean: the check fails closed, naming it. Line numbers are the text's own, and the canary's
 findings are never hits, wherever its line is.
 
+`decision` lets by a `CMD` id with `GM-` or `OC-` right before it: those are a public linter's rule ids.
+A bare one, one after any other prefix, and any other decision id after those two are hits.
+
 A class has a `pattern`, its `flags`, and an optional `allow` pattern for the matches it lets by.
 `home` lets by the account names an example may use, each listed by name: `someone`, `me`, `test`,
 `x` and `<user>`, and `.` and `..`, which name no account. Any other name is a hit, a one-letter one too.
@@ -166,15 +169,21 @@ diff adds to a file git calls binary, in the head diff and in each commit's patc
 by its own test, a NUL in the file's first 8000 bytes (`git diff --numstat`, read with the empty
 tree's attributes, so a pull request's own `.gitattributes` cannot call a text file binary).
 `binaryLine` never applies to a text file's line, a path, the branch name, the title, the body, a
-revision, a commit's message or identities, or a `--texts` entry. `plan`, `milestone` and
-`bare-decision` have one: a line that holds a byte text never has, a C0 control other than tab and
-the line breaks, DEL, or U+FFFD, which is how the diff's `--text` reads a binary file such as a PNG.
+revision, a commit's message or identities, or a `--texts` entry. `plan`, `milestone`,
+`bare-decision`, `agent` and `decision` have one: a line that holds a byte text never has, a C0
+control other than tab and the line breaks, DEL, or U+FFFD, which is how the diff's `--text` reads a binary file such as a PNG.
 The same bytes anywhere else let nothing by: a body line with a milestone id and a U+FFFD is a hit.
 `milestone` and `bare-decision` also have an `allowLine`: a Go checksum line, a module, a
 version, an optional `/go.mod` and an `h1:` hash, with nothing more on the line, where the base64
-of a hash can hold one. The older classes read a binary file's line as before.
+of a hash can hold one.
+Compressed bytes hold an id of three or four bytes by chance, a longer one hardly ever, and a
+compiled file holds real text. So `agent` lets by only `W-<n>` on such a line, and `decision` only an
+id of one digit: a line that also holds any other agent name, or a decision id of two digits or
+more, has all its hits of that class. `home`, `email`, `session`, `private` and the private names
+list read a binary file's line as any other.
 Each new allow entry is asked for and ruled before it lands.
-A new pattern lands with a test that it is red on what it is for and green on a near miss.
+A new pattern lands with a test that it is red on what it is for and green on a near miss. A lookahead or
+lookbehind in it holds no group: `hatch leak` reads the same file, and skips a line fast only when it can cut those out.
 
 ## Texts mode
 

@@ -61,7 +61,7 @@ sha256() {
 # fetch <url> <sha256> <file>: the download, refused unless its sha256 is the pin.
 fetch() {
 	local got
-	curl -fsSL --retry 3 -o "$3" "$1"
+	curl -fsSL --retry 3 --retry-all-errors -o "$3" "$1"
 	got=$(sha256 "$3")
 	[ "$got" = "$2" ] || refuse "$3 is sha256 $got, not the pinned $2"
 	echo "$3: sha256 $got, the pin"

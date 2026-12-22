@@ -3,7 +3,8 @@
 #
 # Each tests/own-ci/<case>/ is a folder of workflow files and a case.json: "exit", "says", and
 # "break": {"from", "to"}, a text of own-ci.sh that, replaced once, must turn the case red: the
-# planted break.
+# planted break. "summary" is a list of lines the job's summary has; a case without it writes none, and
+# has no warning on the settings of the secrets scan.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -20,7 +21,8 @@ judge() {
   # none, no workflow is deferred.
   # The planted break runs from a copy elsewhere, so the standard concurrency block is named, not found
   # beside it.
-  out=$(CASE_DIR=$d WORKFLOWS_DIR=$d GITHUB_REPOSITORY=$(jq -r '.repo // ""' "$d/case.json") PRIVATE=$(jq -r '.private // false' "$d/case.json") EXCEPTIONS_FILE=$d/exceptions \
+  : >"$summary"
+  out=$(GITHUB_STEP_SUMMARY=$summary CASE_DIR=$d WORKFLOWS_DIR=$d GITHUB_REPOSITORY=$(jq -r '.repo // ""' "$d/case.json") PRIVATE=$(jq -r '.private // false' "$d/case.json") EXCEPTIONS_FILE=$d/exceptions \
     CONCURRENCY_FILE=actions/verdict/concurrency.yml TEST_CALLER_FILE=actions/verdict/test-caller.yml bash "$script" 2>&1) || status=$?
   want=$(jq -r '.exit // 0' "$d/case.json")
   says=$(jq -r '.says' "$d/case.json")
@@ -28,6 +30,15 @@ judge() {
     echo "exit $status, want $want: $(tr '\n' ' ' <<<"$out")"
   elif ! grep -qF -- "$says" <<<"$out"; then
     echo "no line '$says' in: $(tr '\n' ' ' <<<"$out")"
+  elif ! jq -e 'has("summary")' "$d/case.json" >/dev/null; then
+    if [ -s "$summary" ] || grep -qF 'title=secrets settings' <<<"$out"; then
+      echo "a warning or a summary where none is due: $(tr '\n' ' ' <<<"$out")$(tr '\n' ' ' <"$summary")"
+    fi
+  else
+    while IFS= read -r line; do
+      grep -qxF -- "    $line" "$summary" || echo "no line '$line' in the summary: $(tr '\n' ' ' <"$summary")"
+      grep -qxF -- "::warning title=secrets settings::$line" <<<"$out" || echo "no warning '$line' in: $(tr '\n' ' ' <<<"$out")"
+    done < <(jq -r '.summary[]' "$d/case.json")
   fi
 }
 
@@ -38,6 +49,7 @@ judge() {
 # called/<file>, or this repository's own .github/workflows/<file> when the case has none: the file as it is, judged. A case
 # holding called-fails cannot read it.
 stub=$(mktemp -d)
+summary=$(mktemp)
 cat >"$stub/gh" <<'STUB'
 #!/usr/bin/env bash
 if [ "$2" = -H ]; then
@@ -99,7 +111,7 @@ for d in tests/own-ci/*/; do
     pass "$name red under its break"
   fi
 done
-rm -rf "$broken" "$stub"
+rm -rf "$broken" "$stub" "$summary"
 
 # The action runs the check unless own-ci is false, and before the proof is written.
 at() { awk -v t="$1" 'index($0, t) { print NR; exit }' actions/verdict/action.yml; }

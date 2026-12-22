@@ -1,0 +1,10 @@
+{
+  "says": "own-ci: green",
+  "summary": [
+    "tags.yml: tags: secrets-config: gate/leaks.toml is the rules file of the secrets scan, in place of .gitleaks.toml"
+  ],
+  "break": {
+    "from": "(?<name>go-lib|content|make-lib|tag-push)",
+    "to": "(?<name>go-lib|content|make-lib)"
+  }
+}

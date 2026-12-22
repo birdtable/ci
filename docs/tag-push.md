@@ -111,7 +111,8 @@ re-run cannot move a tag.
      make     (contents: read)  full clone at source ─► tasks, in order ─► the tags they made
                                 ─► bundle of those tags alone ─► artifact + sha256 as an output
                                 ─► the records files ─► artifact + sha256 as an output
-                                ─► leak scan of the new commits and the records (red: no upload)
+                                ─► leak scan of the new commits, the annotated tags' own text and
+                                the records (red: no upload)
         ▼ green
      push     (contents: write) both the bundle's digest checked ─► unbundled ─► each tag at source
                                 or past it ─► git ls-remote: none exists ─► git push --atomic
@@ -136,9 +137,11 @@ re-run cannot move a tag.
    default branch would be scanned, by the default branch's rules file (`secrets-config`): each tag's
    commits the default branch does not hold (a task may commit past `source`, and `source` need only be
    on some branch of the remote), and the records as one commit on the default branch, as `records-pr`
-   would make it. That commit is made with `git commit-tree` and pushed nowhere. A tag the default
-   branch holds, and records that change nothing there, are not scanned: the caller's own leak scan read
-   them on the default branch. A red scan uploads nothing, so `push` and `records-pr` never run.
+   would make it. That commit is made with `git commit-tree` and pushed nowhere. An annotated tag's own
+   text is scanned too, by the same rules: its message, its tagger and its other headers, and those of a tag
+   it names. That holds for a tag on a commit the default branch has, too, whose commits are not scanned
+   again: the caller's own leak scan read them there. A lightweight tag has no text of its own, so one on
+   such a commit is not scanned, nor are records that change nothing on the default branch. A red scan uploads nothing, so `push` and `records-pr` never run.
 2. `push` is the one job that pushes tags. It downloads the bundle, holds it to make's digest, unbundles
    it, and checks each tag's commit is `source` or a descendant of it. It asks the remote with `git
    ls-remote` and refuses any tag that exists there. It pushes `refs/tags/<tag>` for each tag, together

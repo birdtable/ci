@@ -1,0 +1,10 @@
+{
+  "says": "own-ci: green",
+  "summary": [
+    "test.yml: ci: secrets-range: false turns the secrets scan off"
+  ],
+  "break": {
+    "from": "(.key | ascii_downcase) as $key",
+    "to": ".key as $key"
+  }
+}
