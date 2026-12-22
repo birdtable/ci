@@ -1312,19 +1312,31 @@ test("workflow: one file here reports each required check", () => {
       };
       // As own-ci reads them (docs/own-ci.md): a file on workflow_call alone reports under its caller's
       // job, a name is read in lower case and without the spaces around it, an empty one is the job's id,
-      // and an expression is refused.
+      // and an expression is refused. This reads lines and not YAML, so a job's key, name or uses in any
+      // spelling but the plain one is refused too.
       const events = block("on:").filter((l) => /^ {2}\S/.test(l)).map((l) => l.trim().replace(/:.*$/, ""));
       if (events.length === 1 && events[0] === "workflow_call") continue;
       const jobs = [];
+      let above = "";
       for (const l of block("jobs:")) {
+        const deeper = /^ {5}/.test(l);
+        assert.ok(!deeper || !/^ {2}\S/.test(above), `${f}: a job's keys are not four spaces in: ${l}`);
+        assert.ok(!deeper || !/^ {4}(name|uses):/.test(above), `${f}: a job's name or uses goes on to a second line: ${l}`);
+        if (/^ {4}\S/.test(l)) assert.match(l, /^ {4}[\w-]+:( |$)/, `${f}: a job's key this test cannot read: ${l}`);
+        assert.ok(!/^ {4}(name|uses):\s*$/.test(l), `${f}: a job's name or uses has nothing after it: ${l}`);
+        above = l;
         const id = /^ {2}([\w-]+):$/.exec(l);
         if (id) jobs.push({ id: id[1], name: "", uses: "" });
         else assert.match(l, /^ {4}/, `${f}: a job this test cannot read: ${l}`);
         const key = /^ {4}(name|uses): (.*)$/.exec(l);
-        if (key) jobs.at(-1)[key[1]] = key[2].replace(/^(["'])(.*)\1$/, "$2");
+        if (key) {
+          const value = key[2].trim().replace(/^(["'])(.*)\1$/, "$2");
+          assert.ok(!/^[|>&*!"']|\\/.test(value), `${f}: a job's ${key[1]} is not one plain line: ${l}`);
+          jobs.at(-1)[key[1]] = value;
+        }
       }
       for (const { id, name, uses } of jobs) {
-        assert.ok(!/^[|>&*!]|\$\{\{/.test(name), `${f}: a job's name is an expression, or not one plain line`);
+        assert.ok(!name.includes("${{"), `${f}: a job's name is an expression`);
         const own = (name.trim() || id).toLowerCase();
         const checks = [own, ...(/\/public-text\.yml(@|$)/.test(uses) ? [`${own} / public-text`] : [])];
         for (const c of checks) if (c in by && !by[c].includes(f)) by[c].push(f);
@@ -1341,11 +1353,23 @@ test("workflow: one file here reports each required check", () => {
   assert.deepEqual(reporters({ ...files, "public-text-cancel.yml": old })["public-text / public-text"], ["public-text-cancel.yml", "public-text-pr.yml"]);
   // So is a name in another case or with spaces around it, and an empty one is the job's id.
   const second = (id, name) => ({ ...files, "second.yml": `on:\n  workflow_dispatch:\njobs:\n  ${id}:\n    name: ${name}\n    runs-on: ubuntu-latest\n` });
-  for (const [id, name] of [["other", "Verdict"], ["other", '" verdict "'], ["verdict", "''"], ["verdict", '" "']]) {
+  for (const [id, name] of [["other", "Verdict"], ["other", '" verdict "'], ["other", '"verdict" '], ["verdict", "''"], ["verdict", '" "']]) {
     assert.deepEqual(reporters(second(id, name)).verdict, ["standard-test.yml", "second.yml"], `${id}, name: ${name}`);
   }
   assert.deepEqual(reporters(second("verdict", "other")), want);
   assert.throws(() => reporters(second("other", "${{ inputs.name }}")), /second\.yml: a job's name is an expression/);
+  // A spelling this test cannot read is refused, never passed over.
+  const job = (...lines) => ({ ...files, "second.yml": `on:\n  workflow_dispatch:\njobs:\n  other:\n${lines.join("\n")}\n    runs-on: ubuntu-latest\n` });
+  for (const [lines, says] of [
+    [['    "name": verdict'], /a job's key this test cannot read/],
+    [["    name : verdict"], /a job's key this test cannot read/],
+    [["    name:"], /has nothing after it/],
+    [["    name:", "      verdict"], /has nothing after it/],
+    [["    name: public-text /", "      public-text"], /goes on to a second line/],
+    [['    name: "\\x76erdict"'], /a job's name is not one plain line/],
+    [["    name: !!str verdict"], /a job's name is not one plain line/],
+    [["      name: verdict"], /a job's keys are not four spaces in/],
+  ]) assert.throws(() => reporters(job(...lines)), says, lines.join("|"));
 });
 
 test("workflow: the names list goes to main's copy of the check alone", () => {
