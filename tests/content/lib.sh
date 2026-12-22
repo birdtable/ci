@@ -526,6 +526,33 @@ else
   git -C "$r" rm -q x.txt
   commit file-out
   rules_pr rules-and-file-out red "and another file beside it"
+  # On a side branch whose merge drops it, so that no file of the branch's own line shows it.
+  git -C "$r" switch -q -c side "$base"
+  printf 'x\n' >"$r/x.txt"
+  commit side-file
+  git -C "$r" switch -q --detach "$base"
+  loosen
+  commit looser
+  merge drop-side side -s ours
+  rules_pr rules-and-file-dropped red "changed beside the rules file: x.txt"
+
+  # Two ends with two merge bases, which differ in the rules alone: each branch merged the other's first
+  # commit. The diff against one of them would not show the whole change.
+  cfg_repo
+  git -C "$r" switch -q -c topic
+  git -C "$r" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m empty
+  topic=$(git -C "$r" rev-parse HEAD)
+  git -C "$r" switch -q main
+  loosen
+  commit looser
+  first=$c
+  merge main-takes-topic "$topic"
+  base=$c
+  git -C "$r" switch -q topic
+  merge topic-takes-main "$first"
+  printf '# more\n' >>"$r/gate/leaks.toml"
+  commit more
+  rules_pr rules-two-bases red "its two ends have more than one merge base"
 
   # The file is changed in place: never added, renamed, deleted, put back after that, or made a link.
   git -C "$r" reset -q --hard "$base"
