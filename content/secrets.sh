@@ -18,9 +18,12 @@
 # A rules file named other than .gitleaks.toml must be there. hatch is red unless gitleaks scanned
 # what git says the range adds and the text of each of its commits (message, author, every header), reads
 # gitleaks:allow as any line, and refuses a .gitleaksignore and any path holding gitleaks.toml in what it
-# scans, but a root .gitleaks.toml, which this script refuses; this script refuses a range whose commits
-# change the named rules file. Either way a range that changes the rules file is red whatever the change, so
-# the rules never change in a range scanned.
+# scans, but a root .gitleaks.toml, which this script refuses when the rules are another file's. This script
+# refuses a range whose commits change the rules file, the root one too, but for one: a range that changes that file and nothing else, where a reviewer
+# reads it (RULES_ALONE=reviewed, which content.yml and go-lib/leaks.sh set, and tag-push does not).
+# That range is scanned by the rules it replaces, a push by those at BEFORE, and can be green. The job
+# then says in a warning, and in its summary with the file's diff, that the rules change and need a
+# reviewer's verdict: this script does not hold such a change, only review does.
 set -euo pipefail
 
 refuse() {
@@ -76,12 +79,52 @@ for c in "${from%^}" "$to"; do
 	git cat-file -e "$c^{commit}" 2>/dev/null || refuse "$c is not a commit in the clone"
 done
 
-# A range whose commits add, change, delete or rename the rules file, or turn it or a folder above it
-# into a link, is red whatever the change: it would be scanned by rules it could not change, and the
-# next range by rules it did. Merge commits are read against each parent.
-changed=$(git log -m --no-renames --format= --name-only "$range" -- ":(literal)$config") ||
-	refuse "the commits of $range cannot be listed"
-[ -z "$changed" ] || refuse "the commits of $range change the rules file $config, which is read at the base alone: change it in a pull request of its own, scanned by the rules it replaces"
+# paths <pathspec...>: each path the range changes: one that a commit changes, a merge's being those that
+# differ from every parent's, so that merging in a main that changed a file changes nothing here; and one
+# that differs between the two ends, from where they parted, so that a merge which takes a file back to
+# an older copy is seen. No path is left out by a merge that drops a side (--full-history), or by
+# .gitmodules (--ignore-submodules=none).
+bases=()
+while IFS= read -r c; do bases+=("$c"); done < <(git merge-base --all "$from" "$to")
+[ "${#bases[@]}" -gt 0 ] || bases=("$from")
+paths() {
+	local b
+	git log --diff-merges=combined --full-history --no-renames --ignore-submodules=none --format= --name-only "$range" -- "$@" || return 1
+	for b in "${bases[@]}"; do
+		git diff --no-renames --ignore-submodules=none --name-only "$b" "$to" -- "$@" || return 1
+	done
+}
+
+# A range that adds, changes, deletes or renames the rules file, or turns it or a folder above it into a
+# link, is red, but for one that changes that file and nothing else, for a reviewer to read. It is
+# scanned by the rules it replaces, and leaves a regular file at each commit.
+rules_change=
+changed=$(paths ":(literal)$config") || refuse "the commits of $range cannot be listed"
+if [ -n "$changed" ]; then
+	why="the commits of $range change the rules file $config, which is read at the base alone"
+	how="change it in a pull request that changes no other file in any of its commits, for a reviewer to read"
+	[ "${RULES_ALONE:-}" = reviewed ] || refuse "$why, and no reviewer reads this range: $how"
+	others=$(paths . ":(exclude,literal)$config") || refuse "the commits of $range cannot be listed"
+	if [ -n "$others" ]; then
+		echo "changed beside the rules file: ${others%%$'\n'*}"
+		refuse "$why, and another file beside it, named above: $how"
+	fi
+	[ "${#bases[@]}" -eq 1 ] || refuse "$why, and its two ends have more than one merge base: cut the branch from the base again"
+	if [ "$EVENT" = push ]; then
+		[ "$from" = "${BEFORE:-}" ] || refuse "$why, and the push names no earlier commit, whose rules would scan it"
+		[ "${bases[0]}" = "$from" ] || refuse "$why, and the push does not follow $from, whose rules would scan it"
+		rules_at=$from
+	fi
+	commits=$(git rev-list "$range") || refuse "the commits of $range cannot be listed"
+	while IFS= read -r c; do
+		left=$(git ls-tree "$c" -- "$config") || refuse "the tree of $c cannot be read"
+		case $left in
+		"100644 blob "* | "100755 blob "*) ;;
+		*) refuse "$why, and $c does not hold it as a regular file: it is changed in place, never deleted, renamed or made a link" ;;
+		esac
+	done <<<"$commits"
+	rules_change=1
+fi
 
 # A root .gitleaks.toml that is not the rules here is still what other scans read by its name, and hatch lets
 # one by when --config names the rules: a range that adds or changes one is red, and one that only deletes
@@ -112,7 +155,7 @@ done
 listing=$(git ls-tree "$rules_at" -- "$config") || refuse "the tree of $rules_at cannot be read"
 case $listing in
 "100644 blob "* | "100755 blob "*) ;;
-"") [ "$config" = .gitleaks.toml ] || refuse "the rules file $config is not at $rules_at: the rules are the base's own, so a rules file the range adds is not read" ;;
+"") [ "$config" = .gitleaks.toml ] && [ -z "$rules_change" ] || refuse "the rules file $config is not at $rules_at: the rules are the base's own, so a rules file the range adds is not read" ;;
 *) refuse "the rules file $config is no regular file at $rules_at (mode ${listing%% *}): a link is never followed" ;;
 esac
 
@@ -134,11 +177,10 @@ cp "$defaults_src" "$defaults"
 # (an escape can spell a key), the word extend in any letter case but on a line that is exactly
 # [extend], and in that table any line but useDefault = true or false. A lone carriage return ends a
 # line here, as it does for gitleaks.
-# No file is left unread for its size (--max-target-megabytes 0): hatch names one past its cap and stays green.
-args=(secrets --range "$range" --gitleaks "$gitleaks" --max-target-megabytes 0)
-if [ -n "$listing" ]; then
-	rules="$dir/rules.toml"
-	if ! why=$(git cat-file blob "$rules_at:$config" | tr '\r' '\n' | awk -v defaults="$defaults" -v rules="$rules" '
+# read_rules <commit> <out>: the rules file at <commit>, so rewritten.
+read_rules() {
+	local bad
+	if ! bad=$(git cat-file blob "$1:$config" | tr '\r' '\n' | awk -v defaults="$defaults" -v rules="$2" '
 		function no(why) { print "line " NR ": " why; bad = 1; exit 1 }
 		{
 			text = $0
@@ -157,12 +199,43 @@ if [ -n "$listing" ]; then
 			print >rules
 		}
 		END { if (!bad) close(rules) }'); then
-		refuse "the rules file $config at $rules_at is refused, ${why:-as it could not be read}"
+		refuse "the rules file $config at $1 is refused, ${bad:-as it could not be read}"
 	fi
+}
+# No file is left unread for its size (--max-target-megabytes 0): hatch names one past its cap and stays green.
+args=(secrets --range "$range" --gitleaks "$gitleaks" --max-target-megabytes 0)
+if [ -n "$listing" ]; then
+	rules="$dir/rules.toml"
+	read_rules "$rules_at" "$rules"
 	args+=(--config "$rules")
 	echo "secrets: $range, with the rules of $config at $rules_at, whose useDefault takes gitleaks's own rules less their allowances by path"
 else
 	args+=(--config "$defaults")
 	echo "secrets: $range, with gitleaks's own rules less their allowances by path: there is no .gitleaks.toml at $rules_at"
 fi
+# New rules this script or gitleaks could not read would leave every later range red, once they are the base's.
+[ -z "$rules_change" ] || read_rules "$to" "$dir/next.toml"
 "$hatch" "${args[@]}"
+[ -n "$rules_change" ] || exit 0
+
+# The scan is green, so the new rules hold no secret the old ones find, and only now is any of them shown.
+if ! out=$("$gitleaks" stdin --no-banner --no-color --config "$dir/next.toml" </dev/null 2>&1); then
+	LC_ALL=C cat -v <<<"$out" | sed -n 's/\^\[\[[0-9;]*m//g; s/^/gitleaks: /; 1,5p'
+	refuse "gitleaks cannot load the rules file $config at $to, so every later range would be red: its error is above"
+fi
+line="the secrets rules change here, in $config, and this check does not hold them: they need a reviewer's verdict that names the file"
+echo "::warning title=secrets rules::$line"
+[ -n "${GITHUB_STEP_SUMMARY:-}" ] || exit 0
+# The diff as inert text: an indented block, which no line of it can end, with every byte but printable
+# ASCII, tab and newline spelled out (cat -v), so nothing in it is hidden or read as Markdown; --text, as
+# a .gitattributes could call the file binary. A summary holds 1 MiB, so a longer diff is cut, by name.
+git diff --no-color --no-ext-diff --no-textconv --no-renames --text "${bases[0]}" "$to" -- ":(literal)$config" |
+	LC_ALL=C cat -v | sed 's/^/    /' >"$dir/diff"
+{
+	printf '### Secrets rules change\n\nIn this range %s.\n\n' "$line"
+	if [ "$(wc -c <"$dir/diff")" -gt 500000 ]; then
+		printf '**The diff below is cut at 500000 bytes: read the rest in the pull request.**\n\n'
+	fi
+	head -c 500000 "$dir/diff"
+	printf '\n'
+} >>"$GITHUB_STEP_SUMMARY"

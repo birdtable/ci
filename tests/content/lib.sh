@@ -179,15 +179,15 @@ else
   commit word
   expect secrets-base-rules red ":a.txt:content-canary:" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
 
-  # A pull request that changes the rules is red, whatever the change: secrets.sh refuses a scan of commits
-  # that change the rules file, as it would be scanned by rules it brings.
+  # A pull request that changes the rules is red, whatever the change, where no reviewer reads it: the next
+  # range would be scanned by rules that no one read. Where one does, see rules-root below.
   git -C "$r" reset -q --hard "$base"
   printf '# looser\n' >>"$r/.gitleaks.toml"
   commit looser
-  expect secrets-rules-changed red "change the rules file .gitleaks.toml" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  expect secrets-rules-changed red "change the rules file .gitleaks.toml, which is read at the base alone, and no reviewer reads this range" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
 
   # With no rules at the base, a .gitleaks.toml the head adds is refused: its allow-list would drop the
-  # planted token. secrets.sh refuses a range that changes the rules file, as hatch refuses its path.
+  # planted token. secrets.sh refuses it by name, as hatch lets a root one by.
   new_repo
   printf 'base\n' >"$r/a.txt"
   commit base
@@ -435,14 +435,14 @@ token = $token"
   expect secrets-config-rule red ":a.txt:content-canary:" -- env EVENT=pull_request BASE="$base" HEAD="$c" SECRETS_CONFIG=gate/leaks.toml bash "$sec" "$hatch" "$gitleaks" "$base_rules"
   expect secrets-config-unset 0 "there is no .gitleaks.toml at $base" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
 
-  # A range that changes the named file is red whatever the change, as one that changes .gitleaks.toml
-  # is, so the allowance it would add never applies: a change, a change put back by a later commit, a
+  # Where no reviewer reads it, a range that changes the named file is red whatever the change, as one that
+  # changes .gitleaks.toml is, so the allowance it would add never applies: a change, a change put back by a later commit, a
   # deletion, and a folder above it turned into a link.
   cfg_repo
   printf 'token = "%s"\n' "$token" >"$r/b.txt"
   printf "\n[[allowlists]]\npaths = ['''^b\\\\.txt$''']\n" >>"$r/gate/leaks.toml"
   commit looser
-  expect secrets-config-changed red "change the rules file gate/leaks.toml" -- env EVENT=pull_request BASE="$base" HEAD="$c" SECRETS_CONFIG=gate/leaks.toml bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  expect secrets-config-changed red "change the rules file gate/leaks.toml, which is read at the base alone, and no reviewer reads this range" -- env EVENT=pull_request BASE="$base" HEAD="$c" SECRETS_CONFIG=gate/leaks.toml bash "$sec" "$hatch" "$gitleaks" "$base_rules"
   expect secrets-config-changed-push red "change the rules file gate/leaks.toml" -- env EVENT=push BEFORE="$base" SHA="$c" SECRETS_CONFIG=gate/leaks.toml bash "$sec" "$hatch" "$gitleaks" "$base_rules"
   git -C "$r" show "$base:gate/leaks.toml" >"$r/gate/leaks.toml"
   commit restored
@@ -484,6 +484,270 @@ token = $token"
   c=$base
   # A named file the base lacks is red, never gitleaks's rules alone.
   expect secrets-config-missing red "the rules file gate/other.toml is not at $base" -- env EVENT=pull_request BASE="$base" HEAD="$c" SECRETS_CONFIG=gate/other.toml bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+
+  # The one change of the rules file that can be green: a range that changes that file and nothing else, where
+  # a reviewer reads it (RULES_ALONE=reviewed). It is scanned by the rules it replaces, and says in a warning
+  # and in the job's summary, with the diff, that the rules change. sum is that summary, emptied for each case.
+  sum=$scratch/summary.md
+  alone="the secrets rules change here, in gate/leaks.toml, and this check does not hold them: they need a reviewer's verdict that names the file"
+  # rules_pr <case> <want> <says> [NAME=value...]: the pull request $base..$c. rules_push: the push $before..$c.
+  rules_pr() {
+    local name=$1 want=$2 says=$3
+    shift 3
+    : >"$sum"
+    expect "$name" "$want" "$says" -- env EVENT=pull_request BASE="$base" HEAD="$c" SECRETS_CONFIG=gate/leaks.toml RULES_ALONE=reviewed GITHUB_STEP_SUMMARY="$sum" "$@" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  }
+  rules_push() { # <case> <want> <says> <before>
+    : >"$sum"
+    expect "$1" "$2" "$3" -- env EVENT=push BEFORE="$4" SHA="$c" SECRETS_CONFIG=gate/leaks.toml RULES_ALONE=reviewed GITHUB_STEP_SUMMARY="$sum" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  }
+  sum_has() { if grep -qF -- "$2" "$sum"; then pass "content/$1"; else fail "content/$1" "the summary has no '$2': $(head -c 400 "$sum")"; fi; }
+  sum_empty() { if [ ! -s "$sum" ]; then pass "content/$1"; else fail "content/$1" "the summary is not empty: $(head -c 400 "$sum")"; fi; }
+  merge() { # merge <message> <branch> [option...]: into the branch checked out; its sha in $c
+    local m=$1 b=$2
+    shift 2
+    git -C "$r" -c user.name=t -c user.email=t@example.invalid merge -q --no-ff "$@" -m "$m" "$b"
+    c=$(git -C "$r" rev-parse HEAD)
+  }
+  loosen() { printf "\n[[allowlists]]\ndescription = \"looser\"\nregexes = ['''%s''']\n" "$word" >>"$r/gate/leaks.toml"; }
+
+  cfg_repo
+  git -C "$r" switch -q -c topic
+  loosen
+  commit looser
+  topic=$c
+  rules_pr rules-alone 0 "::warning title=secrets rules::$alone"
+  sum_has rules-alone-summary "$alone"
+  sum_has rules-alone-diff '    +description = "looser"'
+  rules_pr rules-alone-by-the-old 0 "with the rules of gate/leaks.toml at $base"
+  # Where no reviewer reads the range, as in tag-push, the same change is red.
+  rules_pr rules-alone-unread red "and no reviewer reads this range" RULES_ALONE=
+  sum_empty rules-alone-unread-summary
+  # The push that lands it brings the same commits: scanned by the rules at BEFORE, and red with no BEFORE.
+  rules_push rules-alone-push 0 "with the rules of gate/leaks.toml at $base" "$base"
+  sum_has rules-alone-push-summary "$alone"
+  rules_push rules-alone-push-no-before red "the push names no earlier commit" 0000000000000000000000000000000000000000
+  # Landed by a merge commit on a main that moved on meanwhile, which holds files the branch never had.
+  git -C "$r" switch -q main
+  printf 'more\n' >"$r/later.txt"
+  commit later
+  moved=$c
+  merge land topic
+  rules_push rules-alone-push-merge 0 "with the rules of gate/leaks.toml at $moved" "$moved"
+  landed=$c
+  # A push that does not follow BEFORE, a forced one, has no rules of its own to be scanned by.
+  git -C "$r" switch -q --detach "$topic"
+  c=$topic
+  rules_push rules-alone-push-forced red "the push does not follow $moved" "$moved"
+  # Another branch that merges in the main that changed the rules changes none itself; one whose merge keeps
+  # the old rules does.
+  git -C "$r" switch -q -c other "$base"
+  printf 'other\n' >"$r/other.txt"
+  commit other
+  other=$c
+  base=$landed
+  merge update main
+  rules_pr rules-merged-in 0 "with the rules of gate/leaks.toml at $landed"
+  sum_empty rules-merged-in-summary
+  git -C "$r" reset -q --hard "$other"
+  merge update-ours main -s ours
+  rules_pr rules-merged-back red "change the rules file gate/leaks.toml"
+
+  # A secret in the rules file itself is found by the rules it replaces, though its own would let it by, and
+  # the diff that holds it is not shown.
+  cfg_repo
+  loosen
+  printf '# %s12345678\n' "$word" >>"$r/gate/leaks.toml"
+  commit looser-with-word
+  rules_pr rules-alone-secret red ":gate/leaks.toml:content-canary:"
+  sum_empty rules-alone-secret-summary
+
+  # Any other path in the range is red: in the same commit, in one of its own, and taken out again.
+  cfg_repo
+  loosen
+  printf 'x\n' >"$r/x.txt"
+  commit both
+  rules_pr rules-and-file red "and another file beside it"
+  git -C "$r" reset -q --hard "$base"
+  loosen
+  commit looser
+  printf 'x\n' >"$r/x.txt"
+  commit file
+  rules_pr rules-and-file-later red "changed beside the rules file: x.txt"
+  rules_push rules-and-file-push red "and another file beside it" "$base"
+  git -C "$r" rm -q x.txt
+  commit file-out
+  rules_pr rules-and-file-out red "and another file beside it"
+  # On a side branch whose merge drops it, so that no file of the branch's own line shows it.
+  git -C "$r" switch -q -c side "$base"
+  printf 'x\n' >"$r/x.txt"
+  commit side-file
+  git -C "$r" switch -q --detach "$base"
+  loosen
+  commit looser
+  merge drop-side side -s ours
+  rules_pr rules-and-file-dropped red "changed beside the rules file: x.txt"
+
+  # Two ends with two merge bases, which differ in the rules alone: each branch merged the other's first
+  # commit. The diff against one of them would not show the whole change.
+  cfg_repo
+  git -C "$r" switch -q -c topic
+  git -C "$r" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m empty
+  topic=$(git -C "$r" rev-parse HEAD)
+  git -C "$r" switch -q main
+  loosen
+  commit looser
+  first=$c
+  merge main-takes-topic "$topic"
+  base=$c
+  git -C "$r" switch -q topic
+  merge topic-takes-main "$first"
+  printf '# more\n' >>"$r/gate/leaks.toml"
+  commit more
+  rules_pr rules-two-bases red "its two ends have more than one merge base"
+
+  # The file is changed in place: never added, renamed, deleted, put back after that, or made a link.
+  git -C "$r" reset -q --hard "$base"
+  git -C "$r" mv gate/leaks.toml gate/rules.toml
+  commit renamed
+  rules_pr rules-renamed red "and another file beside it"
+  git -C "$r" reset -q --hard "$base"
+  git -C "$r" rm -q gate/leaks.toml
+  commit deleted
+  rules_pr rules-deleted red "$c does not hold it as a regular file"
+  deleted=$c
+  mkdir -p "$r/gate"
+  git -C "$r" show "$base:gate/leaks.toml" >"$r/gate/leaks.toml"
+  loosen
+  commit put-back
+  rules_pr rules-deleted-put-back red "$deleted does not hold it as a regular file"
+  git -C "$r" reset -q --hard "$base"
+  ln -sf ../a.txt "$r/gate/leaks.toml"
+  commit linked
+  rules_pr rules-linked red "$c does not hold it as a regular file"
+  new_repo
+  printf 'base\n' >"$r/a.txt"
+  commit base
+  base=$c
+  mkdir -p "$r/gate"
+  loosen
+  commit added
+  rules_pr rules-added-alone red "the rules file gate/leaks.toml is not at $base"
+
+  # New rules that this script or gitleaks could not read as the next base's are red now, not in every later range.
+  for new in 'extend|extend.path = "x.toml"|it holds the word extend' 'escape|title = "\\u0041"|it holds \u, \U or \x' \
+    'toml|x = [|gitleaks cannot load the rules file gate/leaks.toml' "regex|[[rules]]\\nid = \"y\"\\nregex = \"(\"|gitleaks cannot load the rules file gate/leaks.toml"; do
+    IFS='|' read -r name text says <<<"$new"
+    cfg_repo
+    printf '\n%b\n' "$text" >>"$r/gate/leaks.toml"
+    commit unreadable
+    rules_pr "rules-unreadable ($name)" red "$says"
+    sum_empty "rules-unreadable-summary ($name)"
+  done
+
+  # The diff is inert text, whole: each line is indented, a control character or a letter past ASCII is spelled
+  # out, a .gitattributes that calls the file binary hides nothing, and a long one is cut by name.
+  cfg_repo
+  printf '*.toml binary\n' >"$r/.gitattributes"
+  commit attributes
+  base=$c
+  printf '# ```\n# </code></pre><b>x\n# a\r# b\n# \342\200\256c\n' >>"$r/gate/leaks.toml"
+  commit markup
+  rules_pr rules-diff-inert 0 "$alone"
+  sum_has rules-diff-inert-fence '    +# ```'
+  sum_has rules-diff-inert-cr '    +# a^M# b'
+  sum_has rules-diff-inert-bidi '    +# M-bM-^@M-.c'
+  if [ "$(sed 1,4d "$sum" | grep -cvE '^(    .*)?$')" = 0 ]; then pass content/rules-diff-inert-lines; else fail content/rules-diff-inert-lines "a line of the diff is not indented: $(head -c 600 "$sum")"; fi
+  awk 'BEGIN { for (i = 0; i < 12000; i++) print "# a line of a long comment, which says nothing at all" }' >>"$r/gate/leaks.toml"
+  commit long
+  rules_pr rules-diff-long 0 "$alone"
+  sum_has rules-diff-long-cut 'The diff below is cut at 500000 bytes'
+  if [ "$(wc -c <"$sum")" -lt 501000 ]; then pass content/rules-diff-long-size; else fail content/rules-diff-long-size "the summary holds $(wc -c <"$sum") bytes"; fi
+
+  # A root .gitleaks.toml, when it is the rules file, changes as a named one does: alone, in place, and scanned
+  # by the rules it replaces. hatch reads its text under another name, as gitleaks's own rules skip its path.
+  root="the secrets rules change here, in .gitleaks.toml, and this check does not hold them: they need a reviewer's verdict that names the file"
+  root_repo() { # root_repo: a repository whose base holds a root .gitleaks.toml, the canary rule
+    new_repo
+    printf "[extend]\nuseDefault = true\n\n[[rules]]\nid = \"content-canary\"\nregex = '''%s[0-9]{8}'''\n" "$word" >"$r/.gitleaks.toml"
+    printf 'base\n' >"$r/a.txt"
+    commit base
+    base=$c
+  }
+  loosen_root() { printf "\n[[allowlists]]\ndescription = \"looser\"\nregexes = ['''%s''']\n" "$word" >>"$r/.gitleaks.toml"; }
+  root_repo
+  loosen_root
+  commit looser
+  looser=$c
+  rules_pr rules-root-alone 0 "::warning title=secrets rules::$root" SECRETS_CONFIG=.gitleaks.toml
+  sum_has rules-root-alone-summary "$root"
+  sum_has rules-root-alone-diff '    +description = "looser"'
+  rules_pr rules-root-alone-by-the-old 0 "with the rules of .gitleaks.toml at $base" SECRETS_CONFIG=.gitleaks.toml
+  rules_pr rules-root-unread red "and no reviewer reads this range" SECRETS_CONFIG=.gitleaks.toml RULES_ALONE=
+  expect rules-root-push 0 "with the rules of .gitleaks.toml at $base" -- env EVENT=push BEFORE="$base" SHA="$c" RULES_ALONE=reviewed bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  printf 'more\n' >>"$r/a.txt"
+  commit beside
+  rules_pr rules-root-and-file red "changed beside the rules file: a.txt" SECRETS_CONFIG=.gitleaks.toml
+  # A secret in it, which its new allowance would let by, and one gitleaks's own rules find.
+  for secret in "${word}12345678|content-canary" "$token|github-pat"; do
+    git -C "$r" reset -q --hard "$looser"
+    printf '# %s\n' "${secret%|*}" >>"$r/.gitleaks.toml"
+    commit secret
+    rules_pr "rules-root-secret (${secret#*|})" red "rule ${secret#*|} at .gitleaks.toml:" SECRETS_CONFIG=.gitleaks.toml
+    sum_empty "rules-root-secret-summary (${secret#*|})"
+  done
+  git -C "$r" reset -q --hard "$looser"
+  printf '\n[[rules]]\nid = "y"\nregex = "("\n' >>"$r/.gitleaks.toml"
+  commit unreadable
+  rules_pr rules-root-unreadable red "gitleaks cannot load the rules file .gitleaks.toml at $c" SECRETS_CONFIG=.gitleaks.toml
+  sum_empty rules-root-unreadable-summary
+  git -C "$r" reset -q --hard "$base"
+  git -C "$r" rm -q .gitleaks.toml
+  commit deleted
+  rules_pr rules-root-deleted red "$c does not hold it as a regular file" SECRETS_CONFIG=.gitleaks.toml
+  git -C "$r" reset -q --hard "$base"
+  ln -sf a.txt "$r/.gitleaks.toml"
+  commit linked
+  rules_pr rules-root-linked red "$c does not hold it as a regular file" SECRETS_CONFIG=.gitleaks.toml
+  # Added alone, it is red as a named one is: no rules of the repository's own read the range.
+  new_repo
+  printf 'base\n' >"$r/a.txt"
+  commit base
+  base=$c
+  loosen_root
+  commit added
+  rules_pr rules-root-added-alone red "the rules file .gitleaks.toml is not at $base" SECRETS_CONFIG=.gitleaks.toml
+  # Beside a named rules file it is refused, also when only a merge commit writes it.
+  cfg_repo
+  git -C "$r" switch -q -c topic
+  printf 'x\n' >"$r/x.txt"
+  commit topic
+  git -C "$r" switch -q --detach "$base"
+  merge root-in-merge topic
+  loosen_root
+  git -C "$r" add .gitleaks.toml
+  git -C "$r" -c user.name=t -c user.email=t@example.invalid commit -q --amend --no-edit
+  c=$(git -C "$r" rev-parse HEAD)
+  rules_pr rules-root-in-merge red "$c adds or changes a root .gitleaks.toml, and the rules here are gate/leaks.toml"
+
+  # The callers, with a tools.sh that gives the tools this suite has: go-lib's leaks and make-lib's scan
+  # (go-lib/leaks.sh) let the change by, and tag-push's (go-lib/tag-push-leaks.sh) never does, whatever its
+  # environment says.
+  mkdir -p "$scratch/ci/content" "$scratch/ci/go-lib" "$scratch/tools/bin" "$scratch/records"
+  cp content/secrets.sh "$scratch/ci/content/"
+  cp go-lib/leaks.sh go-lib/tag-push-leaks.sh go-lib/tag-push-lib.sh go-lib/lib.sh "$scratch/ci/go-lib/"
+  printf '#!/usr/bin/env bash\n' >"$scratch/ci/content/tools.sh"
+  ln -s "$(command -v "$hatch")" "$scratch/tools/bin/hatch"
+  ln -s "$(command -v "$gitleaks")" "$scratch/tools/bin/gitleaks"
+  cp "$base_rules" "$scratch/tools/gitleaks-base.toml"
+  cfg_repo
+  git -C "$r" update-ref refs/remotes/origin/main "$base"
+  loosen
+  commit looser
+  git -C "$r" -c user.name=t -c user.email=t@example.invalid tag -a v1 -m v1
+  expect rules-alone-leaks 0 "$alone" -- env -u RULES_ALONE EVENT=pull_request BASE="$base" HEAD="$c" SECRETS_CONFIG=gate/leaks.toml bash "$scratch/ci/go-lib/leaks.sh" "$scratch/tools"
+  expect rules-alone-tag-push red "and no reviewer reads this range" -- env RULES_ALONE=reviewed DEFAULT_BRANCH=main TAGS='["v1"]' RECORDS_DIR="$scratch/records" SECRETS_CONFIG=gate/leaks.toml TOOLS="$scratch/tools" bash "$scratch/ci/go-lib/tag-push-leaks.sh"
+  if grep -qx '          RULES_ALONE: reviewed' .github/workflows/content.yml; then pass content/wf-rules-alone; else fail content/wf-rules-alone "content.yml's secrets step does not set RULES_ALONE: reviewed"; fi
 
   # The name is a slash path below the top: no .., no leading or trailing /, no empty or . part, no
   # character but letters, digits, '.', '_', '-' and '/', and no name holding gitleaks.toml but the

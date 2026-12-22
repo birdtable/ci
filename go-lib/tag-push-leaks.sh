@@ -4,7 +4,8 @@
 # some branch of the remote, and a task may commit past it, so a tag can hold commits that no run of
 # the caller's default branch has scanned; and records-pr pushes the records to a branch of their own.
 # Each is scanned with content/secrets.sh as a pull request from the default branch would be, with
-# the rules file of the default branch, which nothing scanned can change:
+# the rules file of the default branch, which nothing scanned can change; a tag or a record that changes
+# it is red whatever else it changes (RULES_ALONE is empty), since no reviewer reads one here:
 #
 #   each tag   <default branch>..<the tag's commit>. A tag whose commit the default branch holds adds
 #              nothing: the caller's own leak scan read it there.
@@ -42,7 +43,7 @@ scan() { # <what> <commit>
     fetched=1
   fi
   echo "tag-push: leaks: scanning $1, $base..$2, with the rules of $DEFAULT_BRANCH"
-  EVENT=pull_request BASE=$base HEAD=$2 SECRETS_CONFIG=${SECRETS_CONFIG:-.gitleaks.toml} \
+  EVENT=pull_request BASE=$base HEAD=$2 SECRETS_CONFIG=${SECRETS_CONFIG:-.gitleaks.toml} RULES_ALONE='' \
     bash "$content/secrets.sh" "$tools/bin/hatch" "$tools/bin/gitleaks" "$tools/gitleaks-base.toml" ||
     refuse "leaks: the scan of $1 ($base..$2) is red: the lines above say why, and nothing is pushed"
 }
