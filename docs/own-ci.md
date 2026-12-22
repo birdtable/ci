@@ -142,6 +142,17 @@ nothing, so it has none, and own-ci does not read its shape: the verdict action 
 repository's visibility as `PRIVATE`. A long run (`go-nightly.yml`, `go-flake-hunt.yml`) starts on its
 schedule or by `workflow_dispatch`, never on a pull request, a label or a push.
 
+A file that makes a release's artifact by hand ([content.md](content.md#artifact)) is not read as a test
+caller, in a public repository too, when all of this holds:
+
+- its `on:` is `workflow_dispatch` alone, with no `inputs`;
+- every job is a call of `content.yml`, so it has no verdict job;
+- no job has an `if:` or a `name:`, and no job's id is `verdict`.
+
+A dispatch on a pull request's branch reports its jobs at that head, and a skipped call is reported under
+its own name, as a pass: a call named `verdict` could stand for the required check with nothing tested. A
+file that misses any part is judged as a test caller, and every other rule here reads the file either way.
+
 ## The secrets scan's settings
 
 A call of `go-lib.yml`, `content.yml`, `make-lib.yml` or `tag-push.yml` may turn its secrets scan off or
@@ -239,7 +250,7 @@ REPO=<owner>/<name> REF= bash actions/verdict/own-ci.sh
 
 `tests/own-ci/<case>/` holds one case per rule (`concurrency-missing`, `concurrency-other`,
 `concurrency-other-file`, `concurrency-one-line` and `concurrency-on-call` for the concurrency block, `merge-key-*` for a merge key,
-`shape-*` for the test caller, `secret-*` for a secret read in an expression, `release-secrets-*` for the
+`shape-*` for the test caller, `by-hand-*` for the file run by hand, `secret-*` for a secret read in an expression, `release-secrets-*` for the
 module secrets, `settings-*` for the secrets scan's settings, `long-run-on-pr` for a long run, and `*-at-main` with a red neighbour at a
 branch or a tag for the ref), each a folder of workflow files, most with a planted
 break of `own-ci.sh`. `bash tests/run.sh own-ci` runs them; it needs `yq`. standard-test.yml's

@@ -13,8 +13,9 @@
 # action's shell), a file has no env: or defaults:, states its permissions, and has the standard
 # concurrency block of concurrency.yml, named for the file. No expression reads a secret, but those a
 # call's secrets: may pass, each held to its value. A test caller (a call of go-lib.yml or
-# content.yml) has the on: and if:s of test-caller.yml, but in a private repository (PRIVATE=true), and a
-# long run starts on a schedule or by dispatch alone. Red too on anything it cannot read.
+# content.yml) has the on: and if:s of test-caller.yml, but in a private repository (PRIVATE=true) and in
+# a file of content.yml calls run by dispatch alone, and a long run starts on a schedule or by dispatch
+# alone. Red too on anything it cannot read.
 # A call that turns the secrets scan off or names it another rules file is not red: a warning and the
 # job's summary name the file, the job, the setting and its value.
 # In (environment): WORKFLOWS_DIR, a folder of workflow files to read; when unset they are read from
@@ -235,9 +236,19 @@ report=$(jq -r --argjson exc "$excepted" --argjson std "$std" --argjson tc "$tc"
       end;
   def test_call: uses | test("^birdtable/ci/\\.github/workflows/(go-lib|content)\\.yml@");
   def verdict_job: (has("uses") | not) and any(.steps[]?; uses | startswith("birdtable/ci/actions/verdict@"));
+  # A file run by hand alone, for a release'\''s artifact (docs/content.md): workflow_dispatch with no
+  # inputs, and every job a call of content.yml with no if: and no name:, none with the id verdict. A
+  # dispatch on a pull request'\''s branch reports its jobs at that head, and a skipped call under its own
+  # name, as a pass: a call named verdict could stand for the required check with nothing tested. A file
+  # that is not all of this is read as a test caller.
+  def by_hand: events == ["workflow_dispatch"]
+    and (.on | type != "object" or .workflow_dispatch == null)
+    and all(.jobs[]; uses | test("^birdtable/ci/\\.github/workflows/content\\.yml" + at))
+    and all(.jobs[]; has("if") or has("name") | not)
+    and all(.jobs | keys[]; ascii_downcase != "verdict");
   # The test caller'\''s shape, read only where a job calls go-lib.yml or content.yml.
   def shape:
-    select($private != "true" and any(.jobs[]; test_call))
+    select($private != "true" and any(.jobs[]; test_call) and (by_hand | not))
     | (if .jobs | has("tag") then ["on-tags", $tc["on-tags"]] else ["on", $tc.on] end) as [$which, $on]
     | (select(.on != $on) | "\(.file): its on: is not birdtable/ci'\''s test caller'\''s (actions/verdict/test-caller.yml, \($which)): write that block in its place"),
       (.file as $f | .jobs | to_entries[] | .key as $id
