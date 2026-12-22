@@ -16,7 +16,8 @@
 # the job, but on the step that keeps the API call count, or whose step for that count is without it. So is a check job
 # with continue-on-error in any other spelling, or whose release-check.sh, digest steps and
 # upload are not there once each, in that order, with their own if: and keys alone; a defaults: but the
-# file's own, or none; and, in each file beside it, a key that is not written plain, a { last on its line too. So is a build or a rebuild without the
+# file's own, or none, and a shell: anywhere else; and, in each file beside it, a key that is not written plain, a { last
+# on its line too, and a [...] of several lines. So is a build or a rebuild without the
 # engine condition, which keeps a refused engine out of the release, or with a way round it. So is a
 # check that runs past a red install or os on a release, or that does not run past one on a dry run.
 wf=.github/workflows/go-release.yml
@@ -665,6 +666,51 @@ $uploaded" "spelled-$i.yml"
     want_exit 1
     want_says "$plain (${key#*|})"
   done
+  # A [...] that goes on past its line, whatever its later lines hold, and one that only looks closed.
+  for key in 'needs: [a,
+          b, {"if": false}]' 'needs: [
+          b, {"if": false}]' 'needs: ["a]
+          b", {"if": false}]' 'needs: [[a]
+          , {"if": false}]'; do
+    i=$((i + 1))
+    mutate_job engine '      - name: count API calls
+' "      - name: count API calls
+        $key
+" "spelled-$i.yml"
+    rules "spelled-$i.yml"
+    want_exit 1
+    want_says "$plain (in a [...] of several lines, which may hold one)"
+  done
+  # A step's own shell:, in a job no other rule holds to its keys, first in the step too.
+  local shell="a shell: besides that of the file's defaults:"
+  for job in os guard publish; do
+    mutate_job "$job" '    steps:
+' '    steps:
+      - name: another shell
+        shell: sh
+        run: make | tee log
+' "shell-$job.yml"
+    rules "shell-$job.yml"
+    want_exit 1
+    want_says "$shell"
+  done
+  mutate_job os '    steps:
+' '    steps:
+      - shell: bash
+        run: make
+' shell-first.yml
+  rules shell-first.yml
+  want_exit 1
+  want_says "$shell"
+  # The same text in a script is no key.
+  mutate_job os '    steps:
+' '    steps:
+      - run: |
+          shell: sh
+' shell-text.yml
+  rules shell-text.yml
+  want_not_says "$shell"
+
   # A { that is last on its line, or has a comment alone after it: over a key, an action, a job's write and a job.
   for key in '- {
           name: x, "if": false
