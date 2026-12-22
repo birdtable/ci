@@ -176,17 +176,17 @@ rest. The weekly sweep lists the same lines under each repository.
 The required checks of a caller are `verdict` and `public-text / public-text`. GitHub knows a check by its
 name on a commit, whatever file it came from, and a skipped job is a pass. So a job named `verdict` in a
 second file, a nightly run by hand on a pull request's branch say, could stand for the pull request's own
-with nothing tested. own-ci names the second file in a warning and in the job's summary. It is not red on it
-yet: that comes once every caller has moved.
+with nothing tested. own-ci is red on the second file.
 
-| The files that report the name | Named |
+| The files that report the name | Red |
 |---|---|
 | one, whatever it runs on | nothing |
 | more, and one of them runs on `pull_request` | each other file, with the one the check is meant for |
 | more, and none or several of them run on `pull_request` | all of them, since the one meant cannot be told |
 
-A job reports its `name:`, or its id when it has none, read in lower case. A call reports that name alone
-when it is skipped. A `name:` that is an expression is named as one that cannot be read. A file that runs on
+A job reports its `name:`, or its id when it has none, read in lower case and without the spaces around it. A
+`name:` that is empty counts as the id. A call reports its name alone when it is skipped. A `name:` that is an
+expression is red, in any job of any file, since it cannot be read. A file that runs on
 `workflow_call` alone is left out: its jobs report under the caller's job. A deferred workflow is read here
 too. Give the second file's job a name of its own: `nightly-verdict` in a nightly.
 
@@ -268,7 +268,8 @@ REPO=<owner>/<name> REF= bash actions/verdict/own-ci.sh
 | `yq is not on PATH: run the verdict job on ubuntu-latest` | the runner has no `yq` | Run the verdict job on `ubuntu-latest`. |
 | `<file>: line <n>: a merge key (<<), or an alias for a key: …` | the file takes keys from somewhere else | Write the keys where they are used. |
 | `<file>: not YAML this check can read` · `not one workflow with jobs` · `a job id is not …` · `a workflow's file name holds a character …` · `<file> is not a plain file` | the check cannot judge the file, so it is red | Fix the file. |
-| warning: `<file>: <job>: reports the required check …` | a second file's job has a required check's name | Give that job a name of its own: [above](#one-file-reports-each-required-check). |
+| `<file>: <job>: reports the required check …` | a second file's job has a required check's name | Give that job a name of its own: [above](#one-file-reports-each-required-check). |
+| `<file>: <job>: its name: is an expression, …` | the name a job reports cannot be read, so it could be a required check's | Write the name out, or take the `name:` away. |
 
 ## Tests
 

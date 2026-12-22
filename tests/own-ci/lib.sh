@@ -3,8 +3,8 @@
 #
 # Each tests/own-ci/<case>/ is a folder of workflow files and a case.json: "exit", "says", and
 # "break": {"from", "to"}, a text of own-ci.sh that, replaced once, must turn the case red: the
-# planted break. "summary" lists every warning on the settings of the secrets scan, and "checks" every
-# one on the required checks, each a line of the job's summary too; a case without a list has none.
+# planted break. "summary" lists every warning on the settings of the secrets scan, each a line of the job's
+# summary too; a case without it has none. "checks" lists every error of a case on the required checks.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -31,18 +31,22 @@ judge() {
   elif ! grep -qF -- "$says" <<<"$out"; then
     echo "no line '$says' in: $(tr '\n' ' ' <<<"$out")"
   else
-    # Each list of case.json is every warning of its title, and each line of it is in the summary.
-    while IFS='|' read -r key title; do
-      while IFS= read -r line; do
-        [ -n "$line" ] || continue
-        grep -qxF -- "    $line" "$summary" || echo "no line '$line' in the summary: $(tr '\n' ' ' <"$summary")"
-        grep -qxF -- "::warning title=$title::$line" <<<"$out" || echo "no warning '$line' in: $(tr '\n' ' ' <<<"$out")"
-      done < <(jq -r --arg k "$key" '.[$k] // [] | .[]' "$d/case.json")
-      due=$(jq -r --arg k "$key" '.[$k] // [] | length' "$d/case.json")
-      has=$(awk -v t="title=$title::" 'index($0, t) { n++ } END { print n + 0 }' <<<"$out")
-      [ "$has" = "$due" ] || echo "$has warnings titled $title, want $due: $(tr '\n' ' ' <<<"$out")"
-    done <<<$'summary|secrets settings\nchecks|required checks'
-    if ! jq -e 'has("summary") or has("checks")' "$d/case.json" >/dev/null && [ -s "$summary" ]; then
+    # summary is every warning, and each line of it is in the job's summary.
+    while IFS= read -r line; do
+      [ -n "$line" ] || continue
+      grep -qxF -- "    $line" "$summary" || echo "no line '$line' in the summary: $(tr '\n' ' ' <"$summary")"
+      grep -qxF -- "::warning title=secrets settings::$line" <<<"$out" || echo "no warning '$line' in: $(tr '\n' ' ' <<<"$out")"
+    done < <(jq -r '.summary // [] | .[]' "$d/case.json")
+    due=$(jq -r '.summary // [] | length' "$d/case.json")
+    has=$(awk 'index($0, "::warning ") == 1 { n++ } END { print n + 0 }' <<<"$out")
+    [ "$has" = "$due" ] || echo "$has warnings, want $due: $(tr '\n' ' ' <<<"$out")"
+    # checks is every error, in order.
+    if jq -e 'has("checks")' "$d/case.json" >/dev/null; then
+      due=$(jq -r '.checks[] | "::error title=own-ci::" + .' "$d/case.json")
+      has=$(grep '^::error ' <<<"$out") || true
+      [ "$has" = "$due" ] || echo "the errors are not the case's: $(tr '\n' ' ' <<<"$out")"
+    fi
+    if ! jq -e 'has("summary")' "$d/case.json" >/dev/null && [ -s "$summary" ]; then
       echo "a summary where none is due: $(tr '\n' ' ' <"$summary")"
     fi
   fi

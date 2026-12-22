@@ -116,7 +116,7 @@ One run at a time for each caller's workflow and ref. The workflow sets its own 
 
 - `permissions: contents: read`, and nothing more. The job's own token reads the pull request's
   earlier titles and body revisions from GitHub's GraphQL API, which needs no other permission.
-- No secret, unless it holds the private names list: then `names` (above), `names-required: true`, and `--allow-secret names` on its own `hatch workflows` step.
+- No secret, unless it holds the private names list: then `names` (above) and `names-required: true`.
   A run that cannot read the earlier revisions is red, never read as clean.
 - A public repository: the pull request is cloned without a credential, so a private caller's run
   is red. A private or internal repository does not call it: its text is not published, and the job

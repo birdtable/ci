@@ -28,7 +28,7 @@ while IFS= read -r name; do
   {
     echo "### $name: $status"
     echo '```'
-    printf '%s\n' "$out" | sed 's/^::error title=own-ci:://; s/^::warning title=secrets settings:://; s/^::warning title=required checks:://'
+    printf '%s\n' "$out" | sed 's/^::error title=own-ci:://; s/^::warning title=secrets settings:://'
     echo '```'
   } >>"${GITHUB_STEP_SUMMARY:-/dev/null}"
 done <<<"$repos"

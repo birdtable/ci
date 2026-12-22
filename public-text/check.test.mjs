@@ -1310,20 +1310,23 @@ test("workflow: one file here reports each required check", () => {
         const end = lines.findIndex((l, i) => i > from && /^\S/.test(l));
         return lines.slice(from + 1, end === -1 ? undefined : end);
       };
-      // A file on workflow_call alone reports under its caller's job.
+      // As own-ci reads them (docs/own-ci.md): a file on workflow_call alone reports under its caller's
+      // job, a name is read in lower case and without the spaces around it, an empty one is the job's id,
+      // and an expression is refused.
       const events = block("on:").filter((l) => /^ {2}\S/.test(l)).map((l) => l.trim().replace(/:.*$/, ""));
       if (events.length === 1 && events[0] === "workflow_call") continue;
       const jobs = [];
       for (const l of block("jobs:")) {
         const id = /^ {2}([\w-]+):$/.exec(l);
-        if (id) jobs.push({ name: id[1], uses: "" });
+        if (id) jobs.push({ id: id[1], name: "", uses: "" });
         else assert.match(l, /^ {4}/, `${f}: a job this test cannot read: ${l}`);
         const key = /^ {4}(name|uses): (.*)$/.exec(l);
         if (key) jobs.at(-1)[key[1]] = key[2].replace(/^(["'])(.*)\1$/, "$2");
       }
-      for (const { name, uses } of jobs) {
-        assert.ok(uses === "" || !name.includes("${{"), `${f}: a call's name is an expression`);
-        const checks = [name, ...(/\/public-text\.yml(@|$)/.test(uses) ? [`${name} / public-text`] : [])];
+      for (const { id, name, uses } of jobs) {
+        assert.ok(!/^[|>&*!]|\$\{\{/.test(name), `${f}: a job's name is an expression, or not one plain line`);
+        const own = (name.trim() || id).toLowerCase();
+        const checks = [own, ...(/\/public-text\.yml(@|$)/.test(uses) ? [`${own} / public-text`] : [])];
         for (const c of checks) if (c in by && !by[c].includes(f)) by[c].push(f);
       }
     }
@@ -1336,6 +1339,13 @@ test("workflow: one file here reports each required check", () => {
   const old = files["public-text-cancel.yml"].replace("\n  public-text-cancel:\n", "\n  public-text:\n");
   assert.notEqual(old, files["public-text-cancel.yml"]);
   assert.deepEqual(reporters({ ...files, "public-text-cancel.yml": old })["public-text / public-text"], ["public-text-cancel.yml", "public-text-pr.yml"]);
+  // So is a name in another case or with spaces around it, and an empty one is the job's id.
+  const second = (id, name) => ({ ...files, "second.yml": `on:\n  workflow_dispatch:\njobs:\n  ${id}:\n    name: ${name}\n    runs-on: ubuntu-latest\n` });
+  for (const [id, name] of [["other", "Verdict"], ["other", '" verdict "'], ["verdict", "''"], ["verdict", '" "']]) {
+    assert.deepEqual(reporters(second(id, name)).verdict, ["second.yml", "standard-test.yml"], `${id}, name: ${name}`);
+  }
+  assert.deepEqual(reporters(second("verdict", "other")), want);
+  assert.throws(() => reporters(second("other", "${{ inputs.name }}")), /second\.yml: a job's name is an expression/);
 });
 
 test("workflow: the names list goes to main's copy of the check alone", () => {
