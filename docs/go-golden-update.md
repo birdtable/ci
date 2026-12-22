@@ -34,7 +34,6 @@ as every rewrite made with `-update` is. No gate passes `-update`, and this is n
 
 The caller's file is dispatch-only and sets the concurrency, since a called workflow sets none: the standard
 block of [own-ci.md](own-ci.md), which cancels an older dispatch on the same ref and never a run on main.
-Pin the call by full commit, never `@main` in a real file.
 
 ```yaml caller=tests/docs/callers/go-golden-update.yml
 # .github/workflows/golden-update.yml: write a Go program's goldens by hand, with birdtable/ci.
@@ -69,7 +68,7 @@ permissions:
   contents: read
 jobs:
   update:
-    uses: birdtable/ci/.github/workflows/go-golden-update.yml@fe65c45e2e9ef68517c00b183e32e8c02be56541 # main
+    uses: birdtable/ci/.github/workflows/go-golden-update.yml@main
     with:
       branch: ${{ inputs.branch }}
       package: ${{ inputs.package }}

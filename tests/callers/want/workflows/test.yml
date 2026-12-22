@@ -43,7 +43,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      # A commit of birdtable/ci's main, which Dependabot moves on.
       - uses: birdtable/ci/actions/verdict@abee660db6d86480e63d2519a4b0cd3f7f4935eb # main
         with:
           needs: ${{ toJSON(needs) }}

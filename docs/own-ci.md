@@ -11,16 +11,21 @@ Every job of every `.github/workflows/*.yml` and `*.yaml` is one of:
 | The job | Why it is allowed |
 |---|---|
 | `uses: birdtable/ci/.github/workflows/<name>.yml@main`, or `@<40-hex>`, with `with:` | a call of the standard |
-| steps that are each `uses: birdtable/ci/actions/verdict@<40-hex>` or `actions/nightly-report@<40-hex>` with `with:`, on `ubuntu-latest` | the standard's own two jobs, which no called workflow stands for |
+| steps that are each `uses: birdtable/ci/actions/verdict@main` or `actions/nightly-report@main`, or either at `@<40-hex>`, with `with:`, on `ubuntu-latest` | the standard's own two jobs, which no called workflow stands for |
+
+The ref is `main`, exactly as written, or a 40-hex commit of main, for every call and action; a branch, a
+tag, `Main`, an upper-case hex or a short sha is red. [SPEC.md](../SPEC.md), section 9, says what protects
+main, since a call that writes or passes a secret runs what main holds that day.
 
 A call holds only `name`, `needs`, `if`, `uses`, `with`, `permissions`, `strategy` and `concurrency`.
 The standard's two jobs hold only `name`, `needs`, `if`, `runs-on`, `timeout-minutes`, `permissions`
 and `steps`, and a step only `id`, `name`, `if`, `uses` and `with`. So no `env:`, `defaults:`,
 `shell:`, `container:` or `services:`: the actions run bash, and any of these would run the
 repository's own code inside it. A shared workflow runs with `GITHUB_TOKEN` alone, so a `secrets:`
-key is red, with one exception: a job that calls `go-release.yml` at a 40-hex commit may pass
-`modules-app-id` and `modules-app-key`, by those names, which let it read private modules.
-`secrets: inherit` and any other name are red.
+key is red, with two exceptions: a job that calls `go-release.yml` or `go-lib.yml` may pass
+`modules-app-id` and `modules-app-key`, by those names, which let it read private modules, and a job that
+calls `public-text.yml` may pass `names` from `secrets.PUBLIC_TEXT_NAMES`. `secrets: inherit` and any
+other name are red.
 
 A file holds only `name`, `run-name`, `on`, `permissions`, `concurrency` and `jobs` at the top,
 states its `permissions:`, so its token never has the repository's default, and has the standard
@@ -46,15 +51,14 @@ tests and runs through the standard.
 
 No permission asks to write, at the top or on a job, with four exceptions:
 
-- a call of `go-release.yml` at a full 40-hex commit may ask for `contents: write`, and nothing more
-  (at `@main`, a tag or any other ref the call itself is red, whatever it asks for);
-- a call of `tag-push.yml` at a full 40-hex commit may ask for `contents: write` and `pull-requests: write`, and
-  nothing more (at `@main` or any other ref the call itself is red). The call must not run on `pull_request`:
+- a call of `go-release.yml` may ask for `contents: write`, and nothing more;
+- a call of `tag-push.yml` may ask for `contents: write` and `pull-requests: write`, and
+  nothing more. The call must not run on `pull_request`:
   [tag-push.md](tag-push.md) says why, and what its concurrency block must be;
-- a call of `sticky-comment.yml` at a full 40-hex commit, its path spelled
+- a call of `sticky-comment.yml`, its path spelled
   `birdtable/ci/.github/workflows/sticky-comment.yml` as written, may ask for `pull-requests: write`, and
-  nothing more (at `@main` or any other ref the call itself is red). own-ci reads `sticky-comment.yml` at
-  that commit too, since the call hands the grant to it. A job of it writes by its own `permissions:`,
+  nothing more. own-ci reads `sticky-comment.yml` at the ref called too, main's own file for a call at
+  `@main`, since the call hands the grant to it. A job of it writes by its own `permissions:`,
   else by the file's top level, else by the call's grant: a job with no `permissions:` in a file with
   none holds `pull-requests: write`. own-ci is red when a job that writes asks for more
   than `pull-requests`, has a checkout step, a `run:` step, a local action or a container, calls a
@@ -131,7 +135,7 @@ schedule or by `workflow_dispatch`, never on a pull request, a label or a push.
 On the verdict step of the test workflow, the one a ruleset requires:
 
 ```yaml
-      - uses: birdtable/ci/actions/verdict@077c7642edae75468549a600da9e600842b5730e # main
+      - uses: birdtable/ci/actions/verdict@main
         with:
           needs: ${{ toJSON(needs) }}
           own-ci: true
@@ -139,8 +143,6 @@ On the verdict step of the test workflow, the one a ruleset requires:
 
 It judges every workflow file of the repository, not only the one the step is in, so one verdict
 step switches it on. Without the input nothing is checked.
-
-Pin `verdict` at a commit of main that has `own-ci`: an earlier one does not know the input.
 
 The check reads the workflow files of the run's commit from GitHub, not from a checkout, so the job
 needs `contents: read` and no checkout. It needs `yq` v4 and `jq`, which `ubuntu-latest` has.
@@ -164,27 +166,27 @@ REPO=<owner>/<name> REF= bash actions/verdict/own-ci.sh
 | Message | Why | What to do |
 |---|---|---|
 | `<file>: <job>: has steps of its own (<n> run:); a job is a call of birdtable/ci` | the job is not a call, nor the standard's verdict or report | Drop it, make it an input of the standard, or move it to the repository's Taskfile. |
-| `<file>: <job>: names an action of birdtable/ci at a ref that is not a 40-hex commit` | `@main`, a tag or a short sha | Pin the full commit, with `# main` after it. |
+| `<file>: <job>: names an action of birdtable/ci at a ref that is neither main nor a 40-hex commit` | a branch, a tag or a short sha | Call it at `@main`. |
 | `<file>: <job>: calls a workflow that is not birdtable/ci's` | a job-level `uses:` of another reusable workflow | Call birdtable/ci's. |
 | `<file>: <job>: calls birdtable/ci at a ref that is neither main nor a 40-hex commit` | a branch or tag, which no review stands behind | Call `@main` or a commit of main. |
-| `<file>: <job>: calls go-release.yml at a ref that is not a 40-hex commit` | `@main`, a tag or a branch, on the one call that may write | Call `go-release.yml` at a full commit of main. |
-| `<file>: <job>: calls tag-push.yml at a ref that is not a 40-hex commit` | `@main`, a tag or a branch, on a call that may write | Call `tag-push.yml` at a full commit of main. |
+| `<file>: <job>: calls go-release.yml at a ref that is neither main nor a 40-hex commit` | a tag or a branch, on a call that may write | Call `go-release.yml` at `@main`. |
+| `<file>: <job>: calls tag-push.yml at a ref that is neither main nor a 40-hex commit` | a tag or a branch, on a call that may write | Call `tag-push.yml` at `@main`. |
 | `<file>: calls tag-push.yml and runs on pull_request: …` | a call that pushes tags would start on a pull request | Run it on a push, a dispatch, a schedule or a release. |
-| `<file>: <job>: calls sticky-comment.yml at a ref that is not a 40-hex commit, or by a path not spelled birdtable/ci/.github/workflows/sticky-comment.yml` | `@main`, a tag or a branch, or the path in other capitals, on a call that may write | Call `birdtable/ci/.github/workflows/sticky-comment.yml` at a full commit of main. |
-| `birdtable/ci@<sha>: sticky-comment.yml: <job>: writes and has a checkout step: …` · `… has a run: step` · `… runs a local action or a container` · `… calls a workflow` · `… names an action at a ref that is not a 40-hex commit` · `… asks to write <scopes>, more than pull-requests` · `… its top-level permissions ask to write` · `… cannot read it` · `… not one workflow with jobs` | the commit pinned holds a `sticky-comment.yml` whose writing job could run a pull request's code, or asks more, or the check cannot read it | Pin a commit of main whose `sticky-comment.yml` keeps the rule. The verdict job needs `contents: read`. |
-| `<file>: <job>: passes secrets:, and only go-release.yml and go-lib.yml at a 40-hex commit take them: modules-app-id and modules-app-key, and public-text.yml at a 40-hex commit takes names from secrets.PUBLIC_TEXT_NAMES` | `secrets: inherit`, another name, secrets on another call, or on `go-lib.yml@main` | Take it out, or name only those two on the `go-release.yml` or `go-lib.yml` call, at a full commit of main; `public-text.yml` at a full commit of main takes `names: ${{ secrets.PUBLIC_TEXT_NAMES }}` and no other. |
+| `<file>: <job>: calls sticky-comment.yml at a ref that is neither main nor a 40-hex commit, or by a path not spelled birdtable/ci/.github/workflows/sticky-comment.yml` | a tag or a branch, or the path in other capitals, on a call that may write | Call `birdtable/ci/.github/workflows/sticky-comment.yml@main`. |
+| `birdtable/ci@<ref>: sticky-comment.yml: <job>: writes and has a checkout step: …` · `… has a run: step` · `… runs a local action or a container` · `… calls a workflow` · `… names an action at a ref that is not a 40-hex commit` · `… asks to write <scopes>, more than pull-requests` · `… its top-level permissions ask to write` · `… cannot read it` · `… not one workflow with jobs` | the ref called holds a `sticky-comment.yml` whose writing job could run a pull request's code, or asks more, or the check cannot read it | Call it at `@main`; red there is a fault of birdtable/ci: report it. The verdict job needs `contents: read`. |
+| `<file>: <job>: passes secrets:, and only go-release.yml and go-lib.yml take them: modules-app-id and modules-app-key, and public-text.yml takes names from secrets.PUBLIC_TEXT_NAMES` | `secrets: inherit`, another name, or secrets on another call | Take it out, or name only those two on the `go-release.yml` or `go-lib.yml` call; `public-text.yml` takes `names: ${{ secrets.PUBLIC_TEXT_NAMES }}` and no other. |
 | `<file>: <job>: sets <keys>, which … does not take` · `<file>: sets <keys> at the top, which a caller does not take` | a key outside the lists above | Take it out. |
 | `<file>: <job>: runs on something other than ubuntu-latest` · `has a step with no with:` | the standard's job is changed | Copy it from the page of the workflow it follows. |
 | `<file>: runs on pull_request_target or workflow_run, …` | the file would run a fork's change with the repository's token | Run on `pull_request`. |
-| `birdtable/ci@<sha> is not a commit of birdtable/ci's main (compare says …)` | a pin of a commit that exists only in a fork, or that main does not hold | Pin a commit of main. The check asks GitHub to compare it with main, so the verdict job needs `contents: read`. |
+| `birdtable/ci@<sha> is not a commit of birdtable/ci's main (compare says …)` | a pin of a commit that exists only in a fork, or that main does not hold | Call `@main`, or a commit of main. The check asks GitHub to compare it with main, so the verdict job needs `contents: read`. |
 | `<file>: has no top-level permissions:, …` | the token would have the repository's default | State them, `contents: read` first. |
 | `<file>: has no concurrency:, …` · `<file>: its concurrency: is not birdtable/ci's standard block … with @FILE@ read as <name>` | a superseded run would never be cancelled, or a run that must finish could be, or two files share a group | Write the block of "The concurrency block", or run `tools/callers/generate.mjs` again. |
 | `<file>: its on: is not birdtable/ci's test caller's …` · `<file>: <job>: its if: is not the test caller's ci-if …` · `… verdict-if …` | the test caller runs where skein's does not, or not where it does | Write the shape of "The test caller", or run `tools/callers/generate.mjs` again. |
 | `<file>: calls a long run and runs on <events>: …` | a nightly or flake hunt would start on a pull request, a label or a push | Run it on `schedule` and `workflow_dispatch` alone. |
-| `cannot read the test caller's shape, …` · `the test caller's shape, …, lacks …` · `PRIVATE is …` | `test-caller.yml` is missing beside `own-ci.sh`, or broken | Run the verdict action at a commit of main that has it. |
+| `cannot read the test caller's shape, …` · `the test caller's shape, …, lacks …` · `PRIVATE is …` | `test-caller.yml` is missing beside `own-ci.sh`, or broken | Run the verdict action at `@main`. |
 | `<file>: <job>: sets a job-level concurrency:, …` | a run on main, a `drain-*` batch or a tag could be cancelled | Delete the job's `concurrency:`; the file's top-level block is its only one. |
-| `cannot read the standard concurrency block, …` · `the standard concurrency block, …, has no group named for its file` | `concurrency.yml` is missing beside `own-ci.sh`, or broken | Run the verdict action at a commit of main that has it. |
-| `<file>: <job>: asks to write: <scopes>` · `<file>: the top-level permissions ask to write: <scopes>` | a permission beyond the four above | Take it out; for a release, call `go-release.yml` at a commit, for tags, `tag-push.yml`, and for a pull request's comment, `sticky-comment.yml`. |
+| `cannot read the standard concurrency block, …` · `the standard concurrency block, …, has no group named for its file` | `concurrency.yml` is missing beside `own-ci.sh`, or broken | Run the verdict action at `@main`. |
+| `<file>: <job>: asks to write: <scopes>` · `<file>: the top-level permissions ask to write: <scopes>` | a permission beyond the four above | Take it out; for a release, call `go-release.yml`, for tags, `tag-push.yml`, and for a pull request's comment, `sticky-comment.yml`. |
 | `cannot read the workflows of <repository>: the job needs contents: read` | the token cannot read the files | Give the verdict job `contents: read`. |
 | `yq is not on PATH: run the verdict job on ubuntu-latest` | the runner has no `yq` | Run the verdict job on `ubuntu-latest`. |
 | `<file>: not YAML this check can read` · `not one workflow with jobs` · `a job id is not …` · `a workflow's file name holds a character …` · `<file> is not a plain file` | the check cannot judge the file, so it is red | Fix the file. |
@@ -193,6 +195,7 @@ REPO=<owner>/<name> REF= bash actions/verdict/own-ci.sh
 
 `tests/own-ci/<case>/` holds one case per rule (`concurrency-missing`, `concurrency-other`,
 `concurrency-other-file`, `concurrency-one-line` and `concurrency-on-call` for the concurrency block,
-`shape-*` for the test caller and `long-run-on-pr` for a long run), each a folder of workflow files, most with a planted
+`shape-*` for the test caller, `long-run-on-pr` for a long run, and `*-at-main` with a red neighbour at a
+branch or a tag for the ref), each a folder of workflow files, most with a planted
 break of `own-ci.sh`. `bash tests/run.sh own-ci` runs them; it needs `yq`. standard-test.yml's
 `script-tests` job also reads this repository's own workflows from GitHub with it.

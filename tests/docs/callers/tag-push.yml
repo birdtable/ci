@@ -27,12 +27,12 @@ permissions:
 jobs:
   # The one calling job, and the grant of contents: write and pull-requests: write: tag-push.yml's push
   # job takes the first, its records-pr job both, each on its own job alone; make, which runs the
-  # tasks, holds contents: read. Pinned at a full commit, never @main.
+  # tasks, holds contents: read.
   tags:
     permissions:
       contents: write
       pull-requests: write
-    uses: birdtable/ci/.github/workflows/tag-push.yml@fe65c45e2e9ef68517c00b183e32e8c02be56541 # main
+    uses: birdtable/ci/.github/workflows/tag-push.yml@main
     with:
       tasks: |
         release-tags

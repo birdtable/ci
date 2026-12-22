@@ -14,7 +14,7 @@ own `report` job, with the caller's token, and never inside a shared workflow. I
 
 ```
   caller's report job (issues: write, actions: write)
-    1 · loaded-ref.sh   loaded at a 40-hex commit?                   ── no ──► red, nothing written
+    1 · loaded-ref.sh   loaded at main or a 40-hex commit?           ── no ──► red, nothing written
     2 · report.sh       red night  ──► comment on the standing issue (open or reopen it)
                         green night ─► comment, close it
                         green, main unmoved ─► nothing
@@ -33,7 +33,7 @@ own `report` job, with the caller's token, and never inside a shared workflow. I
       issues: write
       actions: write
     steps:
-      - uses: birdtable/ci/actions/nightly-report@e4c23e22d7999b6abb0f7abe73446f3263454941 # main
+      - uses: birdtable/ci/actions/nightly-report@main
         with:
           result: ${{ needs.nightly.result }}
           moved: ${{ needs.nightly.outputs.moved }}
@@ -43,20 +43,21 @@ own `report` job, with the caller's token, and never inside a shared workflow. I
 
 The whole caller is in [go-nightly.md](go-nightly.md#a-caller).
 
-## Called at a commit
+## Called at main
 
-A shared action that writes is called at a full commit (SPEC.md, section 9). It reads that commit
+A shared action that writes is called at `@main`, or at a full commit (SPEC.md, section 9). It reads that ref
 itself, so nothing repeats it: the old `ref` input is deprecated, accepted and ignored, and a step
-that still passes it gets a `::notice`. Its first step, `loaded-ref.sh`, reads the commit it was loaded at from
+that still passes it gets a `::notice`. Its first step, `loaded-ref.sh`, reads the ref it was loaded at from
 `github.action_path`: the runner unpacks an action into `_actions/<owner>/<repo>/<ref>/`. The step
 takes the one segment after `_actions/<owner>/<repo>/`, never the path's last, which for this
 action is its folder, `nightly-report`. It stops when any of these holds:
 
-- that segment is empty, or not 40 hex (`@main`);
+- that segment is empty, or neither `main` nor 40 hex: another branch, a tag, `Main`, a short sha;
+- at `main`, the rest of the path is not this action's own folder, as for a tag named `main/x`;
 - it differs from `github.action_ref`, where GitHub fills that in;
 - the action was called by a local path (`./actions/...`).
 
-So the action never runs at a moving `main`.
+So the action never runs at a ref that no review of main stands behind.
 
 ## Inputs
 
@@ -102,10 +103,11 @@ Each is an `::error` line.
 
 | Message | Why | What to do |
 |---|---|---|
-| `nightly-report: refused: it was loaded at '<segment>', not a 40-hex commit: …` | the step's `uses:` line names a branch or tag | Call it at a commit. |
-| `nightly-report: refused: its path names no commit after _actions/<owner>/<repo>/: …` | the path is not the runner's usual | Report it. |
-| `nightly-report: refused: it was loaded at <commit> but github.action_ref is '<ref>'` | GitHub disagrees with the path | Report it. |
-| `nightly-report: refused: it was not loaded from a uses: line at a commit: …` | a local path | Call it as `birdtable/ci/actions/nightly-report@<commit>`. |
+| `nightly-report: refused: it was loaded at '<segment>', neither main nor a 40-hex commit: …` | the step's `uses:` line names another branch, a tag or a short sha | Call it at `@main`. |
+| `nightly-report: refused: its path is not main's own actions/nightly-report: …` | the `uses:` line names a tag such as `main/x` | Call it at `@main`. |
+| `nightly-report: refused: its path names no ref after _actions/<owner>/<repo>/: …` | the path is not the runner's usual | Report it. |
+| `nightly-report: refused: it was loaded at <ref> but github.action_ref is '<ref>'` | GitHub disagrees with the path | Report it. |
+| `nightly-report: refused: it was not loaded from a uses: line: …` | a local path | Call it as `birdtable/ci/actions/nightly-report@main`. |
 | `nightly-report: refused: mode is not one of issue summary off` · `keeper is not true or false` · `result is '<r>', …` · `moved …` · `keep-days …` · `sha …` | an input | Pass a value the table above allows. |
 | `nightly-report: GitHub did not list the repository's issues: …` · `… open the standing issue: …` · `… reopen issue #<n>: …` · `… comment on issue #<n>: …` · `… close issue #<n>: …` | the API refused, often a token without `issues: write` | Grant `issues: write` to the report job. |
 | `nightly-report: GitHub did not name main's last commit: …` · `… enable <file> again: …` | the API refused, often a token without `actions: write` | Grant `actions: write`, or pass `keeper: false`. |
@@ -116,8 +118,9 @@ Each is an `::error` line.
 planted break:
 
 - `loaded-ref` (SPEC's `tests/actions/loaded-ref`) uses recorded `action_path` values:
-  - `@main`, an empty segment and another commit each stop, with the reason;
-  - the matching commit passes, Windows' backslashes included.
+  - another branch, a tag, an empty segment and a ref `github.action_ref` does not name each stop, with
+    the reason;
+  - `@main` and a full commit pass, Windows' backslashes included.
 - `report` runs report.sh against a `gh` that records each call:
   - opening, reopening and closing the standing issue;
   - an issue without the marker, and a pull request, left alone;

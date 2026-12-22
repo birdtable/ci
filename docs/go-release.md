@@ -29,8 +29,7 @@ release. The tag is released on proof, not on a new test run of the whole tree:
 `contents: write` and nothing else, its token is GITHUB_TOKEN, and it reads no other secret. No
 job writes a cache or a tag. The one secret a caller passes is the app of `private-modules`, which `modules` alone
 reads ([private modules](#private-modules)). A job may not ask for more than its caller grants, so the caller
-grants `contents: write` (and `actions: read`) on its one calling job, and pins the call by full
-commit, never `@main`.
+grants `contents: write` (and `actions: read`) on its one calling job.
 
 ```
   v* tag ──► caller's release.yml ──► go-release.yml (contents: read, actions: read)
@@ -73,10 +72,9 @@ commit, never `@main`.
 
 ## A caller
 
-A program's `release.yml`: one job, the call, with `contents: write` for `publish`. It pins
-go-release.yml at a full commit of birdtable/ci's main, never `@main`, so what may write is the
-code the caller read; a commit from before `publish` landed builds and publishes nothing. The
-caller has no job of its own: `publish` is the call's.
+A program's `release.yml`: one job, the call, with `contents: write` for `publish`. It calls
+go-release.yml at `@main`, so what may write is what main holds that day: [SPEC.md](../SPEC.md),
+section 9, says what protects main. The caller has no job of its own: `publish` is the call's.
 
 ```yaml caller=tests/docs/callers/go-release.yml
 # .github/workflows/release.yml: a Go program's release, built and published by birdtable/ci.
@@ -103,12 +101,12 @@ permissions:
   actions: read
 jobs:
   # The one calling job, and the one grant of contents: write: go-release.yml's publish job takes it,
-  # on the tag alone, after a green verdict. Pinned at a full commit, never @main.
+  # on the tag alone, after a green verdict.
   release:
     permissions:
       contents: write
       actions: read
-    uses: birdtable/ci/.github/workflows/go-release.yml@fe65c45e2e9ef68517c00b183e32e8c02be56541 # main
+    uses: birdtable/ci/.github/workflows/go-release.yml@main
     with:
       tag: ${{ github.ref_name }}
       workflow-paths: '[".github/workflows/test.yml"]'

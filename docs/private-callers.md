@@ -12,9 +12,8 @@ Its own, and nothing of birdtable's:
   App of that organization, passed by name as `modules-app-id` and `modules-app-key` from its own
   secrets ([go-lib.md](go-lib.md#private-modules)). The app holds `contents: read` on those
   repositories alone.
-- The workflow pinned at a full commit of birdtable/ci's main, with `# main`: a caller that sets
-  `secrets:` is refused on `@main`. Pin a commit that holds every input the caller sets
-  (`system-packages` in go-lib.yml, `js` in content.yml).
+- The workflow at `@main`. A call that sets `secrets:` hands them to what main holds that day:
+  [SPEC.md](../SPEC.md), section 9, says what protects main.
 - No `secrets: inherit`, and no key, token or app of birdtable's.
 
 A pull request from a fork has no secrets, so `modules` is red there; keep the repository's "Send
@@ -108,8 +107,6 @@ A Wails app's Linux build needs system packages (the GTK and WebKitGTK headers):
 ```yaml caller=examples/seller-insights.yml
 # .github/workflows/ci.yml of a private repository of another organization: Go and a JS app, Linux only.
 # What each setting does: birdtable/ci docs/private-callers.md, docs/go-lib.md and docs/content.md
-# The workflows and the verdict action are pinned at a commit of main that holds go-lib.yml's system-packages
-# and content.yml's js input. Move all three together to a newer commit of main (docs/private-callers.md).
 name: ci
 on:
   # A builder asks for a run by pushing a ci/ branch; main gets the full run; a person can dispatch one.
@@ -126,7 +123,7 @@ permissions:
   contents: read
 jobs:
   go:
-    uses: birdtable/ci/.github/workflows/go-lib.yml@e1aa8840533c10084f84159972412a774df28e7b # main
+    uses: birdtable/ci/.github/workflows/go-lib.yml@main
     with:
       modules: '["."]'
       os-pr: '["ubuntu-latest"]'
@@ -140,7 +137,7 @@ jobs:
       modules-app-id: ${{ secrets.MODULES_APP_ID }}
       modules-app-key: ${{ secrets.MODULES_APP_KEY }}
   js:
-    uses: birdtable/ci/.github/workflows/content.yml@e1aa8840533c10084f84159972412a774df28e7b # main
+    uses: birdtable/ci/.github/workflows/content.yml@main
     with:
       validate: 'true'
       links: false
@@ -177,7 +174,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: birdtable/ci/actions/verdict@e1aa8840533c10084f84159972412a774df28e7b # main
+      - uses: birdtable/ci/actions/verdict@main
         with:
           needs: ${{ toJSON(needs) }}
 ```

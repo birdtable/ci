@@ -5,7 +5,7 @@ and pushes them. The tasks run with a token that reads and nothing more, so a ta
 task runs, cannot write to the repository. The tags travel to the job that writes as a `git bundle`
 whose sha256 was named by the job that made them, and the job that writes checks it again.
 
-A caller `uses:` it from one job, pinned by full commit, never `@main`. It runs as a called
+A caller `uses:` it from one job, at `@main`. It runs as a called
 workflow only: a `pull_request` or `pull_request_target` run is refused by every job.
 
 ## A caller
@@ -40,12 +40,12 @@ permissions:
 jobs:
   # The one calling job, and the grant of contents: write and pull-requests: write: tag-push.yml's push
   # job takes the first, its records-pr job both, each on its own job alone; make, which runs the
-  # tasks, holds contents: read. Pinned at a full commit, never @main.
+  # tasks, holds contents: read.
   tags:
     permissions:
       contents: write
       pull-requests: write
-    uses: birdtable/ci/.github/workflows/tag-push.yml@fe65c45e2e9ef68517c00b183e32e8c02be56541 # main
+    uses: birdtable/ci/.github/workflows/tag-push.yml@main
     with:
       tasks: |
         release-tags

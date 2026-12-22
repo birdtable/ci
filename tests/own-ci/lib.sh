@@ -34,8 +34,8 @@ judge() {
 # A stand-in for gh: birdtable/ci's compare/<sha>...main says ahead for each sha (main is ahead of a commit
 # it holds), diverged for a sha the case lists in its forks file (a commit in a fork alone), and behind
 # for one in its past file (a commit past main's tip). A called workflow, read raw from
-# birdtable/ci/contents/.github/workflows/<file>?ref=<sha>, is the case's called/<file>, or this
-# repository's own .github/workflows/<file> when the case has none: the file as it is, judged. A case
+# birdtable/ci/contents/.github/workflows/<file>?ref=<ref>, is the case's called/<ref>/<file>, else its
+# called/<file>, or this repository's own .github/workflows/<file> when the case has none: the file as it is, judged. A case
 # holding called-fails cannot read it.
 stub=$(mktemp -d)
 cat >"$stub/gh" <<'STUB'
@@ -43,9 +43,10 @@ cat >"$stub/gh" <<'STUB'
 if [ "$2" = -H ]; then
   [ ! -e "$CASE_DIR/called-fails" ] || exit 1
   file=${4#repos/birdtable/ci/contents/.github/workflows/}
+  ref=${file##*\?ref=}
   file=${file%%\?ref=*}
   [[ $file =~ ^[A-Za-z0-9._-]+$ ]] || exit 1
-  if [ -f "$CASE_DIR/called/$file" ]; then cat "$CASE_DIR/called/$file"; else cat ".github/workflows/$file"; fi
+  if [ -f "$CASE_DIR/called/$ref/$file" ]; then cat "$CASE_DIR/called/$ref/$file"; elif [ -f "$CASE_DIR/called/$file" ]; then cat "$CASE_DIR/called/$file"; else cat ".github/workflows/$file"; fi
   exit
 fi
 sha=${2#repos/birdtable/ci/compare/}

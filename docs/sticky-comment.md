@@ -22,7 +22,7 @@ table that `ref-against-base.yml` uploads. The call is this:
   comment:
     if: ${{ always() && github.event_name == 'pull_request' && needs.table.outputs.comment-artifact != '' }}
     needs: table
-    uses: birdtable/ci/.github/workflows/sticky-comment.yml@383e7cf74137130f9ed07e93df96f70a707f09b2 # main
+    uses: birdtable/ci/.github/workflows/sticky-comment.yml@main
     permissions:
       pull-requests: write
     with:
@@ -31,9 +31,8 @@ table that `ref-against-base.yml` uploads. The call is this:
 ```
 
 The grant is the call's: the file's top-level permissions are `{}`. [own-ci.md](own-ci.md) allows
-`pull-requests: write` on a call of `sticky-comment.yml` at a full commit, and nothing more. It reads
-the file at that commit and holds it to the rules below. Pin a commit of main, never `@main` in a
-real file.
+`pull-requests: write` on a call of `sticky-comment.yml` at `@main` or a full commit, and nothing more. It
+reads the file at the ref called and holds it to the rules below.
 
 ## Inputs
 
@@ -59,7 +58,7 @@ real file.
   that line.
 - On a fork's pull request GitHub gives the token no write, so the comment job fails there.
 
-own-ci reads this file at the commit a caller pins, and is red when a job of it that writes asks for
+own-ci reads this file at the ref a caller names, and is red when a job of it that writes asks for
 more than `pull-requests`, has a checkout step, a `run:` step, a local action or a container, calls a
 workflow, or names an action at anything but a full commit.
 

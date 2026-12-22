@@ -19,7 +19,7 @@ reader who has never seen the repositories that call it.
 - `.github/workflows/content.yml`: the `content` preset, a called workflow for a repository of rules, configuration or documents. It runs the repository's prepare script and validate command, checks its Markdown links offline with lychee, and scans the commits a run brings for secrets with hatch and gitleaks, by the base's rules. Its scripts are `content/`. Its page: `docs/content.md`.
 - `.github/workflows/make-lib.yml`: the called workflow for a repository built with make, whatever its language. It runs the repository's make targets, each row of them in order on the GitHub-hosted runner it names, with at most `macos-max-parallel` macOS runners at once, and scans its lockfiles with OSV-Scanner on every run. Its scripts are `make-lib/`. Its page: `docs/make-lib.md`.
 - `.github/workflows/go-nightly.yml`: the go-lib preset's nightly. It runs the whole tree on every runner, with race over every package, shuffle, fuzz and the vulnerability scan, and is skipped when main has not moved, except for the scan. Its page: `docs/go-nightly.md`.
-- `actions/nightly-report/`: the nightly's red nights on one standing issue, and the keeper of its schedule. It is called at a commit and checks it was loaded at that commit. Its page: `docs/nightly-report.md`.
+- `actions/nightly-report/`: the nightly's red nights on one standing issue, and the keeper of its schedule. It is called at `@main` and checks it was loaded at main, or at a full commit. Its page: `docs/nightly-report.md`.
 - `.github/workflows/go-release-proof.yml`: the go-lib preset's release proof. It runs validate-sha on main, tree-proof for the tag's tree and `os-proof`, then build and api, with no test run and nothing written. Its page: `docs/go-release-proof.md`.
 - `.github/workflows/go-release.yml`: a Go program's release build from a tag. It runs validate-sha on main and tree-proof for the tag's tree, builds the release twice to the same bytes, runs it on each system named, and hands the assets and the notes back as one artifact. On the tag itself, once every job before it is green, its `publish` job creates the release from them and reads it back: the one write in the shared workflows (section 9). Its scripts are `go-lib/release-*.sh`. Its page: `docs/go-release.md`.
 - `.github/workflows/go-golden-update.yml`: a Go program's golden files, written by hand at a branch's head on Linux. It refuses a branch, package or pattern that is not plain, resolves the branch on the caller's repository to exactly one commit, runs `go test -count=1 -run <pattern> <package> -update` there, and uploads each changed file and one diff as an artifact. It pushes nothing: `contents: read`, and no credential kept. Its scripts are `go-lib/golden-*.sh`. Its page: `docs/go-golden-update.md`.
@@ -64,9 +64,9 @@ The reference pages: [selection.md](docs/selection.md) (the `changes` action), [
 - **One required check.** A repository requires one job of its own, `verdict` in every example here (and
   `public-text / public-text` where it is public). Jobs can be added, renamed or split without touching a
   ruleset.
-- **Callers use `main` by default.** A change merged here reaches every caller on its next run. So main is
-  protected, a change that would break callers ships behind a setting, and rollback is a revert. A caller
-  may pin by commit instead, and every feature works the same pinned.
+- **Callers use `main`,** for every workflow and action, the ones that write or take a secret included. A
+  change merged here reaches every caller on its next run. So main is protected (section 9), a change that
+  would break callers ships behind a setting, and rollback is a revert. A full commit of main works the same.
 - **No secret and no write token in a shared workflow, at any ref,** but the two exceptions of section 9:
   go-release.yml's `publish` job, and its `modules` job.
 - **Every setting is in a file a pull request can review.** No organisation or repository variable is read.
@@ -273,15 +273,21 @@ keeps its own workflow file name, and anything that looks a run up by that path 
 These are rules, and each shared workflow's tests hold them:
 
 - **A shared workflow, at any ref, declares `permissions: contents: read`,** plus read scopes only. It
-  takes no `contents: write`, `id-token: write` or `packages: write`, and no secret. Pinning it by commit
-  changes which version runs, never what it may do.
+  takes no `contents: write`, `id-token: write` or `packages: write`, and no secret.
+- **Every caller calls at `@main`, and main is what is protected.** A call that passes a secret or grants a
+  write runs what main holds that day, with no review by the caller. Branch protection, a security review
+  and the canary before each merge stand in its place: GitHub enforces the pull request and its required
+  checks, the canary among them, and the security review is this repository's process, not a check. No tag
+  here may be named `main`, and a tag ruleset refuses one: GitHub runs a tag's workflow in place of a
+  branch's of the same name. own-ci accepts `main`, exactly as written, or a 40-hex commit of main, and is
+  red on any other ref: a branch, a tag, `Main`, a short sha.
 - **The one exception is go-release.yml's `publish` job.** It alone sets its own permissions,
   `contents: write` and nothing else; it runs only when the run is on the tag itself and `guard`, `verdict`
   and `check` are green; its token is GITHUB_TOKEN and it reads no other secret; it creates the release
   from `.changes/<v>.md` and the assets `check` staged as a draft, and reads it back, red on any mismatch,
   before it makes a release tag's draft public and reads it back again. A job may
-  not ask for more than its caller grants, so a caller grants `contents: write` on its one calling job,
-  and pins go-release.yml by full commit, never `@main`. The go-release rules (`go-lib/rules.sh`) are red
+  not ask for more than its caller grants, so a caller grants `contents: write` on its one calling job
+  and nowhere else. The go-release rules (`go-lib/rules.sh`) are red
   on a write anywhere else, on more than `contents: write` in `publish`, and on a `publish` that runs off
   the tag or past a red `verdict`.
 - **The other write is tag-push.yml's, in two jobs.** `push` sets `contents: write` and nothing else, and
@@ -290,7 +296,7 @@ These are rules, and each shared workflow's tests hold them:
   and pushes the one branch `release-records/<first tag>`, never the default branch. `make`, which runs the
   caller's tasks, holds `contents: read`, and the token reaches a step only as `GH_TOKEN` in the `env:` of
   `push` and `records-pr`, never in an action's step or a script's text. A caller grants both scopes on its
-  one calling job, pins tag-push.yml by full commit, never `@main`, never runs it on `pull_request`, and
+  one calling job, never runs it on `pull_request`, and
   carries the standard concurrency block, which never cancels a run that is pushing (`docs/tag-push.md`).
   The tag-push rules (`go-lib/rules.sh`) are red on a write anywhere else.
 - **The one secret is go-release.yml's private modules app.** A caller whose `go.mod` requires a private
@@ -314,19 +320,17 @@ These are rules, and each shared workflow's tests hold them:
   go-release.yml `contents: write` and tag-push.yml `contents: write` and `pull-requests: write`, runs on a push to main and by hand alone. `tests/writes/check.sh` holds
   the rule, in standard-test's `writes` job.
 - **Anything else that writes stays in the caller.** That covers creating a tag. A shared action that writes runs as a step of the caller's own job, with the
-  caller's token, and is called at a full 40-hex commit, with that commit also passed as its `ref` input;
-  its first step checks the commit it was loaded from against `ref` and stops when they differ, so it never
-  runs at a moving `main`. A composite action has no `job.workflow_sha`, so it reads that commit from
+  caller's token, and is called at `@main` or a full 40-hex commit; its first step checks the ref it was
+  loaded from and stops at any other, so it never runs at another branch or a tag. A composite action has
+  no `job.workflow_sha`, so it reads that ref from
   `github.action_path`: the runner unpacks an action into `_actions/<owner>/<repo>/<ref>/`, where `<ref>`
   is the ref written in `uses:`. The step takes the one segment after `_actions/<owner>/<repo>/`, never the
-  path's last: for an action in a subfolder (`birdtable/ci/actions/x@<sha>`), `action_path` ends in
-  `<sha>/actions/x`. It stops when that segment is empty, is not 40 hex,
-  differs from `ref`, or differs from `github.action_ref` where GitHub fills that in. Fixture
-  `tests/actions/loaded-ref`: a recorded `action_path` with `@main`, one with an empty segment and one with
-  a commit other than `ref` each stop the step with the reason; the matching commit passes.
-- **A repository may pin everything by commit.** It writes `@<40-hex commit>` in its `uses:` lines and moves
-  the pin in its own pull requests. `@main` is the default, not a requirement, and every feature works the
-  same pinned ([an example](docs/presets.md#a-caller-pinned-by-commit)).
+  path's last: for an action in a subfolder (`birdtable/ci/actions/x@main`), `action_path` ends in
+  `main/actions/x`. It stops when that segment is empty, is neither `main` nor 40 hex, or differs from
+  `github.action_ref` where GitHub fills that in, and at `main` when the rest of the path is not the
+  action's own folder. Fixture `tests/actions/loaded-ref`: a recorded `action_path` at another branch, at a
+  tag, with an empty segment, and at a ref `github.action_ref` does not name each stop the step with the
+  reason; `@main` and a commit pass.
 - **Text from a pull request never becomes code.** File names, the branch name, labels, the title and the
   body are chosen by whoever opens or labels the pull request, a fork included. Each reaches a script only
   through `env:` or a file, never through `${{ }}` inside `run:`; a multi-line output is written with a
@@ -372,7 +376,7 @@ to fail is not counted as a check. The fixtures live in `tests/`, and `tests/run
 | `verdict` | All green. One job skipped that should have run: red. One cancelled: red. Non-code only and the rest skipped: green. An empty needs object: red. A hunt: red. Every need skipped with `call-skipped: true`: green; the same with one need failed, or with no need: red. With `proof: true`, a red caller job: no artifact. |
 | test counts | Recorded `go test -json` streams: one skip, zero passes, a package with no passing test, a package with no test files (red, and green when `no-test-packages` names it), each input that is not of its type (refused), a non-zero exit with every package green, a build failure, a panic with no fail event, a timeout. Each red, with the right name in the summary. |
 | release proof | Recorded API answers: the proving run on page 3; a run from a fork; a run of another workflow file; a run of the right tree with one job red; a green push to main that ran only the cache write. Only an own-repository, all-green whole-tree run of the same tree, holding `proved-tree-<tree>`, passes. |
-| loaded ref | A writing action's first step, over recorded `github.action_path` values: `@main`, an empty segment, a commit other than `ref`. Each stops the step; only the matching commit passes. |
+| loaded ref | A writing action's first step, over recorded `github.action_path` values: another branch, a tag, an empty segment, a ref other than `github.action_ref`. Each stops the step; only `@main` and a full commit pass. |
 | docs | A key of a workflow or action that its page does not document, and a key a page documents that no unit has: red, naming each. A workflow or action whose header names no page, two, or one outside `docs/` and SPEC.md: red. An example caller whose fence names no fixture, that differs from its fixture by a byte, or whose fixture actionlint or shellcheck refuses, and a fixture no page names: red. A relative link or anchor that names nothing, and a web link that does not answer: red. |
 | every workflow | actionlint, zizmor and shellcheck with nothing switched off; the permission rules of section 9; then the canary runs, required before merge. A tool pinned in several jobs of standard-test.yml has one version and one sha256 in every copy: a copy that differs is red, naming the pin. |
 | read-only rule | A copy of a shared workflow with `contents: write` planted in one job (any job but go-release's `publish` and tag-push's `push` and `records-pr`), and one with a secret read: the section 9 check is red, naming the job and the scope. Built with the workflow-rules check go-lib.yml brings. |

@@ -1,6 +1,6 @@
 # nightly-report: the nightly's red nights on one standing issue, and the keeper of its schedule. It
-# writes, so it runs as a step of the caller's own report job, with the caller's token, called at a
-# full 40-hex commit; its first step stops unless it was loaded at one (the ref input is deprecated). Its page: docs/nightly-report.md, with its inputs, the job's permissions and failure
+# writes, so it runs as a step of the caller's own report job, with the caller's token, called at
+# main or a full 40-hex commit; its first step stops at any other ref (the ref input is deprecated). Its page: docs/nightly-report.md, with its inputs, the job's permissions and failure
 # messages.
 name: nightly-report
 description: >-
@@ -63,7 +63,7 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: this action was loaded at a commit
+    - name: this action was loaded at main or a commit
       shell: bash
       env:
         ACTION_PATH: ${{ github.action_path }}

@@ -1,6 +1,6 @@
 {
   "exit": 1,
-  "says": "test.yml: comment: calls sticky-comment.yml at a ref that is not a 40-hex commit, or by a path not spelled birdtable/ci/.github/workflows/sticky-comment.yml",
+  "says": "test.yml: comment: calls sticky-comment.yml at a ref that is neither main nor a 40-hex commit, or by a path not spelled birdtable/ci/.github/workflows/sticky-comment.yml",
   "break": {
     "from": "def sticky: (.uses // \"\") | tostring | test(",
     "to": "def sticky: (.uses // \"\") | tostring | ascii_downcase | test("

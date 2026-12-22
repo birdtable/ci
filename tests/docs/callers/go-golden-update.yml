@@ -30,7 +30,7 @@ permissions:
   contents: read
 jobs:
   update:
-    uses: birdtable/ci/.github/workflows/go-golden-update.yml@fe65c45e2e9ef68517c00b183e32e8c02be56541 # main
+    uses: birdtable/ci/.github/workflows/go-golden-update.yml@main
     with:
       branch: ${{ inputs.branch }}
       package: ${{ inputs.package }}

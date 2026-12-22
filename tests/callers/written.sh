@@ -45,8 +45,7 @@ check() {
     '    runs-on: ubuntu-latest'
     '    timeout-minutes: 5'
     '    steps:'
-    "      # A commit of birdtable/ci's main, which Dependabot moves on."
-    "      - uses: birdtable/ci/actions/verdict@$(grep -oE 'actions/verdict@[0-9a-f]{40}' "$CI/docs/go-lib.md" | head -1 | cut -d@ -f2) # main"
+    "      - uses: birdtable/ci/actions/verdict@main"
     '        with:'
     '          needs: ${{ toJSON(needs) }}'
   )

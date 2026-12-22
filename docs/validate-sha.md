@@ -50,8 +50,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      # A commit of birdtable/ci's main, which Dependabot moves on.
-      - uses: birdtable/ci/actions/validate-sha@077c7642edae75468549a600da9e600842b5730e # main
+      - uses: birdtable/ci/actions/validate-sha@main
         with:
           sha: ${{ inputs.sha }}
           fetch-depth: 0
