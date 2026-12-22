@@ -82,7 +82,7 @@ macOS rows run at once.
 | `toolchain` | string | empty | The toolchain to install. Empty, the only value taken today, installs nothing, and the runner's own toolchain is recorded and used ([The toolchain](#the-toolchain)). |
 | `osv-lockfiles` | string | empty | The lockfiles OSV-Scanner reads, one path a line, from the repository's root: `[A-Za-z0-9._/-]`, not absolute, with no empty, `.` or `..` part and no leading `-`. Empty scans the whole tree (`--recursive ./`). |
 | `macos-max-parallel` | number | `2` | The most macOS runners one run holds at once ([macOS runners](#macos-runners)). A whole number of 1 or more. |
-| `leaks-config` | a slash path below the repository's top | `.gitleaks.toml` | The rules file `leaks` reads at the base alone, as go-lib.yml's `secrets-config`, under a name that keeps make-lib's text free of the word its rules refuse ([go-lib.md](go-lib.md#inputs)). A range that changes it is red. |
+| `leaks-config` | a slash path below the repository's top | `.gitleaks.toml` | The rules file `leaks` reads at the base alone, as go-lib.yml's `secrets-config`, under a name that keeps make-lib's text free of the word its rules refuse ([go-lib.md](go-lib.md#inputs)). A range that changes it is red, but for one that changes it alone, which [only review holds](content.md#rules-change). |
 | `select` | string | `paths` | How `changes` selects: `paths`, or `off` to run every row always ([selection.md](selection.md#the-grains)). |
 
 ## Outputs

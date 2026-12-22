@@ -13,7 +13,7 @@ stub_ci() { # a copy of go-lib's tag-push scripts in $base/ci, with the content 
   mkdir -p "$sci/go-lib" "$sci/content"
   cp "$CI/go-lib/tag-push-leaks.sh" "$CI/go-lib/tag-push-lib.sh" "$CI/go-lib/lib.sh" "$sci/go-lib/"
   printf '%s\n' '#!/usr/bin/env bash' "echo tools \"\$*\" >>'$slog'" 'mkdir -p "$1/bin"' >"$sci/content/tools.sh"
-  printf '%s\n' '#!/usr/bin/env bash' "echo \"scan \$BASE..\$HEAD \$SECRETS_CONFIG\" >>'$slog'" \
+  printf '%s\n' '#!/usr/bin/env bash' "echo \"scan \$BASE..\$HEAD \$SECRETS_CONFIG\${RULES_ALONE:+ rules-alone}\" >>'$slog'" \
     'if git log -p "$BASE..$HEAD" | grep -q LEAKED; then echo "leak found in $BASE..$HEAD"; exit 1; fi' >"$sci/content/secrets.sh"
 }
 leaks() { # $1 the tags, JSON; $2... more NAME=value
@@ -36,12 +36,13 @@ check() {
   want_says 'no records'
   [ ! -e "$slog" ] || fail "a scan ran for a tag main holds: $(cat "$slog")"
 
-  # A tag a commit past source: scanned from main, with the default rules file.
+  # A tag a commit past source: scanned from main, with the default rules file, and never told that a
+  # reviewer reads it, whatever the environment says: a change of the rules file stays red here.
   cm "$work" tree/build.txt 'built'
   g "$work" tag -a v2 -m two
   local v2
   v2=$(g "$work" rev-parse 'v2^{commit}')
-  leaks '["v1","v2"]'
+  leaks '["v1","v2"]' RULES_ALONE=reviewed
   want_exit 0
   want_says "scanning the tag v2, $main..$v2"
   grep -qx "scan $main..$v2 .gitleaks.toml" "$slog" || fail "v2 was not scanned from main: $(cat "$slog")"

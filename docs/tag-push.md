@@ -84,7 +84,7 @@ leaves the tags pushed and the records pull request unopened. own-ci is red on a
 | `pr-title` | string | empty | The records pull request's title. Required when `records` is not empty; one line, 200 characters at most. |
 | `task-vars` | string | empty | Variables for every task of `tasks` and `verify-tasks`, one `NAME=value` a line, at most 16, passed to each task as `task <name> NAME=value`. `NAME` is a capital letter, then capitals, digits and `_`, and none twice. A value is `A-Z a-z 0-9 . _ / @ + , ~ -` and does not start with a dash, or is empty: no space, quote, `$`, backtick, `;` or line break. Read before the caller's code is fetched. See "Re-running one plugin". |
 | `verify-tasks` | string | empty | Taskfile tasks to run after the tags are pushed, in the `verify` job, one name a line, named like `tasks`. Empty runs no `verify` job. |
-| `secrets-config` | a slash path below the repository's top | `.gitleaks.toml` | The rules file `make`'s leak scan reads on the default branch alone, as go-lib.yml's ([go-lib.md](go-lib.md#inputs)). |
+| `secrets-config` | a slash path below the repository's top | `.gitleaks.toml` | The rules file `make`'s leak scan reads on the default branch alone, as go-lib.yml's ([go-lib.md](go-lib.md#inputs)). A tag or a record that changes it is red, alone or not: no reviewer reads one here. |
 
 ## Re-running one plugin
 
