@@ -2,12 +2,13 @@
 # release-start: go-release.yml's engine job, for a darwin row on a macOS runner, after engine-path is
 # uploaded: every Mach-O executable the row built holds an LC_UUID load command, in each of its
 # architectures, and starts. macOS 26's dyld refuses a program with no LC_UUID, so without this a release
-# could publish an engine that never starts. publish needs check, which needs every engine row, so a red
-# here publishes nothing. Its page: docs/go-release.md, "cgo rows".
+# could publish an engine that never starts. build and rebuild need every engine row green,
+# so a red here publishes nothing. Its page: docs/go-release.md, "A darwin engine must start".
 #
-# It runs after the uploads, so nothing the program does when it starts can change what ships. The program
-# is run as <program> --version, in an empty folder, with no input and with PATH, HOME and TMPDIR alone in
-# its environment, so it sees no secret and no token. It did not start when a signal killed it, when it
+# It runs after the uploads, so a program that writes beside itself changes nothing uploaded. The program is
+# run as <program> --version, in an empty folder, with no input and with PATH, HOME and TMPDIR alone in its
+# environment, which holds no secret and no token. It is not confined: it has the reach engine-command has
+# in the same job, running as the runner's user, who can write the runner's files. It did not start when a signal killed it, when it
 # exited 126, 127 or 129 to 159 (a signal as a shell reports it: 134 is SIGABRT, dyld's), or when it was
 # still running after START_SECONDS. Any other exit code, 0 or not, counts as started: a program need not
 # know --version.
@@ -74,7 +75,9 @@ start() { # $1 the file
   [ -x "$file" ] || chmod u+x "$file" || red "$name: $file cannot be made executable"
   (cd "$dir/work" && run_for "$secs" "$dir/ended" /usr/bin/env -i PATH=/usr/bin:/bin HOME="$dir/home" TMPDIR="$dir/home" \
     "$file" --version) </dev/null >"$dir/log" 2>&1 || status=$?
-  # The program's own output, marked so that no line of it is read as a workflow command.
+  # The program's own output, marked as its own: a line that starts with :: is no workflow command here. That
+  # is no filter (the runner finds ##[ anywhere in a line, and a carriage return is kept), and none is needed:
+  # engine-command prints unfiltered in the same job.
   head -n 20 "$dir/log" | cut -c1-300 | sed 's/^/  | /'
   ended=$(cat "$dir/ended" 2>/dev/null)
   [ "$status" = 0 ] && [ -n "$ended" ] || red "$name: $file could not be run: see the lines above"

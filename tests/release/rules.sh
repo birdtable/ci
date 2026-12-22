@@ -11,7 +11,9 @@
 # building job that does not need modules, a guard or modules job that does not
 # pass the repository's visibility, and an engine job whose container step loses its id or
 # release-container.sh, whose record upload is gone or no longer if-no-files-found: error, or whose
-# darwin start check is gone, runs before the engine's upload, on another if:, or cannot fail the job.
+# darwin start check is gone, runs before the engine's upload, on another if:, or cannot fail the job, or
+# is given a shell:, a working-directory: or another env:. So is a build or a rebuild without the
+# engine condition, which keeps a refused engine out of the release, or with a way round it.
 wf=.github/workflows/go-release.yml
 mutate() { # $1 text of the file (its first place), $2 what it becomes, $3 the copy's name in work
   mkdir -p "$work"
@@ -23,6 +25,13 @@ mutate() { # $1 text of the file (its first place), $2 what it becomes, $3 the c
 mutate_again() { # $1 a copy mutate made, $2 text of it (its first place), $3 what it becomes
   FROM=$2 TO=$3 perl -0777 -i -pe '$i = index($_, $ENV{FROM}); die "not in the copy\n" if $i < 0; substr($_, $i, length $ENV{FROM}) = $ENV{TO}' "$work/$1" ||
     fail "mutate_again: '$2' is not in $1"
+}
+mutate_job() { # $1 job, $2 text in it (its first place there), $3 what it becomes, $4 the copy's name in work
+  mkdir -p "$work"
+  JOB=$1 FROM=$2 TO=$3 perl -0777 -ne '$j = index($_, "\n  $ENV{JOB}:\n"); exit 1 if $j < 0;
+    $i = index($_, $ENV{FROM}, $j); exit 1 if $i < 0; substr($_, $i, length $ENV{FROM}) = $ENV{TO}; print' "$CI/$wf" >"$work/$4" ||
+    fail "mutate_job: '$2' is not in job $1 of $wf"
+  cp "$CI/.github/workflows/canary-publish-if.yml" "$work/"
 }
 fold_fixture() { # $1 text of canary-publish-if.yml in work, $2 what it becomes
   FROM=$1 TO=$2 perl -0777 -i -pe '$i = index($_, $ENV{FROM}); die "not in the fixture\n" if $i < 0; substr($_, $i, length $ENV{FROM}) = $ENV{TO}' "$work/canary-publish-if.yml" ||
@@ -406,6 +415,46 @@ check() {
   rules engine-start-continue.yml
   want_exit 1
   want_says 'job engine: continue-on-error; a red engine publishes nothing'
+
+  # Nothing else in that step: a shell: that runs nothing, another folder, a longer time.
+  local more='job engine: the step that runs release-start.sh holds more than its name:, if:, env: (TARGET and ENGINE_PATH) and run:'
+  local run_line="        run: bash \"\$RUNNER_TEMP/birdtable-ci/go-lib/release-start.sh\"
+"
+  mutate "$run_line" "        shell: 'true {0}'
+$run_line" engine-start-shell.yml
+  rules engine-start-shell.yml
+  want_exit 1
+  want_says "$more"
+
+  mutate "$run_line" "        working-directory: dist
+$run_line" engine-start-folder.yml
+  rules engine-start-folder.yml
+  want_exit 1
+  want_says "$more"
+
+  mutate "$run_line" "          START_SECONDS: '9999'
+$run_line" engine-start-env.yml
+  rules engine-start-env.yml
+  want_exit 1
+  want_says "$more"
+
+  # The engine job uploads an engine before it can refuse it: build and rebuild each keep the condition
+  # that it did not, and nothing beside it lets them run.
+  local job other cond="
+      && (needs.engine.result == 'success' || (needs.engine.result == 'skipped' && !fromJSON(needs.guard.outputs.run).engine))"
+  for job in build rebuild; do
+    other=build
+    [ "$job" = rebuild ] || other=rebuild
+    mutate_job "$job" "$cond" '' "$job-no-engine.yml"
+    rules "$job-no-engine.yml"
+    want_exit 1
+    want_says "job $job: if: is not !cancelled() && needs.guard.result == 'success'"
+    want_not_says "job $other: if: is not"
+  done
+  mutate_job build "$cond" "$cond || always()" build-engine-or.yml
+  rules build-engine-or.yml
+  want_exit 1
+  want_says 'job build: if: is not !cancelled()'
 }
 break_file=go-lib/rules.sh
 break_from='if (builds[j] && !tagged[j])'
