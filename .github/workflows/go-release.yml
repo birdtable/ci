@@ -100,9 +100,10 @@ on:
       cgo-ldflags:
         type: string
         default: ''
+      # Never -Wl,-no_uuid: macOS refuses to start a program with no LC_UUID, and the engine job is red.
       cgo-ldflags-darwin:
         type: string
-        default: -Wl,-no_uuid
+        default: ''
       cgo-ldflags-windows:
         type: string
         default: -Wl,--no-insert-timestamp
@@ -648,6 +649,14 @@ jobs:
           path: ${{ runner.temp }}/runner-image
           if-no-files-found: error
           retention-days: 7
+      # After the uploads, so what the engine does when it runs cannot change what ships. Red here
+      # publishes nothing: publish needs check, which needs every engine row.
+      - name: the darwin engine holds LC_UUID and starts
+        if: startsWith(matrix.target, 'darwin_') && runner.os == 'macOS'
+        env:
+          TARGET: ${{ matrix.target }}
+          ENGINE_PATH: ${{ inputs.engine-path }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-start.sh"
       - name: report API calls
         if: always()
         env:

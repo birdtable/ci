@@ -3,12 +3,17 @@
 # CGO_LDFLAGS with its OS's flags, SOURCE_DATE_EPOCH) is written to GITHUB_ENV, and a tiny cgo program
 # built with it in two folders is the same bytes twice. A row's engine-command that passes its own
 # -ldflags loses GOFLAGS' -buildid= (go replaces the flag, never adds to it). The runner a row names
-# is the one it must run on, and a target that is not an OS is refused.
+# is the one it must run on, and a target that is not an OS is refused. go-release.yml's own default for
+# darwin adds no linker flag, -Wl,-no_uuid above all: macOS starts no program without LC_UUID.
+darwin_default() { # go-release.yml's default for cgo-ldflags-darwin, with its quotes
+  awk '/^      [a-z]/ { on = $1 == "cgo-ldflags-darwin:" } on && $1 == "default:" { sub(/^ *default: */, ""); print }' \
+    "$CI/.github/workflows/go-release.yml"
+}
 cgo_env() { # $@ NAME=value -> the file GITHUB_ENV names, written
   rm -f "$work/env"
   run go-lib/release-cgo.sh TARGET=linux_amd64 RUNNER_OS=Linux RUNNER_ARCH=X64 WORKSPACE="$work/a" \
     'GOFLAGS_IN=-trimpath -ldflags=-buildid=' 'CFLAGS_IN=-ffile-prefix-map=${WORKSPACE}=.' LDFLAGS_IN= \
-    LDFLAGS_DARWIN=-Wl,-no_uuid LDFLAGS_WINDOWS=-Wl,--no-insert-timestamp EPOCH_IN=1765000000 \
+    LDFLAGS_DARWIN= LDFLAGS_WINDOWS=-Wl,--no-insert-timestamp EPOCH_IN=1765000000 \
     GITHUB_ENV="$work/env" "$@"
 }
 env_of() { grep "^$1=" "$work/env" | head -n 1 | cut -d= -f2-; }
@@ -40,10 +45,14 @@ check() {
   [ "$(env_of CGO_ENABLED)" = 1 ] || fail "container row CGO_ENABLED: got '$(env_of CGO_ENABLED)'"
   [ "$(env_of CGO_CFLAGS)" = "-ffile-prefix-map=$work/a=." ] || fail "container row CGO_CFLAGS: got '$(env_of CGO_CFLAGS)'"
 
-  # Each OS's own linker flag, after the caller's.
-  cgo_env TARGET=darwin_arm64 RUNNER_OS=macOS RUNNER_ARCH=ARM64 LDFLAGS_IN=-v
+  # Each OS's own linker flag, after the caller's: none on darwin by default, and a caller's own there.
+  [ "$(darwin_default)" = "''" ] || fail "go-release.yml's cgo-ldflags-darwin: want the default '', got $(darwin_default)"
+  cgo_env TARGET=darwin_arm64 RUNNER_OS=macOS RUNNER_ARCH=ARM64
   want_exit 0
-  [ "$(env_of CGO_LDFLAGS)" = '-v -Wl,-no_uuid' ] || fail "darwin CGO_LDFLAGS: got '$(env_of CGO_LDFLAGS)'"
+  [ -z "$(env_of CGO_LDFLAGS)" ] || fail "darwin CGO_LDFLAGS by default: got '$(env_of CGO_LDFLAGS)'"
+  cgo_env TARGET=darwin_arm64 RUNNER_OS=macOS RUNNER_ARCH=ARM64 LDFLAGS_IN=-v LDFLAGS_DARWIN=-Wl,-dead_strip
+  want_exit 0
+  [ "$(env_of CGO_LDFLAGS)" = '-v -Wl,-dead_strip' ] || fail "darwin CGO_LDFLAGS: got '$(env_of CGO_LDFLAGS)'"
   want_not_says 'glibc'
   cgo_env TARGET=windows_amd64 RUNNER_OS=Windows
   want_exit 0

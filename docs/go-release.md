@@ -158,7 +158,7 @@ from a branch builds, checks and proves the release, and `publish` is skipped. A
 | `cgo-goflags` | flags | `-trimpath -ldflags=-buildid=` | A cgo row's `GOFLAGS`. |
 | `cgo-cflags` | flags | `-ffile-prefix-map=${WORKSPACE}=.` | A cgo row's `CGO_CFLAGS`; `${WORKSPACE}` is the checkout's path. |
 | `cgo-ldflags` | flags | empty | A cgo row's `CGO_LDFLAGS` on every system. |
-| `cgo-ldflags-darwin` | flags | `-Wl,-no_uuid` | Added to `CGO_LDFLAGS` on a darwin row. |
+| `cgo-ldflags-darwin` | flags | empty | Added to `CGO_LDFLAGS` on a darwin row. Never `-Wl,-no_uuid`: [a darwin engine must start](#a-darwin-engine-must-start). |
 | `cgo-ldflags-windows` | flags | `-Wl,--no-insert-timestamp` | Added to `CGO_LDFLAGS` on a windows row. |
 | `source-date-epoch` | seconds | empty | A cgo row's `SOURCE_DATE_EPOCH`; empty is the commit's time, which on a dry run is main's head, since a dry run has no tag. |
 | `prebuild-command` | command | empty | Runs before `build-command`. |
@@ -220,7 +220,8 @@ Before `engine-command` the row has:
   of these.
 - **an `-ldflags` of `engine-command`'s own replaces `GOFLAGS`' one**, it is not added to it: go keeps the
   last `-ldflags` on its command line, so a command that passes `-ldflags` loses the default's
-  `-buildid=`. Such a command puts `-buildid=` in its own `-ldflags`.
+  `-buildid=`. Such a command puts `-buildid=` in its own `-ldflags`. It needs nothing more on darwin: the
+  system's linker writes the `LC_UUID` itself, the same one for the same bytes.
 - **the glibc floor, printed.** A Linux row prints the glibc version it links against in its log and
   summary (`cgo: linux_amd64 links against glibc 2.35`). A binary needs a glibc as new as the one it was
   linked against, so the caller picks its floor through its runner rows: `ubuntu-22.04` and
@@ -228,6 +229,27 @@ Before `engine-command` the row has:
 
 `check` compares each target's two passes before the checksums files, and names the target that differs:
 `the two builds of v1.4.0 differ in engine windows_amd64`.
+
+### A darwin engine must start
+
+macOS refuses to start a program that has no `LC_UUID` load command: dyld prints
+`missing LC_UUID load command` and aborts it (signal 6, exit code 134 in a shell). The linker writes one
+unless it is given `-Wl,-no_uuid`, so `cgo-ldflags-darwin` is empty by default.
+
+On a `darwin_*` row that runs on a macOS runner, cgo or not, `engine` ends with
+`go-lib/release-start.sh`, after its uploads, so what the program does when it runs cannot change what
+ships. For each Mach-O executable in `engine-path` it is red when:
+
+- one of its architectures has no `LC_UUID`;
+- it does not start. It is run with `--version`, in an empty folder, with no input and with `PATH`, `HOME`
+  and `TMPDIR` alone in its environment, so it sees no secret and no token. It did not start when a signal
+  killed it, when it exited 126, 127 or 129 to 159 (a signal, as a shell reports it), or when it was still
+  running after 30 seconds. Any other exit code counts as started: a program need not know `--version`.
+
+A red `engine` publishes nothing: `publish` needs `check`, which needs every engine row. A program for
+another architecture than its runner's is held to its `LC_UUID` and not started, and the log says so. An
+`engine-path` with no Mach-O executable in it, an archive or a library alone, is a warning. A darwin row
+that is cross-compiled on a Linux runner is not checked.
 
 With `engine-image` set (the default), a `linux_*` row builds in that container, not on its runner: its C
 compiler and its glibc floor are the image's, printed in the log from inside it. The default image gives
@@ -434,7 +456,7 @@ caller's code only through validate-sha at the tag's commit, with `on-main: true
 | `guard` | always | `go-lib/release-settings.sh` (the settings, and the plan), `go-lib/release-guard.sh tag` (a dry run: `dry-run`; from GitHub, so a private repository needs no credential in git), validate-sha with every commit and tag, `go-lib/release-guard.sh notes-command` when `notes-command` is set, `go-lib/release-guard.sh notes`, then `guard-command`. |
 | `verdict` | `guard` is green, and the run is not a dry run | validate-sha, then tree-proof with `sha` and `tag-sha` the tag's commit, then, with `nightly-vuln` set, `go-lib/release-nightly.sh`. |
 | `modules` | `verdict` is green and `private-modules` is not empty | validate-sha, setup-go with no cache, the two secrets checked passed, the app token minted (`contents: read` on `private-modules`), then `go-lib/release-modules.sh fetch`; uploads `release-modules`. |
-| `engine <pass> <target>` | `verdict` is green and `engine-targets` is not empty | setup-go with no cache, on a cgo row `go-lib/release-cgo.sh`, `engine-command` (on a `linux_*` row in `engine-image`, by `go-lib/release-container.sh`), and uploads `engine-path` as `engine-<pass>-<target>` and the pass's runner image as `runner-image-<pass>-<target>`. |
+| `engine <pass> <target>` | `verdict` is green and `engine-targets` is not empty | setup-go with no cache, on a cgo row `go-lib/release-cgo.sh`, `engine-command` (on a `linux_*` row in `engine-image`, by `go-lib/release-container.sh`), and uploads `engine-path` as `engine-<pass>-<target>` and the pass's runner image as `runner-image-<pass>-<target>`; then, on a `darwin_*` row on a macOS runner, `go-lib/release-start.sh`. |
 | `build` | `verdict` and every `engine` are green | validate-sha with every commit and tag, setup-go (and setup-node) with no cache, the `engine-build-*` artifacts into `engine-path`, `prebuild-command`, `build-command`, `check-command`; uploads the assets and the checksums file as `release-build`. |
 | `rebuild` | as `build` | the same on a runner of its own, with the `engine-rebuild-*` artifacts and no `check-command`; uploads the checksums file as `release-rebuild`. |
 | `install <os>` | `build` is green and `install` is not empty | `release-build` into `dist`, then `install-command` with the matrix's `ARCHIVE`; on a runner of `install-digest`, `go-lib/release-digest.sh record` and the digest uploaded as `install-digest-<os>`. |
@@ -479,6 +501,9 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 | `go-release: nightly-vuln: refused: the nightly / deps job of run <id> (<event>) of <file> ended <conclusion>` | govulncheck found a vulnerability, or the job did not run | Read the deps job; fix the finding, land it, and tag again. |
 | `go-release: nightly-vuln: refused: run <id> (<event>) of <file> has no job named nightly / deps` | the caller's job that calls go-nightly is not named `nightly`, or `nightly-vuln` names another file | Name the job `nightly`, or name the go-nightly caller. |
 | `go-release: nightly-vuln: refused: GitHub truncated the tree of <sha>` · `reading ...: <GitHub's error>` | the tree is too large to list at once, or GitHub refused | Run again; report it if it repeats. |
+| `go-release: engine <target>: <file> has no LC_UUID load command, ...` | the program was linked with `-Wl,-no_uuid`, so macOS will not start it | Take `-Wl,-no_uuid` out of the caller's `cgo-ldflags-darwin` or `cgo-ldflags`, and out of `engine-command`'s own linker flags. |
+| `go-release: engine <target>: <file> does not start: run with --version, it was killed by signal <n>` · `ended with exit code <n>` · `was still running after 30s` | the program built, and does not run on the row's own runner | Read what it printed, above the message. With `missing LC_UUID load command`, as the row above. A program that waits when it is given `--version` must answer it, or exit. |
+| `go-release: engine <target>: <folder> holds no Mach-O executable, ...` (a warning) | `engine-path` holds no program, so none was checked | Nothing, when the engine is an archive or a library. |
 | `go-release: check: the two builds of <tag> differ` | the release does not build to the same bytes; the diff of the two checksums files is printed | Find what differs (a time, a path, an order) and make the build reproducible. |
 | `go-release: check: build made no <checksums>` · `rebuild made no <checksums>` | `build-command` wrote no checksums file | Set `checksums`, or have the build write one. |
 | `go-release: check: <file> does not hold to <checksums>` | a file changed after its sum was taken | Take the sums last. |
@@ -527,8 +552,11 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 - `engine` keeps its container step (`id: container`, `if: matrix.container != ''`, running
   `go-lib/release-container.sh`) and the upload of its record
   (`runner-image-${{ matrix.pass }}-${{ matrix.target }}`, with no `if:` and
-  `if-no-files-found: error`), which `check` reads. No CI run goes through that wiring before a
-  caller's release or dry run, so the rule is what holds it;
+  `if-no-files-found: error`), which `check` reads. After both its uploads it runs
+  `go-lib/release-start.sh`, given `TARGET` and `ENGINE_PATH`, with the `if:`
+  `startsWith(matrix.target, 'darwin_') && runner.os == 'macOS'`, and nothing in the job has
+  `continue-on-error`. No CI run goes through that wiring before a caller's release or dry run, so the
+  rule is what holds it;
 - the ten jobs are `guard`, `verdict`, `modules`, `engine`, `build`, `rebuild`, `install`, `os`,
   `check` and `publish`, and their needs are: `verdict` needs `guard`; `modules` `[guard, verdict]`;
   `engine` `[guard, verdict, modules]`; `build` and `rebuild` `[guard, verdict, engine, modules]`;
@@ -541,7 +569,11 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 
 `tests/release` holds `cgo` (a cgo row's environment per system, the runner it must run on, and a real
 program built in two folders to the same bytes, which loses `-buildid=` when its build passes its own
-`-ldflags`), `settings` (skein's settings give each engine target twice and the install
+`-ldflags`; go-release.yml's own default adds no darwin linker flag), `start-uuid`, `start-signal`,
+`start-timeout` and `start-exit` (`release-start.sh` over programs that are scripts, with `file` and
+`otool` stubbed: no `LC_UUID`, in one architecture of two as well, a death by signal, an exit code of 126,
+127 or 134, and a program still running at its time are red; any other exit code counts as started, and
+the program sees none of the job's environment), `settings` (skein's settings give each engine target twice and the install
 and os matrices; `{version}` is filled in; each bad setting is refused, `install-digest` naming one
 runner or one not in `install` among them), `digest` (`record` holds a leg to one line in form and
 names its runner when it is not; `compare` passes the same digests, and is red on two that differ,
@@ -567,7 +599,8 @@ or with no notes) or a red `verdict`, one with more
 than `contents: write` or none, and a write or `release-publish.sh` in another job, a secret declared besides the two, a secret or the token
 read outside `modules`, a token asking more than `contents: read` or not scoped to `private-modules`,
 a building job that does not need `modules`, and an `engine` job whose container step loses its id or
-its `release-container.sh`, or whose record upload is gone or no longer `if-no-files-found: error`), each green on the repository and red under
+its `release-container.sh`, whose record upload is gone or no longer `if-no-files-found: error`, or whose darwin start check is
+gone, on another `if:`, before the uploads or under `continue-on-error`), each green on the repository and red under
 its planted break: `bash tests/run.sh release`. The canary calls the workflow on a tag this
 repository never has, so GitHub reads the whole file and guard refuses the tag; `publish` never
 runs there ([canary.md](canary.md)).
