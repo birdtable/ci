@@ -74,7 +74,7 @@ const cases = {
   },
   decision: {
     hit: [j("P", "D-1"), j("as G", "D-43 says"), j("X", "D-9"), j("D", "L-886"), j("AB", "C", "D-12")],
-    miss: [j("BS", "D-3"), j("BS", "D-2-Clause"), j("P", "D-"), j("p", "d-1"), j("ABC", "D", "D-1")],
+    miss: [j("BS", "D-3"), j("BS", "D-2-Clause"), j("P", "D-"), j("p", "d-1"), j("ABC", "D", "D-1"), j("GM-CM", "D-1"), j("OC-CM", "D-001: x")],
   },
   session: {
     hit: [j("https://claude.ai/code/", "session_", "01R3"), j("session_", "014a3uhWBYey8jPfkQ93")],
@@ -148,12 +148,12 @@ const cases = {
     miss: ["go1.22", j("g", "4"), j("G", "4.2"), j("xg", "4.2"), j("g", "4.2x"), j("g", "4."), "g<n>.<n>"],
   },
   milestone: {
-    hit: [j("G", "1"), j("(G", "12)"), j("as G", "99 says"), j("G", "712"), j("G", "1000"), j("G", "100", "0")],
-    miss: [j("G", "101"), j("G", "304"), j("G", "699"), j("G", "701"), j("G", "706"), "G<n>", j("5G", "2"), j("xG", "12"), j("G", "12a"), j("g", "12")],
+    hit: [j("G", "1"), j("(G", "12)"), j("as G", "99 says"), j("G", "800"), j("G", "099"), j("G", "1000"), j("G", "100", "0")],
+    miss: [j("G", "100"), j("G", "101"), j("G", "304"), j("G", "699"), j("G", "701"), j("G", "710"), j("G", "799"), "G<n>", j("5G", "2"), j("xG", "12"), j("G", "12a"), j("g", "12")],
   },
   "bare-decision": {
-    hit: [j("D", "1"), j("as D", "23 says"), j("(D", "7)"), j("D", "10.")],
-    miss: [j("D", "-1"), j("3D", "1"), j("D", "1x"), j("d", "1"), j("P", "D-1"), "D<n>", j("xD", "7")],
+    hit: [j("D", "1"), j("as D", "23 says"), j("(D", "7)"), j("D", "10."), j("D", "800"), j("U-D", "800"), j("+D", "800"), j("U D", "800"), j("u+D", "800"), j("CPU+D", "7")],
+    miss: [j("D", "-1"), j("3D", "1"), j("D", "1x"), j("d", "1"), j("P", "D-1"), "D<n>", j("xD", "7"), j("xD", "800"), j("U+D", "800"), j("(U+D", "800)")],
   },
 };
 
@@ -191,6 +191,38 @@ test("email: Dependabot's sign-off passes as its whole line alone", () => {
   }
   // Anything more on the line makes the address a hit again, beside the other class's own.
   assert.deepEqual(classesOf(`${line} ${j("P", "D-1")}`), ["email", "decision"]);
+});
+
+test("decision: a public linter's two rule prefixes let their own ids by, and nothing else by", () => {
+  for (const t of [j("GM-CM", "D-1"), j("OC-CM", "D-1"), j("rules/GM-CM", "D-012.md"), j("(OC-CM", "D-7)")]) {
+    assert.deepEqual(classesOf(t), [], t);
+  }
+  for (const t of [
+    j("CM", "D-1"),
+    j("a/CM", "D-1"),
+    j("fix-CM", "D-1"),
+    j("FIX-CM", "D-1"),
+    j("GM/CM", "D-1"),
+    j("GM CM", "D-1"),
+    j("gm-CM", "D-1"),
+    j("XGM-CM", "D-1"),
+    j("GM-P", "D-1"),
+    j("OC-P", "D-1"),
+    j("GM-D", "L-1"),
+    j("GM-XM", "D-1"),
+  ]) {
+    assert.deepEqual(classesOf(t), ["decision"], t);
+  }
+  // One that passes hides no other on its line.
+  assert.deepEqual(classesOf(j("GM-CM", "D-1 CM", "D-2")), ["decision"]);
+});
+
+// gosec's rule groups are written as a milestone is, a G and one digit, so they are hits, gosec named beside them or not.
+test("milestone: G and one digit is a hit, a gosec group too", () => {
+  for (const n of ["1", "2", "3", "4", "5", "6", "7"]) {
+    assert.deepEqual(classesOf(j("G", n)), ["milestone"]);
+    assert.deepEqual(classesOf(j("gosec G", n, " and G", "710")), ["milestone"]);
+  }
 });
 
 test("load: allowLine wraps each expression, so no alternative matches part of a line", () => {
@@ -1544,7 +1576,7 @@ test("names: the log's one line says the read ran, a count and fixed text only",
 // The plan, milestone and bare decision classes let by a line a diff adds to a file git calls binary
 // when it holds a byte text never has (binaryLine), and a Go checksum line anywhere (allowLine), and
 // nothing more: the same bytes on a text file's line, in the body or in a --texts entry, and a
-// checksum line with anything beside it, are hits. The older classes read a binary line as before.
+// checksum line with anything beside it, are hits.
 test("plan, milestone and bare-decision: a binary file's line and a Go checksum line pass, and the same id elsewhere is a hit", () => {
   const ids = { plan: j("g", "4.2"), milestone: j("G", "12"), "bare-decision": j("D", "4") };
   const binOf = (text) => scan(classes, text, true).map((h) => h.cls.name);
@@ -1563,7 +1595,49 @@ test("plan, milestone and bare-decision: a binary file's line and a Go checksum 
     assert.deepEqual(classesOf(j(line, " x")), [name], `${name} in a checksum line with more on it`);
     assert.deepEqual(classesOf(line.replace(" h1:", " h2:")), [name], `${name} in a line of another hash`);
   }
-  assert.deepEqual(binOf(j("x\x00 P", "D-3")), ["decision"]);
+});
+
+// Compressed bytes hold a three or four byte id by chance, so on a binary file's line the agent class
+// lets by W-<n> and the decision class an id of one digit; a line that also holds a longer form has all its hits.
+test("agent and decision: a binary file's line lets by the short forms alone, and a longer one is a hit", () => {
+  const binOf = (text) => scan(classes, text, true).map((h) => h.cls.name);
+  const short = { agent: [j("W", "-1"), j("W", "-14")], decision: [j("P", "D-3"), j("D", "L-1"), j("CM", "D-7")] };
+  const long = {
+    agent: [j("ci", "-2"), j("files", "-lead"), j("platform", "-hub"), j("L-se", "c-1"), j("L-sp", "are")],
+    decision: [j("P", "D-34"), j("D", "L-886"), j("CM", "D-12")],
+  };
+  for (const [name, ids] of Object.entries(short)) {
+    for (const id of ids) {
+      for (const b of ["\x00", "\x1b", "\x7f", "�"]) {
+        assert.deepEqual(binOf(`x${b} ${id} y`), [], `${id} on a binary file's line with ${JSON.stringify(b)}`);
+        assert.deepEqual(classesOf(`x${b} ${id} y`), [name], `${id} on a text line with ${JSON.stringify(b)}`);
+      }
+      assert.deepEqual(binOf(`x\t ${id} y`), [name], `${id} on a binary file's line with a tab alone`);
+    }
+    for (const id of long[name]) {
+      assert.deepEqual(binOf(`x\x00 ${id} y`), [name], `${id} on a binary file's line`);
+      assert.deepEqual(binOf(`${ids[0]} \x00 ${id}`), [name, name], `${id} after ${ids[0]}`);
+      assert.deepEqual(binOf(`${id} \x00 ${ids[0]}`), [name, name], `${id} before ${ids[0]}`);
+    }
+  }
+  // The longer forms are the class's own pattern less the short one, so a form added to it is held here too.
+  const raw = Object.fromEntries(JSON.parse(readFileSync(patterns, "utf8")).classes.map((c) => [c.name, c]));
+  assert.ok(raw.agent.binaryLine[0].includes(raw.agent.pattern.replace("|W-\\d+", "")));
+  assert.ok(raw.decision.binaryLine[0].includes(raw.decision.pattern.replaceAll("-\\d+\\b", "-\\d{2,}\\b")));
+});
+
+// It takes some milliseconds: the bound is wide for a busy runner, and far below what a pattern that backtracks takes.
+test("binaryLine: a line of 1 MB is read at once", () => {
+  const own = classes.filter((c) => c.binaryLine.length > 0);
+  assert.deepEqual(own.map((c) => c.name).sort(), ["agent", "bare-decision", "decision", "milestone", "plan"]);
+  for (const tail of [j(" W", "-1"), j(" W", "-1 \x00"), j(" P", "D-3 \x00"), j(" P", "D-34 \x00")]) {
+    for (const word of ["aB-1D-", "aB-1D- "]) {
+      const line = word.repeat(175000) + tail;
+      const t0 = performance.now();
+      scan(own, line, true);
+      assert.ok(performance.now() - t0 < 5000, JSON.stringify(word + tail));
+    }
+  }
 });
 
 test("binaryPaths: the paths numstat calls binary, a rename's new one, and a line it cannot read throws", () => {
