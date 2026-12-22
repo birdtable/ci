@@ -36,6 +36,9 @@ or whole (`toJSON(secrets)`). So `secrets.GITHUB_TOKEN` is red too: write `githu
 plain text, in a quoted string, or as a property of another context (`needs.a.outputs.secrets`) is not a
 read.
 
+Every key is written out. A merge key (`<<`) is red in any spelling, with an alias or a value of its own, and so
+is an alias in a key's place. An alias for a value is followed, and judged as what it stands for.
+
 A file holds only `name`, `run-name`, `on`, `permissions`, `concurrency` and `jobs` at the top,
 states its `permissions:`, so its token never has the repository's default, and has the standard
 concurrency block below as its `concurrency:`.
@@ -210,13 +213,14 @@ REPO=<owner>/<name> REF= bash actions/verdict/own-ci.sh
 | `<file>: <job>: asks to write: <scopes>` · `<file>: the top-level permissions ask to write: <scopes>` | a permission beyond the four above | Take it out; for a release, call `go-release.yml`, for tags, `tag-push.yml`, and for a pull request's comment, `sticky-comment.yml`. |
 | `cannot read the workflows of <repository>: the job needs contents: read` | the token cannot read the files | Give the verdict job `contents: read`. |
 | `yq is not on PATH: run the verdict job on ubuntu-latest` | the runner has no `yq` | Run the verdict job on `ubuntu-latest`. |
+| `<file>: line <n>: a merge key (<<), or an alias for a key: …` | the file takes keys from somewhere else | Write the keys where they are used. |
 | `<file>: not YAML this check can read` · `not one workflow with jobs` · `a job id is not …` · `a workflow's file name holds a character …` · `<file> is not a plain file` | the check cannot judge the file, so it is red | Fix the file. |
 
 ## Tests
 
 `tests/own-ci/<case>/` holds one case per rule (`concurrency-missing`, `concurrency-other`,
 `concurrency-other-file`, `concurrency-one-line` and `concurrency-on-call` for the concurrency block,
-`shape-*` for the test caller, `secret-*` for a secret read in an expression, `release-secrets-*` for the
+`shape-*` for the test caller, `secret-*` for a secret read in an expression, `merge-key-*` for a merge key, `release-secrets-*` for the
 module secrets, `long-run-on-pr` for a long run, and `*-at-main` with a red neighbour at a
 branch or a tag for the ref), each a folder of workflow files, most with a planted
 break of `own-ci.sh`. `bash tests/run.sh own-ci` runs them; it needs `yq`. standard-test.yml's

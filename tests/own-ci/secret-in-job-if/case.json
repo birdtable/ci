@@ -1,4 +1,8 @@
 {
   "exit": 1,
-  "says": "test.yml: jobs.report.if: an expression reads a secret, and a caller reads one only in the secrets: of a call that takes it"
+  "says": "test.yml: jobs.report.if: an expression reads a secret, and a caller reads one only in the secrets: of a call that takes it",
+  "break": {
+    "from": "select(any($v | bodies; reads_secret) or ($p[-1] == \"if\" and ($v | reads_secret)))",
+    "to": "select(any($v | bodies; reads_secret) and $p[-1] != \"if\")"
+  }
 }

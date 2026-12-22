@@ -60,11 +60,15 @@ fi
 files=("$dir"/*.yml "$dir"/*.yaml)
 [ "${#files[@]}" -gt 0 ] || red "no workflow file to read"
 
-# Aliases and merge keys are followed, so a job built from them is judged as GitHub runs it.
+# An alias is followed, so a job built from one is judged as GitHub runs it. A merge key (<<) is red in any
+# spelling, before the aliases are followed: what it merges is not in the file as this check reads it. So is an
+# alias in a key's place, which can spell one.
 : >"$tmp/all"
 for f in "${files[@]}"; do
   name=${f##*/}
   [[ $name =~ ^[A-Za-z0-9._-]+$ ]] || red "a workflow's file name holds a character this check does not read: rename it"
+  merged=$(yq '[... | select(is_key and (kind == "alias" or . == "<<")) | line] | .[]' "$f" 2>/dev/null) || red "$name: not YAML this check can read"
+  [ -z "$merged" ] || red "$name: line ${merged%%$'\n'*}: a merge key (<<), or an alias for a key: write the keys out"
   doc=$(yq -o=json 'explode(.)' "$f" 2>/dev/null) || red "$name: not YAML this check can read"
   jq -e -s 'length == 1 and (.[0].jobs | type == "object" and all(.[];
       type == "object" and ((.steps // []) | type == "array" and all(.[]; type == "object"))))' \
