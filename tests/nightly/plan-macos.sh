@@ -21,6 +21,12 @@ check() {
   want_jq run '[.["os-leg", "os-leg-macos", "race", "race-macos", "extra-check", "extra-check-macos", "cache-write", "cache-write-macos"]] | all' \
     'both halves of each split job on'
 
+  # xcode-27 is a macOS runner whose label does not say so: an extra-check there is under the cap too.
+  run go-lib/plan.sh NIGHTLY=true MOVED=true TEST=true FULL=true 'DOMAINS=["core"]' 'RACE_PARTS=["core"]' \
+    'OS=["ubuntu-latest"]' FUZZTIME=off 'EXTRA_CHECKS=[{"task":"cross","systems":["xcode-27","ubuntu-24.04-arm"]}]'
+  want_exit 0
+  want_jq extra-by-os '[.macos[].runner] == ["xcode-27"] and [.other[].runner] == ["ubuntu-24.04-arm"]' 'xcode-27 in the macOS chain'
+
   run go-lib/plan.sh NIGHTLY=true MOVED=true TEST=true FULL=true 'DOMAINS=["core"]' 'RACE_PARTS=["core"]' \
     'OS=["ubuntu-latest","windows-latest"]' FUZZTIME=off
   want_exit 0
@@ -34,5 +40,5 @@ check() {
   want_says "go-nightly: macos-max-parallel is '0', which is not a whole number of 1 or more"
 }
 break_file=go-lib/plan.sh
-break_from='macos: [.[] | select(.runner | test("^macos-"))]'
-break_to='macos: []'
+break_from='macos: [.[] | select(.runner | test("^(macos|xcode)-"))]'
+break_to='macos: [.[] | select(.runner | test("^macos-"))]'

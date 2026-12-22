@@ -263,8 +263,8 @@ if [ "${NIGHTLY:-false}" = true ]; then
   [[ ${MACOS_MAX_PARALLEL:-2} =~ ^[1-9][0-9]*$ ]] ||
     red "go-nightly: macos-max-parallel is '${MACOS_MAX_PARALLEL:-}', which is not a whole number of 1 or more"
   max_parallel=${MACOS_MAX_PARALLEL:-2}
-  # by_os: a matrix's rows on macOS (is_macos: a macos- label) and the rest.
-  by_os() { jq -s -c '{macos: [.[] | select(.runner | test("^macos-"))], other: [.[] | select(.runner | test("^macos-") | not)]}' <<<"$1"; }
+  # by_os: a matrix's rows on macOS (a macos- label, or an xcode- one, which GitHub also hosts on macOS) and the rest.
+  by_os() { jq -s -c '{macos: [.[] | select(.runner | test("^(macos|xcode)-"))], other: [.[] | select(.runner | test("^(macos|xcode)-") | not)]}' <<<"$1"; }
   legs_by_os=$(by_os "$legs")
   race_by_os=$(by_os "$race")
   extra_by_os=$(by_os "$extra")
