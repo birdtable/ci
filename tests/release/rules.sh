@@ -12,11 +12,11 @@
 # pass the repository's visibility, and an engine job whose container step loses its id or
 # release-container.sh, whose record upload is gone or no longer if-no-files-found: error, or whose
 # darwin start check is gone, runs before the engine's upload, on another if:, or cannot fail the job, or
-# is given a shell:, a working-directory: or another env:, or whose continue-on-error is anywhere but on the
-# step that keeps the API call count, or any job whose step for that count is without it. So is a check job
-# with continue-on-error in any spelling but on that step, or whose release-check.sh, digest steps and
+# is given a shell:, a working-directory: or another env:, or any job with continue-on-error, on a step or on
+# the job, but on the step that keeps the API call count, or whose step for that count is without it. So is a check job
+# with continue-on-error in any other spelling, or whose release-check.sh, digest steps and
 # upload are not there once each, in that order, with their own if: and keys alone; a defaults: but the
-# file's own; and, in each file beside it, a key that is not written plain. So is a build or a rebuild without the
+# file's own, or none; and, in each file beside it, a key that is not written plain, a { last on its line too. So is a build or a rebuild without the
 # engine condition, which keeps a refused engine out of the release, or with a way round it. So is a
 # check that runs past a red install or os on a release, or that does not run past one on a dry run.
 wf=.github/workflows/go-release.yml
@@ -514,6 +514,24 @@ ${upload/- uses/  uses}        with:
   want_says "$ccoe"
   want_not_says "$order"
 
+  # Nor in any other job, on a step or on the job.
+  for job in guard verdict modules build rebuild install os publish; do
+    mutate_job "$job" "      - name: name go-lib's own commit
+" "      - name: name go-lib's own commit
+        continue-on-error: true
+" "$job-step-continue.yml"
+    rules "$job-step-continue.yml"
+    want_exit 1
+    want_says "job $job: continue-on-error; a red $job publishes nothing"
+    mutate_job "$job" '    steps:
+' '    continue-on-error: true
+    steps:
+' "$job-job-continue.yml"
+    rules "$job-job-continue.yml"
+    want_exit 1
+    want_says "job $job: continue-on-error; a red $job publishes nothing"
+  done
+
   # Its order: the digest steps gone, each alone and both; both after the upload; release-check.sh after it.
   local pair text
   pair=$(perl -0777 -ne 'print $1 if /(      - if: fromJSON\(needs\.guard\.outputs\.run\)\.digest\n.*?)      - id: upload\n/s' "$CI/$wf"; echo .)
@@ -597,6 +615,18 @@ $uploaded" "$checked|$checked        if: inputs.dry-run
   rules top-defaults.yml
   want_exit 1
   want_says "defaults: is more than the file's own run: shell: bash"
+  # And the file has one: gone, or with no shell in it, it is red.
+  for at in '' 'defaults:
+  run:
+'; do
+    mutate 'defaults:
+  run:
+    shell: bash
+' "$at" no-defaults.yml
+    rules no-defaults.yml
+    want_exit 1
+    want_says 'no defaults: run: shell: bash at the top'
+  done
 
   # Every other spelling of a key that GitHub reads as the same one: in the engine and check jobs
   # continue-on-error is red by its own rule too, and any key is red by the rule of the keys.
@@ -635,6 +665,39 @@ $uploaded" "spelled-$i.yml"
     want_exit 1
     want_says "$plain (${key#*|})"
   done
+  # A { that is last on its line, or has a comment alone after it: over a key, an action, a job's write and a job.
+  for key in '- {
+          name: x, "if": false
+        }' '- { # a step
+          uses: actions/checkout@main,
+        }'; do
+    i=$((i + 1))
+    mutate_job check "$uploaded" "      $key
+$uploaded" "spelled-$i.yml"
+    rules "spelled-$i.yml"
+    want_exit 1
+    want_says "$plain (in a {...} mapping)"
+  done
+  mutate_job build '    steps:
+' '    permissions: {
+      contents: write,
+    }
+    steps:
+' brace-write.yml
+  rules brace-write.yml
+  want_exit 1
+  want_says "$plain (in a {...} mapping)"
+  mutate '
+jobs:
+' '
+jobs:
+  extra: {
+    runs-on: ubuntu-latest
+  }
+' brace-job.yml
+  rules brace-job.yml
+  want_exit 1
+  want_says "$plain (in a {...} mapping)"
   # In a file beside it too; and not in a script, where such a line is text.
   mkdir -p "$work/beside"
   cp "$CI/$wf" "$CI/.github/workflows/canary-publish-if.yml" "$work/beside/"

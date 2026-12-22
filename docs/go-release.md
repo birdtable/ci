@@ -585,9 +585,8 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
   `if-no-files-found: error`), which `check` reads. After both its uploads it runs
   `go-lib/release-start.sh`, given `TARGET` and `ENGINE_PATH`, with the `if:`
   `startsWith(matrix.target, 'darwin_') && runner.os == 'macOS'`; the step holds nothing else, so no
-  `shell:`, `working-directory:` or other `env:`, and nothing in the job has
-  `continue-on-error` but the one step that keeps the API call count ([api-calls.md](api-calls.md)): not
-  the job, an upload of its own, or a step that takes that one's name or artifact. No CI run goes through
+  `shell:`, `working-directory:` or other `env:`, and no step of it
+  has `continue-on-error` but the one that keeps the API call count. No CI run goes through
   that wiring before a caller's release or dry run, so the rule is what holds it;
 - `build` and `rebuild` keep their `if:` word for word, each in it `engine` green, or skipped when no
   engine was planned: `engine` uploads an engine before it can refuse it, so this condition is what keeps
@@ -602,10 +601,13 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 - `check` runs, once each and in this order, `go-lib/release-check.sh`, the download of `install-digest-*`,
   `go-lib/release-digest.sh compare` and the upload of the release. The first and the last have no `if:`, the two
   between them only `if: fromJSON(needs.guard.outputs.run).digest`, and none has a key besides those it needs, so no
-  `shell:` or `working-directory:`. Nothing else is uploaded there but the API call count, and nothing in the job
-  has `continue-on-error` but that step, as in `engine`. The values in a step's `env:` are not checked;
-- `defaults:` is `run: shell: bash`, at the top, and nothing else: another shell or folder there would be every
-  `run:` step's;
+  `shell:` or `working-directory:`. Nothing else is uploaded there but the API call count. Of the values in
+  a step's `env:` and `with:`, only the artifact's name or pattern and `if-no-files-found: error` are checked,
+  and another step between these four is not refused;
+- in every job, nothing has `continue-on-error` but the one step that keeps the API call count
+  ([api-calls.md](api-calls.md)): not the job, and not a step that takes that one's name or artifact;
+- `defaults:` is there, `run: shell: bash`, at the top, and nothing else: another shell or folder there would
+  be every `run:` step's, and with none a `run:` step on Linux has no `pipefail`;
 - there is no `gate`;
 - the file's first lines point to this page.
 
@@ -646,9 +648,9 @@ read outside `modules`, a token asking more than `contents: read` or not scoped 
 a building job that does not need `modules`, and an `engine` job whose container step loses its id or
 its `release-container.sh`, whose record upload is gone or no longer `if-no-files-found: error`, or whose darwin start check is
 gone, on another `if:`, before the uploads, under `continue-on-error`, or given a `shell:`, a
-`working-directory:` or another `env:`, or which has `continue-on-error` anywhere but on the step that keeps the
-API call count, a `check` job with `continue-on-error` anywhere but there, or with its comparison, its digest steps
-and its upload out of order, missing, twice, or given another `if:` or key, another `defaults:`, a key that is not
+`working-directory:` or another `env:`, any job with `continue-on-error` anywhere but on the step that keeps the
+API call count, a `check` job with its comparison, its digest steps
+and its upload out of order, missing, twice, or given another `if:` or key, another `defaults:` or none, a key that is not
 written plain, a job whose step for that count lacks it, and a `build` or a `rebuild` without the
 `engine` condition), each green on the repository and red under
 its planted break: `bash tests/run.sh release`. The canary calls the workflow on a tag this

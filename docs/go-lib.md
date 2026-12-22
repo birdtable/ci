@@ -699,7 +699,7 @@ by the rules below, and `go-nightly.yml`, `go-release-proof.yml`, `go-release.ym
 [go-golden-update.md](go-golden-update.md#the-workflows-own-rules)); the profile is the file's name.
 
 In each of them, and in every other workflow beside them, a key is written plain: with no quotes, no `?` before
-it, no space before its colon and not in a `{...}` mapping, and with no dash alone on its line, anchor, alias or
+it, no space before its colon and not in a `{...}` mapping (its `{` last on the line or not), and with no dash alone on its line, anchor, alias or
 tag. GitHub reads `"if": false` and `if : false` as `if: false`; a rule that reads the text sees no `if:`. The lines
 of a script or of a folded `if:` are text, and are not read this way.
 
