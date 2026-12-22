@@ -16,13 +16,13 @@ run_json() { # $1 id, $2 tree, $3 created_at
 answers() {
   mkdir -p "$stub"
   jq -n -c "{workflow_runs: [$(run_json 50 $other 2026-12-09T03:00:00Z),$(run_json 40 $tree 2026-12-08T03:00:00Z)]}" >"$stub/runs.json"
-  printf '%s' '{"jobs":[{"name":"nightly / unit core","conclusion":"success"},
-    {"name":"nightly / os-leg windows-latest core","conclusion":"success"},
-    {"name":"nightly / os-leg macos-latest core","conclusion":"success"},
-    {"name":"nightly / os-leg macos-latest io","conclusion":"failure"},
-    {"name":"nightly / os-report macos-15-intel core","conclusion":"failure"}]}' >"$stub/jobs-40.json"
-  printf '%s' '{"jobs":[{"name":"nightly / os-leg macos-latest core","conclusion":"success"},
-    {"name":"nightly / os-leg macos-latest io","conclusion":"success"}]}' >"$stub/jobs-50.json"
+  printf '%s' '{"total_count":5,"jobs":[{"id":1,"name":"nightly / unit core","conclusion":"success"},
+    {"id":2,"name":"nightly / os-leg windows-latest core","conclusion":"success"},
+    {"id":3,"name":"nightly / os-leg macos-latest core","conclusion":"success"},
+    {"id":4,"name":"nightly / os-leg macos-latest io","conclusion":"failure"},
+    {"id":5,"name":"nightly / os-report macos-15-intel core","conclusion":"failure"}]}' >"$stub/jobs-40.json"
+  printf '%s' '{"total_count":2,"jobs":[{"id":6,"name":"nightly / os-leg macos-latest core","conclusion":"success"},
+    {"id":7,"name":"nightly / os-leg macos-latest io","conclusion":"success"}]}' >"$stub/jobs-50.json"
   stub_cmd gh "printf '%s\n' \"\$*\" >>'$stub/calls'
 case \"\$*\" in
 */workflows/nightly.yml/runs\?branch=main*) cat '$stub/runs.json' ;;

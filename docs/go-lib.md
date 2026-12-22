@@ -549,7 +549,7 @@ What to know before splitting:
   package cannot be split with a task, and a part that draws no package runs nothing, so keep `parts` at or
   below the domain's number of packages. A flake hunt (`run`) and go-nightly.yml run domains whole.
 - `static` and the other jobs are not split. `leg-script` runs in part 1.
-- Each part is a job of the run. `tree-proof` reads 100 jobs of a run, so a run with more is no proof.
+- Each part is a job of the run. `tree-proof` reads 300 jobs of a run, so a run with more is no proof.
 - The records are artifacts named `go-lib-parts-…`, kept one day.
 
 ## split: a system's legs on a basis

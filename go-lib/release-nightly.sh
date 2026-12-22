@@ -61,11 +61,17 @@ if [ "$mine" != "$theirs" ]; then
   refuse "run $id of $NIGHTLY read $night, whose scanned files are not the tag's ($diffs), so its scan says nothing of the tag's code"
 fi
 
-# A night holds a job for each part, leg and fuzz target, more than a page: the jobs are paged through.
-vuln=$(gh api "repos/$REPO/actions/runs/$id/jobs?filter=latest&per_page=100" --paginate \
-  --jq '.jobs[] | select(.name == "nightly / deps") | .conclusion' 2>&1) ||
-  refuse "reading the jobs of run $id of $NIGHTLY: $vuln"
-vuln=$(paste -sd, - <<<"$vuln")
+# A night holds a job for each part, leg and fuzz target, more than a page: the jobs are paged through, 30
+# a page, since GitHub answers 502 to 100 of a large run. gh fails when any page does, whatever it had
+# printed, so a page that fails is red. Each page prints "page <GitHub's count of the jobs> <how many it
+# holds>", so a page that could not be read is red too, and never "no such job".
+listed=$(gh api "repos/$REPO/actions/runs/$id/jobs?filter=latest&per_page=30" --paginate \
+  --jq '"page \(.total_count) \(.jobs | length)", (.jobs[] | select(.name == "nightly / deps") | "deps \(.conclusion)")' 2>&1) ||
+  refuse "reading the jobs of run $id of $NIGHTLY: $listed"
+whole=$(awk '$1 == "page" { if (pages++ && $2 != total) moved = 1; total = $2; read += $3 }
+  END { print (pages && !moved && total ~ /^[0-9]+$/ && read == total) ? "yes" : "no" }' <<<"$listed")
+[ "$whole" = yes ] || refuse "the jobs of run $id of $NIGHTLY could not all be read: GitHub's pages do not hold the number of jobs it counts"
+vuln=$(awk '$1 == "deps" { print $2 }' <<<"$listed" | paste -sd, -)
 case "$vuln" in
   success) ;;
   '') refuse "run $id ($ev) of $NIGHTLY has no job named nightly / deps: the caller's job that calls go-nightly is named nightly" ;;

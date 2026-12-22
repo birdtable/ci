@@ -8,7 +8,9 @@
 # newest seven of them. A system is a runner of os: it is green when, in one such run, its jobs all
 # succeeded (unit for ubuntu-latest, os-leg <runner> for any other, os-report <runner> for an Intel
 # macOS one), red when every run that ran it has one of its jobs not green, and absent when no run
-# ran it. An Intel macOS runner is report-only: printed, never required.
+# ran it. An Intel macOS runner is report-only: printed, never required. A run's jobs are read by
+# run-jobs.sh, 30 a page: a page that fails, or a list that is not surely whole, is no answer from
+# GitHub, never a system no run ran.
 #
 #   require   red unless every other system is green, naming each one that is not and the run.
 #   report    prints each system and its run, a warning for each one not green, and passes.
@@ -22,6 +24,8 @@
 set -uo pipefail
 # shellcheck source=go-lib/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+# shellcheck source=go-lib/run-jobs.sh
+. "$(dirname "${BASH_SOURCE[0]}")/run-jobs.sh"
 
 mode=${OS_PROOF:-report}
 case $mode in
@@ -89,9 +93,13 @@ seen=$(mktemp)
 trap 'rm -f "$err" "$seen"' EXIT
 while read -r id url; do
   [ -n "$id" ] || continue
-  if ! jobs=$(ask "repos/$REPO/actions/runs/$id/jobs?filter=latest&per_page=100"); then
-    unanswered "GitHub did not list run $id's jobs"
-  fi
+  got=0
+  read_jobs "$id" os-proof || got=$?
+  case $got in
+  0) ;;
+  1) unanswered "GitHub did not list run $id's jobs, $unread" ;;
+  *) unanswered "GitHub's list of run $id's jobs is not whole: $unread" ;;
+  esac
   jq -r --arg url "${url:-run $id}" '
     [.jobs[]? | (.name | sub("^.* / "; "")) as $n
       | (if ($n | test("^unit ")) then "ubuntu-latest"
@@ -99,7 +107,7 @@ while read -r id url; do
          else empty end) as $r
       | {r: $r, ok: (.conclusion == "success")}]
     | group_by(.r)[] | "\(.[0].r)\t\(if all(.[]; .ok) then "green" else "red" end)\t\($url)"' \
-    <<<"$jobs" 2>/dev/null >>"$seen" || unanswered "GitHub's list of run $id's jobs could not be read"
+    <<<"$listed" 2>/dev/null >>"$seen" || unanswered "GitHub's list of run $id's jobs could not be read"
 done <<<"$runs"
 
 result='{}'

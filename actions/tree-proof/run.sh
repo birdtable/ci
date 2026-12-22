@@ -19,12 +19,15 @@
 # main, a merge queue's run for main or another pull request's (label: a ci:full run), and that
 # source is in SOURCES; it holds the artifact proved-tree-<tree>, which the caller's required job
 # uploads only when the run tested the whole tree and every job it needs was green; and every one of
-# its jobs, as GitHub lists them now, is green or skipped.
+# its jobs, as GitHub lists them now, is green or skipped. The jobs are read by go-lib/run-jobs.sh, 30 a
+# page, and a list that is not surely whole, or more than 300 jobs, is no proof.
 #
 # Starting text: go-proc's "test.yml is green at this tree" step in release-tier.yml (the lookup by
 # head_commit.tree_id, newest first, ten pages of 100) and go-run's "a green test run at this tree"
 # step in release-tier.yml (each candidate's jobs read, and the run taken only when they are green).
 set -euo pipefail
+# shellcheck source=go-lib/run-jobs.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../../go-lib/run-jobs.sh"
 
 output=${GITHUB_OUTPUT:-/dev/stdout}
 summary=${GITHUB_STEP_SUMMARY:-/dev/stdout}
@@ -269,21 +272,22 @@ for wf in "${workflows[@]}"; do
         if [ "${held:-0}" = 0 ]; then
           judged="refuse it holds no proved-tree-$tree: its required job uploaded none, so the run did not prove the whole tree green"
         else
-          if ! listed=$(ask "repos/$REPO/actions/runs/$id/jobs?filter=latest&per_page=100"); then
-            red "could not ask GitHub for run $id's jobs: $(asked)"
-          fi
+          # A page that fails is red, and a list that is not whole is no proof. listed and unread are read_jobs'.
+          got=0
+          read_jobs "$id" tree-proof || got=$?
+          [ "$got" != 1 ] || red "could not ask GitHub for run $id's jobs, $unread: $(asked)"
           # A name GitHub lists twice keeps its worst conclusion, so a red job is never hidden.
           jobs=$(jq -c '
             reduce (.jobs // [])[] as $j ({};
               ($j.name | tostring) as $k | ($j.conclusion // $j.status // "unknown" | tostring) as $c
               | if (.[$k] // "success") as $o | $o == "success" or $o == "skipped" then .[$k] = $c else . end)
           ' <<<"$listed" 2>/dev/null || echo '{}')
-          why=$(jq -r '
+          # An empty why is proof, so a list that is not whole always has a reason.
+          why=${unread:-the list of its jobs is not whole}
+          [ "$got" != 0 ] || why=$(jq -r '
             def shown: tostring | gsub("[^ -~]"; "?") | .[0:100];
             (.jobs // []) as $j
             | if ($j | length) == 0 then "it lists no job"
-              elif (.total_count // 0) > ($j | length) then
-                "it has \(.total_count | shown) jobs, and tree-proof reads 100"
               else [$j[] | select(.conclusion != "success" and .conclusion != "skipped")
                     | "\(.name | shown) is \(.conclusion // .status | shown)"]
                    | if length == 0 then "" else "job " + join(", job ") end end
