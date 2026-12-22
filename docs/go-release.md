@@ -44,7 +44,7 @@ grants `contents: write` (and `actions: read`) on its one calling job.
      engine <pass> <target>   (each target twice: build, rebuild)
                 ▼
      build ─► install <os>          rebuild          os <os>
-                ▼ all green (install and os: or not asked for)
+                ▼ all green (install and os: or not asked for; a dry run: build and rebuild)
      check: the two checksums files the same ─► artifact release-<tag>: assets/, notes.md
                 ▼ all green, and the run is on the tag (else skipped)
      publish (contents: write): sha on main, its notes file, the tag still at sha, no release
@@ -155,7 +155,7 @@ from a branch builds, checks and proves the release, and `publish` is skipped. A
 | `engine-path` | folder | `.tools/engine` | What `engine` uploads, and where `build` and `rebuild` put their pass's engines. |
 | `engine-image` | image by digest | `buildpack-deps:jammy@sha256:7b73…6a18` | The container every `linux_*` row of `engine-targets` builds in, so both passes link the same toolchain and libc: [engine-image](#engine-image). `''` builds on the runner. |
 | `system-packages` | Debian packages | empty | Installed with apt-get before a `linux_*` row's `engine-command`, in `engine-image` (or on the runner when it is `''`), each with an optional `=version`. |
-| `cgo-goflags` | flags | `-trimpath -ldflags=-buildid=` | A cgo row's `GOFLAGS`. |
+| `cgo-goflags` | flags | `-trimpath -ldflags=-buildid=${ENGINE_BUILD_ID}` | A cgo row's `GOFLAGS`; `${ENGINE_BUILD_ID}` is [the row's build id](#a-darwin-engines-build-id) on darwin, and empty on linux and windows. |
 | `cgo-cflags` | flags | `-ffile-prefix-map=${WORKSPACE}=.` | A cgo row's `CGO_CFLAGS`; `${WORKSPACE}` is the checkout's path. |
 | `cgo-ldflags` | flags | empty | A cgo row's `CGO_LDFLAGS` on every system. |
 | `cgo-ldflags-darwin` | flags | empty | Added to `CGO_LDFLAGS` on a darwin row. Never `-Wl,-no_uuid`: [a darwin engine must start](#a-darwin-engine-must-start). |
@@ -215,13 +215,13 @@ Before `engine-command` the row has:
   for `arm64`) must be the target's, or `engine` is red before `engine-command` runs.
 - **the reproducible flags**, from the `cgo-*` inputs, in the environment `engine-command` reads:
   `GOFLAGS` (`cgo-goflags`), `CGO_CFLAGS` (`cgo-cflags`), `CGO_LDFLAGS` (`cgo-ldflags`, and on darwin
-  `cgo-ldflags-darwin`, on windows `cgo-ldflags-windows`), `SOURCE_DATE_EPOCH` and `CGO_ENABLED=1`. A
-  caller overrides an input by passing its own value; `''` drops a default. A row without `cgo` has none
+  `cgo-ldflags-darwin`, on windows `cgo-ldflags-windows`), `SOURCE_DATE_EPOCH`, `ENGINE_BUILD_ID` and
+  `CGO_ENABLED=1`. A caller overrides an input by passing its own value; `''` drops a default. A row without `cgo` has none
   of these.
 - **an `-ldflags` of `engine-command`'s own replaces `GOFLAGS`' one**, it is not added to it: go keeps the
   last `-ldflags` on its command line, so a command that passes `-ldflags` loses the default's
-  `-buildid=`. Such a command puts `-buildid=` in its own `-ldflags`. It needs nothing more on darwin: the
-  system's linker writes the `LC_UUID` itself, the same one for the same bytes.
+  `-buildid=`. Such a command puts `-buildid=${ENGINE_BUILD_ID:-}` in its own `-ldflags`, on every
+  system: [a darwin engine's build id](#a-darwin-engines-build-id).
 - **the glibc floor, printed.** A Linux row prints the glibc version it links against in its log and
   summary (`cgo: linux_amd64 links against glibc 2.35`). A binary needs a glibc as new as the one it was
   linked against, so the caller picks its floor through its runner rows: `ubuntu-22.04` and
@@ -234,6 +234,32 @@ With `engine-image` set (the default), a `linux_*` row builds in that container,
 compiler and its glibc floor are the image's, printed in the log from inside it. The default image gives
 glibc 2.35, the floor `ubuntu-22.04` gives. A caller that wants its runner row to set the floor sets
 `engine-image: ''`.
+
+### A darwin engine's build id
+
+A Mach-O program holds an `LC_UUID`. When go links with an empty `-buildid`, the system's linker makes
+it, and that UUID changes with the length of the path of go's temporary folder, whose name ends in a
+random number of 9 or 10 digits. Two builds of the same source with the same flags then differ now and
+then, in the `LC_UUID` and the code signature over it. With a `-buildid` that is not empty, go makes the
+`LC_UUID` from it.
+
+So each cgo row has `ENGINE_BUILD_ID`. On darwin it is a sha256 of the commit's tree, the target and the
+row's flags (`cgo-goflags`, `cgo-cflags`, `cgo-ldflags` and `cgo-ldflags-darwin`, as they are given): two
+runners get the same one, and another commit's tree, target or flag gives another. On linux and windows it is
+empty. The default `cgo-goflags` passes it. A caller with its own `cgo-goflags`, or an `engine-command`
+with its own `-ldflags`, passes it itself:
+
+```bash
+go build -ldflags "-buildid=${ENGINE_BUILD_ID:-} -X main.version=$VERSION" -o "$out/engine" ./cmd/engine
+```
+
+**Programs built in one row share an `LC_UUID`** when each is linked with `ENGINE_BUILD_ID` as it is, and
+macOS and its crash reports tell programs apart by it. A row that builds more than one gives each its own, by
+adding its name:
+
+```bash
+go build -ldflags "-buildid=${ENGINE_BUILD_ID:+$ENGINE_BUILD_ID/helper}" -o "$out/helper" ./cmd/helper
+```
 
 ### A darwin engine must start
 
@@ -406,7 +432,7 @@ an input as code. These are the settings, and the names each one's script is giv
 |---|---|---|
 | `notes-command` | `guard` | `VERSION`, `NOTES_DIR`; the script as `NOTES_COMMAND` |
 | `guard-command` | `guard` | `TAG`, `VERSION`, `MODE`; the script as `GUARD_COMMAND` |
-| `engine-command` | `engine` | `TAG`, `VERSION`, `TARGET`; the script as `ENGINE_COMMAND`; on a [cgo row](#cgo-rows) also `CGO_ENABLED`, `GOFLAGS`, `CGO_CFLAGS`, `CGO_LDFLAGS`, `SOURCE_DATE_EPOCH` |
+| `engine-command` | `engine` | `TAG`, `VERSION`, `TARGET`; the script as `ENGINE_COMMAND`; on a [cgo row](#cgo-rows) also `CGO_ENABLED`, `GOFLAGS`, `CGO_CFLAGS`, `CGO_LDFLAGS`, `SOURCE_DATE_EPOCH`, `ENGINE_BUILD_ID` |
 | `prebuild-command` | `build`, `rebuild` | `TAG`, `VERSION`; the script as `PREBUILD_COMMAND` |
 | `build-command` | `build`, `rebuild` | `TAG`, `VERSION`, `GORELEASER_CURRENT_TAG` (the tag); the script as `BUILD_COMMAND` |
 | `check-command` | `build` | `TAG`, `VERSION`, `DIST`; the script as `CHECK_COMMAND` |
@@ -464,7 +490,7 @@ caller's code only through validate-sha at the tag's commit, with `on-main: true
 | `rebuild` | as `build` | the same on a runner of its own, with the `engine-rebuild-*` artifacts and no `check-command`; uploads the checksums file as `release-rebuild`. |
 | `install <os>` | `build` is green and `install` is not empty | `release-build` into `dist`, then `install-command` with the matrix's `ARCHIVE`; on a runner of `install-digest`, `go-lib/release-digest.sh record` and the digest uploaded as `install-digest-<os>`. |
 | `os <os>` | `verdict` is green and `os` is not empty | setup-go with no cache, then `prepare` when named, then user namespaces on a GitHub-hosted Ubuntu runner ([go-lib.md](go-lib.md#user-namespaces-on-ubuntu)), then `os-command`, within `os-timeout-minutes`. |
-| `check` | `build` and `rebuild` are green, and `install` and `os` are green or not asked for | with `install-digest` set, `go-lib/release-digest.sh compare` first; then `go-lib/release-check.sh`: the two checksums files the same, build's files held to it, each asset named in it; then `assets/` and `notes.md` (the notes without their heading) uploaded as `release-<tag>`. |
+| `check` | `build` and `rebuild` are green, and `install` and `os` are green or not asked for; on a dry run, `build` and `rebuild` are green, so a red `install` or `os` does not hide whether the two builds are the same | `go-lib/release-check.sh`: the two checksums files the same, build's files held to it, each asset named in it; with `install-digest` set, `go-lib/release-digest.sh compare` after it; then `assets/` and `notes.md` (the notes without their heading) uploaded as `release-<tag>`. |
 | `publish` | the run is on the tag itself, and `guard`, `verdict` and `check` are green, whatever was skipped before them (a `modules` with no `private-modules`) | with `contents: write` alone: `release-<tag>` downloaded, then `go-lib/release-publish.sh hold` (the proved commit on main, by validate-sha's check run again, and `<notes-dir>/<version>.md` a file at it, unless `notes-command` wrote it; the tag still at that commit; no release of it yet, the files `check` staged, each held to the checksums file), `create` (`gh release create --verify-tag --draft`, a pre-release for a candidate), `read` (GitHub's draft read back) and `public` (a release tag's draft read back again and the tag checked, made public by its id, and read back not a draft; a test tag's stays a draft). |
 
 `engine`, `build`, `rebuild`, `install` and `os` each need `modules` green, or skipped with
@@ -570,6 +596,8 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
   `engine` `[guard, verdict, modules]`; `build` and `rebuild` `[guard, verdict, engine, modules]`;
   `install` `[guard, build]`; `os` `[guard, verdict, modules]`; `check`
   `[guard, build, rebuild, install, os]`; `publish` `[guard, verdict, check]`;
+- `check` keeps its `if:` word for word: on a release `install` and `os` green, or skipped when not asked
+  for, since `publish` asks nothing of them itself; on a dry run `build` and `rebuild` alone;
 - there is no `gate`;
 - the file's first lines point to this page.
 
@@ -577,7 +605,8 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 
 `tests/release` holds `cgo` (a cgo row's environment per system, the runner it must run on, and a real
 program built in two folders to the same bytes, which loses `-buildid=` when its build passes its own
-`-ldflags`; go-release.yml's own default adds no darwin linker flag), `start-uuid`, `start-signal`,
+`-ldflags`; go-release.yml's own default adds no darwin linker flag; `ENGINE_BUILD_ID` on darwin is the
+same in two checkouts of one tree and another for another tree, target or flag, and empty elsewhere), `start-uuid`, `start-signal`,
 `start-timeout` and `start-exit` (`release-start.sh` over programs that are scripts, with `file` and
 `otool` stubbed: no `LC_UUID`, in one architecture of two as well, a death by signal, an exit code of 126,
 127 or 134, and a program still running at its time are red; any other exit code counts as started, and
