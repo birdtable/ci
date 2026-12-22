@@ -60,6 +60,7 @@ grants `contents: write` (and `actions: read`) on its one calling job.
 - [A dry run](#a-dry-run)
 - [cgo rows](#cgo-rows)
 - [engine-image](#engine-image)
+- [An engine check before the tag](#an-engine-check-before-the-tag)
 - [Private modules](#private-modules)
 - [nightly-vuln](#nightly-vuln)
 - [Install digests](#install-digests)
@@ -301,6 +302,14 @@ differ by a few bytes, and `check` was red with no code change.
 - **Another image:** `engine-image: <name>[:<tag>]@sha256:<64 hex>`. A tag alone is refused, since a tag
   can move between the two passes. The image needs bash, `setpriv` (util-linux) and, for
   `system-packages`, apt-get; a cgo row needs gcc or cc in it.
+- **The default image's limit on arm64:** jammy's `libc.a` is built with 15-bit GOT offsets there, which reach
+  4,096 entries, so a larger static program may not link: `R_AARCH64_LD64_GOTPAGE_LO15`, with `too many GOT
+  entries for -fpic` ([a red link](https://github.com/birdtable/skein/actions/runs/51157271934)). Ubuntu 24.04
+  (noble) had no such limit for the libraries skein links: a later commit of it linked there with 7,070 entries
+  ([the link](https://github.com/birdtable/skein/actions/runs/51160527842/job/158004699365), and
+  [linked statically](https://github.com/birdtable/skein/actions/runs/51162125750/job/158012521255)). The way
+  out is to name a noble image by its digest in `engine-image`; the glibc floor of an engine that is not static
+  then moves to noble's, 2.39. [An engine check](#an-engine-check-before-the-tag) shows it before the tag.
 - **Opting out:** `engine-image: ''` builds every row on its runner, as before this input (below).
 - **What the container sees:** the checkout, the Go that setup-go installed (read only) and the module
   cache, each at its path on the runner, so `-ffile-prefix-map` and `-trimpath` read as they do there;
@@ -325,6 +334,56 @@ To opt out, a caller's `with:` names the input empty:
     with:
       engine-image: ''
 ```
+
+## An engine check before the tag
+
+A dry run is for main alone, so a pull request that breaks an engine's link is red only after it lands.
+`go-lib/engine-check.sh` builds one `linux_*` target on the pull request, as the `engine` job builds it: it
+runs the release's own two scripts, `release-cgo.sh` and `release-container.sh`, in `engine-image`. A caller
+runs it from a task of its own, named in go-lib.yml's [`extra-checks`](go-lib.md#extra-checks), at
+`$RUNNER_TEMP/birdtable-ci/go-lib/engine-check.sh`:
+
+```yaml
+# test.yml, in the with: of the go-lib.yml call
+      extra-checks: '[{"task": "engine-check", "systems": ["ubuntu-24.04-arm"]}]'
+```
+
+```yaml
+# Taskfile.yml
+  engine-check:
+    env:
+      TARGET: linux_arm64
+      CGO: 'true'
+      ENGINE_COMMAND: bash scripts/engine.sh
+    cmds:
+      - bash "$RUNNER_TEMP/birdtable-ci/go-lib/engine-check.sh"
+```
+
+It reads its settings from the environment. Give each the value `release.yml` gives the input:
+
+| Variable | go-release's | When it is not set |
+|---|---|---|
+| `TARGET` | the row's `target`, `linux_*` alone, of the runner's own architecture | refused |
+| `ENGINE_COMMAND` | `engine-command` | refused |
+| `CGO` | the row's `cgo`, `true` or `false` | `false` |
+| `ENGINE_IMAGE` | `engine-image` | the input's default |
+| `SYSTEM_PACKAGES` | `system-packages` | the input's default |
+| `GOFLAGS_IN`, `CFLAGS_IN`, `LDFLAGS_IN` | `cgo-goflags`, `cgo-cflags`, `cgo-ldflags` | the input's default |
+| `EPOCH_IN` | `source-date-epoch` | the input's default |
+| `VERSION` | the version, a leading `v` dropped | `0.0.0-dry.<the commit's first 7 characters>` |
+
+- **The defaults are read from go-release.yml** at the commit the caller pins go-lib.yml to, with `yq`, which
+  GitHub's Ubuntu images have. Pin go-release.yml to the same commit, or the check and the release can differ.
+- A variable that is set and empty is empty, as an input is.
+- `DRY_RUN` is `1`. A cgo target's flags reach `engine-command` alone, not the task's later commands.
+- What `engine-command` writes is in the checkout, owned by the runner's user, for the task's next command to
+  look at.
+- The job is an extra-check like any other: 10 minutes at most. Its runner needs Docker.
+
+**What it does not prove:** that the target builds to the same bytes twice. It builds once, and the second
+pass and the comparison are the release's; [a dry run](#a-dry-run) on main does both. Nor does it build a
+darwin or windows target, or one whose release sets `engine-image: ''`: those build on their own runner, and
+it refuses them.
 
 ## Private modules
 
@@ -619,7 +678,7 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 `tests/release` holds `cgo` (a cgo row's environment per system, the runner it must run on, and a real
 program built in two folders to the same bytes, which loses `-buildid=` when its build passes its own
 `-ldflags`; go-release.yml's own default adds no darwin linker flag; `ENGINE_BUILD_ID` on darwin is the
-same in two checkouts of one tree and another for another tree, version, target or flag, and empty elsewhere), `start-uuid`, `start-signal`,
+same in two checkouts of one tree and another for another tree, version, target or flag, and empty elsewhere), `engine-check` (`engine-check.sh` with `docker` and `go` stubbed: a cgo target's flags reach the container in one step, an unset setting has go-release.yml's default and one set empty is empty, a target without cgo gets none of the job's own cgo environment, and `engine-command`'s exit status is the check's; refused: no target or one that is not linux, no command, an image that is empty or not by digest, another architecture's runner, and an input with no default; it needs `yq`), `start-uuid`, `start-signal`,
 `start-timeout` and `start-exit` (`release-start.sh` over programs that are scripts, with `file` and
 `otool` stubbed: no `LC_UUID`, in one architecture of two as well, a death by signal, an exit code of 126,
 127 or 134, and a program still running at its time are red; any other exit code counts as started, and
