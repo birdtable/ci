@@ -4,8 +4,9 @@
 #
 # The tests to hunt are the test setting (a go test -run pattern), or the names the repository's
 # find-task prints, one per line. Each runs count times in each of shards jobs on each runner of
-# systems, every job 10 minutes at most. No test to hunt is no job, and green. go-lib/flake-hunt.sh
-# checks the settings and writes the jobs in the plan job, and gives gate its one result.
+# systems, every job 10 minutes at most. No test to hunt is no job, and green. With task, each of those
+# jobs runs the repository's own task once instead. go-lib/flake-hunt.sh checks the settings and writes
+# the jobs in the plan job, and gives gate its one result.
 #
 # As in go-lib.yml: each job checks this repository out at job.workflow_sha, moves it at once out of
 # the caller's tree to $RUNNER_TEMP/birdtable-ci and prints that commit first; no concurrency of its
@@ -16,11 +17,14 @@ name: go-flake-hunt
 on:
   workflow_call:
     inputs:
-      # The tests: docs/go-flake-hunt.md, "The tests". At most one of the two; neither is no hunt.
+      # The tests: docs/go-flake-hunt.md, "The tests". At most one of the three; none is no hunt.
       test:
         type: string
         default: ''
       find-task:
+        type: string
+        default: ''
+      task:
         type: string
         default: ''
       # Settings: docs/go-flake-hunt.md, "Settings". Those go-lib.yml also has mean the same here.
@@ -52,6 +56,10 @@ on:
       modules:
         type: string
         default: '["."]'
+      # test-counts' every-package: true is red on a package of the events with no passing test.
+      every-package:
+        type: boolean
+        default: false
       sha:
         type: string
         default: ''
@@ -76,7 +84,7 @@ on:
         default: ''
     outputs:
       tests:
-        description: The go test -run pattern the hunt ran; empty when there was no test to hunt.
+        description: The go test -run pattern the hunt ran; empty when there was no test to hunt, or a task ran.
         value: ${{ jobs.plan.outputs.tests }}
       gate:
         description: success or failure, the joined result of every job in the call.
@@ -146,6 +154,7 @@ jobs:
         env:
           TEST: ${{ inputs.test }}
           FIND_TASK: ${{ inputs.find-task }}
+          TASK: ${{ inputs.task }}
           COUNT: ${{ inputs.count }}
           SHARDS: ${{ inputs.shards }}
           SYSTEMS: ${{ inputs.systems }}
@@ -154,6 +163,7 @@ jobs:
           MINUTES: ${{ inputs.minutes }}
           PACKAGES: ${{ inputs.packages }}
           TAGS: ${{ inputs.tags }}
+          MODULES: ${{ inputs.modules }}
           PREPARE: ${{ inputs.prepare }}
           CLEANUP: ${{ inputs.cleanup }}
           SHA: ${{ inputs.sha }}
@@ -162,7 +172,8 @@ jobs:
           SELF_REPOSITORY: ${{ github.repository }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/flake-hunt.sh"
 
-  # The hunt: the tests, count times, in each job of the plan, on its runner, in 10 minutes at most.
+  # The hunt: the tests, count times, or the task, once, in each job of the plan, on its runner, in 10
+  # minutes at most.
   hunt:
     name: hunt ${{ matrix.runner }} ${{ matrix.shard }}
     needs: plan
@@ -233,16 +244,18 @@ jobs:
           TAGS: ${{ inputs.tags }}
           RUN: ${{ needs.plan.outputs.tests }}
           COUNT: ${{ inputs.count }}
+          TASK: ${{ inputs.task }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/test.sh"
       # The counts over the events: red on a failed, skipped or unfinished test, and a non-zero exit
-      # with every package green. A hunt runs chosen tests, so a package with none of them is not red.
+      # with every package green. A hunt runs chosen tests, so a package with none of them is red only
+      # when the caller sets every-package.
       - name: test counts
         if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
         uses: ./../../_temp/birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           json: ${{ runner.temp }}/go-lib-test.json
           exit-status: ${{ steps.test.outputs.status }}
-          every-package: false
+          every-package: ${{ inputs.every-package }}
       - name: cleanup
         if: always() && inputs.cleanup != ''
         env:
@@ -321,16 +334,18 @@ jobs:
           TAGS: ${{ inputs.tags }}
           RUN: ${{ needs.plan.outputs.tests }}
           COUNT: ${{ inputs.count }}
+          TASK: ${{ inputs.task }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/test.sh"
       # The counts over the events: red on a failed, skipped or unfinished test, and a non-zero exit
-      # with every package green. A hunt runs chosen tests, so a package with none of them is not red.
+      # with every package green. A hunt runs chosen tests, so a package with none of them is red only
+      # when the caller sets every-package.
       - name: test counts
         if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
         uses: ./../../_temp/birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           json: ${{ runner.temp }}/go-lib-test.json
           exit-status: ${{ steps.test.outputs.status }}
-          every-package: false
+          every-package: ${{ inputs.every-package }}
       - name: cleanup
         if: always() && inputs.cleanup != ''
         env:

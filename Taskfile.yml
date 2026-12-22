@@ -1,0 +1,10 @@
+# The canary's: its go-flake-hunt-task job names hunt-fixture as go-flake-hunt.yml's task setting, as a
+# library names a task of its own. This repository's own checks are its Makefile's and standard-test's.
+version: '3'
+
+tasks:
+  hunt-fixture:
+    desc: the tests of tests/hunt-task-fixture, once, their go test -json events added to CI_TEST_JSON
+    dir: tests/hunt-task-fixture
+    cmds:
+      - go test -json -count=1 -timeout "$CI_TEST_TIMEOUT" ./... >>"$CI_TEST_JSON"
