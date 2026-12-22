@@ -1,0 +1,2 @@
+{"private": true, "exit": 0, "says": "own-ci: green",
+ "break": {"from": ".hand and (.pr or $private != \"true\")", "to": ".hand"}}

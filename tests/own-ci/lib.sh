@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# The own-ci suite: bash tests/run.sh own-ci from the repository's root. Needs bash, jq and yq.
+# The own-ci suite: bash tests/run.sh own-ci [case] from the repository's root; the case
+# this-repository is the check of this repository's own workflows. Needs bash, jq and yq.
 #
 # Each tests/own-ci/<case>/ is a folder of workflow files and a case.json: "exit", "says", and
 # "break": {"from", "to"}, a text of own-ci.sh that, replaced once, must turn the case red: the
@@ -84,8 +85,15 @@ export PATH="$stub:$PATH"
 script=actions/verdict/own-ci.sh
 text=$(cat "$script")
 broken=$(mktemp)
-for d in tests/own-ci/*/; do
+cases=(tests/own-ci/*/)
+case ${1:-} in
+'') ;;
+this-repository) cases=() ;;
+*) cases=("tests/own-ci/$1/") ;;
+esac
+for d in ${cases[@]+"${cases[@]}"}; do
   d=${d%/}
+  [ -f "$d/case.json" ] || { fail "own-ci/$(basename "$d")" "no such case"; continue; }
   name=own-ci/$(basename "$d")
   why=$(judge "$d" "$script")
   if [ -n "$why" ]; then
@@ -121,6 +129,28 @@ for d in tests/own-ci/*/; do
     pass "$name red under its break"
   fi
 done
+
+# This repository's own workflows hold steps, so own-ci is red on them, but never for a job verdict that a
+# dispatch can start: standard-test.yml's is the check a merge reads. The planted break is that file with
+# the trigger.
+by_hand='reports the required check verdict, and a workflow_dispatch can start it'
+if [ "${1:-this-repository}" = this-repository ]; then
+  here=$(mktemp -d)
+  cp .github/workflows/*.yml "$here/"
+  ours=$(CASE_DIR=$here WORKFLOWS_DIR=$here bash "$script" 2>&1) || true
+  awk '{ print } $0 == "on:" { print "  workflow_dispatch:" }' .github/workflows/standard-test.yml >"$here/standard-test.yml"
+  planted=$(CASE_DIR=$here WORKFLOWS_DIR=$here bash "$script" 2>&1) || true
+  if ! grep -qF 'standard-test.yml: script-tests: has steps of its own' <<<"$ours"; then
+    fail "no dispatch starts this repository's verdict" "own-ci did not read the files: $(head -c 300 <<<"$ours")"
+  elif grep -qF "$by_hand" <<<"$ours"; then
+    fail "no dispatch starts this repository's verdict" "$(grep -F "$by_hand" <<<"$ours")"
+  elif ! grep -qF "standard-test.yml: verdict: $by_hand" <<<"$planted"; then
+    fail "no dispatch starts this repository's verdict" "the planted break stays green"
+  else
+    pass "no dispatch starts this repository's verdict, red under its break"
+  fi
+  rm -rf "$here"
+fi
 rm -rf "$broken" "$stub" "$summary"
 
 # The action runs the check unless own-ci is false, and before the proof is written.

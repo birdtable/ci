@@ -1,5 +1,6 @@
-# standard-test: this repository's own tests, on every pull request, every push to main and a
-# dispatch. Each unit's tests are jobs here, and every file is linted:
+# standard-test: this repository's own tests, on every pull request and every push to main, and never by
+# hand: a dispatched run would report verdict at a pull request's head beside the pull request's own
+# (docs/own-ci.md). Each unit's tests are jobs here, and every file is linted:
 #
 #   public-text-test  public-text's own tests (public-text/check.test.mjs), with the same gitleaks
 #                     that public-text.yml fetches. On a pull request, one test reads that pull
@@ -7,10 +8,9 @@
 #                     does, so a token that reads contents alone is shown to be enough.
 #   go-proc           setup-go-lib (actions/setup-go-lib) on Linux, macOS and Windows sets go-proc up
 #                     at a pinned commit, with go-proc's tools from testdata/go-proc.tools.lock, then
-#                     builds and vets it, runs each tool, and ends with setup-go-lib/save. A dispatch
-#                     on main writes the cache and the next one reads it whole: the summary gives each
-#                     phase's seconds, cold and warm. On any other run, a pull request's above all,
-#                     the save must write nothing.
+#                     builds and vets it, runs each tool, and ends with setup-go-lib/save, which
+#                     must write nothing: no run of this file is main's schedule or dispatch. The
+#                     summary gives each phase's seconds.
 #   shared-tools      a run with no entry installs the release binaries into the shared folder and a pull
 #                     request saves nothing; a run with the entry takes the folder whole from the cache.
 #   wrong-sha         the same lock with one digit of one sha256 changed is red, for that reason.
@@ -82,7 +82,6 @@ on:
   pull_request:
   push:
     branches: [main]
-  workflow_dispatch:
 
 concurrency:
   group: standard-test-${{ github.ref }}
@@ -187,9 +186,7 @@ jobs:
       - id: save
         uses: ./actions/setup-go-lib/save # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
 
-      # A pull request, a push, and a dispatch of any branch but main.
-      - name: a run but main's schedule or dispatch saves nothing
-        if: ${{ !(github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')) }}
+      - name: a pull request or a push saves nothing
         env:
           SAVED: ${{ steps.save.outputs.saved }}
           EVENT: ${{ github.event_name }}
@@ -962,9 +959,9 @@ jobs:
   # The whole validate-sha action, against this repository, in one job per case:
   #   on-main      this repository's first commit on main with a merged pull request, with
   #                fetch-depth 0: green, and the history is there.
-  #   off-main     the pull request's head (on a push or dispatch, the run's commit) with on-main
+  #   off-main     the pull request's head (on a push, the run's commit) with on-main
   #                false: green, with the sha alone.
-  #   not-on-main  the pull request's head with on-main true (on a push or dispatch, a sha this
+  #   not-on-main  the pull request's head with on-main true (on a push, a sha this
   #                repository does not have): red, and nothing is checked out.
   validate-sha:
     runs-on: ubuntu-latest
