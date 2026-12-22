@@ -486,7 +486,7 @@ jobs:
 
   # This head's go-nightly.yml with cgo: true, over this repository's own head: tests/cgo-only-fixture
   # builds only with cgo, so the scan is green only if each system's leg scans it on that system's own
-  # runner with cgo on. The rest of the night is cut to unit on Linux.
+  # runner with cgo on. The rest of the night is cut to unit on Linux: os-extra is empty.
   cgo-nightly:
     permissions:
       contents: read
@@ -499,6 +499,7 @@ jobs:
       cgo: true
       vuln-goos: '["linux", "darwin", "windows"]'
       os-pr: '["ubuntu-latest"]'
+      os-extra: '[]'
       race: off
       fuzztime: off
       cache: off

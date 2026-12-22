@@ -175,6 +175,14 @@ with cgo does not type-check with cgo off, and cgo needs that system's own C too
   its `vuln` is `success` only then, `vuln-sha` is the commit the legs read, and it uploads the
   [scan's record](#the-scan-across-runs) as before.
 
+A leg reads one build: the one with cgo on, for its runner's own architecture. It does not read a file
+built only under `!cgo`, and `darwin` is read as `macos-latest`'s architecture, arm64. No second scan
+runs with cgo off: a caller that sets `cgo: true` has said its build is the cgo one.
+
+`deps` needs the leg jobs, so it starts after the [macOS chain](#macos-runners)'s first two jobs have
+ended, for every caller, with cgo or without: on a night that writes a macOS cache, it waits for the
+macOS runners. A night cancelled in that wait has no scan.
+
 Without `cgo`, or with `vuln-goos` empty, `deps` scans in its own job and no leg runs.
 
 ## Outputs
