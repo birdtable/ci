@@ -193,8 +193,9 @@ expression is red, in any job of any file, since it cannot be read. A file that 
 `workflow_call` alone is left out: its jobs report under the caller's job. A deferred workflow is read here
 too. Give the second file's job a name of its own: `nightly-verdict` in a nightly.
 
-In a private repository, a file that does not run on `pull_request` may have both a `workflow_dispatch` and a
-job `verdict`: its run by hand is its test run, and there is no pull request's run it could stand for.
+In a private repository, a file that runs on none of `pull_request`, `pull_request_target` and `merge_group` may
+have both a `workflow_dispatch` and a job `verdict`: its run by hand is its test run, and there is no pull
+request's run, nor a merge queue's, that it could stand for.
 
 **The `verdict` read before a merge is the pull request's own run.** This rule stays for good, for the file that
 reports `verdict` as much as for a second one: before a pull request lands, check that its green `verdict` is

@@ -1,0 +1,2 @@
+{"private": true, "exit": 0, "says": "own-ci: green",
+ "break": {"from": "(events | any(IN(\"pull_request\", \"pull_request_target\", \"merge_group\"))) as $merge", "to": "(events != [\"workflow_dispatch\"]) as $merge"}}
