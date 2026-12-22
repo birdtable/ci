@@ -607,7 +607,8 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 - in every job, nothing has `continue-on-error` but the one step that keeps the API call count
   ([api-calls.md](api-calls.md)): not the job, and not a step that takes that one's name or artifact;
 - `defaults:` is there, `run: shell: bash`, at the top, and nothing else: another shell or folder there would
-  be every `run:` step's, and with none a `run:` step on Linux has no `pipefail`;
+  be every `run:` step's, and with none a `run:` step on Linux has no `pipefail`. No step has a `shell:` of its
+  own;
 - there is no `gate`;
 - the file's first lines point to this page.
 
@@ -650,8 +651,8 @@ its `release-container.sh`, whose record upload is gone or no longer `if-no-file
 gone, on another `if:`, before the uploads, under `continue-on-error`, or given a `shell:`, a
 `working-directory:` or another `env:`, any job with `continue-on-error` anywhere but on the step that keeps the
 API call count, a `check` job with its comparison, its digest steps
-and its upload out of order, missing, twice, or given another `if:` or key, another `defaults:` or none, a key that is not
-written plain, a job whose step for that count lacks it, and a `build` or a `rebuild` without the
+and its upload out of order, missing, twice, or given another `if:` or key, another `defaults:` or none, a step with a `shell:`
+of its own, a key that is not written plain, a job whose step for that count lacks it, and a `build` or a `rebuild` without the
 `engine` condition), each green on the repository and red under
 its planted break: `bash tests/run.sh release`. The canary calls the workflow on a tag this
 repository never has, so GitHub reads the whole file and guard refuses the tag; `publish` never

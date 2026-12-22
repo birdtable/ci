@@ -397,7 +397,9 @@ go-lib.yml. With neither set a run is as before.
     clone are refused;
   - plan.sh ordering `secrets` when `changes` says skip, and leaving it out only by `secrets-range`;
   - tools.sh refusing a pin it cannot match: lychee's archive by its sha256, and hatch's module by
-    its sum, with nothing unpacked or built.
+    its sum, with nothing unpacked or built;
+  - gitleaks's version in tools.sh being the one `tools/gitleaks.mod` and `tools/gitleaks.sum` pin, which
+    `hatch leak` builds at a push of this repository: another version, none, or a `replace` is red.
 - The canary's `content-workflow` job ([canary.md](canary.md)) calls this head's content.yml on each
   pull request here, with `tests/content/prepare.sh` installing gragas v0.1.0 and `gragas version` as
   its validate, and checks this repository's Markdown. Its secret scan is off, since hatch refuses a

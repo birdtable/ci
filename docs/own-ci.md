@@ -36,6 +36,9 @@ or whole (`toJSON(secrets)`). So `secrets.GITHUB_TOKEN` is red too: write `githu
 plain text, in a quoted string, or as a property of another context (`needs.a.outputs.secrets`) is not a
 read.
 
+Every key is written out. A merge key (`<<`) is red in any spelling, with an alias or a value of its own, and so
+is an alias in a key's place. An alias for a value is followed, and judged as what it stands for.
+
 A file holds only `name`, `run-name`, `on`, `permissions`, `concurrency` and `jobs` at the top,
 states its `permissions:`, so its token never has the repository's default, and has the standard
 concurrency block below as its `concurrency:`.
@@ -227,12 +230,13 @@ REPO=<owner>/<name> REF= bash actions/verdict/own-ci.sh
 | `cannot read the workflows of <repository>: the job needs contents: read` | the token cannot read the files | Give the verdict job `contents: read`. |
 | a warning, `<file>: <job>: secrets-range: false turns the secrets scan off` · `<file>: <job>: secrets-config: <path> is the rules file of the secrets scan, …` · `… cannot be read here` | the call sets the secrets scan ([above](#the-secrets-scans-settings)); the run is not red for it | Nothing, when it is meant. A change of it needs a reviewer's verdict. |
 | `yq is not on PATH: run the verdict job on ubuntu-latest` | the runner has no `yq` | Run the verdict job on `ubuntu-latest`. |
+| `<file>: line <n>: a merge key (<<), or an alias for a key: …` | the file takes keys from somewhere else | Write the keys where they are used. |
 | `<file>: not YAML this check can read` · `not one workflow with jobs` · `a job id is not …` · `a workflow's file name holds a character …` · `<file> is not a plain file` | the check cannot judge the file, so it is red | Fix the file. |
 
 ## Tests
 
 `tests/own-ci/<case>/` holds one case per rule (`concurrency-missing`, `concurrency-other`,
-`concurrency-other-file`, `concurrency-one-line` and `concurrency-on-call` for the concurrency block,
+`concurrency-other-file`, `concurrency-one-line` and `concurrency-on-call` for the concurrency block, `merge-key-*` for a merge key,
 `shape-*` for the test caller, `secret-*` for a secret read in an expression, `release-secrets-*` for the
 module secrets, `settings-*` for the secrets scan's settings, `long-run-on-pr` for a long run, and `*-at-main` with a red neighbour at a
 branch or a tag for the ref), each a folder of workflow files, most with a planted

@@ -1,0 +1,8 @@
+{
+  "exit": 1,
+  "says": "test.yml: line 44: a merge key (<<), or an alias for a key: write the keys out",
+  "break": {
+    "from": "[ -z \"$merged\" ] ||",
+    "to": "true ||"
+  }
+}

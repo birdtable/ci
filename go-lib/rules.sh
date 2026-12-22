@@ -101,12 +101,13 @@
 #                           (no shell:, no working-directory:). Nothing else is uploaded there but the API call count.
 #   continue-on-error       in every job of go-release.yml, no line of code holds the word, on the job, on a
 #                           step or in a script, but the one step that keeps the API call count.
-#   defaults:               go-release.yml has one, run: shell: bash, at the top, and nothing else; no job sets its own.
+#   defaults:               go-release.yml has one, run: shell: bash, at the top, and nothing else; no job sets its own,
+#                           and no step has a shell:.
 #                           Without it a run: step on Linux has no pipefail.
 #                           Another shell or folder there would be that of every run: step.
 #   the keys                in every .yml beside the file, outside a block scalar (a run: |, an if: >-), a key is
 #                           written plain: no quotes, no ? before it, no space before its colon, and not in a {...}
-#                           mapping, its { last on the line or not; no dash alone on its line, no anchor, no alias, no tag. GitHub reads each of
+#                           mapping, its { last on the line or not; no dash alone on its line, no anchor, no alias, no tag; a [...] closes on its line. GitHub reads each of
 #                           those as the same key, and the rules here, which read text, do not.
 #   the golden update       go-golden-update.yml has one job, update: contents: read at the top and nothing
 #                           else, no secret, no `git push`, no ${{ }} in a run: script, setup-go with
@@ -728,12 +729,20 @@ fi
 
 # The keys, in every shared workflow: written plain, so that the rules, which read text, see each key GitHub does.
 # A block scalar's lines (a run: |, an if: >-) are text, not keys, and are passed over. The line is read with its
-# comment: a # in quotes starts none.
+# comment: a # in quotes starts none. A [...] closes on its own line, so that no line after it is read as anything
+# but what it is. In go-release.yml the one shell: is that of the file's own defaults:, so no step takes pipefail
+# from its script.
 wfs=()
 for w in "$(dirname "$f")"/*.yml "$(dirname "$f")"/*.yaml; do [ ! -f "$w" ] || wfs+=("$w"); done
-awk '
+awk -v f="$(dirname "$f")/$(basename "$f")" -v profile="$profile" '
 function bad(what) { printf "rules: %s:%d: a key is not written plain (%s): GitHub reads it, and a rule that reads the text does not\n", FILENAME, FNR, what; broken = 1 }
-FNR == 1 { block = 0 }
+# open: whether a [...] goes on past this line: with its quoted text out, a quote is left or a [ has no ].
+function open(s,   o, c) {
+  gsub(/"([^"\\]|\\.)*"|\047[^\047]*\047/, "", s)
+  o = gsub(/\[/, "", s); c = gsub(/\]/, "", s)
+  return s ~ /["\047]/ || o != c
+}
+FNR == 1 { block = 0; top = "" }
 /^[ \t]*$/ { next }
 { match($0, /^ */); ind = RLENGTH }
 block && ind > depth { next }
@@ -744,12 +753,15 @@ block && ind > depth { next }
   v = t; if (v ~ /^[A-Za-z_][A-Za-z0-9_-]*:[ \t]/) sub(/^[A-Za-z_][A-Za-z0-9_-]*:[ \t]+/, "", v)
   flow = v; gsub(/\$\{\{/, "", flow); sub(/[ \t]+#.*$/, "", flow)
 }
+depth == 0 { top = t }
+profile == "go-release" && FILENAME == f && t ~ /^shell:/ && top !~ /^defaults:/ { printf "rules: %s:%d: a shell: besides that of the file\047s defaults:, which every run: step has; another may have no pipefail\n", FILENAME, FNR; broken = 1 }
 t ~ /^["\047].*["\047][ \t]*:/ { bad("in quotes") }
 t ~ /^[A-Za-z_][A-Za-z0-9_-]*[ \t]+:([ \t]|$)/ { bad("a space before its colon") }
 t ~ /^\?([ \t]|$)/ { bad("after a ?") }
 t ~ /^-?[ \t]*(#.*)?$/ { bad("a dash alone on its line") }
 v ~ /^[&*!]/ { bad("an anchor, an alias or a tag") }
 flow ~ /^\{/ && flow !~ /^\{[ \t]*\}$/ || flow ~ /^\[.*\{/ { bad("in a {...} mapping") }
+flow ~ /^\[/ && open(flow) { bad("in a [...] of several lines, which may hold one") }
 v ~ /^[|>][-+0-9]*[ \t]*(#.*)?$/ { block = 1 }
 END { exit broken }
 ' "${wfs[@]}" || broken=1
