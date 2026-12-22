@@ -154,3 +154,8 @@ request also runs the docs checks, so each example caller is a fixture and each 
 [canary](docs/canary.md) that calls the head's workflows on this repository, as a caller does. A change that
 would break a caller ships behind a setting. [SPEC.md](SPEC.md#11-how-the-standard-tests-itself) lists the
 fixtures.
+
+`hooks/pre-push` reads what a push sends for secrets and private names before it leaves the machine, and runs
+no test. It is the shim that the [hatch](https://github.com/birdtable/hatch) pinned in `tools/hatch.mod`
+prints, byte for byte: to change the check, move the pin, and take the new version's `hatch hook shim` with it.
+A clone runs the hook once it is armed: `go tool -modfile=tools/hatch.mod hatch hook arm`.
