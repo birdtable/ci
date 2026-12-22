@@ -12,6 +12,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { binaryPaths, canaryRule, fetchRevisions, gitleaksCanary, gitleaksHead, gitleaksPiece, gosumPath, load, loadExceptions, readRevisions, run, scan, scanDiff, testdataPath, unquote } from "./check.mjs";
+import "./git-env.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const patterns = join(here, "patterns.json");
@@ -2394,4 +2395,23 @@ test("run: the real gitleaks finds nothing in check.mjs itself, which callers ke
   }
   const { code, out } = check(repo({ "check.mjs": readFileSync(join(here, "check.mjs"), "utf8") }, "m"), {}, ["--gitleaks", bin]);
   assert.equal(code, 0, out);
+});
+
+// A git hook sets GIT_DIR, and a test's git commands then act on that repository (git-env.mjs).
+test("git-env: the GIT_* variables of a repository never reach a test's git steps", () => {
+  const dir = mkdtempSync(join(tmpdir(), "public-text-victim-"));
+  const git = (...a) => execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a], { encoding: "utf8" });
+  git("init", "-q");
+  git("commit", "-q", "--allow-empty", "-m", "victim");
+  const gitDir = join(dir, ".git");
+  const index = join(gitDir, "index");
+  const state = () => [readFileSync(join(gitDir, "config"), "utf8"), git("for-each-ref"), existsSync(index) ? readFileSync(index, "base64") : ""];
+  const before = state();
+  const env = { ...process.env, GIT_DIR: gitDir, GIT_WORK_TREE: dir, GIT_INDEX_FILE: index };
+  delete env.NODE_TEST_CONTEXT;
+  const child = spawnSync(process.execPath, ["--test", "--test-name-pattern=a file git calls binary", fileURLToPath(import.meta.url)], { encoding: "utf8", env });
+  assert.deepEqual(state(), before);
+  assert.equal(child.status, 0, child.stdout + child.stderr);
+  assert.match(child.stdout, /a file git calls binary/, "the child ran no test");
+  rmSync(dir, { recursive: true, force: true });
 });

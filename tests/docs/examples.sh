@@ -14,6 +14,8 @@
 # its indent. In every ```yaml block, an example caller or not, each action is pinned at a full
 # commit sha with a comment, birdtable/ci's own with "# main" (pins, below).
 set -euo pipefail
+# shellcheck source=/dev/null
+. "$(dirname "${BASH_SOURCE[0]}")/../git-env.sh"
 
 [ "$#" -eq 2 ] || { echo "::error title=docs::usage: examples.sh <actionlint> <shellcheck>"; exit 1; }
 actionlint=$1 shellcheck=$2

@@ -17,6 +17,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 here=$PWD
+# shellcheck source=/dev/null
+. "$here/tests/git-env.sh"
 
 fails=0
 pass() { echo "ok   $1"; }

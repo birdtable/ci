@@ -5,6 +5,8 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# shellcheck source=/dev/null
+. "$root/tests/git-env.sh"
 suites=()
 if [ "$#" -gt 0 ]; then
 	suites=("$1")

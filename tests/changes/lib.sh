@@ -18,6 +18,8 @@ set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=$(cd "$here/../.." && pwd)
+# shellcheck source=/dev/null
+. "$root/tests/git-env.sh"
 action=$root/actions/changes
 tmp=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/changes-tests.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
