@@ -148,12 +148,12 @@ const cases = {
     miss: ["go1.22", j("g", "4"), j("G", "4.2"), j("xg", "4.2"), j("g", "4.2x"), j("g", "4."), "g<n>.<n>"],
   },
   milestone: {
-    hit: [j("G", "1"), j("(G", "12)"), j("as G", "99 says"), j("G", "712"), j("G", "1000"), j("G", "100", "0")],
-    miss: [j("G", "101"), j("G", "304"), j("G", "699"), j("G", "701"), j("G", "706"), "G<n>", j("5G", "2"), j("xG", "12"), j("G", "12a"), j("g", "12")],
+    hit: [j("G", "1"), j("(G", "12)"), j("as G", "99 says"), j("G", "800"), j("G", "099"), j("G", "1000"), j("G", "100", "0")],
+    miss: [j("G", "100"), j("G", "101"), j("G", "304"), j("G", "699"), j("G", "701"), j("G", "710"), j("G", "799"), "G<n>", j("5G", "2"), j("xG", "12"), j("G", "12a"), j("g", "12")],
   },
   "bare-decision": {
-    hit: [j("D", "1"), j("as D", "23 says"), j("(D", "7)"), j("D", "10.")],
-    miss: [j("D", "-1"), j("3D", "1"), j("D", "1x"), j("d", "1"), j("P", "D-1"), "D<n>", j("xD", "7")],
+    hit: [j("D", "1"), j("as D", "23 says"), j("(D", "7)"), j("D", "10."), j("D", "800"), j("U-D", "800"), j("+D", "800"), j("U D", "800"), j("u+D", "800"), j("CPU+D", "7")],
+    miss: [j("D", "-1"), j("3D", "1"), j("D", "1x"), j("d", "1"), j("P", "D-1"), "D<n>", j("xD", "7"), j("xD", "800"), j("U+D", "800"), j("(U+D", "800)")],
   },
 };
 
@@ -215,6 +215,14 @@ test("decision: a public linter's two rule prefixes let their own ids by, and no
   }
   // One that passes hides no other on its line.
   assert.deepEqual(classesOf(j("GM-CM", "D-1 CM", "D-2")), ["decision"]);
+});
+
+// gosec's rule groups are written as a milestone is, a G and one digit, so they are hits, gosec named beside them or not.
+test("milestone: G and one digit is a hit, a gosec group too", () => {
+  for (const n of ["1", "2", "3", "4", "5", "6", "7"]) {
+    assert.deepEqual(classesOf(j("G", n)), ["milestone"]);
+    assert.deepEqual(classesOf(j("gosec G", n, " and G", "710")), ["milestone"]);
+  }
 });
 
 test("load: allowLine wraps each expression, so no alternative matches part of a line", () => {
