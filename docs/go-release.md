@@ -559,8 +559,9 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
   `go-lib/release-start.sh`, given `TARGET` and `ENGINE_PATH`, with the `if:`
   `startsWith(matrix.target, 'darwin_') && runner.os == 'macOS'`; the step holds nothing else, so no
   `shell:`, `working-directory:` or other `env:`, and nothing in the job has
-  `continue-on-error`. No CI run goes through that wiring before a caller's release or dry run, so the
-  rule is what holds it;
+  `continue-on-error` but the one step that keeps the API call count ([api-calls.md](api-calls.md)): not
+  the job, an upload of its own, or a step that takes that one's name or artifact. No CI run goes through
+  that wiring before a caller's release or dry run, so the rule is what holds it;
 - `build` and `rebuild` keep their `if:` word for word, each in it `engine` green, or skipped when no
   engine was planned: `engine` uploads an engine before it can refuse it, so this condition is what keeps
   a refused one out of the release;
@@ -608,7 +609,9 @@ read outside `modules`, a token asking more than `contents: read` or not scoped 
 a building job that does not need `modules`, and an `engine` job whose container step loses its id or
 its `release-container.sh`, whose record upload is gone or no longer `if-no-files-found: error`, or whose darwin start check is
 gone, on another `if:`, before the uploads, under `continue-on-error`, or given a `shell:`, a
-`working-directory:` or another `env:`, and a `build` or a `rebuild` without the `engine` condition), each green on the repository and red under
+`working-directory:` or another `env:`, or which has `continue-on-error` anywhere but on the step that keeps the
+API call count, a job whose step for that count lacks it, and a `build` or a `rebuild` without the
+`engine` condition), each green on the repository and red under
 its planted break: `bash tests/run.sh release`. The canary calls the workflow on a tag this
 repository never has, so GitHub reads the whole file and guard refuses the tag; `publish` never
 runs there ([canary.md](canary.md)).
