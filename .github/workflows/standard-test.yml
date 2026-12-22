@@ -113,7 +113,7 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/gitleaks"
           cd "$RUNNER_TEMP/gitleaks"
-          curl -fsSL --retry 3 -o gitleaks.tar.gz \
+          curl -fsSL --retry 3 --retry-all-errors -o gitleaks.tar.gz \
             "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
           echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum -c -
           tar -xzf gitleaks.tar.gz gitleaks
@@ -432,11 +432,11 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/lint"
           cd "$RUNNER_TEMP/lint"
-          curl -fsSL --retry 3 -o actionlint.tar.gz \
+          curl -fsSL --retry 3 --retry-all-errors -o actionlint.tar.gz \
             "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
           echo "${ACTIONLINT_SHA256}  actionlint.tar.gz" | sha256sum -c -
           tar -xzf actionlint.tar.gz actionlint
-          curl -fsSL --retry 3 -o shellcheck.tar.xz \
+          curl -fsSL --retry 3 --retry-all-errors -o shellcheck.tar.xz \
             "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.xz"
           echo "${SHELLCHECK_SHA256}  shellcheck.tar.xz" | sha256sum -c -
           tar -xJf shellcheck.tar.xz --strip-components=1 "shellcheck-v${SHELLCHECK_VERSION}/shellcheck"
@@ -464,7 +464,7 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/lint"
           cd "$RUNNER_TEMP/lint"
-          curl -fsSL --retry 3 -o shellcheck.tar.xz \
+          curl -fsSL --retry 3 --retry-all-errors -o shellcheck.tar.xz \
             "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.xz"
           echo "${SHELLCHECK_SHA256}  shellcheck.tar.xz" | sha256sum -c -
           tar -xJf shellcheck.tar.xz --strip-components=1 "shellcheck-v${SHELLCHECK_VERSION}/shellcheck"
@@ -478,7 +478,7 @@ jobs:
           YQ_SHA256: 129534601871538efe0ba4c5e62a34fb1d5f469bcb975c4fddeb467d82974973
         run: |
           cd "$RUNNER_TEMP/lint"
-          curl -fsSL --retry 3 -o yq \
+          curl -fsSL --retry 3 --retry-all-errors -o yq \
             "https://github.com/mikefarah/yq/releases/download/v${YQ_VERSION}/yq_linux_amd64"
           echo "${YQ_SHA256}  yq" | sha256sum -c -
           chmod +x yq
@@ -532,7 +532,7 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/lint"
           cd "$RUNNER_TEMP/lint"
-          curl -fsSL --retry 3 -o zizmor.tar.gz \
+          curl -fsSL --retry 3 --retry-all-errors -o zizmor.tar.gz \
             "https://github.com/zizmorcore/zizmor/releases/download/v${ZIZMOR_VERSION}/zizmor-x86_64-unknown-linux-gnu.tar.gz"
           echo "${ZIZMOR_SHA256}  zizmor.tar.gz" | sha256sum -c -
           tar -xzf zizmor.tar.gz zizmor
@@ -565,7 +565,7 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/lint"
           cd "$RUNNER_TEMP/lint"
-          curl -fsSL --retry 3 -o yq \
+          curl -fsSL --retry 3 --retry-all-errors -o yq \
             "https://github.com/mikefarah/yq/releases/download/v${YQ_VERSION}/yq_linux_amd64"
           echo "${YQ_SHA256}  yq" | sha256sum -c -
           chmod +x yq
@@ -591,7 +591,7 @@ jobs:
           GO_SHA256: 174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
         run: |
           cd "$RUNNER_TEMP"
-          curl -fsSL --retry 3 -o go.tar.gz "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz"
+          curl -fsSL --retry 3 --retry-all-errors -o go.tar.gz "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz"
           echo "${GO_SHA256}  go.tar.gz" | sha256sum -c -
           tar -xzf go.tar.gz
           echo "$RUNNER_TEMP/go/bin" >> "$GITHUB_PATH"
@@ -633,7 +633,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/bin"
           cd "$RUNNER_TEMP/bin"
-          curl -fsSL --retry 3 -o yq \
+          curl -fsSL --retry 3 --retry-all-errors -o yq \
             "https://github.com/mikefarah/yq/releases/download/v${YQ_VERSION}/yq_linux_amd64"
           echo "${YQ_SHA256}  yq" | sha256sum -c -
           chmod +x yq
@@ -720,15 +720,15 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/tools/bin"
           cd "$RUNNER_TEMP/tools"
-          curl -fsSL --retry 3 -o bin/yq \
+          curl -fsSL --retry 3 --retry-all-errors -o bin/yq \
             "https://github.com/mikefarah/yq/releases/download/v${YQ_VERSION}/yq_linux_amd64"
           echo "${YQ_SHA256}  bin/yq" | sha256sum -c -
           chmod +x bin/yq
-          curl -fsSL --retry 3 -o actionlint.tar.gz \
+          curl -fsSL --retry 3 --retry-all-errors -o actionlint.tar.gz \
             "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
           echo "${ACTIONLINT_SHA256}  actionlint.tar.gz" | sha256sum -c -
           tar -xzf actionlint.tar.gz -C bin actionlint
-          curl -fsSL --retry 3 -o shellcheck.tar.xz \
+          curl -fsSL --retry 3 --retry-all-errors -o shellcheck.tar.xz \
             "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.xz"
           echo "${SHELLCHECK_SHA256}  shellcheck.tar.xz" | sha256sum -c -
           tar -xJf shellcheck.tar.xz --strip-components=1 -C bin "shellcheck-v${SHELLCHECK_VERSION}/shellcheck"
