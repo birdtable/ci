@@ -88,6 +88,8 @@ each failing test, with its package and runner.
     (`tools.lock`) or in `tools/task.mod`. For more runs, raise `shards`.
   - It adds its events to the file `CI_TEST_JSON` names, and finds `packages` in `CI_PKGS` and the test
     timeout in `CI_TEST_TIMEOUT` ([its variables](go-lib.md#variables-each-job-hands-to-the-repositorys-task)).
+  - Its `go test` passes `-count=1` or more. Without it Go may replay an earlier pass from its test cache,
+    and test-counts reads that as a run.
   - `race`, `tags`, `modules` and a `count` of your own never reach the task's own `go test`, so each is
     refused, not dropped. Set them in the task.
   - A job has 10 minutes, and go-lib stops the tests 2 minutes before its end. A list that does not fit is
