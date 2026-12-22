@@ -164,9 +164,22 @@ A caller reads these outputs, never a job name: inside a reusable workflow, job 
 
 It is a step of a release's job, after validate-sha. It runs on Linux, macOS and Windows runners
 with bash, jq and the GitHub CLI, as GitHub's hosted images have them. It makes one call for the
-tree, one for each file's runs by head_sha and one for each page it reads, plus two for each run
-of the tree that gets as far as its
-artifacts. Ten pages take a few seconds.
+tree, one for each file's runs by head_sha and one for each page it reads, plus, for each run
+of the tree that gets as far as its artifacts, one for those and one for each 30 of its jobs.
+Ten pages take a few seconds.
+
+### A run's jobs
+
+GitHub answers HTTP 502 to 100 jobs of a large run, at every try, so the jobs are read 30 a page and
+joined before they are judged. A run may have 300 jobs at most. `go-lib/run-jobs.sh` reads them, for
+tree-proof and for [os-proof](go-release-proof.md#os-proof). A page whose request fails is red. The run
+is no proof when the list is not surely the whole of one attempt:
+
+- an answer is not a list of jobs and their number: an empty one, say;
+- GitHub's count of the jobs differs between two pages;
+- the jobs listed, or their different ids, are not as many as GitHub counts;
+- the jobs are of more than one attempt. After a re-run of the failed jobs alone, GitHub lists the kept
+  jobs as the new attempt's too, so such a run can be proof.
 
 ## What it needs from the caller
 
@@ -208,7 +221,7 @@ cut to 100 characters, and the sha only once it is known to be 40 hex digits.
 | `<repo> has no workflow file <file>` | GitHub answered 404 for the file's runs | Name the caller's file as it is in the repository. |
 | `could not ask GitHub for page <n> of <file>'s green runs: <gh's error>`, or `for <sha>'s runs of <file>` | the API refused or failed: a rate limit, a token without `actions: read`, an outage | Fix what gh names and re-run. It is never passed over. |
 | `GitHub's answer for page <n> of <file>'s runs is not a list of runs`, or `for <sha>'s runs of <file>` | GitHub's answer changed | Report it. |
-| `could not ask GitHub for run <id>'s artifacts: <gh's error>` or `... jobs: ...` | as above | As above. |
+| `could not ask GitHub for run <id>'s artifacts: <gh's error>` or `... jobs, page <n>: ...` | as above | As above. |
 | `no green whole-tree run proves the tree <tree> (<sha>'s): N green runs read, M of them of this tree and refused above` | no run passed | Read the lines above it: each run of the tree is named with the reason it was not taken. Run the whole tree on this tree (re-run the night's run, or push to main), then re-run the tag's job. |
 
 The log line for each run of the tree that was not taken is
@@ -229,7 +242,10 @@ The log line for each run of the tree that was not taken is
 | `a dispatch run proves only when a person with write access started it, and <login> is no collaborator of <repo>` | GitHub does not know the person as a collaborator |
 | `it holds no proved-tree-<tree>: its required job uploaded none, so the run did not prove the whole tree green` | a selection, a push with only the cache write, a `ci:full` run whose caller did not set `proof-from-label`, or a red job, the caller's own included |
 | `job <name> is <conclusion>, ...` | a job GitHub lists now is not green or skipped, as after a re-run |
-| `it has N jobs, and tree-proof reads 100` / `it lists no job` | the jobs could not all be read |
+| `it has N jobs, and tree-proof reads 300` / `it lists no job` | the jobs could not all be read |
+| `GitHub counts N jobs of it, and lists M`, or `M by their id` | a job is left out of the list, or is on it twice ([A run's jobs](#a-runs-jobs)) |
+| `GitHub counted N jobs of it, and M at page <n>` / `its jobs are of N attempts: it was run again while they were read` | the run changed while it was read. Re-run the tag's job once the run has ended |
+| `GitHub's answer for page <n> of its jobs is not a list of jobs and their number` / `its jobs could not be read` | an empty answer, or one of another shape. Re-run the tag's job |
 
 ## Tests
 
@@ -265,8 +281,13 @@ The other cases each cover one more rule:
   repository's (`other-repo`), a page that is not this repository's (`other-url`), a red run in the
   listing (`not-green`), a dispatch (`dispatch`);
 - the right artifact name on another run (`artifact-other-run`);
-- the jobs: a forged job name (`forged-name`), more than 100 jobs (`too-many-jobs`), no jobs
-  (`no-jobs`), a name listed twice (`name-twice`);
+- the jobs: a forged job name (`forged-name`), no jobs (`no-jobs`), a name listed twice
+  (`name-twice`);
+- the pages of jobs (`jobs-*`): 99 jobs over four pages and 300 over ten are proof, and so is a re-run of
+  the failed jobs alone; a red job on the last page is named; a first or a third page that fails is red;
+  and each list that is not whole is refused: over 300, one missing, one twice, one more, an id that is
+  not a number, a count that moves, two attempts, an empty answer, no count, no list. Each of these cases
+  has a `break`, a line changed in a copy of the script, under which it must be red;
 - reading: the nightly (`nightly`) and a second workflow file (`second-file`), and a run met on two
   pages (`drift`);
 - the tag's commit: another commit of the same tree is proven (`tag-same-tree`); another tree is

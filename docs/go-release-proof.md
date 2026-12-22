@@ -129,6 +129,8 @@ Each runner is then green, red or absent:
 
 An Intel macOS runner (`macos-15-intel`) is report-only under every mode: its state is printed and
 never makes `require` red. Under `report`, an error from GitHub is a warning; under `require` it is red.
+So is a list of a run's jobs that is not whole: the jobs are read as tree-proof reads them
+([A run's jobs](tree-proof.md#a-runs-jobs)), and a runner whose job could not be read is never "not run".
 
 ## Outputs
 
@@ -171,7 +173,8 @@ validate-sha's ([validate-sha.md](validate-sha.md#failure-messages)), and these:
 | `go-release-proof: refused: private-modules is not a JSON list of repository names` · `… names "<name>", which is not a repository name: …` · `… names a repository twice` | the setting, judged in `proof` before `modules` mints a token: each name 1 to 100 letters, digits, `.`, `_` or `-`, not dots alone, once | Pass a list such as `["go-secret"]`, or `[]`. |
 | `os-proof: <runner>: red in <run>` · `os-proof: <runner>: not run by any night of tree <tree>` | a system the nightly did not test green at the tree | Under `require`: run the nightly on that tree (re-run the night's run), then re-run the release. |
 | `os-proof: require: N system(s) not green, so the release is not proven on every system` | the above, under `require` | As above. |
-| `os-proof: GitHub did not list <file>'s runs: <error>` | the API refused or failed | Fix the cause and re-run. |
+| `os-proof: GitHub did not list <file>'s runs: <error>` · `… run <id>'s jobs, page <n>: <error>` | the API refused or failed | Fix the cause and re-run. |
+| `os-proof: GitHub's list of run <id>'s jobs is not whole: <reason>` | a reason of [tree-proof's](tree-proof.md#a-runs-jobs): a job left out or listed twice, more than 300, an empty answer, a run begun again | Re-run once the run has ended. |
 | `api: module <m>: <tag> is a new major version after <tag>, so its API is new by design` | not a failure | Nothing. |
 
 ## The workflow's own rules
@@ -192,7 +195,8 @@ validate-sha's ([validate-sha.md](validate-sha.md#failure-messages)), and these:
 ## Tests
 
 `tests/release-proof` holds `os-proof` (GitHub's answers recorded as fixtures: report passes and
-prints a red macOS leg; require is red and names it; off prints nothing), `plan` and `rules`, each
+prints a red macOS leg; require is red and names it; off prints nothing), `os-proof-pages` (a system whose
+job is on the second page, green and red), `os-proof-page-fails`, `os-proof-page-unread`, `plan` and `rules`, each
 green on the repository and red under its planted break: `bash tests/run.sh release-proof`.
 `tests/go-lib/api.sh` holds api's release cases. The canary calls the workflow on this repository's
 own commits: main's, which validate-sha passes and tree-proof finds unproven, and the pull

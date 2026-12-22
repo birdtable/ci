@@ -1,0 +1,81 @@
+{
+  "why": "99 jobs over four pages, all green: proof, and proof-jobs holds each of them",
+  "repo": "birdtable/go-proc",
+  "sha": "b2838c84d782d44cc02ecf8721df2f9569518da4",
+  "tag-sha": "b2838c84d782d44cc02ecf8721df2f9569518da4",
+  "workflow-paths": "[\".github/workflows/test.yml\"]",
+  "proof-sources": "batch,push,nightly",
+  "batch-branch": "",
+  "pages": "10",
+  "answers": {
+    "repos/birdtable/go-proc/git/commits/b2838c84d782d44cc02ecf8721df2f9569518da4": {
+      "file": "answers/go-proc-commit-b2838c8.json"
+    },
+    "repos/birdtable/go-proc/actions/workflows/test.yml/runs?head_sha=b2838c84d782d44cc02ecf8721df2f9569518da4&exclude_pull_requests=true&per_page=100": {
+      "exit": 0,
+      "stdout": "{\"total_count\":0,\"workflow_runs\":[]}\n",
+      "stderr": ""
+    },
+    "repos/birdtable/go-proc/actions/workflows/test.yml/runs?status=success&exclude_pull_requests=true&per_page=100&page=1": {
+      "file": "answers/runs-push.json"
+    },
+    "repos/birdtable/go-proc/actions/runs/46249108982/artifacts?name=proved-tree-42186e01b35b458a52281a031897ea675525d872&per_page=100": {
+      "file": "answers/artifacts-proved-46249108982.json"
+    },
+    "repos/birdtable/go-proc/actions/runs/46249108982/jobs?filter=latest&per_page=30&page=1": {
+      "total": 99,
+      "jobs": [
+        [
+          1,
+          30
+        ]
+      ]
+    },
+    "repos/birdtable/go-proc/actions/runs/46249108982/jobs?filter=latest&per_page=30&page=2": {
+      "total": 99,
+      "jobs": [
+        [
+          31,
+          60
+        ]
+      ]
+    },
+    "repos/birdtable/go-proc/actions/runs/46249108982/jobs?filter=latest&per_page=30&page=3": {
+      "total": 99,
+      "jobs": [
+        [
+          61,
+          90
+        ]
+      ]
+    },
+    "repos/birdtable/go-proc/actions/runs/46249108982/jobs?filter=latest&per_page=30&page=4": {
+      "total": 99,
+      "jobs": [
+        [
+          91,
+          99
+        ]
+      ]
+    }
+  },
+  "exit": 0,
+  "says": "tree-proof: run 46249108982 b2838c84d782 (push on main) proves the tree: green, from push, holding proved-tree-42186e01b35b458a52281a031897ea675525d872",
+  "outputs": {
+    "proved": "true",
+    "proved-tree": "42186e01b35b458a52281a031897ea675525d872",
+    "proof-run": "https://github.com/birdtable/go-proc/actions/runs/46249108982",
+    "proof-source": "push",
+    "proof-jobs": [
+      [
+        1,
+        99
+      ]
+    ]
+  },
+  "break": {
+    "file": "go-lib/run-jobs.sh",
+    "from": "    [ $((page * 30)) -lt \"$total\" ] || break\n",
+    "to": "    break\n"
+  }
+}

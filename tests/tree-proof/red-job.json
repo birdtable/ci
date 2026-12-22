@@ -28,7 +28,7 @@
     "repos/birdtable/go-proc/actions/runs/46249108982/artifacts?name=proved-tree-42186e01b35b458a52281a031897ea675525d872&per_page=100": {
       "file": "answers/artifacts-proved-46249108982.json"
     },
-    "repos/birdtable/go-proc/actions/runs/46249108982/jobs?filter=latest&per_page=100": {
+    "repos/birdtable/go-proc/actions/runs/46249108982/jobs?filter=latest&per_page=30&page=1": {
       "file": "answers/jobs-46249108982-macos-red.json"
     }
   },
