@@ -24,10 +24,13 @@ the count. `actions/verdict` adds the jobs' counts into one number for the run, 
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report
       - name: keep the API call count
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: api-calls-${{ job.check_run_id }}
           path: ${{ runner.temp }}/api-calls-out/count
+          if-no-files-found: ignore
+          retention-days: 1
 ```
 
 - `start` puts a counting `gh` first on `PATH` for the steps after it, and names its log in
@@ -39,6 +42,10 @@ the count. `actions/verdict` adds the jobs' counts into one number for the run, 
   `minutes:` line, so a sweep of the summaries lists the heaviest jobs and callers by the same
   reading. It also sets the step output `api-calls` and writes the file `count`, which the next
   step uploads: one artifact per job, whatever its matrix, named by the job's own id.
+- The upload has `continue-on-error: true`, so one that fails (GitHub's artifact service timed out, say)
+  is an error in the job's log and never turns the job red: the count is a measure, and a release does not
+  stop for it. `go-lib/rules.sh` holds that step word for word in each job of go-lib, go-nightly and
+  go-release.
 
 ## What the count is
 
@@ -47,7 +54,10 @@ A floor, not an exact number:
 - a run of `gh` is one call, and a `--paginate` run makes one call per page; it is counted once, and
   the summary line says `(at least: <n> paginated)`;
 - a call an action makes by itself (checkout, cache, upload-artifact) or one made with `curl` is
-  not seen.
+  not seen;
+- a count that could not be uploaded, or that `verdict` could not download, is missing from the run's sum,
+  and nothing in the sum says so. With `api-budget` set, a run over its budget can then pass. That is
+  accepted: the budget is a measure, not a gate on what ships.
 
 ## verdict
 

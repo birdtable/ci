@@ -83,10 +83,14 @@
 #                           if: matrix.container != '' word for word, running release-container.sh)
 #                           and the upload of its record (runner-image-${{ matrix.pass }}-${{
 #                           matrix.target }}, no if:, if-no-files-found: error), which check reads.
+#   the API call count      a step named "keep the API call count", or one that names an artifact api-calls-, is
+#                           that step word for word, in each file read here: if: always(), continue-on-error: true,
+#                           and the upload of the count. A count that cannot be uploaded turns no job red.
 #   the darwin engine       and, after both its uploads, the step that runs release-start.sh with TARGET
 #                           and ENGINE_PATH, if: startsWith(matrix.target, 'darwin_') && runner.os ==
 #                           'macOS' word for word, with nothing else in the step (no shell:, no
-#                           working-directory:, no other env:) and no continue-on-error in the job.
+#                           working-directory:, no other env:) and no continue-on-error in the job, but on
+#                           the one step that keeps the API call count.
 #                           It refuses an engine that is uploaded already, so build and rebuild keep
 #                           their if: word for word: engine green, or skipped when no engine was planned.
 #                           No CI run goes through that wiring before a caller's release or dry run.
@@ -173,8 +177,15 @@ function npmend(  t, need, i, j, miss) {
 # A step ends: the test times save and the npm save are checked; in the release proof and the release, an actions/checkout
 # step must have been of go-lib (.birdtable-ci); in the release, setup-go and setup-node must have been
 # given no cache.
-function endstep(  nt) {
+function endstep(  nt, ak) {
   timesend()
+  # The step that keeps the API call count, known by its name or its artifact, is that step word for word (the
+  # commit of upload-artifact aside). In the engine job it alone has continue-on-error: any other step that has it is
+  # red, one that takes its name or its artifact too.
+  ak = steptext; sub(/actions\/upload-artifact@[^ \n]+/, "actions/upload-artifact@", ak)
+  if ((index(steptext, "name: keep the API call count") || index(steptext, "name: api-calls-")) && ak != akwant) bad(stepline, "job " job ": the step that keeps the API call count is not if: always(), continue-on-error: true and the upload of api-calls-${{ job.check_run_id }}, word for word; without continue-on-error a count that cannot be uploaded turns the job red")
+  if (engcoe && ak != akwant) bad(engcoe, engcoemsg)
+  engcoe = 0; steptext = ""
   # The step that ends, if its id is node: it must use setup-node-npm, from go-lib at its own commit.
   if (nodeid) nodeok = stepuses ~ /^        uses: \.\/\.\.\/\.\.\/_temp\/birdtable-ci\/actions\/setup-node-npm([ \t]|$)/
   # In go-lib, go-nightly and go-release-proof, a step that runs prepare follows that Node step at once,
@@ -213,6 +224,8 @@ function endstep(  nt) {
   chstep = 0; upstep = 0; upfiles = 0; coref = 0; costep = 0; copath = 0; cocaller = 0; codepth = 0; gostep = 0; gonocache = 0; nodestep = 0; nodenocache = 0
 }
 BEGIN {
+  akwant = "      - name: keep the API call count\n        if: always()\n        continue-on-error: true\n        uses: actions/upload-artifact@\n        with:\n          name: api-calls-${{ job.check_run_id }}\n          path: ${{ runner.temp }}/api-calls-out/count\n          if-no-files-found: ignore\n          retention-days: 1\n"
+  engcoemsg = "job engine: continue-on-error; a red engine publishes nothing"
   gd = profile == "go-golden-update"
   nodejobs = profile == "go-lib" || profile == "go-nightly" || profile == "go-release-proof"
   nodeif = "(inputs.node-version != \047\047 || inputs.node-version-file != \047\047)"
@@ -344,7 +357,8 @@ injobs && job != "" {
   if (gostep && code ~ /^[ \t]+cache:[ \t]*false[ \t]*$/) gonocache = 1
   if (code ~ /uses:[ \t]*actions\/setup-node@/) nodestep = NR
   if (nodestep && code ~ /^[ \t]+package-manager-cache:[ \t]*false[ \t]*$/) nodenocache = 1
-  if (code ~ /^      - /) { endstep(); steps++ }
+  if (code ~ /^      - /) { endstep(); steps++; stepline = NR }
+  if (steps && code !~ /^[ \t]*$/) steptext = steptext code "\n"
   if (tp) {
     if (code ~ /uses:/) tpuses = NR
     if (index(code, "github.token")) {
@@ -428,7 +442,9 @@ injobs && job != "" {
     if (code ~ /^          TARGET: \$\{\{ matrix\.target \}\}[ \t]*$/) engtarget = 1
     if (code ~ /^          ENGINE_PATH: \$\{\{ inputs\.engine-path \}\}[ \t]*$/) engpath = 1
     if (!engother && code !~ /^[ \t]*$/ && code !~ /^(      - |        )(name|if|run):/ && code !~ /^        env:[ \t]*$/ && code !~ /^          (TARGET: \$\{\{ matrix\.target \}\}|ENGINE_PATH: \$\{\{ inputs\.engine-path \}\})[ \t]*$/) engother = NR
-    if (code ~ /^[ \t]+(- )?continue-on-error:/) bad(NR, "job engine: continue-on-error; a red engine publishes nothing")
+    # In a step it is judged when the step ends (endstep); on the job, or written any other way, it is red here.
+    if (steps && code ~ /^        continue-on-error: true$/) engcoe = NR
+    else if (code ~ /^[ \t]+(- )?continue-on-error:/) bad(NR, engcoemsg)
     if (engup && index(code, "          name: engine-${{ matrix.pass }}-${{ matrix.target }}") == 1) engupengine = 1
     if (code ~ /^(      - |        )uses:[ \t]*actions\/upload-artifact@/) engup = NR
     if (engup && index(code, "          name: runner-image-${{ matrix.pass }}-${{ matrix.target }}") == 1) engupname = 1
