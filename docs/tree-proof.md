@@ -172,8 +172,9 @@ Ten pages take a few seconds.
 
 GitHub answers HTTP 502 to 100 jobs of a large run, at every try, so the jobs are read 30 a page and
 joined before they are judged. A run may have 300 jobs at most. `go-lib/run-jobs.sh` reads them, for
-tree-proof and for [os-proof](go-release-proof.md#os-proof). A page whose request fails is red. The run
-is no proof when the list is not surely the whole of one attempt:
+tree-proof, for [os-proof](go-release-proof.md#os-proof) and for go-nightly's `moved`, which runs the
+night where a release is red ([When main has not moved](go-nightly.md#when-main-has-not-moved)). A page
+whose request fails is red. The run is no proof when the list is not surely the whole of one attempt:
 
 - an answer is not a list of jobs and their number: an empty one, say, or one with an entry that is no job;
 - GitHub's count of the jobs differs between two pages;
