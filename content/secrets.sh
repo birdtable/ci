@@ -18,8 +18,8 @@
 # A rules file named other than .gitleaks.toml must be there. hatch is red unless gitleaks scanned
 # what git says the range adds and the text of each of its commits (message, author, every header), reads
 # gitleaks:allow as any line, and refuses a .gitleaksignore and any path holding gitleaks.toml in what it
-# scans, but a root .gitleaks.toml, which this script refuses. This script refuses a range whose commits
-# change the named rules file, but for one: a range that changes that file and nothing else, where a reviewer
+# scans, but a root .gitleaks.toml, which this script refuses when the rules are another file's. This script
+# refuses a range whose commits change the rules file, the root one too, but for one: a range that changes that file and nothing else, where a reviewer
 # reads it (RULES_ALONE=reviewed, which content.yml and go-lib/leaks.sh set, and tag-push does not).
 # That range is scanned by the rules it replaces, a push by those at BEFORE, and can be green. The job
 # then says in a warning, and in its summary with the file's diff, that the rules change and need a
@@ -102,8 +102,6 @@ rules_change=
 changed=$(paths ":(literal)$config") || refuse "the commits of $range cannot be listed"
 if [ -n "$changed" ]; then
 	why="the commits of $range change the rules file $config, which is read at the base alone"
-	[ "$config" != .gitleaks.toml ] ||
-		refuse "$why: a root .gitleaks.toml cannot change yet, not even in a pull request of its own: take it out of the range"
 	how="change it in a pull request that changes no other file in any of its commits, for a reviewer to read"
 	[ "${RULES_ALONE:-}" = reviewed ] || refuse "$why, and no reviewer reads this range: $how"
 	others=$(paths . ":(exclude,literal)$config") || refuse "the commits of $range cannot be listed"
@@ -157,7 +155,7 @@ done
 listing=$(git ls-tree "$rules_at" -- "$config") || refuse "the tree of $rules_at cannot be read"
 case $listing in
 "100644 blob "* | "100755 blob "*) ;;
-"") [ "$config" = .gitleaks.toml ] || refuse "the rules file $config is not at $rules_at: the rules are the base's own, so a rules file the range adds is not read" ;;
+"") [ "$config" = .gitleaks.toml ] && [ -z "$rules_change" ] || refuse "the rules file $config is not at $rules_at: the rules are the base's own, so a rules file the range adds is not read" ;;
 *) refuse "the rules file $config is no regular file at $rules_at (mode ${listing%% *}): a link is never followed" ;;
 esac
 

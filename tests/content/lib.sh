@@ -179,15 +179,15 @@ else
   commit word
   expect secrets-base-rules red ":a.txt:content-canary:" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
 
-  # A pull request that changes the rules is red, whatever the change: secrets.sh refuses a scan of commits
-  # that change the rules file, as it would be scanned by rules it brings.
+  # A pull request that changes the rules is red, whatever the change, where no reviewer reads it: the next
+  # range would be scanned by rules that no one read. Where one does, see rules-root below.
   git -C "$r" reset -q --hard "$base"
   printf '# looser\n' >>"$r/.gitleaks.toml"
   commit looser
-  expect secrets-rules-changed red "change the rules file .gitleaks.toml, which is read at the base alone: a root .gitleaks.toml cannot change yet" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  expect secrets-rules-changed red "change the rules file .gitleaks.toml, which is read at the base alone, and no reviewer reads this range" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
 
   # With no rules at the base, a .gitleaks.toml the head adds is refused: its allow-list would drop the
-  # planted token. secrets.sh refuses a range that changes the rules file, as hatch refuses its path.
+  # planted token. secrets.sh refuses it by name, as hatch lets a root one by.
   new_repo
   printf 'base\n' >"$r/a.txt"
   commit base
@@ -435,8 +435,8 @@ token = $token"
   expect secrets-config-rule red ":a.txt:content-canary:" -- env EVENT=pull_request BASE="$base" HEAD="$c" SECRETS_CONFIG=gate/leaks.toml bash "$sec" "$hatch" "$gitleaks" "$base_rules"
   expect secrets-config-unset 0 "there is no .gitleaks.toml at $base" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
 
-  # A range that changes the named file is red whatever the change, as one that changes .gitleaks.toml
-  # is, so the allowance it would add never applies: a change, a change put back by a later commit, a
+  # Where no reviewer reads it, a range that changes the named file is red whatever the change, as one that
+  # changes .gitleaks.toml is, so the allowance it would add never applies: a change, a change put back by a later commit, a
   # deletion, and a folder above it turned into a link.
   cfg_repo
   printf 'token = "%s"\n' "$token" >"$r/b.txt"
@@ -664,14 +664,71 @@ token = $token"
   sum_has rules-diff-long-cut 'The diff below is cut at 500000 bytes'
   if [ "$(wc -c <"$sum")" -lt 501000 ]; then pass content/rules-diff-long-size; else fail content/rules-diff-long-size "the summary holds $(wc -c <"$sum") bytes"; fi
 
-  # A root .gitleaks.toml cannot change, alone or not: hatch refuses its path.
+  # A root .gitleaks.toml, when it is the rules file, changes as a named one does: alone, in place, and scanned
+  # by the rules it replaces. hatch reads its text under another name, as gitleaks's own rules skip its path.
+  root="the secrets rules change here, in .gitleaks.toml, and this check does not hold them: they need a reviewer's verdict that names the file"
+  root_repo() { # root_repo: a repository whose base holds a root .gitleaks.toml, the canary rule
+    new_repo
+    printf "[extend]\nuseDefault = true\n\n[[rules]]\nid = \"content-canary\"\nregex = '''%s[0-9]{8}'''\n" "$word" >"$r/.gitleaks.toml"
+    printf 'base\n' >"$r/a.txt"
+    commit base
+    base=$c
+  }
+  loosen_root() { printf "\n[[allowlists]]\ndescription = \"looser\"\nregexes = ['''%s''']\n" "$word" >>"$r/.gitleaks.toml"; }
+  root_repo
+  loosen_root
+  commit looser
+  looser=$c
+  rules_pr rules-root-alone 0 "::warning title=secrets rules::$root" SECRETS_CONFIG=.gitleaks.toml
+  sum_has rules-root-alone-summary "$root"
+  sum_has rules-root-alone-diff '    +description = "looser"'
+  rules_pr rules-root-alone-by-the-old 0 "with the rules of .gitleaks.toml at $base" SECRETS_CONFIG=.gitleaks.toml
+  rules_pr rules-root-unread red "and no reviewer reads this range" SECRETS_CONFIG=.gitleaks.toml RULES_ALONE=
+  expect rules-root-push 0 "with the rules of .gitleaks.toml at $base" -- env EVENT=push BEFORE="$base" SHA="$c" RULES_ALONE=reviewed bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  printf 'more\n' >>"$r/a.txt"
+  commit beside
+  rules_pr rules-root-and-file red "changed beside the rules file: a.txt" SECRETS_CONFIG=.gitleaks.toml
+  # A secret in it, which its new allowance would let by, and one gitleaks's own rules find.
+  for secret in "${word}12345678|content-canary" "$token|github-pat"; do
+    git -C "$r" reset -q --hard "$looser"
+    printf '# %s\n' "${secret%|*}" >>"$r/.gitleaks.toml"
+    commit secret
+    rules_pr "rules-root-secret (${secret#*|})" red "rule ${secret#*|} at .gitleaks.toml:" SECRETS_CONFIG=.gitleaks.toml
+    sum_empty "rules-root-secret-summary (${secret#*|})"
+  done
+  git -C "$r" reset -q --hard "$looser"
+  printf '\n[[rules]]\nid = "y"\nregex = "("\n' >>"$r/.gitleaks.toml"
+  commit unreadable
+  rules_pr rules-root-unreadable red "gitleaks cannot load the rules file .gitleaks.toml at $c" SECRETS_CONFIG=.gitleaks.toml
+  sum_empty rules-root-unreadable-summary
+  git -C "$r" reset -q --hard "$base"
+  git -C "$r" rm -q .gitleaks.toml
+  commit deleted
+  rules_pr rules-root-deleted red "$c does not hold it as a regular file" SECRETS_CONFIG=.gitleaks.toml
+  git -C "$r" reset -q --hard "$base"
+  ln -sf a.txt "$r/.gitleaks.toml"
+  commit linked
+  rules_pr rules-root-linked red "$c does not hold it as a regular file" SECRETS_CONFIG=.gitleaks.toml
+  # Added alone, it is red as a named one is: no rules of the repository's own read the range.
   new_repo
-  printf '[extend]\nuseDefault = true\n' >"$r/.gitleaks.toml"
+  printf 'base\n' >"$r/a.txt"
   commit base
   base=$c
-  printf '# a comment\n' >>"$r/.gitleaks.toml"
-  commit root-alone
-  rules_pr rules-root-alone red "a root .gitleaks.toml cannot change yet, not even in a pull request of its own" SECRETS_CONFIG=.gitleaks.toml
+  loosen_root
+  commit added
+  rules_pr rules-root-added-alone red "the rules file .gitleaks.toml is not at $base" SECRETS_CONFIG=.gitleaks.toml
+  # Beside a named rules file it is refused, also when only a merge commit writes it.
+  cfg_repo
+  git -C "$r" switch -q -c topic
+  printf 'x\n' >"$r/x.txt"
+  commit topic
+  git -C "$r" switch -q --detach "$base"
+  merge root-in-merge topic
+  loosen_root
+  git -C "$r" add .gitleaks.toml
+  git -C "$r" -c user.name=t -c user.email=t@example.invalid commit -q --amend --no-edit
+  c=$(git -C "$r" rev-parse HEAD)
+  rules_pr rules-root-in-merge red "$c adds or changes a root .gitleaks.toml, and the rules here are gate/leaks.toml"
 
   # The callers, with a tools.sh that gives the tools this suite has: go-lib's leaks and make-lib's scan
   # (go-lib/leaks.sh) let the change by, and tag-push's (go-lib/tag-push-leaks.sh) never does, whatever its
