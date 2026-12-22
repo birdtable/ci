@@ -1,7 +1,7 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2119,SC2154
 # release-start.sh: a program that exits with an error of its own counts as started, since it need not
 # know --version. It gets --version alone, no input, an empty folder, and none of the job's environment;
-# a line of its output is not read as a workflow command.
+# a line of its output that starts with :: is not read as a workflow command.
 # shellcheck source=tests/release/common.sh
 . "$suite_dir/common.sh"
 check() {

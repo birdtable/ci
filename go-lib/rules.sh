@@ -85,7 +85,10 @@
 #                           matrix.target }}, no if:, if-no-files-found: error), which check reads.
 #   the darwin engine       and, after both its uploads, the step that runs release-start.sh with TARGET
 #                           and ENGINE_PATH, if: startsWith(matrix.target, 'darwin_') && runner.os ==
-#                           'macOS' word for word, with no continue-on-error in the job.
+#                           'macOS' word for word, with nothing else in the step (no shell:, no
+#                           working-directory:, no other env:) and no continue-on-error in the job.
+#                           It refuses an engine that is uploaded already, so build and rebuild keep
+#                           their if: word for word: engine green, or skipped when no engine was planned.
 #                           No CI run goes through that wiring before a caller's release or dry run.
 #   the golden update       go-golden-update.yml has one job, update: contents: read at the top and nothing
 #                           else, no secret, no `git push`, no ${{ }} in a run: script, setup-go with
@@ -202,6 +205,8 @@ function endstep(  nt) {
   if (engup && engupname && engupfiles && nt == "") engrecord = engup
   if (engstart && engtarget && engpath && engrecord && engupload && nt == "startsWith(matrix.target, \047darwin_\047) && runner.os == \047macOS\047") engstarts = engstart
   if (engup && engupengine) engupload = engup
+  if (engstart && engother) bad(engother, "job engine: the step that runs release-start.sh holds more than its name:, if:, env: (TARGET and ENGINE_PATH) and run:")
+  engother = 0
   engstart = 0; engtarget = 0; engpath = 0; engupengine = 0
   engrun = 0; engid = 0; engup = 0; engupname = 0; engupfiles = 0
   tpuses = 0; tpgh = 0
@@ -236,6 +241,7 @@ BEGIN {
   relneeds["check"] = "[guard, build, rebuild, install, os]"
   relneeds["publish"] = "[guard, verdict, check]"
   pubif = "${{ !cancelled() && needs.guard.outputs.publish == \047true\047 && needs.guard.result == \047success\047 && needs.verdict.result == \047success\047 && needs.check.result == \047success\047 }}"
+  buildif = "!cancelled() && needs.guard.result == \047success\047 && (needs.verdict.result == \047success\047 || (needs.verdict.result == \047skipped\047 && inputs.dry-run)) && (needs.engine.result == \047success\047 || (needs.engine.result == \047skipped\047 && !fromJSON(needs.guard.outputs.run).engine)) && (needs.modules.result == \047success\047 || (needs.modules.result == \047skipped\047 && !fromJSON(needs.guard.outputs.run).modules))"
   cachewant = profile == "go-release-proof" ? "off" : "${{ inputs.cache }}"
 }
 { line = $0 }
@@ -421,6 +427,7 @@ injobs && job != "" {
     if (code ~ /^        run: bash "\$RUNNER_TEMP\/birdtable-ci\/go-lib\/release-start\.sh"[ \t]*$/) engstart = NR
     if (code ~ /^          TARGET: \$\{\{ matrix\.target \}\}[ \t]*$/) engtarget = 1
     if (code ~ /^          ENGINE_PATH: \$\{\{ inputs\.engine-path \}\}[ \t]*$/) engpath = 1
+    if (!engother && code !~ /^[ \t]*$/ && code !~ /^(      - |        )(name|if|run):/ && code !~ /^        env:[ \t]*$/ && code !~ /^          (TARGET: \$\{\{ matrix\.target \}\}|ENGINE_PATH: \$\{\{ inputs\.engine-path \}\})[ \t]*$/) engother = NR
     if (code ~ /^[ \t]+(- )?continue-on-error:/) bad(NR, "job engine: continue-on-error; a red engine publishes nothing")
     if (engup && index(code, "          name: engine-${{ matrix.pass }}-${{ matrix.target }}") == 1) engupengine = 1
     if (code ~ /^(      - |        )uses:[ \t]*actions\/upload-artifact@/) engup = NR
@@ -479,6 +486,8 @@ END {
     if (!engcontainer) bad(jobline["engine"], "job engine: no step runs release-container.sh with id: container and if: matrix.container != \047\047, the build in engine-image")
     if (!engrecord) bad(jobline["engine"], "job engine: does not upload runner-image-${{ matrix.pass }}-${{ matrix.target }} with no if: and if-no-files-found: error, the record check reads")
     if (!engstarts) bad(jobline["engine"], "job engine: no step after its uploads runs release-start.sh, given TARGET and ENGINE_PATH, with if: startsWith(matrix.target, \047darwin_\047) && runner.os == \047macOS\047, the check that a darwin engine holds LC_UUID and starts")
+    n = split("build rebuild", bj, " ")
+    for (i = 1; i <= n; i++) if ((bj[i] in jobline) && ifs[bj[i]] != buildif) bad(ifline[bj[i]] ? ifline[bj[i]] : jobline[bj[i]], "job " bj[i] ": if: is not " buildif ", which keeps an engine that the engine job refused after its upload out of the release")
   }
   # A job with an if: after a job that can be skipped starts its if: with !cancelled() or always():
   # with no status function GitHub adds success(), which skips it whenever any job before it, however

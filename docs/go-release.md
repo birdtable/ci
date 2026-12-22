@@ -230,6 +230,11 @@ Before `engine-command` the row has:
 `check` compares each target's two passes before the checksums files, and names the target that differs:
 `the two builds of v1.4.0 differ in engine windows_amd64`.
 
+With `engine-image` set (the default), a `linux_*` row builds in that container, not on its runner: its C
+compiler and its glibc floor are the image's, printed in the log from inside it. The default image gives
+glibc 2.35, the floor `ubuntu-22.04` gives. A caller that wants its runner row to set the floor sets
+`engine-image: ''`.
+
 ### A darwin engine must start
 
 macOS refuses to start a program that has no `LC_UUID` load command: dyld prints
@@ -237,24 +242,22 @@ macOS refuses to start a program that has no `LC_UUID` load command: dyld prints
 unless it is given `-Wl,-no_uuid`, so `cgo-ldflags-darwin` is empty by default.
 
 On a `darwin_*` row that runs on a macOS runner, cgo or not, `engine` ends with
-`go-lib/release-start.sh`, after its uploads, so what the program does when it runs cannot change what
-ships. For each Mach-O executable in `engine-path` it is red when:
+`go-lib/release-start.sh`, after its uploads, so a program that writes beside itself changes nothing
+uploaded. For each Mach-O executable in `engine-path` it is red when:
 
 - one of its architectures has no `LC_UUID`;
 - it does not start. It is run with `--version`, in an empty folder, with no input and with `PATH`, `HOME`
-  and `TMPDIR` alone in its environment, so it sees no secret and no token. It did not start when a signal
+  and `TMPDIR` alone in its environment, which holds no secret and no token. It did not start when a signal
   killed it, when it exited 126, 127 or 129 to 159 (a signal, as a shell reports it), or when it was still
   running after 30 seconds. Any other exit code counts as started: a program need not know `--version`.
 
-A red `engine` publishes nothing: `publish` needs `check`, which needs every engine row. A program for
+The program is not confined. It has the reach `engine-command` has in the same job: it runs as the
+runner's user, who can write the runner's files.
+
+A red `engine` publishes nothing: `build` and `rebuild` need every engine row green. A program for
 another architecture than its runner's is held to its `LC_UUID` and not started, and the log says so. An
 `engine-path` with no Mach-O executable in it, an archive or a library alone, is a warning. A darwin row
 that is cross-compiled on a Linux runner is not checked.
-
-With `engine-image` set (the default), a `linux_*` row builds in that container, not on its runner: its C
-compiler and its glibc floor are the image's, printed in the log from inside it. The default image gives
-glibc 2.35, the floor `ubuntu-22.04` gives. A caller that wants its runner row to set the floor sets
-`engine-image: ''`.
 
 ## engine-image
 
@@ -554,9 +557,13 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
   (`runner-image-${{ matrix.pass }}-${{ matrix.target }}`, with no `if:` and
   `if-no-files-found: error`), which `check` reads. After both its uploads it runs
   `go-lib/release-start.sh`, given `TARGET` and `ENGINE_PATH`, with the `if:`
-  `startsWith(matrix.target, 'darwin_') && runner.os == 'macOS'`, and nothing in the job has
+  `startsWith(matrix.target, 'darwin_') && runner.os == 'macOS'`; the step holds nothing else, so no
+  `shell:`, `working-directory:` or other `env:`, and nothing in the job has
   `continue-on-error`. No CI run goes through that wiring before a caller's release or dry run, so the
   rule is what holds it;
+- `build` and `rebuild` keep their `if:` word for word, each in it `engine` green, or skipped when no
+  engine was planned: `engine` uploads an engine before it can refuse it, so this condition is what keeps
+  a refused one out of the release;
 - the ten jobs are `guard`, `verdict`, `modules`, `engine`, `build`, `rebuild`, `install`, `os`,
   `check` and `publish`, and their needs are: `verdict` needs `guard`; `modules` `[guard, verdict]`;
   `engine` `[guard, verdict, modules]`; `build` and `rebuild` `[guard, verdict, engine, modules]`;
@@ -600,7 +607,8 @@ than `contents: write` or none, and a write or `release-publish.sh` in another j
 read outside `modules`, a token asking more than `contents: read` or not scoped to `private-modules`,
 a building job that does not need `modules`, and an `engine` job whose container step loses its id or
 its `release-container.sh`, whose record upload is gone or no longer `if-no-files-found: error`, or whose darwin start check is
-gone, on another `if:`, before the uploads or under `continue-on-error`), each green on the repository and red under
+gone, on another `if:`, before the uploads, under `continue-on-error`, or given a `shell:`, a
+`working-directory:` or another `env:`, and a `build` or a `rebuild` without the `engine` condition), each green on the repository and red under
 its planted break: `bash tests/run.sh release`. The canary calls the workflow on a tag this
 repository never has, so GitHub reads the whole file and guard refuses the tag; `publish` never
 runs there ([canary.md](canary.md)).
