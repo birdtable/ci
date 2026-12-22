@@ -1342,7 +1342,7 @@ test("workflow: one file here reports each required check", () => {
   // So is a name in another case or with spaces around it, and an empty one is the job's id.
   const second = (id, name) => ({ ...files, "second.yml": `on:\n  workflow_dispatch:\njobs:\n  ${id}:\n    name: ${name}\n    runs-on: ubuntu-latest\n` });
   for (const [id, name] of [["other", "Verdict"], ["other", '" verdict "'], ["verdict", "''"], ["verdict", '" "']]) {
-    assert.deepEqual(reporters(second(id, name)).verdict, ["second.yml", "standard-test.yml"], `${id}, name: ${name}`);
+    assert.deepEqual(reporters(second(id, name)).verdict, ["standard-test.yml", "second.yml"], `${id}, name: ${name}`);
   }
   assert.deepEqual(reporters(second("verdict", "other")), want);
   assert.throws(() => reporters(second("other", "${{ inputs.name }}")), /second\.yml: a job's name is an expression/);
