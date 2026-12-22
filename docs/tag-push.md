@@ -102,7 +102,7 @@ re-run cannot move a tag.
 |---|---|
 | `source` | The commit the tasks ran at, and the tags descend from. |
 | `tags` | The tags pushed, a JSON list, once `push` read each back from the remote. |
-| `pr-url` | The records pull request's page; empty when `records` is empty. |
+| `pr-url` | The records pull request's page; empty when `records` is empty, and when GitHub lets no workflow open one (`records-pr`, below). |
 
 ## Jobs
 
@@ -150,7 +150,11 @@ re-run cannot move a tag.
    branch's head, one commit, pushes that branch alone, and opens a pull request to the default branch
    with `pr-title`. It never pushes the default branch. It runs only when `make` and `push` are green
    and `records` is not empty.
-   
+   Where a repository's or its organisation's settings let no workflow open a pull request, GitHub refuses
+   that last step. The job is then green with a warning, `pr-url` is empty, and the job's summary names
+   the branch and the link that opens the pull request by hand,
+   `https://github.com/<repo>/pull/new/release-records/<first tag>`. Open it, with your `pr-title`.
+   Any other failure of `gh pr create` is red.
 4. `verify` runs only when `make` and `push` are green and `verify-tasks` is not empty. It holds
    `contents: read` from the top of the file and sets no permission and no token of its own. It checks
    the caller out at `source` in full, which takes the tags `push` made, checks each one is in the clone
@@ -181,6 +185,8 @@ commit of birdtable/ci it runs, and the checkouts keep no credential (`persist-c
 | a bundle or records folder whose digest is not make's | `push`, `records-pr` | `the bundle's digest is <a>, not <b>`, `the records' digest is ...` |
 | a tag the remote has, found by `git ls-remote` | `push` | `the tag <t> already exists on the remote` |
 | a records branch that exists | `records-pr` | `the branch release-records/<t> already exists on the remote` |
+| a repository where no workflow may open a pull request | nowhere: `records-pr` is green, with a warning | `no workflow may open a pull request in <repo>`, and the link that opens it by hand |
+| any other failure of `gh pr create` | `records-pr` | `gh pr create failed: the branch release-records/<t> is pushed` |
 
 ## The workflow's own rules
 

@@ -8,7 +8,9 @@
 #          branch's head) holds the records and one commit; it is pushed as that branch alone (the
 #          branch is refused if the remote has it, or is the default branch), and gh opens a pull
 #          request from it to the default branch with PR_TITLE. The default branch is never pushed.
-#          Out: url.
+#          When GitHub refuses that one because no workflow may open a pull request there, the step is
+#          green with a warning, and the summary holds the link that opens it by hand.
+#          Out: url (empty then).
 #
 # In (environment): RECORDS, RECORDS_DIR, DEFAULT_BRANCH, TAGS (hold; the tags pushed, JSON), FIRST_TAG,
 # RECORDS_DIGEST (hold); GH_TOKEN, REPO, SOURCE, PR_TITLE (pr); REMOTE (origin when unset).
@@ -60,9 +62,24 @@ pr)
   git diff --cached --quiet && refuse "the records change nothing on $DEFAULT_BRANCH: no pull request to open"
   git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
     commit -q -m "Release records for $FIRST_TAG" -m "Written by the tasks of a tag-push run, at source $SOURCE." || refuse "the commit failed"
+  errs=$(mktemp) || refuse "no file for gh's error could be made"
   gitauth push "$remote" "refs/heads/$branch:refs/heads/$branch" || refuse "git push of $branch failed"
   url=$(gh pr create --repo "$REPO" --base "$DEFAULT_BRANCH" --head "$branch" --title "$PR_TITLE" \
-    --body "The source records of $FIRST_TAG, written by the tasks of a tag-push run at $SOURCE.") || refuse "gh pr create failed: the branch $branch is pushed"
+    --body "The source records of $FIRST_TAG, written by the tasks of a tag-push run at $SOURCE." 2>"$errs")
+  made=$?
+  said=$(cat "$errs")
+  rm -f "$errs"
+  [ -z "$said" ] || printf '%s\n' "$said" >&2
+  if [ "$made" != 0 ]; then
+    # All gh wrote has to be this one line: gh's other errors can quote the title, which is the caller's text.
+    refused='pull request create failed: GraphQL: GitHub Actions is not permitted to create or approve pull requests (createPullRequest)'
+    [ "$said" = "$refused" ] || refuse "gh pr create failed: the branch $branch is pushed"
+    link="https://github.com/$REPO/pull/new/$branch"
+    echo "::warning title=go-lib::tag-push: $JOB: no workflow may open a pull request in $REPO: the branch $branch is pushed, open its pull request by hand: $link"
+    summary "tag-push: records of $FIRST_TAG on $branch, with no pull request yet: no workflow may open one in $REPO. Open it by hand: $link"
+    out url ''
+    exit 0
+  fi
   echo "tag-push: $branch pushed; pull request $url"
   summary "tag-push: records of $FIRST_TAG on $branch: $url"
   out url "$url"
