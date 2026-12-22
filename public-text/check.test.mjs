@@ -5,7 +5,7 @@
 // than pass quietly when CI is set and GITLEAKS is not.
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
@@ -1185,6 +1185,29 @@ test("workflow: no job of public-text.yml is skipped by the event", () => {
   for (const l of ifs) {
     assert.doesNotMatch(l, /github\.event|github\.head_ref|labels|draft/, `a job's if reads the event: ${l.trim()}`);
   }
+});
+
+// The names list is a secret, so this repository hands it to main's copy of the check and to nothing
+// else: a job that ran the pull request's own copy with it would run what the pull request wrote.
+// names-required is not set, as Dependabot's runs have no secret and the check is a required one.
+test("workflow: the names list goes to main's copy of the check alone", () => {
+  const dir = join(here, "..", ".github", "workflows");
+  const code = (f) => readFileSync(join(dir, f), "utf8").split("\n").filter((l) => !/^\s*#/.test(l)).map((l) => l.replace(/\s+#.*$/, ""));
+  const holders = [];
+  for (const f of readdirSync(dir)) {
+    const lines = code(f);
+    assert.ok(!lines.some((l) => /secrets:\s*inherit/.test(l)), `${f} passes every secret`);
+    if (lines.some((l) => l.includes("PUBLIC_TEXT_NAMES"))) holders.push(f);
+  }
+  assert.deepEqual(holders, ["public-text-pr.yml"]);
+  const lines = code("public-text-pr.yml");
+  assert.deepEqual(lines.slice(lines.indexOf("jobs:")).filter(Boolean), [
+    "jobs:",
+    "  public-text:",
+    "    uses: birdtable/ci/.github/workflows/public-text.yml@main",
+    "    secrets:",
+    "      names: ${{ secrets.PUBLIC_TEXT_NAMES }}",
+  ]);
 });
 
 // The recorded exceptions: a file of one repository at one content is not read line by line; any other

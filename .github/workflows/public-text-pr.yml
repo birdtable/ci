@@ -3,6 +3,9 @@
 # calls main's copy, as every other caller does, and not the copy in this tree: a pull request that
 # edits public-text.yml or public-text/ is checked by the check it would replace, so it cannot make
 # its own required check pass. The edited copy is proved by standard-test.yml's public-text-test job.
+# The names list goes to main's copy alone: the canary and public-text-cancel.yml call this tree's copy,
+# and pass it none. names-required stays off, as Dependabot's pull requests here get no secret: their
+# runs say in the log that no names were read. A test in public-text/check.test.mjs holds both.
 # Its page: docs/public-text.md.
 name: public-text
 
@@ -20,3 +23,5 @@ permissions:
 jobs:
   public-text:
     uses: birdtable/ci/.github/workflows/public-text.yml@main # zizmor: ignore[unpinned-uses] main's copy on purpose: see the header
+    secrets:
+      names: ${{ secrets.PUBLIC_TEXT_NAMES }}
