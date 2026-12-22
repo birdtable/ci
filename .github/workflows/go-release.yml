@@ -472,7 +472,7 @@ jobs:
           on-main: 'true'
           fetch-depth: '1'
       - name: set up Go, with no cache
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: ${{ inputs.go-version-file }}
           cache: false
@@ -486,7 +486,7 @@ jobs:
           [ "$HAS_KEY" = true ] || { echo "::error title=go-lib::modules: private-modules is set but the secret modules-app-key is not passed: pass it by name in the caller's secrets:"; exit 1; }
       - name: the app token, contents read on the private modules' repositories alone
         id: app
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ secrets.modules-app-id }}
           private-key: ${{ secrets.modules-app-key }}
@@ -567,7 +567,7 @@ jobs:
           on-main: 'true'
           fetch-depth: '1'
       - name: set up Go, with no cache
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: ${{ inputs.go-version-file }}
           cache: false
@@ -712,7 +712,7 @@ jobs:
           on-main: 'true'
           fetch-depth: '0'
       - name: set up Go, with no cache
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: ${{ inputs.go-version-file }}
           cache: false
@@ -732,7 +732,7 @@ jobs:
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-modules.sh"
       - name: set up Node, with no cache
         if: inputs.node-version != ''
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ inputs.node-version }}
           package-manager-cache: false
@@ -827,7 +827,7 @@ jobs:
           on-main: 'true'
           fetch-depth: '0'
       - name: set up Go, with no cache
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: ${{ inputs.go-version-file }}
           cache: false
@@ -847,7 +847,7 @@ jobs:
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-modules.sh"
       - name: set up Node, with no cache
         if: inputs.node-version != ''
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ inputs.node-version }}
           package-manager-cache: false
@@ -935,7 +935,7 @@ jobs:
           on-main: 'true'
           fetch-depth: '1'
       - name: set up Go, with no cache
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: ${{ inputs.go-version-file }}
           cache: false
@@ -1039,7 +1039,7 @@ jobs:
           on-main: 'true'
           fetch-depth: '1'
       - name: set up Go, with no cache
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: ${{ inputs.go-version-file }}
           cache: false
@@ -1059,7 +1059,7 @@ jobs:
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-modules.sh"
       - name: set up Node for prepare, with no cache
         if: inputs.prepare != '' && inputs.node-version != ''
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ inputs.node-version }}
           package-manager-cache: false
