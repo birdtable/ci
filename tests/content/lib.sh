@@ -606,6 +606,31 @@ token = $token"
   commit more
   rules_pr rules-two-bases red "its two ends have more than one merge base"
 
+  # A base that moved on since the branch left it. Where it changed another file, the branch's rules are
+  # those that land. Where it changed the rules too, they are not, until the branch merges the base in.
+  cfg_repo
+  git -C "$r" switch -q -c topic
+  loosen
+  commit looser
+  topic=$c
+  git -C "$r" switch -q main
+  printf 'more\n' >"$r/later.txt"
+  commit later
+  base=$c
+  c=$topic
+  rules_pr rules-base-moved 0 "::warning title=secrets rules::$alone"
+  { printf '# the base\n' && cat "$r/gate/leaks.toml"; } >"$scratch/moved.toml"
+  cp "$scratch/moved.toml" "$r/gate/leaks.toml"
+  commit base-rules
+  base=$c
+  c=$topic
+  rules_pr rules-base-rules-moved red "and the base changed it too since this branch left it"
+  sum_empty rules-base-rules-moved-summary
+  git -C "$r" switch -q topic
+  merge topic-takes-base main
+  rules_pr rules-base-rules-merged-in 0 "with the rules of gate/leaks.toml at $base"
+  sum_has rules-base-rules-merged-in-diff '    +description = "looser"'
+
   # The file is changed in place: never added, renamed, deleted, put back after that, or made a link.
   git -C "$r" reset -q --hard "$base"
   git -C "$r" mv gate/leaks.toml gate/rules.toml

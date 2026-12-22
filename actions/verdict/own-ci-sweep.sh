@@ -19,7 +19,7 @@ red=0
 while IFS= read -r name; do
   case $name in ci | .github) continue ;; esac
   status=green
-  out=$(env -u WORKFLOWS_DIR REPO="$ORG/$name" REF= NONE_OK=true bash "$here/own-ci.sh" 2>&1) || {
+  out=$(env -u WORKFLOWS_DIR -u GITHUB_STEP_SUMMARY REPO="$ORG/$name" REF= NONE_OK=true bash "$here/own-ci.sh" 2>&1) || {
     status=red
     red=1
   }
@@ -28,7 +28,7 @@ while IFS= read -r name; do
   {
     echo "### $name: $status"
     echo '```'
-    printf '%s\n' "$out" | sed 's/^::error title=own-ci:://'
+    printf '%s\n' "$out" | sed 's/^::error title=own-ci:://; s/^::warning title=secrets settings:://'
     echo '```'
   } >>"${GITHUB_STEP_SUMMARY:-/dev/null}"
 done <<<"$repos"

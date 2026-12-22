@@ -139,6 +139,22 @@ nothing, so it has none, and own-ci does not read its shape: the verdict action 
 repository's visibility as `PRIVATE`. A long run (`go-nightly.yml`, `go-flake-hunt.yml`) starts on its
 schedule or by `workflow_dispatch`, never on a pull request, a label or a push.
 
+## The secrets scan's settings
+
+A call of `go-lib.yml`, `content.yml`, `make-lib.yml` or `tag-push.yml` may turn its secrets scan off or
+name it another rules file. own-ci is not red on that. It names each such setting on every run, in a
+warning and in the job's summary, whether the run is green or red and whether the scan ran or not:
+
+| Setting | Of | Named when |
+|---|---|---|
+| `secrets-range` | `go-lib.yml`, `content.yml` | it is `false`, or not written as `true` or `false` |
+| `secrets-config` | `go-lib.yml`, `content.yml`, `tag-push.yml` | it is a path other than `.gitleaks.toml`, or not written as a path |
+| `leaks-config` | `make-lib.yml` | the same |
+
+The check does not hold these settings: land a change of one only on a reviewer's verdict that names it. An
+expression is named as one that cannot be read, never by its text. `own-ci: false` turns this off with the
+rest. The weekly sweep lists the same lines under each repository.
+
 ## Use
 
 The verdict step of the test workflow, the one a ruleset requires, runs it with no input:
@@ -209,6 +225,7 @@ REPO=<owner>/<name> REF= bash actions/verdict/own-ci.sh
 | `cannot read the standard concurrency block, …` · `the standard concurrency block, …, has no group named for its file` | `concurrency.yml` is missing beside `own-ci.sh`, or broken | Run the verdict action at `@main`. |
 | `<file>: <job>: asks to write: <scopes>` · `<file>: the top-level permissions ask to write: <scopes>` | a permission beyond the four above | Take it out; for a release, call `go-release.yml`, for tags, `tag-push.yml`, and for a pull request's comment, `sticky-comment.yml`. |
 | `cannot read the workflows of <repository>: the job needs contents: read` | the token cannot read the files | Give the verdict job `contents: read`. |
+| a warning, `<file>: <job>: secrets-range: false turns the secrets scan off` · `<file>: <job>: secrets-config: <path> is the rules file of the secrets scan, …` · `… cannot be read here` | the call sets the secrets scan ([above](#the-secrets-scans-settings)); the run is not red for it | Nothing, when it is meant. A change of it needs a reviewer's verdict. |
 | `yq is not on PATH: run the verdict job on ubuntu-latest` | the runner has no `yq` | Run the verdict job on `ubuntu-latest`. |
 | `<file>: not YAML this check can read` · `not one workflow with jobs` · `a job id is not …` · `a workflow's file name holds a character …` · `<file> is not a plain file` | the check cannot judge the file, so it is red | Fix the file. |
 
@@ -217,7 +234,7 @@ REPO=<owner>/<name> REF= bash actions/verdict/own-ci.sh
 `tests/own-ci/<case>/` holds one case per rule (`concurrency-missing`, `concurrency-other`,
 `concurrency-other-file`, `concurrency-one-line` and `concurrency-on-call` for the concurrency block,
 `shape-*` for the test caller, `secret-*` for a secret read in an expression, `release-secrets-*` for the
-module secrets, `long-run-on-pr` for a long run, and `*-at-main` with a red neighbour at a
+module secrets, `settings-*` for the secrets scan's settings, `long-run-on-pr` for a long run, and `*-at-main` with a red neighbour at a
 branch or a tag for the ref), each a folder of workflow files, most with a planted
 break of `own-ci.sh`. `bash tests/run.sh own-ci` runs them; it needs `yq`. standard-test.yml's
 `script-tests` job also reads this repository's own workflows from GitHub with it.

@@ -147,9 +147,11 @@ ready runs everything again when the caller's types list `ready_for_review`.
 **What secrets reads.** Each file a commit of the range adds or changes, whatever its size, and the text
 of each commit itself, a merge's too: its message, its author and its other headers. The same rules read
 both. A finding in a commit's text names the rule and the commit, never the value. An allowance on the
-rule or on the matched text applies there as in a file; one by path does not, as a commit has no path. An
-allowance by path so broad that it covers any name in the root (`^[^/]+$`, `.*`) covers the commits' texts
-too, so they go unread and every range is red: narrow it. The message of an annotated tag is not read here,
+rule or on the matched text applies there as in a file. A commit's text has its bare id for a path, so an
+allowance by path applies there only when it matches that, as one that covers any name in the root does
+(`^[^/]+$`, `.*`). Over all rules, it leaves the commits' texts unread and every range is red: narrow it.
+Held to one rule (`[[rules.allowlists]]`, or `targetRules`), it leaves that rule out of the commits' texts
+**with no word of it**, and so does a rule's own `path`: write such a path so that no bare commit id matches. The message of an annotated tag is not read here,
 nor in tag-push.yml's scan, which reads the commits a tag brings.
 
 **What secrets refuses.** hatch reads `gitleaks:allow` as any other line. It is red on a commit that
@@ -188,6 +190,9 @@ reviewer's verdict that names the file.
 - The range is scanned by the rules it replaces. The push that lands it brings the same commits, so it is
   scanned by the rules at the commit the branch was at, and is red when the push names none or does not
   follow it. Land the change by itself: a push that brings another file too is red.
+- The new rules are read as the branch holds them, so they must be those that land: when the base changed the
+  file too since the branch left it, the range is red until the branch merges the base in. Land a rules change
+  on a branch that is up to date.
 - New rules that the next scan could not read, by the limits below or as gitleaks cannot load them, are red
   here, since they would leave every later range red.
 - A green job says so in a warning, `the secrets rules change here, in <path>, ...`, and in its summary with
@@ -196,6 +201,21 @@ reviewer's verdict that names the file.
 
 go-lib.yml's `leaks` and make-lib.yml's `leaks` do the same. tag-push.yml's scan does not: no reviewer
 reads a tag there, so a tag whose commits change the rules file is red.
+
+<a id="rules-unreadable"></a>**When the base's own rules cannot be read.** Every range is then red, and so is
+the one that would put the rules right, as it is scanned by the rules it replaces. For go-lib.yml and
+content.yml, the way out is two pull requests, each on a reviewer's verdict:
+
+1. One puts the rules file right, and sets `secrets-range: false` in the workflow that calls. The scan does
+   not run on it, so it holds nothing else, and its reviewer reads every line of it.
+2. The next takes `secrets-range: false` out again. It is scanned by the rules put right. Land no other pull
+   request between the two.
+
+make-lib.yml has no such setting: there an administrator lands the first over the red job.
+
+**The settings are named on every run.** A call that sets `secrets-range: false`, or a rules file other than
+`.gitleaks.toml`, is named by the caller's own verdict in a warning and in its summary
+([own-ci.md](own-ci.md#the-secrets-scans-settings)).
 
 **No allowance by path but the repository's own.** gitleaks's own rules skip some paths unread:
 images, documents and binaries by extension, `go.mod` and `go.sum`, lockfiles, `vendor/` and
@@ -339,11 +359,12 @@ go-lib.yml. With neither set a run is as before.
 | `hatch secrets: red: "<path>" holds gitleaks.toml, ...` or `... is a .gitleaksignore ...` | `secrets` | Rename or delete the file. |
 | `hatch secrets: red: gitleaks exited 1 over the pushed .gitleaks.toml: it found a secret in it, ...: rule <rule> at .gitleaks.toml:<line>` | `secrets` | The changed rules file itself holds text the rules it replaces find. Revoke a real secret, and open the change again from a branch no commit of which holds it. |
 | `the commits of <range> change the rules file <path>, ...` | `secrets` | The range changes the rules file, and the rest of the line says what else is wrong. Change it in place, in a pull request that changes no other file in any commit, and land it on review ([how](#rules-change)). |
+| `the commits of <range> change the rules file <path>, ..., and the base changed it too since this branch left it, ...` | `secrets` | The rules this branch holds are not those that would land. Merge the base in, and push. |
 | `gitleaks cannot load the rules file <path> at <sha>, ...` | `secrets` | The new rules are no TOML, or hold a pattern gitleaks cannot compile: its error is the line above. |
 | a warning, `the secrets rules change here, in <path>, ...` | `secrets` | Nothing is wrong with the scan. The range changes the rules file alone: land it only on a reviewer's verdict that names the file. |
 | `secrets-config '<path>' ...`, `secrets-config is empty: ...` | `secrets` | The caller's `secrets-config` is no slash path below the top: name the file from the root, or leave the setting out for `.gitleaks.toml`. |
 | `the rules file <path> is not at <sha>: ...`, `... is no regular file at <sha> ...`, `... is under <folder>, which <sha> holds as no folder ...` | `secrets` | The base has no regular file at the name `secrets-config` gives, or reaches it through a link. Land the rules file first, as a regular file, under a name that is not `.gitleaks.toml`. |
-| `the rules file <path> at <sha> is refused, line <n>: ...` | `secrets` | The base's rules take rules some way other than `[extend] useDefault = true`: see "No allowance by path but the repository's own" above. Reword the line. When `<sha>` is the range's head, that is the fix; when it is the base, no pull request can pass here until that line is gone from the base. |
+| `the rules file <path> at <sha> is refused, line <n>: ...` | `secrets` | The base's rules take rules some way other than `[extend] useDefault = true`: see "No allowance by path but the repository's own" above. Reword the line. When `<sha>` is the range's head, that is the fix; when it is the base, no pull request can pass here until that line is gone from the base ([the way out](#rules-unreadable)). |
 | a finding in an image, a lockfile, `vendor/` or `node_modules/` | `secrets` | gitleaks's own rules skipped that path; this scan does not. Revoke a real secret. For a false positive, add an allowance on the rule or the matched text to `.gitleaks.toml`, not a path. |
 | `tools.sh: ...` | `links`, `secrets` | A download did not match its pin, or failed: re-run, and if it stays, report it. Never move a pin to make it pass. |
 | `a draft pull request runs public-text alone, and nothing here: ...` | `gate` | Mark the pull request ready for review. |
@@ -366,7 +387,8 @@ go-lib.yml. With neither set a run is as before.
     name are refused; a root `.gitleaks.toml` added beside it is red, by a merge commit alone too, and one deleted is not. A
     change to the named file alone is green with its warning and its diff, in a pull request, in the push
     that lands it and in a push of a merge commit, and red with another file in any commit, with a secret
-    in it, with rules the next scan could not read, with two merge bases, and in tag-push's scan. A
+    in it, with rules the next scan could not read, with two merge bases, with a base that changed the file
+    too until it is merged in, and in tag-push's scan. A
     token in a commit's message and in a merge commit's is red, named by its commit and not shown, and the
     same history with clean messages is green; a token in a file past hatch's size cap is red. A token in a change to
     `CHANGELOG.md` alone is caught. An event it does not take, a short sha and a commit not in the

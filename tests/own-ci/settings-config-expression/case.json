@@ -1,0 +1,10 @@
+{
+  "says": "own-ci: green",
+  "summary": [
+    "test.yml: ci: secrets-config is not written as a path, so which rules file the secrets scan reads cannot be read here"
+  ],
+  "break": {
+    "from": "[A-Za-z0-9._/-]+\\\\z",
+    "to": ".+\\\\z"
+  }
+}

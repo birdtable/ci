@@ -110,6 +110,12 @@ if [ -n "$changed" ]; then
 		refuse "$why, and another file beside it, named above: $how"
 	fi
 	[ "${#bases[@]}" -eq 1 ] || refuse "$why, and its two ends have more than one merge base: cut the branch from the base again"
+	# The new rules are read as the branch holds them. That is what lands only where the base's own copy is
+	# the one the branch left it with: two changes, each fine alone, could merge into rules nothing here read.
+	was=$(git ls-tree "${bases[0]}" -- "$config") || refuse "the tree of ${bases[0]} cannot be read"
+	now=$(git ls-tree "$from" -- "$config") || refuse "the tree of $from cannot be read"
+	[ "$EVENT" = push ] || [ "$was" = "$now" ] ||
+		refuse "$why, and the base changed it too since this branch left it, so the rules read here are not those that would land: merge the base in"
 	if [ "$EVENT" = push ]; then
 		[ "$from" = "${BEFORE:-}" ] || refuse "$why, and the push names no earlier commit, whose rules would scan it"
 		[ "${bases[0]}" = "$from" ] || refuse "$why, and the push does not follow $from, whose rules would scan it"

@@ -1,0 +1,10 @@
+{
+  "says": "own-ci: green",
+  "summary": [
+    "test.yml: ci: secrets-range: false turns the secrets scan off"
+  ],
+  "break": {
+    "from": "$called == \"go-lib\" or $called == \"content\"",
+    "to": "$called == \"go-lib\""
+  }
+}
