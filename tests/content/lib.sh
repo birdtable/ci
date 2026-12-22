@@ -1267,6 +1267,7 @@ want='      - name: the artifact folder
           name: ${{ matrix.artifact-name }}
           path: ${{ matrix.artifact }}
           retention-days: 7
+          overwrite: true
           if-no-files-found: error
           include-hidden-files: true'
 if [ "$(sed -E 's/@[0-9a-f]{40} # v.*/@<sha>/' <<<"$upload")" = "$want" ]; then pass content/wf-artifact; else fail content/wf-artifact "the artifact's two steps are not as they should be: $upload"; fi

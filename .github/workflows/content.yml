@@ -487,6 +487,8 @@ jobs:
           name: ${{ matrix.artifact-name }}
           path: ${{ matrix.artifact }}
           retention-days: 7
+          # A re-run replaces the first try's.
+          overwrite: true
           if-no-files-found: error
           include-hidden-files: true
 

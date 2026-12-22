@@ -284,8 +284,9 @@ once the script has ended green, for 7 days. Without the field nothing is upload
   link. A link that stays inside is uploaded as the file it names. A hidden file is uploaded.
 - **The name** is `extra-<task>-ubuntu-latest`, where `<task>` is the task's name or the script's path, and
   each character outside `[A-Za-z0-9._-]` is written `-`: the entry above gives
-  `extra-.github-ci-bundle.sh-ubuntu-latest`. Two entries that come to one name are refused. Two calls of
-  content.yml in one run share the run's names, so the same task with an artifact in both is red at its upload.
+  `extra-.github-ci-bundle.sh-ubuntu-latest`. Two entries that come to one name are refused. A re-run
+  replaces the artifact. Two calls of content.yml in one run share the run's names, so give a task an
+  artifact in one of them alone: in both, the later upload replaces the earlier.
 
 **In a public repository the artifact is public.** Anyone who can read the run can fetch it for those 7 days,
 and no leak scan reads it: put nothing in the folder that the repository itself may not show.
