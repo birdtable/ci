@@ -258,4 +258,4 @@ gitleaks public-text.yml fetches; a test holds the two pins the same. The workfl
 every pull request here twice: main's copy as the required check, and this head's copy in the
 canary.
 
-`.github/workflows/public-text-cancel.yml` proves GitHub honours that group in a called workflow. It calls this head's copy on each push and each edit of a pull request here, and sets no concurrency of its own. When two runs fall on one pull request's ref, the first run's job is cancelled, and GitHub names the group as the reason.
+`.github/workflows/public-text-cancel.yml` proves GitHub honours that group in a called workflow. It calls this head's copy on each push and each edit of a pull request here, and sets no concurrency of its own. Its job is `public-text-cancel` and never `public-text`, the required check's name, which `public-text-pr.yml` alone reports, from main's copy. When two runs fall on one pull request's ref, the first run's job is cancelled, and GitHub names the group as the reason.

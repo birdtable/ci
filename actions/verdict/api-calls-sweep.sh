@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The weekly sweep of API calls (docs/api-calls.md): the heaviest runs of the public repositories of
 # ORG. For each unarchived public repository it reads its RUNS most recent completed runs; in each, a
-# job named verdict carries the annotation titled api-calls that actions/verdict adds, "run <total>".
+# job named verdict, or nightly-verdict, carries the annotation titled api-calls that actions/verdict adds, "run <total>".
 # The runs are listed by that total, highest first, TOP of them. The sweep itself spends about
 # 2 + 2 * RUNS calls per repository, and says so.
 #
@@ -27,7 +27,7 @@ while IFS= read -r name; do
   while read -r id url; do
     [ -n "$id" ] || continue
     job=$(gh api "repos/$ORG/$name/actions/runs/$id/jobs?per_page=100" \
-      --jq '[.jobs[] | select(.name | test("(^| / )verdict$")) | .id] | first // empty' 2>/dev/null) || continue
+      --jq '[.jobs[] | select(.name | test("(^| / )(nightly-)?verdict$")) | .id] | first // empty' 2>/dev/null) || continue
     [ -n "$job" ] || continue
     msg=$(gh api "repos/$ORG/$name/check-runs/$job/annotations" \
       --jq '[.[] | select(.title == "api-calls") | .message] | first // empty' 2>/dev/null) || continue

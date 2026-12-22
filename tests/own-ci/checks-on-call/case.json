@@ -1,0 +1,2 @@
+{"exit": 0, "says": "own-ci: green",
+ "break": {"from": "select(events != [\"workflow_call\"])", "to": "select(events != [])"}}

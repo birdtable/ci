@@ -19,7 +19,7 @@ own token.
      changes ─ moved? ─┬─ moved:   unit · os-leg · os-report · race · live · fuzz · deps · cache-write
                        └─ unmoved: deps alone (the vulnerability scan)
      gate ◄── every job above          proof ── proof-tree (empty when unmoved)
-  caller's verdict job ── proof: true ──► proved-tree-<tree>
+  caller's nightly-verdict job ── proof: true ──► proved-tree-<tree>
   caller's report job ─── actions/nightly-report ──► the standing issue · the keeper
 ```
 
@@ -65,7 +65,7 @@ permissions:
 jobs:
   nightly:
     uses: birdtable/ci/.github/workflows/go-nightly.yml@main
-  verdict:
+  nightly-verdict:
     if: always()
     needs: nightly
     runs-on: ubuntu-latest
@@ -90,7 +90,9 @@ jobs:
           vuln: ${{ needs.nightly.outputs.vuln }}
 ```
 
-The verdict job is the caller's required check. Its `proof: true` uploads `proved-tree-<tree>` once
+The job is `nightly-verdict` and never `verdict`: `verdict` is the required check of a pull request, which
+the test caller reports, and GitHub knows a check by its name alone, so a skipped job of that name here
+could stand for it ([own-ci.md](own-ci.md#one-file-reports-each-required-check)). Its `proof: true` uploads `proved-tree-<tree>` once
 every job it needs is green, and [tree-proof](tree-proof.md) takes that run as a release's proof
 (source `nightly`). Only the report job writes, with the caller's own token.
 

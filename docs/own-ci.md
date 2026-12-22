@@ -171,6 +171,29 @@ The check does not hold these settings: land a change of one only on a reviewer'
 expression is named as one that cannot be read, never by its text. `own-ci: false` turns this off with the
 rest. The weekly sweep lists the same lines under each repository.
 
+## One file reports each required check
+
+The required checks of a caller are `verdict` and `public-text / public-text`. GitHub knows a check by its
+name on a commit, whatever file it came from, and a skipped job is a pass. So a job named `verdict` in a
+second file, a nightly run by hand on a pull request's branch say, could stand for the pull request's own
+with nothing tested. own-ci names the second file in a warning and in the job's summary. It is not red on it
+yet: that comes once every caller has moved.
+
+| The files that report the name | Named |
+|---|---|
+| one, whatever it runs on | nothing |
+| more, and one of them runs on `pull_request` | each other file, with the one the check is meant for |
+| more, and none or several of them run on `pull_request` | all of them, since the one meant cannot be told |
+
+A job reports its `name:`, or its id when it has none, read in lower case. A call reports that name alone
+when it is skipped. A `name:` that is an expression is named as one that cannot be read. A file that runs on
+`workflow_call` alone is left out: its jobs report under the caller's job. A deferred workflow is read here
+too. Give the second file's job a name of its own: `nightly-verdict` in a nightly.
+
+What this does not close: someone who can push can add such a job on a branch of their own and dispatch it,
+and own-ci reads the files of the run it is in, not of that one. Nor does it judge two jobs of one name in
+one file. So before a pull request lands, check that its green `verdict` is its own test run at that head.
+
 ## Use
 
 The verdict step of the test workflow, the one a ruleset requires, runs it with no input:
@@ -245,13 +268,14 @@ REPO=<owner>/<name> REF= bash actions/verdict/own-ci.sh
 | `yq is not on PATH: run the verdict job on ubuntu-latest` | the runner has no `yq` | Run the verdict job on `ubuntu-latest`. |
 | `<file>: line <n>: a merge key (<<), or an alias for a key: …` | the file takes keys from somewhere else | Write the keys where they are used. |
 | `<file>: not YAML this check can read` · `not one workflow with jobs` · `a job id is not …` · `a workflow's file name holds a character …` · `<file> is not a plain file` | the check cannot judge the file, so it is red | Fix the file. |
+| warning: `<file>: <job>: reports the required check …` | a second file's job has a required check's name | Give that job a name of its own: [above](#one-file-reports-each-required-check). |
 
 ## Tests
 
 `tests/own-ci/<case>/` holds one case per rule (`concurrency-missing`, `concurrency-other`,
 `concurrency-other-file`, `concurrency-one-line` and `concurrency-on-call` for the concurrency block, `merge-key-*` for a merge key,
 `shape-*` for the test caller, `by-hand-*` for the file run by hand, `secret-*` for a secret read in an expression, `release-secrets-*` for the
-module secrets, `settings-*` for the secrets scan's settings, `long-run-on-pr` for a long run, and `*-at-main` with a red neighbour at a
+module secrets, `settings-*` for the secrets scan's settings, `checks-*` for the required checks, `long-run-on-pr` for a long run, and `*-at-main` with a red neighbour at a
 branch or a tag for the ref), each a folder of workflow files, most with a planted
 break of `own-ci.sh`. `bash tests/run.sh own-ci` runs them; it needs `yq`. standard-test.yml's
 `script-tests` job also reads this repository's own workflows from GitHub with it.
