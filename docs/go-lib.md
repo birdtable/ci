@@ -570,7 +570,8 @@ What to know before splitting:
 
 `split` sets how one system's test jobs are cut, in place of one job a domain. It is a JSON object from a
 system (`linux`, `macos`, `windows`, or `*` for every system not named) to a basis. A system with no key
-runs as without `split`, and the default `''` changes nothing. On Linux it cuts the unit jobs; on the
+runs as without `split`, and the default `''` changes nothing. `macos` holds every runner whose label starts
+with `macos-` or `xcode-`. On Linux it cuts the unit jobs; on the
 others, the os-leg and os-report jobs. Race keeps `race-parts` and its domains.
 
 ```yaml

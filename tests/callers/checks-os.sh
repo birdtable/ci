@@ -22,13 +22,7 @@ check() {
   got=$(grep 'checks-os:' "$work/set/.github/workflows/test.yml")
   [ "$got" = "      checks-os: '[\"ubuntu-latest\", \"windows-latest\"]'" ] || fail "set: want checks-os as it was, got $got"
 }
-# The old union: each entry's systems are added to checks-os.
+# The old union: each entry's systems are added to checks-os, a hosted one too.
 break_file=tools/callers/generate.mjs
-break_from="      // a static job for every domain.
-      if (entries.length) settings['extra-checks'] = extraChecksValue(entries);"
-break_to="      if (entries.length) {
-        const os = new Set(JSON.parse(settings['checks-os'] ?? '[\"ubuntu-latest\"]'));
-        for (const e of entries) e.systems.forEach((s) => os.add(s));
-        if (os.size > 1 || !os.has('ubuntu-latest')) settings['checks-os'] = JSON.stringify([...os]).replace(/\",\"/g, '\", \"');
-        settings['extra-checks'] = extraChecksValue(entries);
-      }"
+break_from='filter((s) => !HOSTED.has(s) && s !== settings.runner)'
+break_to='filter((s) => s !== settings.runner)'

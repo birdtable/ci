@@ -2,10 +2,10 @@
 # split: a system's test legs on the basis the split setting names for it, planned once, in the changes
 # job, before plan.sh. Its page: docs/go-lib.md, "split: a system's legs on a basis".
 #
-# A system is a runner's OS family: linux (ubuntu-*), macos (macos-*) or windows (windows-*); a key *
-# holds every system split does not name. A system with no key keeps its legs as they are, and so does
-# one whose basis is domains with no jobs. The legs it plans are the unit jobs on Linux, and os-leg and
-# os-report on every other runner of os.
+# A system is a runner's OS family: linux (ubuntu-*), macos (is_macos: macos-*, xcode-*) or windows
+# (windows-*); a key * holds every system split does not name. A system with no key keeps its legs as
+# they are, and so does one whose basis is domains with no jobs. The legs it plans are the unit jobs on
+# Linux, and os-leg and os-report on every other runner of os.
 #   domains   one job per domain, as with no split; jobs puts the named domains together in one job
 #             each, its parts the most any of them has (domains.txt's parts=N).
 #   folders   one job per group, holding each reached package whose folder the group's paths hold
@@ -88,13 +88,17 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 family() {
-  case $1 in
-  "$linux") echo linux ;;
-  ubuntu-*) echo linux ;;
-  macos-*) echo macos ;;
-  windows-*) echo windows ;;
-  *) echo '' ;;
-  esac
+  if [ "$1" = "$linux" ]; then
+    echo linux
+  elif is_macos "$1"; then
+    echo macos
+  else
+    case $1 in
+    ubuntu-*) echo linux ;;
+    windows-*) echo windows ;;
+    *) echo '' ;;
+    esac
+  fi
 }
 
 # pkg_map prints "<domain>\t<./folder>" for every package of each module, as GOOS $1 lists them, once a

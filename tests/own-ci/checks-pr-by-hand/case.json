@@ -1,0 +1,4 @@
+{"exit": 1, "says": "own-ci: red",
+ "checks": ["a.yml: verdict: reports the required check verdict, and a workflow_dispatch can start it: a run by hand at a pull request's head could stand for the pull request's own: take workflow_dispatch away, or give this job a name of its own",
+   "daily.yml: verdict: reports the required check verdict, which is a.yml's, the file that runs on pull_request: give this job a name of its own"],
+ "break": {"from": "elif $check == \"verdict\" and .hand", "to": "elif ($several | not) and $check == \"verdict\" and .hand"}}

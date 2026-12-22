@@ -1,4 +1,4 @@
-on: workflow_dispatch
+on: pull_request
 concurrency:
   group: >-
     ${{ github.event_name != 'pull_request' && github.ref_type == 'tag' && format('test-release-{0}', github.ref_name)

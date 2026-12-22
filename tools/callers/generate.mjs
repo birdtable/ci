@@ -423,6 +423,8 @@ function pathsOf(wf, job, flags) {
 const presetDocs = {};
 // go-lib's extra-checks: a job has at most this many minutes (go-lib/settings.sh, docs/go-lib.md).
 const EXTRA_MINUTES = 10;
+// The labels GitHub hosts, the list go-lib's settings check reads (go-lib/settings.sh).
+const HOSTED = new Set(readFileSync(join(ciRoot, 'go-lib', 'hosted-runners.txt'), 'utf8').split(/\r?\n/).filter((l) => l && !l.startsWith('#')));
 const PROOF_EXTRA_MINUTES = 60;
 
 function presetDoc(name) {
@@ -1091,8 +1093,18 @@ export function generate(dir, { leave = [], pending = [], private: priv = false,
       if (call.preset === 'go-lib') settings['proof-from-label'] = true;
       const entries = sortJobs(file, call.preset, 'check', acc, settings);
       applyVuln(file, settings, acc);
-      // An entry's systems are its own job's alone. checks-os stays as the caller set it: a system there is
-      // a static job for every domain.
+      // An entry's systems are its own job's alone, and checks-os stays as the caller set it: a system there
+      // is a static job for every domain. A label GitHub does not host is added all the same, that label
+      // alone: go-lib refuses an entry that names one unless checks-os or runner does.
+      const unhosted = [...new Set(entries.flatMap((e) => e.systems))].filter((s) => !HOSTED.has(s) && s !== settings.runner);
+      if (unhosted.length && hasInput(call.preset, 'checks-os')) {
+        const os = JSON.parse(settings['checks-os'] ?? '["ubuntu-latest"]');
+        const added = unhosted.filter((s) => !os.includes(s));
+        if (added.length) {
+          settings['checks-os'] = JSON.stringify([...os, ...added]).replace(/","/g, '", "');
+          acc.lines.push(`checks-os: ${list(added)} added, which GitHub does not host: go-lib takes such a label in extra-checks only where checks-os or runner names it. Each system there is also a static job for every domain.`);
+        }
+      }
       if (entries.length) settings['extra-checks'] = extraChecksValue(entries);
       const proof = Object.values(wf.jobs ?? {}).some((j) => (j.steps ?? []).some((s) => /actions\/verdict@/.test(s.uses ?? '') && String(s.with?.proof) === 'true'));
       const ref = refFor(file, prCall?.repo === 'ci' ? prCall.ref : undefined, acc);
