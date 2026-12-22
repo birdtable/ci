@@ -115,18 +115,28 @@ if [ -n "${LINT_TASK:-}" ]; then
 fi
 
 # extra-checks: the repository's own tasks, each its own job. A name is one task's, never a flag or a
-# variable of the task runner; a system an entry names is one of checks-os; a timeout is the job's minutes, at most 10 (60 in go-nightly, the night's budget).
+# variable of the task runner; a timeout is the job's minutes, at most 10 (60 in go-nightly, the night's budget).
+# A system an entry names is a label GitHub hosts (hosted-runners.txt), or one the call's own settings name:
+# checks-os or runner, in go-nightly os-pr or os-extra. Any other is refused by its name: no runner has it,
+# so its job would wait and never be red.
 # paths are the globs of an entry a pull request runs only when it changes one of them: they go to the
 # changes action as the whole-tree check "extra-check:<task>" (the extra-paths output).
 if [ -n "${EXTRA_CHECKS:-}" ]; then
   if [ "${NIGHTLY:-false}" = true ]; then
-    allowed=$(jq -n -c --argjson a "${OS_PR:-[]}" --argjson b "${OS_EXTRA:-[]}" '$a + $b') what='os-pr and os-extra' max=60 rep=repeat
+    named=$(jq -n -c --argjson a "${OS_PR:-[]}" --argjson b "${OS_EXTRA:-[]}" '$a + $b') what='os-pr or os-extra' max=60 rep=repeat
   else
-    allowed=${CHECKS_OS:-'["ubuntu-latest"]'} what=checks-os max=10 rep=
+    named=$(jq -n -c --argjson a "${CHECKS_OS:-[]}" --arg r "${RUNNER:-ubuntu-latest}" '$a + [$r]') what='checks-os or runner' max=10 rep=
   fi
+  allowed=$(jq -R -s -c --argjson named "$named" 'split("\n") | map(select(test("^[^#]"))) + $named' \
+    "$(dirname "${BASH_SOURCE[0]}")/hosted-runners.txt")
   if jq -e 'type == "array" and any(.[] | objects; has("artifact"))' <<<"$EXTRA_CHECKS" >/dev/null 2>&1; then
     refuse "extra-checks holds artifact, which only content.yml takes"
   fi
+  # A setting of another shape names no label here: extra_checks_refusal says what is wrong with it.
+  stranger=$(jq -r --argjson os "$allowed" '[.[] | objects | .systems | arrays | .[] | strings] - $os | first // empty | @json' \
+    <<<"$EXTRA_CHECKS" 2>/dev/null) || stranger=''
+  [ -z "$stranger" ] ||
+    refuse "extra-checks names the system $stranger, which is not a label GitHub hosts: only $what can name one that GitHub does not host"
   why=$(extra_checks_refusal "$EXTRA_CHECKS" "$allowed" "$what" "" "$max" "$rep") || refuse "$why"
   extra=$(extra_checks "$EXTRA_CHECKS")
   lines=$(jq -r '[.[] | .task as $t | .paths[] | "extra-check:\($t) \(.)"] | unique | .[]' <<<"$extra" | tr -d '\r')

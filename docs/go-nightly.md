@@ -150,7 +150,7 @@ differ or are the nightly's own:
 | `no-test-packages` | JSON list | empty | As go-lib.yml's. |
 | `allowed-skips` | JSON list | empty: every skip is red | As go-lib.yml's. |
 | `vuln-goos` | JSON list | empty | As go-lib.yml's: govulncheck once for each listed system. |
-| `extra-checks` | JSON list | `[]` | As go-lib.yml's ([go-lib.md](go-lib.md#extra-checks)): the repository's own tasks, each its own job on a night that ran. An entry may set `repeat`, a whole number from 1 to 10: the task runs that many times on each system, each its own job named `extra-check <task> #n <runner>` and held to the entry's timeout; go-lib.yml and go-release-proof.yml refuse it. A system an entry names is a runner of `os-pr` or `os-extra`. A night is the whole tree, so an entry's `paths` do not narrow it. A `timeout` is a whole number of minutes from 1 to 60 here, the night's budget (go-lib.yml's stays 10, the pull request's). Refused otherwise as in go-lib.yml, naming the setting. |
+| `extra-checks` | JSON list | `[]` | As go-lib.yml's ([go-lib.md](go-lib.md#extra-checks)): the repository's own tasks, each its own job on a night that ran. An entry may set `repeat`, a whole number from 1 to 10: the task runs that many times on each system, each its own job named `extra-check <task> #n <runner>` and held to the entry's timeout; go-lib.yml and go-release-proof.yml refuse it. A system an entry names is a label GitHub hosts, as in go-lib.yml, or a runner of `os-pr` or `os-extra`. A night is the whole tree, so an entry's `paths` do not narrow it. A `timeout` is a whole number of minutes from 1 to 60 here, the night's budget (go-lib.yml's stays 10, the pull request's). Refused otherwise as in go-lib.yml, naming the setting. |
 | `task` | string | empty | As go-lib.yml's: a Taskfile target, or each job runs `go test -json` itself. |
 | `prepare`, `cleanup` | path | empty | As go-lib.yml's. |
 | `node-version`, `node-version-file` | a Node release; a path | empty | As go-lib.yml's ([go-lib.md](go-lib.md#node-before-prepare)): the Node each job that runs `prepare` sets up first, with npm's cache read. One or neither. The nightly never saves npm's cache. |
@@ -242,8 +242,9 @@ runners.
 
 - **The split:** the plan splits the rows of os-leg, race, extra-check and cache-write by system (its
   outputs `legs-by-os`, `race-by-os`, `extra-by-os` and `cache-by-os`). The Linux and Windows rows stay in
-  `os-leg`, `race`, `extra-check` and `cache-write`, uncapped and unchained, as before. The cgo scan's legs
-  split the same way (`vuln-by-os`): `deps-leg` and `deps-leg-macos`.
+  `os-leg`, `race`, `extra-check` and `cache-write`, uncapped and unchained, as before. A macOS row is
+  one whose label starts with `macos-`, or with `xcode-`, which GitHub hosts on macOS too. The cgo scan's
+  legs split the same way (`vuln-by-os`): `deps-leg` and `deps-leg-macos`.
 - **The copies:** each `-macos` job runs its source's steps word for word, with its name, so the check
   names are unchanged. `go-lib/rules.sh` holds the copies equal, the chain's order, `needs`, `if:` and
   cap, and refuses a job outside the chain that reads a list with macOS rows whole.
@@ -328,6 +329,6 @@ takes it from a run of the library's nightly workflow on main, started by schedu
 holds `vuln` to `success`.
 
 `tests/nightly` holds the nightly's cases, each green on the repository and red under its planted
-break: `moved`, `moved-pages`, `moved-page-fails`, `moved-not-whole`, `plan`, `fuzz`, `settings`, `vuln`, `unmoved-proof`, `rules`, `cache-scopes`, `vuln-record`, `plan-vuln-legs` and `settings-vuln-cgo`:
+break: `moved`, `moved-pages`, `moved-page-fails`, `moved-not-whole`, `plan`, `fuzz`, `settings`, `vuln`, `unmoved-proof`, `rules`, `cache-scopes`, `vuln-record`, `plan-vuln-legs`, `settings-vuln-cgo` and `extra-systems`:
 `bash tests/run.sh nightly`. standard-test runs them. The canary calls go-nightly.yml on go-run's
 main ([canary.md](canary.md)).

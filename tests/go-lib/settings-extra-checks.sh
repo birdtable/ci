@@ -1,7 +1,7 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2154
 # (A case is sourced by tests/cases.sh; its break strings are text of break_file, taken literally.)
-# extra-checks takes task names, and a system an entry names is one of checks-os; anything else is
-# refused before a job runs.
+# extra-checks takes task names, and a system an entry names is one GitHub hosts or the call's own settings
+# name (settings-extra-systems.sh); anything else is refused before a job runs.
 refused() { # $1 the setting, $2 the message, $3... other settings
   run go-lib/settings.sh 'MODULES=["."]' "EXTRA_CHECKS=$1" "${@:3}"
   want_exit 1
@@ -12,9 +12,7 @@ check() {
   run go-lib/settings.sh 'MODULES=["."]' 'EXTRA_CHECKS=[{"task":"a"},{"task":"b","timeout":10}]'
   want_exit 0
   local name="extra-checks holds an entry that is not a task's name"
-  refused '["a",{"task":"b","systems":["windows-latest"]}]' 'extra-checks names a system that checks-os does not list'
-  run go-lib/settings.sh 'MODULES=["."]' 'EXTRA_CHECKS=["a:b",{"task":"b","systems":["windows-latest"]}]' \
-    'CHECKS_OS=["ubuntu-latest","windows-latest"]'
+  run go-lib/settings.sh 'MODULES=["."]' 'EXTRA_CHECKS=["a:b",{"task":"b","systems":["windows-latest"]}]'
   want_exit 0
   refused 'a' "$shape"
   refused '{"a":["ubuntu-latest"]}' "$shape"
@@ -30,5 +28,5 @@ check() {
   refused '["a",{"task":"a","systems":["ubuntu-latest"]}]' 'extra-checks names a task twice on one system'
 }
 break_file=go-lib/lib.sh
-break_from=" '[.[] | objects | .systems // [] | .[]] - \$os == []'"
-break_to=" 'true'"
+break_from='  jq -e '"'"'(map([.task, .runner, .rep]) | unique | length) == length'
+break_to='  jq -e '"'"'true'
