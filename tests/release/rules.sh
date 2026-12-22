@@ -14,7 +14,8 @@
 # darwin start check is gone, runs before the engine's upload, on another if:, or cannot fail the job, or
 # is given a shell:, a working-directory: or another env:, or whose continue-on-error is anywhere but on the
 # step that keeps the API call count, or any job whose step for that count is without it. So is a build or a rebuild without the
-# engine condition, which keeps a refused engine out of the release, or with a way round it.
+# engine condition, which keeps a refused engine out of the release, or with a way round it. So is a
+# check that runs past a red install or os on a release, or that does not run past one on a dry run.
 wf=.github/workflows/go-release.yml
 mutate() { # $1 text of the file (its first place), $2 what it becomes, $3 the copy's name in work
   mkdir -p "$work"
@@ -240,6 +241,27 @@ check() {
   rules check-write.yml
   want_exit 1
   want_says 'a job sets its own permissions; publish alone does'
+
+  # check's two forms: a release asks for install and os, a dry run for build and rebuild alone.
+  local dry="(inputs.dry-run || ((needs.install.result == 'success'" checkbad='job check: if: is not !cancelled()'
+  mutate "$dry" "(!inputs.dry-run || ((needs.install.result == 'success'" check-release.yml
+  rules check-release.yml
+  want_exit 1
+  want_says "$checkbad"
+  mutate "$dry" "(inputs.tag != '' || inputs.dry-run || ((needs.install.result == 'success'" check-tag.yml
+  rules check-tag.yml
+  want_exit 1
+  want_says "$checkbad"
+  mutate "      && (needs.os.result == 'success' || (needs.os.result == 'skipped' && !fromJSON(needs.guard.outputs.run).os))))
+" '      )))
+' check-os.yml
+  rules check-os.yml
+  want_exit 1
+  want_says "$checkbad"
+  mutate "$dry" "(((needs.install.result == 'success'" check-dry.yml
+  rules check-dry.yml
+  want_exit 1
+  want_says "$checkbad"
 
   mutate '      - id: upload' '      - name: publish from check
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-publish.sh" create

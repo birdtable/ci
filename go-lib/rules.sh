@@ -253,6 +253,7 @@ BEGIN {
   relneeds["os"] = "[guard, verdict, modules]"
   relneeds["check"] = "[guard, build, rebuild, install, os]"
   relneeds["publish"] = "[guard, verdict, check]"
+  checkif = "!cancelled() && needs.build.result == \047success\047 && needs.rebuild.result == \047success\047 && (inputs.dry-run || ((needs.install.result == \047success\047 || (needs.install.result == \047skipped\047 && !fromJSON(needs.guard.outputs.run).install)) && (needs.os.result == \047success\047 || (needs.os.result == \047skipped\047 && !fromJSON(needs.guard.outputs.run).os))))"
   pubif = "${{ !cancelled() && needs.guard.outputs.publish == \047true\047 && needs.guard.result == \047success\047 && needs.verdict.result == \047success\047 && needs.check.result == \047success\047 }}"
   buildif = "!cancelled() && needs.guard.result == \047success\047 && (needs.verdict.result == \047success\047 || (needs.verdict.result == \047skipped\047 && inputs.dry-run)) && (needs.engine.result == \047success\047 || (needs.engine.result == \047skipped\047 && !fromJSON(needs.guard.outputs.run).engine)) && (needs.modules.result == \047success\047 || (needs.modules.result == \047skipped\047 && !fromJSON(needs.guard.outputs.run).modules))"
   cachewant = profile == "go-release-proof" ? "off" : "${{ inputs.cache }}"
@@ -498,6 +499,8 @@ END {
     if (ifs["publish"] != pubif) bad(ifline["publish"] ? ifline["publish"] : jobline["publish"], "job publish: if: is not " pubif)
     if (!publishes) bad(jobline["publish"], "job publish does not run release-publish.sh")
   }
+  # publish asks nothing of install and os itself, so check asks it for them on a release. A dry run publishes nothing.
+  if (profile == "go-release" && ("check" in jobline) && ifs["check"] != checkif) bad(ifline["check"] ? ifline["check"] : jobline["check"], "job check: if: is not " checkif ", which keeps a red install or os from a release, and on a dry run still compares the two builds")
   if (profile == "go-release" && ("engine" in jobline)) {
     if (!engcontainer) bad(jobline["engine"], "job engine: no step runs release-container.sh with id: container and if: matrix.container != \047\047, the build in engine-image")
     if (!engrecord) bad(jobline["engine"], "job engine: does not upload runner-image-${{ matrix.pass }}-${{ matrix.target }} with no if: and if-no-files-found: error, the record check reads")

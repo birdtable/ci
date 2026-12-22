@@ -15,8 +15,9 @@
 #   engine-image  this head's go-lib/release-container.sh in go-release's default engine-image, on amd64
 #                 and arm64: a static cgo engine built twice to the same bytes, with system-packages
 #   engine-darwin this head's go-lib/release-cgo.sh and release-start.sh on macOS, at go-release's default
-#                 flags: a cgo engine built twice to the same bytes, which holds LC_UUID and starts; and
-#                 one linked with -Wl,-no_uuid, which release-start.sh refuses
+#                 flags: a cgo engine built twice, in temporary folders of two lengths, to the same bytes,
+#                 which holds LC_UUID and starts; and one linked with -Wl,-no_uuid, which
+#                 release-start.sh refuses
 #   apt-sources   this head's setup-go-lib/packages.sh with real apt and a broken source planted (no
 #                 Release file: a plain update is red), on ubuntu-24.04, ubuntu-22.04 and in the default
 #                 engine-image: it installs, and a missing package is red
@@ -623,10 +624,13 @@ jobs:
 
   # A darwin cgo row of go-release on a macOS runner, at go-release.yml's own defaults: release-cgo.sh's
   # flags, then tests/cgo-fixture/cmd/engine built twice, the same bytes both times, and release-start.sh,
-  # which go-release's engine job runs before anything is published, passes it. The control is the same
-  # engine linked with -Wl,-no_uuid, which release-start.sh must refuse, for the missing LC_UUID and for
-  # the program that dyld kills. Both builds are on one runner: that two runners agree is what
-  # go-release's check compares, on a release or a dry run.
+  # which go-release's engine job runs before anything is published, passes it. The second build has a
+  # temporary folder with a longer path: the system's linker makes an LC_UUID that changes with that
+  # length, which go replaces only when it is given a build id. Two controls: the same two builds with an
+  # empty -buildid must differ, or the comparison would not see that fault; and the engine linked with
+  # -Wl,-no_uuid must be refused by release-start.sh, for the missing LC_UUID and for the program that
+  # dyld kills. All builds are on one runner: that two runners agree is what go-release's check compares,
+  # on a release or a dry run.
   engine-darwin:
     runs-on: macos-latest
     timeout-minutes: 15
@@ -652,10 +656,17 @@ jobs:
         run: bash go-lib/release-cgo.sh
       # Each engine is moved out of the checkout after it is built, as in engine-image. -a, so that the
       # second pass takes nothing from the first's build cache.
-      - name: the engine, built twice, and once with -Wl,-no_uuid
+      - name: the engine, built twice, twice with an empty build id, and once with -Wl,-no_uuid
         run: |
           sw_vers
-          for pass in a b no-uuid; do
+          [ -n "$ENGINE_BUILD_ID" ] || { echo "::error title=canary::engine-darwin: release-cgo.sh gave no ENGINE_BUILD_ID"; exit 1; }
+          short=$RUNNER_TEMP/t
+          long=$RUNNER_TEMP/a-temporary-folder-whose-path-is-sixty-four-characters-longer-or-more-than-t
+          mkdir -p "$short" "$long"
+          defaults=$GOFLAGS
+          for pass in a b empty-a empty-b no-uuid; do
+            case $pass in *b) export TMPDIR=$long ;; *) export TMPDIR=$short ;; esac
+            case $pass in empty-*) export GOFLAGS='-trimpath -ldflags=-buildid=' ;; *) export GOFLAGS=$defaults ;; esac
             if [ "$pass" = no-uuid ]; then export CGO_LDFLAGS="$CGO_LDFLAGS -Wl,-no_uuid"; fi
             mkdir -p "$ENGINE_PATH" "$RUNNER_TEMP/engines/$pass"
             go build -C tests/cgo-fixture -a -o "$GITHUB_WORKSPACE/$ENGINE_PATH/engine" ./cmd/engine
@@ -667,6 +678,10 @@ jobs:
         run: |
           cmp "$RUNNER_TEMP/engines/a/engine" "$RUNNER_TEMP/engines/b/engine" ||
             { echo "::error title=canary::engine-darwin: two builds at go-release's defaults differ"; exit 1; }
+          if cmp -s "$RUNNER_TEMP/engines/empty-a/engine" "$RUNNER_TEMP/engines/empty-b/engine"; then
+            echo "::error title=canary::engine-darwin: two builds with an empty build id are the same, so this job no longer shows the fault ENGINE_BUILD_ID is for"
+            exit 1
+          fi
           cp "$RUNNER_TEMP/engines/a/engine" "$ENGINE_PATH/engine"
           bash go-lib/release-start.sh | tee "$RUNNER_TEMP/start.log"
           for want in 'engine holds LC_UUID' '| cgo-fixture engine' 'engine starts (--version: exit 0)'; do

@@ -12,11 +12,19 @@
 # In (environment): TARGET (<os>_<arch>), RUNNER_OS (Linux, macOS or Windows), RUNNER_ARCH (X64 or
 # ARM64: the target's arch, amd64 or arm64), WORKSPACE (the checkout
 # of the tag's commit), the inputs GOFLAGS_IN (cgo-goflags), CFLAGS_IN (cgo-cflags, with ${WORKSPACE}
-# replaced by the checkout's path), LDFLAGS_IN (cgo-ldflags), LDFLAGS_DARWIN, LDFLAGS_WINDOWS, EPOCH_IN
+# replaced by the checkout's path; in GOFLAGS_IN, ${ENGINE_BUILD_ID} is replaced by the row's build id,
+# below), LDFLAGS_IN (cgo-ldflags), LDFLAGS_DARWIN, LDFLAGS_WINDOWS, EPOCH_IN
 # (source-date-epoch, empty for the commit's time: the tag's, and on a dry run the run's, main's head),
 # GITHUB_ENV, and CONTAINER (the row's engine-image, empty when it builds on the runner).
-# Out: CGO_ENABLED, GOFLAGS, CGO_CFLAGS, CGO_LDFLAGS and SOURCE_DATE_EPOCH to $GITHUB_ENV, and a line
-# for each; exit 1 on a runner that is not the target's or has no C compiler.
+# Out: CGO_ENABLED, GOFLAGS, CGO_CFLAGS, CGO_LDFLAGS, SOURCE_DATE_EPOCH and ENGINE_BUILD_ID to
+# $GITHUB_ENV, and a line for each; exit 1 on a runner that is not the target's or has no C compiler.
+#
+# ENGINE_BUILD_ID is the Go build id a darwin row links with, 64 hex digits; it is empty on linux and
+# windows. go makes a Mach-O program's LC_UUID from a build id that is not empty. With an empty one the
+# system's linker makes it, and that UUID changes with the length of the path of go's temporary folder,
+# which has a random number of 9 or 10 digits in it: the same source and flags then differ now and then.
+# The id is a sha256 of what the row is built from: the commit's tree, TARGET and the flags as the
+# inputs give them, with no path and no time in it.
 set -uo pipefail
 # shellcheck source=go-lib/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -84,8 +92,21 @@ epoch=${EPOCH_IN:-}
 [ -n "$epoch" ] || epoch=$(git -C "$ws" log -1 --format=%ct HEAD 2>/dev/null)
 [[ $epoch =~ ^[0-9]{1,12}$ ]] || refuse "SOURCE_DATE_EPOCH '$epoch' is not seconds: source-date-epoch is empty, and the checkout has no commit"
 
+build_id=
+if [ "$os" = darwin ]; then
+  tree=$(git -C "$ws" rev-parse --verify --quiet 'HEAD^{tree}') ||
+    refuse "no ENGINE_BUILD_ID: the checkout has no commit to read the tree of"
+  sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi; }
+  build_id=$(printf '%s\n' "tree $tree" "target $TARGET" "goflags ${GOFLAGS_IN:-}" "cflags ${CFLAGS_IN:-}" \
+    "ldflags $ldflags" | sha256 | awk '{print $1}')
+  [[ $build_id =~ ^[0-9a-f]{64}$ ]] || refuse "no ENGINE_BUILD_ID: no sha256 of the row's inputs"
+fi
+# shellcheck disable=SC2016
+goflags=${GOFLAGS_IN//'${ENGINE_BUILD_ID}'/$build_id}
+
 [ -n "${GITHUB_ENV:-}" ] || refuse "no GITHUB_ENV"
-vars=(CGO_ENABLED=1 "GOFLAGS=${GOFLAGS_IN:-}" "CGO_CFLAGS=$cflags" "CGO_LDFLAGS=$ldflags" "SOURCE_DATE_EPOCH=$epoch")
+vars=(CGO_ENABLED=1 "GOFLAGS=$goflags" "CGO_CFLAGS=$cflags" "CGO_LDFLAGS=$ldflags" "SOURCE_DATE_EPOCH=$epoch"
+  "ENGINE_BUILD_ID=$build_id")
 for v in "${vars[@]}"; do
   [[ $v != *$'\n'* ]] || refuse "${v%%=*} holds a newline"
   printf '%s\n' "$v" >>"$GITHUB_ENV"
