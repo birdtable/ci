@@ -151,8 +151,9 @@ rule or on the matched text applies there as in a file. A commit's text has its 
 allowance by path applies there only when it matches that, as one that covers any name in the root does
 (`^[^/]+$`, `.*`). Over all rules, it leaves the commits' texts unread and every range is red: narrow it.
 Held to one rule (`[[rules.allowlists]]`, or `targetRules`), it leaves that rule out of the commits' texts
-**with no word of it**, and so does a rule's own `path`: write such a path so that no bare commit id matches. The message of an annotated tag is not read here,
-nor in tag-push.yml's scan, which reads the commits a tag brings.
+**with no word of it**, and so does a rule's own `path`: write such a path so that no bare commit id
+matches. The text of an annotated tag is not read here, as no tag is part of a range; tag-push.yml's scan
+reads that of each tag it is about to push ([tag-push.md](tag-push.md)).
 
 **What secrets refuses.** hatch reads `gitleaks:allow` as any other line. It is red on a commit that
 holds a NUL byte, past which git shows a reader nothing, on a
@@ -388,7 +389,8 @@ go-lib.yml. With neither set a run is as before.
     change to the named file alone is green with its warning and its diff, in a pull request, in the push
     that lands it and in a push of a merge commit, and red with another file in any commit, with a secret
     in it, with rules the next scan could not read, with two merge bases, with a base that changed the file
-    too until it is merged in, and in tag-push's scan. A
+    too until it is merged in, and in tag-push's scan. A token in an annotated tag's own text is red in
+    tag-push's scan and not shown, on a commit main holds or not, and in a tag it names. A
     token in a commit's message and in a merge commit's is red, named by its commit and not shown, and the
     same history with clean messages is green; a token in a file past hatch's size cap is red. A token in a change to
     `CHANGELOG.md` alone is caught. An event it does not take, a short sha and a commit not in the

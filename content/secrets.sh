@@ -24,6 +24,8 @@
 # That range is scanned by the rules it replaces, a push by those at BEFORE, and can be green. The job
 # then says in a warning, and in its summary with the file's diff, that the rules change and need a
 # reviewer's verdict: this script does not hold such a change, only review does.
+# TAG_OBJECT, when set, is the full id of an annotated tag, whose stored text is scanned too, by the same
+# rules, with that of each tag it names in turn; the range may then be empty. tag-push alone sets it.
 set -euo pipefail
 
 refuse() {
@@ -148,6 +150,12 @@ if [ "$config" != .gitleaks.toml ]; then
 	done <<<"$listed"
 fi
 
+# The tag's own text is read by its object id, never by a name that a branch could share.
+if [ -n "${TAG_OBJECT:-}" ]; then
+	[[ $TAG_OBJECT =~ $sha_re ]] || refuse "the tag's object is not a full id"
+	[ "$(git cat-file -t "$TAG_OBJECT" 2>/dev/null)" = tag ] || refuse "$TAG_OBJECT is not an annotated tag in the clone"
+fi
+
 # The rules file as the base holds it: a regular file, under folders that are folders, never a link,
 # so the base's own copy is what is read and no link is followed out of the tree. A folder above it
 # that the base holds as a link is red by name; git ls-tree never reads through one.
@@ -210,6 +218,7 @@ read_rules() {
 }
 # No file is left unread for its size (--max-target-megabytes 0): hatch names one past its cap and stays green.
 args=(secrets --range "$range" --gitleaks "$gitleaks" --max-target-megabytes 0)
+[ -z "${TAG_OBJECT:-}" ] || args+=(--tag "$TAG_OBJECT")
 if [ -n "$listing" ]; then
 	rules="$dir/rules.toml"
 	read_rules "$rules_at" "$rules"
