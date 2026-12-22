@@ -295,7 +295,7 @@ and no leak scan reads it: put nothing in the folder that the repository itself 
 the pull request's own. So a release fetches the artifact only from a run on the default branch or on the
 tag, at the commit it releases, and checks the sha256 of what it fetched.
 
-go-lib.yml refuses the field.
+go-lib.yml and go-nightly.yml refuse the field.
 
 ## run and tools-file
 
