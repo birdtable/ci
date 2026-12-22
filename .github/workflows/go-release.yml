@@ -594,6 +594,7 @@ jobs:
         if: matrix.cgo
         env:
           TARGET: ${{ matrix.target }}
+          VERSION: ${{ needs.guard.outputs.version }}
           WORKSPACE: ${{ github.workspace }}
           GOFLAGS_IN: ${{ inputs.cgo-goflags }}
           CFLAGS_IN: ${{ inputs.cgo-cflags }}

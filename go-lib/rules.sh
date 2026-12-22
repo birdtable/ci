@@ -94,6 +94,19 @@
 #                           It refuses an engine that is uploaded already, so build and rebuild keep
 #                           their if: word for word: engine green, or skipped when no engine was planned.
 #                           No CI run goes through that wiring before a caller's release or dry run.
+#   the release's check     go-release.yml's check job runs, once each and in this order, release-check.sh, the
+#                           download of install-digest-*, release-digest.sh compare and the upload of the release.
+#                           The first and the last have no if:, the two between them only
+#                           if: fromJSON(needs.guard.outputs.run).digest, and none has a key besides those it needs
+#                           (no shell:, no working-directory:). Nothing else is uploaded there but the API call count.
+#   continue-on-error       in go-release.yml's engine and check jobs, no line of code holds the word, on the job, on a
+#                           step or in a script, but the one step that keeps the API call count.
+#   defaults:               go-release.yml's is run: shell: bash, at the top, and nothing else; no job sets its own.
+#                           Another shell or folder there would be that of every run: step.
+#   the keys                in every .yml beside the file, outside a block scalar (a run: |, an if: >-), a key is
+#                           written plain: no quotes, no ? before it, no space before its colon, and not in a {...}
+#                           mapping; no dash alone on its line, no anchor, no alias, no tag. GitHub reads each of
+#                           those as the same key, and the rules here, which read text, do not.
 #   the golden update       go-golden-update.yml has one job, update: contents: read at the top and nothing
 #                           else, no secret, no `git push`, no ${{ }} in a run: script, setup-go with
 #                           cache: false. The caller's code is checked out at steps.head.outputs.sha alone, the
@@ -174,18 +187,41 @@ function npmend(  t, need, i, j, miss) {
   if (miss || t != "") bad(npmsave, "job " job ": npm\047s cache is saved on another run than a push of the caller\047s default branch, in its own run, when setup-node-npm read no exact entry")
   npmsave = 0; npmkey = 0; npmpath = 0
 }
+function coemsg() { return "job " job ": continue-on-error; a red " job " publishes nothing" }
 # A step ends: the test times save and the npm save are checked; in the release proof and the release, an actions/checkout
 # step must have been of go-lib (.birdtable-ci); in the release, setup-go and setup-node must have been
 # given no cache.
+# The keys of a step, in order, each with one space after it. A line that is neither a key of the step nor under its
+# env: or with: (a dash with more spaces after it, a script that goes on on the next line) is given as "?".
+function stepkeys(s,  n, i, ln, k, last, out) {
+  n = split(s, ln, "\n")
+  for (i = 1; i < n; i++) {
+    if (ln[i] ~ (i == 1 ? "^      - [a-z-]+:" : "^        [a-z-]+:")) {
+      k = substr(ln[i], 9); sub(/:.*/, "", k); last = k; out = out k " "
+    } else if (!(ln[i] ~ /^          / && (last == "env" || last == "with"))) out = out "? "
+  }
+  return out
+}
+# The check job: each of its four steps that keep a wrong release back is counted when it is written as it must be.
+function checkstep(ak,  keys, digestif, n) {
+  keys = stepkeys(steptext); sub(/^name /, "", keys)
+  digestif = index(steptext, "if: fromJSON(needs.guard.outputs.run).digest\n")
+  if (index(steptext, "go-lib/release-check.sh")) n = keys == "id env run " && index(steptext, "        run: bash \"$RUNNER_TEMP/birdtable-ci/go-lib/release-check.sh\"\n") ? 1 : 9
+  else if (index(steptext, "install-digest-*")) n = keys == "if uses with " && digestif && index(steptext, "        uses: actions/download-artifact@") && index(steptext, "          pattern: install-digest-*\n") ? 2 : 9
+  else if (index(steptext, "go-lib/release-digest.sh")) n = keys == "if env run " && digestif && index(steptext, "        run: bash \"$RUNNER_TEMP/birdtable-ci/go-lib/release-digest.sh\" compare\n") ? 3 : 9
+  else if (index(steptext, "actions/upload-artifact@") && ak != akwant) n = keys == "id uses with " && index(steptext, "      - id: upload\n") == 1 && index(steptext, "          name: release-${{ inputs.tag || \047dry-run\047 }}\n") && index(steptext, "          if-no-files-found: error\n") ? 4 : 9
+  if (n) checkorder = checkorder n
+}
 function endstep(  nt, ak) {
   timesend()
   # The step that keeps the API call count, known by its name or its artifact, is that step word for word (the
-  # commit of upload-artifact aside). In the engine job it alone has continue-on-error: any other step that has it is
-  # red, one that takes its name or its artifact too.
+  # commit of upload-artifact aside). In the engine and check jobs it alone has continue-on-error: any other step that
+  # has it is red, one that takes its name or its artifact too.
   ak = steptext; sub(/actions\/upload-artifact@[^ \n]+/, "actions/upload-artifact@", ak)
   if ((index(steptext, "name: keep the API call count") || index(steptext, "name: api-calls-")) && ak != akwant) bad(stepline, "job " job ": the step that keeps the API call count is not if: always(), continue-on-error: true and the upload of api-calls-${{ job.check_run_id }}, word for word; without continue-on-error a count that cannot be uploaded turns the job red")
-  if (engcoe && ak != akwant) bad(engcoe, engcoemsg)
-  engcoe = 0; steptext = ""
+  if (coe && ak != akwant) bad(coe, coemsg())
+  if (profile == "go-release" && job == "check") checkstep(ak)
+  coe = 0; steptext = ""
   # The step that ends, if its id is node: it must use setup-node-npm, from go-lib at its own commit.
   if (nodeid) nodeok = stepuses ~ /^        uses: \.\/\.\.\/\.\.\/_temp\/birdtable-ci\/actions\/setup-node-npm([ \t]|$)/
   # In go-lib, go-nightly and go-release-proof, a step that runs prepare follows that Node step at once,
@@ -225,7 +261,6 @@ function endstep(  nt, ak) {
 }
 BEGIN {
   akwant = "      - name: keep the API call count\n        if: always()\n        continue-on-error: true\n        uses: actions/upload-artifact@\n        with:\n          name: api-calls-${{ job.check_run_id }}\n          path: ${{ runner.temp }}/api-calls-out/count\n          if-no-files-found: ignore\n          retention-days: 1\n"
-  engcoemsg = "job engine: continue-on-error; a red engine publishes nothing"
   gd = profile == "go-golden-update"
   nodejobs = profile == "go-lib" || profile == "go-nightly" || profile == "go-release-proof"
   nodeif = "(inputs.node-version != \047\047 || inputs.node-version-file != \047\047)"
@@ -263,6 +298,9 @@ BEGIN {
 line ~ /^[ \t]*#/ && ifcont && line ~ /^     / { bad(NR, "job " job ": its folded if: holds a #, which YAML keeps as text in it") }
 line ~ /^[ \t]*#/ { if (NR <= 5 && index(line, "docs/" profile ".md")) header = 1; next }
 { code = strip(line); low = tolower(code) }
+indef && code ~ /^[^ \t]/ { indef = 0 }
+profile == "go-release" && (code ~ /^    defaults:/ || indef && code !~ /^(  run:|    shell: bash)?[ \t]*$/) { bad(NR, "defaults: is more than the file\047s own run: shell: bash; another shell or folder there is that of every run: step, the ones that refuse a release among them") }
+code ~ /^defaults:/ { indef = 1 }
 code ~ /(^|[ \t])concurrency:/ { bad(NR, "concurrency: is set; a called workflow sets none") }
 # The workflows that take private-modules declare secrets, two by name for its app, and job modules
 # alone reads them, as it alone reads the token they mint. The others declare none.
@@ -436,6 +474,11 @@ injobs && job != "" {
   if (upstep && code ~ /^          if-no-files-found:[ \t]*error[ \t]*$/) upfiles = 1
   if (gd && code ~ /(^|[^A-Za-z0-9_-])git[ \t]+push([ \t]|$)/) bad(NR, "git push; the golden update pushes nothing")
   if (job == "deps" && index(code, "          name: vuln-${{ steps.deps.outputs.vuln-sha }}") == 1) record = 1
+  # In a step it is judged when the step ends (endstep); on the job, or written any other way, it is red here.
+  if (profile == "go-release" && (job == "engine" || job == "check") && index(low, "continue-on-error")) {
+    if (steps && code ~ /^        continue-on-error: true$/) coe = NR
+    else bad(NR, coemsg())
+  }
   if (profile == "go-release" && job == "engine") {
     if (code ~ /^        run: bash "\$RUNNER_TEMP\/birdtable-ci\/go-lib\/release-container\.sh"[ \t]*$/) engrun = NR
     if (code ~ /^(      - |        )id:[ \t]*container[ \t]*$/) engid = 1
@@ -443,9 +486,6 @@ injobs && job != "" {
     if (code ~ /^          TARGET: \$\{\{ matrix\.target \}\}[ \t]*$/) engtarget = 1
     if (code ~ /^          ENGINE_PATH: \$\{\{ inputs\.engine-path \}\}[ \t]*$/) engpath = 1
     if (!engother && code !~ /^[ \t]*$/ && code !~ /^(      - |        )(name|if|run):/ && code !~ /^        env:[ \t]*$/ && code !~ /^          (TARGET: \$\{\{ matrix\.target \}\}|ENGINE_PATH: \$\{\{ inputs\.engine-path \}\})[ \t]*$/) engother = NR
-    # In a step it is judged when the step ends (endstep); on the job, or written any other way, it is red here.
-    if (steps && code ~ /^        continue-on-error: true$/) engcoe = NR
-    else if (code ~ /^[ \t]+(- )?continue-on-error:/) bad(NR, engcoemsg)
     if (engup && index(code, "          name: engine-${{ matrix.pass }}-${{ matrix.target }}") == 1) engupengine = 1
     if (code ~ /^(      - |        )uses:[ \t]*actions\/upload-artifact@/) engup = NR
     if (engup && index(code, "          name: runner-image-${{ matrix.pass }}-${{ matrix.target }}") == 1) engupname = 1
@@ -501,6 +541,7 @@ END {
   }
   # publish asks nothing of install and os itself, so check asks it for them on a release. A dry run publishes nothing.
   if (profile == "go-release" && ("check" in jobline) && ifs["check"] != checkif) bad(ifline["check"] ? ifline["check"] : jobline["check"], "job check: if: is not " checkif ", which keeps a red install or os from a release, and on a dry run still compares the two builds")
+  if (profile == "go-release" && ("check" in jobline) && checkorder != "1234") bad(jobline["check"], "job check: its steps are not, once each and in this order, release-check.sh with no if:, the download of install-digest-* and release-digest.sh compare, each if: fromJSON(needs.guard.outputs.run).digest, and the upload of the release with no if:; each has the keys it needs alone, and nothing else is uploaded but the API call count")
   if (profile == "go-release" && ("engine" in jobline)) {
     if (!engcontainer) bad(jobline["engine"], "job engine: no step runs release-container.sh with id: container and if: matrix.container != \047\047, the build in engine-image")
     if (!engrecord) bad(jobline["engine"], "job engine: does not upload runner-image-${{ matrix.pass }}-${{ matrix.target }} with no if: and if-no-files-found: error, the record check reads")
@@ -680,6 +721,34 @@ if [ "$profile" = go-release ]; then
     broken=1
   fi
 fi
+
+# The keys, in every shared workflow: written plain, so that the rules, which read text, see each key GitHub does.
+# A block scalar's lines (a run: |, an if: >-) are text, not keys, and are passed over. The line is read with its
+# comment: a # in quotes starts none.
+wfs=()
+for w in "$(dirname "$f")"/*.yml "$(dirname "$f")"/*.yaml; do [ ! -f "$w" ] || wfs+=("$w"); done
+awk '
+function bad(what) { printf "rules: %s:%d: a key is not written plain (%s): GitHub reads it, and a rule that reads the text does not\n", FILENAME, FNR, what; broken = 1 }
+FNR == 1 { block = 0 }
+/^[ \t]*$/ { next }
+{ match($0, /^ */); ind = RLENGTH }
+block && ind > depth { next }
+{ block = 0 }
+/^[ \t]*#/ { next }
+{
+  match($0, /^ *(- +)*/); depth = RLENGTH; t = substr($0, depth + 1)
+  v = t; if (v ~ /^[A-Za-z_][A-Za-z0-9_-]*:[ \t]/) sub(/^[A-Za-z_][A-Za-z0-9_-]*:[ \t]+/, "", v)
+  flow = v; gsub(/\$\{\{/, "", flow); sub(/[ \t]+#.*$/, "", flow)
+}
+t ~ /^["\047].*["\047][ \t]*:/ { bad("in quotes") }
+t ~ /^[A-Za-z_][A-Za-z0-9_-]*[ \t]+:([ \t]|$)/ { bad("a space before its colon") }
+t ~ /^\?([ \t]|$)/ { bad("after a ?") }
+t ~ /^-?[ \t]*(#.*)?$/ { bad("a dash alone on its line") }
+v ~ /^[&*!]/ { bad("an anchor, an alias or a tag") }
+flow ~ /^[[{].*[^ \t]/ && flow !~ /^\{[ \t]*\}$/ && flow ~ /\{/ { bad("in a {...} mapping") }
+v ~ /^[|>][-+0-9]*[ \t]*(#.*)?$/ { block = 1 }
+END { exit broken }
+' "${wfs[@]}" || broken=1
 
 # The checkouts, in every shared workflow: each .yml beside the file, itself included.
 for w in "$(dirname "$f")"/*.yml "$(dirname "$f")"/*.yaml; do
