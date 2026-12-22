@@ -257,7 +257,7 @@ if [ "${NIGHTLY:-false}" = true ]; then
   # so it leaves the organization's other macOS runners to other work. strategy.max-parallel bounds one
   # job, so the macOS rows of os-leg, race, extra-check and cache-write run in jobs of their own (their
   # steps word for word, which rules.sh holds), and the macOS jobs run one after another: cache-write-macos,
-  # os-leg-macos, race-macos, extra-check-macos, os-report, each capped. legs-by-os, race-by-os,
+  # deps-leg-macos, os-leg-macos, race-macos, extra-check-macos, os-report, each capped. legs-by-os, race-by-os,
   # extra-by-os and cache-by-os split the rows; legs and race stay whole for the parts check.
   [[ ${MACOS_MAX_PARALLEL:-2} =~ ^[1-9][0-9]*$ ]] ||
     red "go-nightly: macos-max-parallel is '${MACOS_MAX_PARALLEL:-}', which is not a whole number of 1 or more"
@@ -268,6 +268,23 @@ if [ "${NIGHTLY:-false}" = true ]; then
   race_by_os=$(by_os "$race")
   extra_by_os=$(by_os "$extra")
   cache_by_os=$(by_os "$cache")
+  # With cgo: true and vuln-goos, deps' scan is one leg for each system on that system's own runner,
+  # moved or not: deps-leg holds linux and windows, deps-leg-macos darwin, in the macOS chain.
+  vuln_rows=''
+  if [ "${VULN_CGO:-false}" = true ] && [ -n "${VULN_GOOS:-}" ]; then
+    vuln_goos=$(json_lines "$VULN_GOOS") || red "go-nightly: vuln-goos is not a JSON list of strings"
+    while IFS= read -r g; do
+      case $g in
+      linux) r=ubuntu-latest ;;
+      darwin) r=macos-latest ;;
+      windows) r=windows-latest ;;
+      *) red "go-nightly: vuln-goos names '$g', which has no runner for a leg" ;;
+      esac
+      vuln_rows="$vuln_rows$(jq -n -c --arg goos "$g" --arg runner "$r" '{goos: $goos, runner: $runner}')$nl"
+    done <<<"$vuln_goos"
+  fi
+  vuln_by_os=$(by_os "$vuln_rows")
+  run=$(jq -c --argjson vuln "$vuln_by_os" '.["deps-leg"] = ($vuln.other != []) | .["deps-leg-macos"] = ($vuln.macos != [])' <<<"$run")
   # Each job runs when it ran before and has rows of its own.
   run=$(jq -c --argjson legs "$legs_by_os" --argjson race "$race_by_os" --argjson extra "$extra_by_os" --argjson cache "$cache_by_os" '
     def half($j; $l): .[$j + "-macos"] = (.[$j] and $l.macos != []) | .[$j] = (.[$j] and $l.other != []);
@@ -314,6 +331,7 @@ if [ "${NIGHTLY:-false}" = true ]; then
   out race-by-os "$race_by_os"
   out extra-by-os "$extra_by_os"
   out cache-by-os "$cache_by_os"
+  out vuln-by-os "$vuln_by_os"
   out max-parallel "$max_parallel"
 fi
 echo "go-lib: plan: $run"

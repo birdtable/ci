@@ -201,6 +201,8 @@ jobs:
       cache-by-os: ${{ steps.plan.outputs.cache-by-os }}
       extra-by-os: ${{ steps.plan.outputs.extra-by-os }}
       max-parallel: ${{ steps.plan.outputs.max-parallel }}
+      vuln-by-os: ${{ steps.plan.outputs.vuln-by-os }}
+      head: ${{ steps.caller.outputs.sha }}
     steps:
       - name: name go-lib's own commit
         id: commit
@@ -247,6 +249,7 @@ jobs:
           NO_TEST_PACKAGES: ${{ inputs.no-test-packages }}
           ALLOWED_SKIPS: ${{ inputs.allowed-skips }}
           VULN_GOOS: ${{ inputs.vuln-goos }}
+          CGO: ${{ inputs.cgo }}
           OS_PR: ${{ inputs.os-pr }}
           OS_EXTRA: ${{ inputs.os-extra }}
           RACE: ${{ inputs.race }}
@@ -356,6 +359,8 @@ jobs:
           NIGHTLY: 'true'
           MOVED: ${{ steps.moved.outputs.moved }}
           MACOS_MAX_PARALLEL: ${{ inputs.macos-max-parallel }}
+          VULN_CGO: ${{ inputs.cgo }}
+          VULN_GOOS: ${{ inputs.vuln-goos }}
           FUZZTIME: ${{ inputs.fuzztime }}
           FULL: ${{ steps.changes.outputs.full }}
           TEST: ${{ steps.changes.outputs.test }}
@@ -726,7 +731,7 @@ jobs:
   # at most macos-max-parallel at once. os-leg's steps, word for word.
   os-leg-macos:
     name: os-leg ${{ matrix.runner }} ${{ matrix.domain }}${{ (matrix.parts > 1) && format(' {0}/{1}', matrix.part, matrix.parts) || '' }}
-    needs: [changes, cache-write-macos]
+    needs: [changes, deps-leg-macos]
     if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).os-leg-macos }}
     strategy:
       fail-fast: false
@@ -1850,11 +1855,199 @@ jobs:
           if-no-files-found: ignore
           retention-days: 1
 
+  # deps' scan with cgo: true and vuln-goos, a leg for each system on that system's own runner, with cgo
+  # on: deps then scans nothing and is red unless every leg succeeded. deps-leg-macos is in the macOS
+  # chain, after cache-write-macos, and runs its steps word for word, which rules.sh holds.
+  deps-leg:
+    name: deps leg ${{ matrix.goos }}
+    needs: changes
+    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).deps-leg
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.vuln-by-os).other }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+          echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+      - name: check out the caller
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.target-repository || github.repository }}
+          ref: ${{ needs.changes.outputs.head }}
+          fetch-depth: ${{ inputs.fetch-depth }}
+          persist-credentials: false
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: name the caller's commit
+        env:
+          FETCH_DEPTH: ${{ inputs.fetch-depth }}
+        run: |
+          mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+          echo "go-lib: testing $(git rev-parse HEAD)"
+          if [ "$FETCH_DEPTH" = 0 ] && [ "$(git rev-parse --is-shallow-repository)" != false ]; then
+            echo "::error title=go-lib::fetch-depth is 0 and this checkout is shallow"
+            exit 1
+          fi
+      - name: count API calls
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" start
+      - name: set up Go, the cache (read) and the tools
+        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          cache: ${{ inputs.cache }}
+          cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
+          shared-tools: ${{ inputs.tools-bin }}
+          shared-tools-key-files: ${{ inputs.tools-key-files }}
+      # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
+      - name: set up Node and read npm's cache
+        id: node
+        if: inputs.prepare != '' && (inputs.node-version != '' || inputs.node-version-file != '')
+        uses: ./../../_temp/birdtable-ci/actions/setup-node-npm # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version-file }}
+          cache: ${{ inputs.cache }}
+      - name: prepare
+        if: inputs.prepare != ''
+        env:
+          PREPARE: ${{ inputs.prepare }}
+        run: bash "$PREPARE"
+      - name: govulncheck for ${{ matrix.goos }}
+        env:
+          MODULES: ${{ needs.changes.outputs.modules }}
+          VULN_GOOS: ${{ format('["{0}"]', matrix.goos) }}
+          VULN_LEG: ${{ matrix.goos }}
+          VULN_ONLY: 'true'
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/deps.sh"
+      - name: report API calls
+        if: always()
+        env:
+          JOB: deps-leg
+        run: |
+          [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
+      - name: keep the API call count
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-calls-${{ job.check_run_id }}
+          path: ${{ runner.temp }}/api-calls-out/count
+          if-no-files-found: ignore
+          retention-days: 1
+
+  deps-leg-macos:
+    name: deps leg ${{ matrix.goos }}
+    needs: [changes, cache-write-macos]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).deps-leg-macos }}
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(needs.changes.outputs.max-parallel) }}
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.vuln-by-os).macos }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+          echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+      - name: check out the caller
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.target-repository || github.repository }}
+          ref: ${{ needs.changes.outputs.head }}
+          fetch-depth: ${{ inputs.fetch-depth }}
+          persist-credentials: false
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: name the caller's commit
+        env:
+          FETCH_DEPTH: ${{ inputs.fetch-depth }}
+        run: |
+          mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+          echo "go-lib: testing $(git rev-parse HEAD)"
+          if [ "$FETCH_DEPTH" = 0 ] && [ "$(git rev-parse --is-shallow-repository)" != false ]; then
+            echo "::error title=go-lib::fetch-depth is 0 and this checkout is shallow"
+            exit 1
+          fi
+      - name: count API calls
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" start
+      - name: set up Go, the cache (read) and the tools
+        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          cache: ${{ inputs.cache }}
+          cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
+          shared-tools: ${{ inputs.tools-bin }}
+          shared-tools-key-files: ${{ inputs.tools-key-files }}
+      # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
+      - name: set up Node and read npm's cache
+        id: node
+        if: inputs.prepare != '' && (inputs.node-version != '' || inputs.node-version-file != '')
+        uses: ./../../_temp/birdtable-ci/actions/setup-node-npm # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version-file }}
+          cache: ${{ inputs.cache }}
+      - name: prepare
+        if: inputs.prepare != ''
+        env:
+          PREPARE: ${{ inputs.prepare }}
+        run: bash "$PREPARE"
+      - name: govulncheck for ${{ matrix.goos }}
+        env:
+          MODULES: ${{ needs.changes.outputs.modules }}
+          VULN_GOOS: ${{ format('["{0}"]', matrix.goos) }}
+          VULN_LEG: ${{ matrix.goos }}
+          VULN_ONLY: 'true'
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/deps.sh"
+      - name: report API calls
+        if: always()
+        env:
+          JOB: deps-leg
+        run: |
+          [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
+      - name: keep the API call count
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-calls-${{ job.check_run_id }}
+          path: ${{ runner.temp }}/api-calls-out/count
+          if-no-files-found: ignore
+          retention-days: 1
+
   # Checksums, tidiness and known vulnerabilities of each module, every night, moved or not: the plan
   # orders deps always, and its vuln and vuln-sha are the call's outputs (SPEC §8).
   deps:
-    needs: changes
-    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).deps
+    needs: [changes, deps-leg, deps-leg-macos]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).deps }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -1876,7 +2069,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ inputs.target-repository || github.repository }}
-          ref: ${{ inputs.target-ref || github.sha }}
+          ref: ${{ inputs.cgo && inputs.vuln-goos != '' && needs.changes.outputs.head || inputs.target-ref || github.sha }}
           fetch-depth: ${{ inputs.fetch-depth }}
           persist-credentials: false
       - name: check out go-lib at its own commit
@@ -1925,6 +2118,9 @@ jobs:
         env:
           MODULES: ${{ needs.changes.outputs.modules }}
           VULN_GOOS: ${{ inputs.vuln-goos }}
+          VULN_CGO: ${{ inputs.cgo }}
+          LEG_RESULT: ${{ needs.deps-leg.result }}
+          MACOS_LEG_RESULT: ${{ needs.deps-leg-macos.result }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/deps.sh"
       # The scan's two outputs for another run to read, such as a tag's release: a run reads only its
       # own calls' outputs. Uploaded when the scan is red too, since the reader must see that.
@@ -2254,7 +2450,7 @@ jobs:
   # it should run. os-report is not among its needs: an Intel macOS leg is report-only.
   gate:
     if: always()
-    needs: [changes, unit, os-leg, os-leg-macos, race, race-macos, live, extra-check, extra-check-macos, fuzz, deps, cache-write, cache-write-macos, parts]
+    needs: [changes, unit, os-leg, os-leg-macos, race, race-macos, live, extra-check, extra-check-macos, fuzz, deps-leg, deps-leg-macos, deps, cache-write, cache-write-macos, parts]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:

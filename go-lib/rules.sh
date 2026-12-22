@@ -522,7 +522,8 @@ END {
     # A modules job that failed leaves no artifact, and their download of it is red.
     if (profile == "go-release-proof" && (j == "build-matrix" || j == "api" || j == "extra-check")) want = "${{ !cancelled() && " want " }}"
     # The macOS chain: a job after the first runs when the one before it failed, unless the night is cancelled.
-    if (profile == "go-nightly" && (j == "os-leg-macos" || j == "race-macos" || j == "extra-check-macos")) want = "${{ !cancelled() && " want " }}"
+    # deps runs when a leg of its scan failed too, to say so.
+    if (profile == "go-nightly" && (j == "deps-leg-macos" || j == "deps" || j == "os-leg-macos" || j == "race-macos" || j == "extra-check-macos")) want = "${{ !cancelled() && " want " }}"
     if (ifs[j] != want) bad(ifline[j] ? ifline[j] : jobline[j], "job " j ": if: is not " want)
     gatewant = gatewant (gatewant == "" ? "" : ", ") j
   }
@@ -565,7 +566,7 @@ if [ "$profile" = go-nightly ]; then
   injobs && job != "" && /^      max-parallel:/ { mp[job] = $0 }
   injobs && job != "" && /^        include:/ { inc[job] = $0; incline[job] = NR }
   END {
-    chainlist = "cache-write-macos, os-leg-macos, race-macos, extra-check-macos, os-report"
+    chainlist = "cache-write-macos, deps-leg-macos, os-leg-macos, race-macos, extra-check-macos, os-report"
     n = split(chainlist, chain, ", ")
     for (i = 1; i <= n; i++) {
       j = chain[i]; inchain[j] = 1
@@ -577,7 +578,7 @@ if [ "$profile" = go-nightly ]; then
       if (mp[j] != "      max-parallel: ${{ fromJSON(needs.changes.outputs.max-parallel) }}")
         bad(line[j], "job " j ": strategy.max-parallel is not the plan\047s max-parallel")
     }
-    split("os-leg:legs race:race extra-check:extra cache-write:cache", src, " ")
+    split("os-leg:legs race:race extra-check:extra cache-write:cache deps-leg:vuln", src, " ")
     for (i = 1; i in src; i++) {
       s = src[i]; sub(/:.*/, "", s); l = src[i]; sub(/.*:/, "", l); m = s "-macos"
       if (inc[s] != "        include: ${{ fromJSON(needs.changes.outputs." l "-by-os).other }}")
