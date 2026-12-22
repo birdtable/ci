@@ -714,7 +714,7 @@ function releaseCaller(file, wf, on, call, settings) {
 // Every public repository's caller holds the private names list and requires it: a run
 // with no list is red. The secret is passed by name, never read here.
 const publicTextCaller = (file, on, ref, settings, written) =>
-  '# .github/workflows/public-text.yml: birdtable/ci\'s public-text check, when the pull request is opened,\n' +
+  `# .github/workflows/${file}: birdtable/ci's public-text check, when the pull request is opened,\n` +
   '# edited, reopened or marked ready, and on every push to it, a draft\'s too.\n' +
   '# What it reads and why: birdtable/ci docs/public-text.md\n' +
   `name: public-text\n${on}${concurrency(file)}` +
