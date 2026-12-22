@@ -53,7 +53,7 @@ takes the one segment after `_actions/<owner>/<repo>/`, never the path's last, w
 action is its folder, `nightly-report`. It stops when any of these holds:
 
 - that segment is empty, or neither `main` nor 40 hex: another branch, a tag, `Main`, a short sha;
-- at `main`, the rest of the path is not this action's own folder, as for a branch named `main/x`;
+- at `main`, the rest of the path is not this action's own folder, as for a tag named `main/x`;
 - it differs from `github.action_ref`, where GitHub fills that in;
 - the action was called by a local path (`./actions/...`).
 
@@ -104,7 +104,7 @@ Each is an `::error` line.
 | Message | Why | What to do |
 |---|---|---|
 | `nightly-report: refused: it was loaded at '<segment>', neither main nor a 40-hex commit: …` | the step's `uses:` line names another branch, a tag or a short sha | Call it at `@main`. |
-| `nightly-report: refused: its path is not main's own actions/nightly-report: …` | the `uses:` line names a branch such as `main/x` | Call it at `@main`. |
+| `nightly-report: refused: its path is not main's own actions/nightly-report: …` | the `uses:` line names a tag such as `main/x` | Call it at `@main`. |
 | `nightly-report: refused: its path names no ref after _actions/<owner>/<repo>/: …` | the path is not the runner's usual | Report it. |
 | `nightly-report: refused: it was loaded at <ref> but github.action_ref is '<ref>'` | GitHub disagrees with the path | Report it. |
 | `nightly-report: refused: it was not loaded from a uses: line: …` | a local path | Call it as `birdtable/ci/actions/nightly-report@main`. |

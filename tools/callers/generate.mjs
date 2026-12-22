@@ -537,8 +537,8 @@ const TEST_ON = (() => {
 })();
 
 // Whether a workflow's verdict step has `key: true`, so a caller written again keeps what the file had.
-// The commit a workflow's verdict step is already at, which is kept: a pin is never moved.
-const verdictPin = (wf, dflt) => Object.values(wf?.jobs ?? {}).flatMap((j) => j.steps ?? []).map((s) => /^birdtable\/ci\/actions\/verdict@([0-9a-f]{40})$/.exec(s.uses ?? "")?.[1]).find(Boolean) ?? dflt;
+// The commit a workflow's step of the named birdtable/ci action is already at, which is kept: a pin is never moved.
+const actionPin = (wf, action, dflt) => Object.values(wf?.jobs ?? {}).flatMap((j) => j.steps ?? []).map((s) => /^birdtable\/ci\/actions\/([\w-]+)@([0-9a-f]{40})$/.exec(s.uses ?? "")).find((m) => m?.[1] === action)?.[2] ?? dflt;
 const verdictHas = (wf, key) => Object.values(wf?.jobs ?? {}).some((j) => (j.steps ?? []).some((s) => /actions\/verdict@/.test(s.uses ?? "") && String(s.with?.[key]) === "true"));
 
 function verdictJob(pins, needs, proof, ownCi, test = false) {
@@ -628,7 +628,7 @@ function goLibCaller(file, preset, wf, call, settings, pins, proof, on, priv) {
     'permissions:\n  contents: read\n' + (wf.permissions?.actions === 'read' ? '  actions: read\n' : '') +
     'jobs:\n  ci:\n' + (priv ? '' : '    if: ' + TEST_CALLER('ci-if') + '\n') +
     `    uses: ${usesOf(preset, call.ref)}\n` + withBlock(settings, writtenWith(wf, preset)) +
-    verdictJob({ ...pins, verdict: verdictPin(wf, pins.verdict) }, ['ci'], proof, verdictHas(wf, "own-ci"), !priv);
+    verdictJob({ ...pins, verdict: actionPin(wf, 'verdict', pins.verdict) }, ['ci'], proof, verdictHas(wf, "own-ci"), !priv);
 }
 
 function nightlyCaller(file, wf, on, call, settings, pins) {
@@ -637,9 +637,9 @@ function nightlyCaller(file, wf, on, call, settings, pins) {
     'permissions:\n  contents: read\n  actions: read\n' +
     `jobs:\n  nightly:\n    uses: ${usesOf('go-nightly', call.ref)}\n` + withBlock(settings, writtenWith(wf, 'go-nightly')) +
     `  verdict:\n    if: always()\n    needs: nightly\n    runs-on: ubuntu-latest\n    steps:\n` +
-    `      - uses: birdtable/ci/actions/verdict${atRef(verdictPin(wf, pins.verdict))}\n        with:\n          needs: \${{ toJSON(needs) }}\n          proof: true\n` + (verdictHas(wf, "own-ci") ? "          own-ci: true\n" : "") +
+    `      - uses: birdtable/ci/actions/verdict${atRef(actionPin(wf, 'verdict', pins.verdict))}\n        with:\n          needs: \${{ toJSON(needs) }}\n          proof: true\n` + (verdictHas(wf, "own-ci") ? "          own-ci: true\n" : "") +
     `  report:\n    if: always()\n    needs: nightly\n    runs-on: ubuntu-latest\n    permissions:\n      issues: write\n      actions: write\n    steps:\n` +
-    `      - uses: birdtable/ci/actions/nightly-report${atRef(pins.report)}\n        with:\n` +
+    `      - uses: birdtable/ci/actions/nightly-report${atRef(actionPin(wf, 'nightly-report', pins.report))}\n        with:\n` +
     '          result: ${{ needs.nightly.result }}\n          moved: ${{ needs.nightly.outputs.moved }}\n          unused-skips: ${{ needs.nightly.outputs.unused-skips }}\n          vuln: ${{ needs.nightly.outputs.vuln }}\n';
 }
 
@@ -829,8 +829,8 @@ function standardBlockOnly(file, wf) {
   return lines.join('\n');
 }
 
-export function generate(dir, { leave = [], pending = [], private: priv = false, pin: presetPin = '' } = {}) {
-  if (presetPin && !/^[0-9a-f]{40}$/.test(presetPin)) throw new Error('generate: --pin wants a 40-hex commit of birdtable/ci main; leave it out to call at main');
+export function generate(dir, { leave = [], pending = [], private: priv = false, pin: presetPin } = {}) {
+  if (presetPin !== undefined && !/^[0-9a-f]{40}$/.test(presetPin)) throw new Error('generate: --pin wants a 40-hex commit of birdtable/ci main; leave it out to call at main');
   for (const p of pending) if (!/^[\w-]+:[\w-]+$/.test(p)) throw new Error(`generate: --pending ${p}: want <preset>:<input>`);
   const hasInput = (preset, input) => pending.includes(`${preset}:${input}`) || input in (presetDoc(preset).on?.workflow_call?.inputs ?? {});
   const wfDir = join(dir, '.github', 'workflows');
@@ -870,8 +870,8 @@ export function generate(dir, { leave = [], pending = [], private: priv = false,
   const ownCall = (file, preset) => Object.values(wfs[file].jobs ?? {}).map(presetCall).find((c) => c?.repo === 'ci' && c.preset === preset);
   const refFor = (file, own, acc) => {
     let ref = own ?? repoPin ?? 'main';
-    if (priv && !HEX.test(ref)) ref = presetPin || 'main';
-    if (own && own !== ref) acc.dropped.push({ file, job: 'uses', why: `its pin @${own} moves to @${ref.slice(0, 8)}: a preset is called at main or a commit of main` });
+    if (priv && !HEX.test(ref)) ref = presetPin ?? 'main';
+    if (own && own !== ref) acc.dropped.push({ file, job: 'uses', why: `its pin @${own} moves to @${ref.slice(0, 8)}: ${presetPin ? '--pin asked for it' : 'a preset is called at main or a commit of main'}` });
     return ref;
   };
   const taskNames = new Set();
@@ -1274,7 +1274,7 @@ if (process.argv[1] && realpathSync(fileURLToPath(import.meta.url)) === realpath
   try {
     if (!yqBin) yqBin = await pinnedYq();
     const csv = (k) => (opt(k) ?? '').split(',').filter(Boolean);
-    result = generate(dir, { leave: csv('--leave'), pending: csv('--pending'), private: args.includes('--private'), pin: opt('--pin') ?? '' });
+    result = generate(dir, { leave: csv('--leave'), pending: csv('--pending'), private: args.includes('--private'), pin: args.includes('--pin') ? opt('--pin') ?? '' : undefined });
   } catch (e) {
     console.error(e.message);
     process.exit(1);

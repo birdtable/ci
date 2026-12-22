@@ -276,8 +276,11 @@ These are rules, and each shared workflow's tests hold them:
   takes no `contents: write`, `id-token: write` or `packages: write`, and no secret.
 - **Every caller calls at `@main`, and main is what is protected.** A call that passes a secret or grants a
   write runs what main holds that day, with no review by the caller. Branch protection, a security review
-  and the canary before each merge stand in its place. own-ci accepts `main`, exactly as written, or a
-  40-hex commit of main, and is red on any other ref: a branch, a tag, `Main`, a short sha.
+  and the canary before each merge stand in its place: GitHub enforces the pull request and its required
+  checks, the canary among them, and the security review is this repository's process, not a check. No tag
+  here may be named `main`, and a tag ruleset refuses one: GitHub runs a tag's workflow in place of a
+  branch's of the same name. own-ci accepts `main`, exactly as written, or a 40-hex commit of main, and is
+  red on any other ref: a branch, a tag, `Main`, a short sha.
 - **The one exception is go-release.yml's `publish` job.** It alone sets its own permissions,
   `contents: write` and nothing else; it runs only when the run is on the tag itself and `guard`, `verdict`
   and `check` are green; its token is GITHUB_TOKEN and it reads no other secret; it creates the release
