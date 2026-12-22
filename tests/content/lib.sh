@@ -982,6 +982,37 @@ wrong=$(wrong_pin HATCH_SUM 4 "$scratch/tools-hatch.sh")
 expect tools-wrong-hatch-sum red "hatch $(pinned HATCH_VERSION) downloads as $hatch_pin, not the pinned $wrong" -- bash "$scratch/tools-hatch.sh" "$scratch/tools-hatch" hatch
 [ ! -e "$scratch/tools-hatch/bin/hatch" ] || fail content/tools-wrong-hatch-sum "hatch was built after its sum was refused"
 
+# gitleaks is pinned twice: in tools.sh, and as a module in tools/gitleaks.mod and .sum, which hatch leak
+# builds at a push. gitleaks_pins <mod> <sum>: red unless both name tools.sh's version and no other, and
+# the mod has no replace, which would build another module under that version.
+gitleaks_pins() {
+  awk -v want="$gv" -v mod="$1" -v sum="$2" '
+    function red(s) { print "gitleaks pins: " s; bad = 1 }
+    FILENAME == mod && ($1 == "replace" || / => /) { red(mod " has a replace") }
+    { at = 0; for (i = 1; i < NF; i++) if ($i == "github.com/zricethezav/gitleaks/v8") at = i + 1 }
+    !at { next }
+    { v = $at; sub(/\/go\.mod$/, "", v); n[FILENAME]++ }
+    v != want { red(FILENAME " has gitleaks " v ", content/tools.sh " want) }
+    END {
+      if (n[mod] != 1) red(mod " names a version of gitleaks " n[mod] + 0 " times, not once")
+      if (n[sum] != 2) red(sum " has " n[sum] + 0 " lines of gitleaks, not two")
+      exit bad
+    }' "$1" "$2"
+}
+new_repo
+gv="v$(pinned GITLEAKS_VERSION)"
+gm="$here/tools/gitleaks.mod"
+gs="$here/tools/gitleaks.sum"
+expect tools-gitleaks-pins 0 "" -- gitleaks_pins "$gm" "$gs"
+awk -v v="$gv" '/gitleaks\/v8 v/ { sub(v, "v8.0.0") } { print }' "$gm" >"$scratch/other.mod"
+expect tools-gitleaks-pins-mod red "other.mod has gitleaks v8.0.0, content/tools.sh $gv" -- gitleaks_pins "$scratch/other.mod" "$gs"
+awk -v v="$gv" '/gitleaks\/v8 v/ { sub(v, "v8.0.0") } { print }' "$gs" >"$scratch/other.sum"
+expect tools-gitleaks-pins-sum red "other.sum has gitleaks v8.0.0, content/tools.sh $gv" -- gitleaks_pins "$gm" "$scratch/other.sum"
+awk '!/gitleaks\/v8 v/' "$gs" >"$scratch/none.sum"
+expect tools-gitleaks-pins-none red "none.sum has 0 lines of gitleaks, not two" -- gitleaks_pins "$gm" "$scratch/none.sum"
+{ cat "$gm"; echo 'replace github.com/zricethezav/gitleaks/v8 => ./mine'; } >"$scratch/replace.mod"
+expect tools-gitleaks-pins-replace red "replace.mod has a replace" -- gitleaks_pins "$scratch/replace.mod" "$gs"
+
 
 # ---------------------------------------------------------------------------------------------------
 # js: the setting's legs. plan.sh's js-check and matrix (on, off, and the selection skipping a leg),

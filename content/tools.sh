@@ -9,7 +9,9 @@
 # own config/gitleaks.toml at the pinned tag, refused unless its sha256 is GITLEAKS_RULES_SHA256,
 # less every allowance by path (gitleaks-base.awk). It is fetched, not kept here, as the file holds
 # lines a scan of this repository's text would take for a home folder and a key. Moving the gitleaks
-# pin moves this one: take the new tag's config/gitleaks.toml's sha256.
+# pin moves this one: take the new tag's config/gitleaks.toml's sha256. It moves tools/gitleaks.mod and
+# tools/gitleaks.sum too, the module pin hatch leak builds its gitleaks from at a push of this repository:
+# take both from the hatch release that pins the new version. The content suite is red when they differ.
 #
 # lychee and gitleaks are release archives, refused unless their sha256 is the pinned one. To move
 # one, take the linux x86_64 archive's line from the new release's checksums (lychee publishes a
