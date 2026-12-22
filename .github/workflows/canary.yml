@@ -14,6 +14,9 @@
 #   cgo           this head's setup-go-lib with cgo: true, then tests/cgo-fixture tested on each system
 #   engine-image  this head's go-lib/release-container.sh in go-release's default engine-image, on amd64
 #                 and arm64: a static cgo engine built twice to the same bytes, with system-packages
+#   engine-darwin this head's go-lib/release-cgo.sh and release-start.sh on macOS, at go-release's default
+#                 flags: a cgo engine built twice to the same bytes, which holds LC_UUID and starts; and
+#                 one linked with -Wl,-no_uuid, which release-start.sh refuses
 #   apt-sources   this head's setup-go-lib/packages.sh with real apt and a broken source planted (no
 #                 Release file: a plain update is red), on ubuntu-24.04, ubuntu-22.04 and in the default
 #                 engine-image: it installs, and a missing package is red
@@ -572,18 +575,14 @@ jobs:
           echo "engine-image: $image"
           case $image in *@sha256:*) ;; *) echo "::error title=canary::go-release.yml's engine-image default '$image' is not by digest"; exit 1 ;; esac
           echo "image=$image" >>"$GITHUB_OUTPUT"
+      - name: go-release's defaults for a cgo row
+        run: bash tests/actions/canary/cgo-defaults.sh
       # As go-release's engine job runs a cgo row: release-cgo.sh's flags at go-release's defaults
       # (CONTAINER set, so it leaves the compiler and libc to the container), written to GITHUB_ENV.
       - name: the cgo row's flags, as go-release's defaults set them
         env:
           TARGET: ${{ matrix.target }}
           WORKSPACE: ${{ github.workspace }}
-          GOFLAGS_IN: -trimpath -ldflags=-buildid=
-          CFLAGS_IN: -ffile-prefix-map=${WORKSPACE}=.
-          LDFLAGS_IN: ''
-          LDFLAGS_DARWIN: -Wl,-no_uuid
-          LDFLAGS_WINDOWS: -Wl,--no-insert-timestamp
-          EPOCH_IN: ''
           CONTAINER: ${{ steps.image.outputs.image }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-cgo.sh"
       # Each pass's engine is moved out of the checkout after it is built, so the second pass sees the
@@ -621,6 +620,68 @@ jobs:
           [ -O "$a" ] || { echo "::error title=canary::engine-image: $TARGET: the engine is not the runner's user's"; exit 1; }
           said=$("$a")
           [ "$said" = "cgo-fixture engine" ] || { echo "::error title=canary::engine-image: $TARGET: the engine says '$said', not 'cgo-fixture engine'"; exit 1; }
+
+  # A darwin cgo row of go-release on a macOS runner, at go-release.yml's own defaults: release-cgo.sh's
+  # flags, then tests/cgo-fixture/cmd/engine built twice, the same bytes both times, and release-start.sh,
+  # which go-release's engine job runs before anything is published, passes it. The control is the same
+  # engine linked with -Wl,-no_uuid, which release-start.sh must refuse, for the missing LC_UUID and for
+  # the program that dyld kills. Both builds are on one runner: that two runners agree is what
+  # go-release's check compares, on a release or a dry run.
+  engine-darwin:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: darwin_arm64
+      ENGINE_PATH: .tools/engine
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./actions/setup-go-lib # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+        with:
+          working-directory: tests/cgo-fixture
+          cache: off
+      - name: go-release's defaults for a cgo row
+        run: bash tests/actions/canary/cgo-defaults.sh
+      - name: the cgo row's flags, as go-release's defaults set them
+        env:
+          WORKSPACE: ${{ github.workspace }}
+        run: bash go-lib/release-cgo.sh
+      # Each engine is moved out of the checkout after it is built, as in engine-image. -a, so that the
+      # second pass takes nothing from the first's build cache.
+      - name: the engine, built twice, and once with -Wl,-no_uuid
+        run: |
+          sw_vers
+          for pass in a b no-uuid; do
+            if [ "$pass" = no-uuid ]; then export CGO_LDFLAGS="$CGO_LDFLAGS -Wl,-no_uuid"; fi
+            mkdir -p "$ENGINE_PATH" "$RUNNER_TEMP/engines/$pass"
+            go build -C tests/cgo-fixture -a -o "$GITHUB_WORKSPACE/$ENGINE_PATH/engine" ./cmd/engine
+            mv "$ENGINE_PATH/engine" "$RUNNER_TEMP/engines/$pass/engine"
+            shasum -a 256 "$RUNNER_TEMP/engines/$pass/engine"
+            otool -l "$RUNNER_TEMP/engines/$pass/engine" | grep -A 2 LC_UUID || echo "$pass: no LC_UUID"
+          done
+      - name: the same bytes twice, with an LC_UUID, and it starts
+        run: |
+          cmp "$RUNNER_TEMP/engines/a/engine" "$RUNNER_TEMP/engines/b/engine" ||
+            { echo "::error title=canary::engine-darwin: two builds at go-release's defaults differ"; exit 1; }
+          cp "$RUNNER_TEMP/engines/a/engine" "$ENGINE_PATH/engine"
+          bash go-lib/release-start.sh | tee "$RUNNER_TEMP/start.log"
+          for want in 'engine holds LC_UUID' '| cgo-fixture engine' 'engine starts (--version: exit 0)'; do
+            grep -qF "$want" "$RUNNER_TEMP/start.log" || { echo "::error title=canary::engine-darwin: release-start.sh does not say '$want'"; exit 1; }
+          done
+      - name: an engine linked with -Wl,-no_uuid is refused
+        run: |
+          cp "$RUNNER_TEMP/engines/no-uuid/engine" "$ENGINE_PATH/engine"
+          status=0
+          GITHUB_STEP_SUMMARY=/dev/null bash go-lib/release-start.sh >"$RUNNER_TEMP/refused.log" 2>&1 || status=$?
+          sed 's/^::error/error/' "$RUNNER_TEMP/refused.log"
+          [ "$status" = 1 ] || { echo "::error title=canary::engine-darwin: want exit 1 for an engine with no LC_UUID, got $status"; exit 1; }
+          for want in 'has no LC_UUID load command' 'does not start: run with --version, it was killed by signal 6'; do
+            grep -qF "$want" "$RUNNER_TEMP/refused.log" || { echo "::error title=canary::engine-darwin: the refusal does not say '$want'"; exit 1; }
+          done
 
   # This head's setup-go-lib/packages.sh with real apt, with a broken source planted in
   # sources.list.d, a file: folder with no Release file, which a plain apt-get update counts as an
@@ -765,7 +826,7 @@ jobs:
   # The check a ruleset requires, by this name: red unless every job above is green.
   canary:
     if: ${{ always() }}
-    needs: [public-text-workflow, public-text-go-run, go-lib-private, cgo, cgo-nightly, cgo-vuln, engine-image, apt-sources, go-run, go-lib, go-lib-lint-task, node-prepare, userns, go-nightly, go-flake-hunt, release-proof, publish-if, golden-update, content-workflow, make-lib-workflow, table]
+    needs: [public-text-workflow, public-text-go-run, go-lib-private, cgo, cgo-nightly, cgo-vuln, engine-image, engine-darwin, apt-sources, go-run, go-lib, go-lib-lint-task, node-prepare, userns, go-nightly, go-flake-hunt, release-proof, publish-if, golden-update, content-workflow, make-lib-workflow, table]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

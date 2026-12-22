@@ -83,6 +83,9 @@
 #                           if: matrix.container != '' word for word, running release-container.sh)
 #                           and the upload of its record (runner-image-${{ matrix.pass }}-${{
 #                           matrix.target }}, no if:, if-no-files-found: error), which check reads.
+#   the darwin engine       and, after both its uploads, the step that runs release-start.sh with TARGET
+#                           and ENGINE_PATH, if: startsWith(matrix.target, 'darwin_') && runner.os ==
+#                           'macOS' word for word, with no continue-on-error in the job.
 #                           No CI run goes through that wiring before a caller's release or dry run.
 #   the golden update       go-golden-update.yml has one job, update: contents: read at the top and nothing
 #                           else, no secret, no `git push`, no ${{ }} in a run: script, setup-go with
@@ -197,6 +200,9 @@ function endstep(  nt) {
   # The engine job: the step that builds in engine-image, and the upload of the pass\047s record.
   if (engrun && engid && nt == "matrix.container != \047\047") engcontainer = engrun
   if (engup && engupname && engupfiles && nt == "") engrecord = engup
+  if (engstart && engtarget && engpath && engrecord && engupload && nt == "startsWith(matrix.target, \047darwin_\047) && runner.os == \047macOS\047") engstarts = engstart
+  if (engup && engupengine) engupload = engup
+  engstart = 0; engtarget = 0; engpath = 0; engupengine = 0
   engrun = 0; engid = 0; engup = 0; engupname = 0; engupfiles = 0
   tpuses = 0; tpgh = 0
   chstep = 0; upstep = 0; upfiles = 0; coref = 0; costep = 0; copath = 0; cocaller = 0; codepth = 0; gostep = 0; gonocache = 0; nodestep = 0; nodenocache = 0
@@ -412,6 +418,11 @@ injobs && job != "" {
   if (profile == "go-release" && job == "engine") {
     if (code ~ /^        run: bash "\$RUNNER_TEMP\/birdtable-ci\/go-lib\/release-container\.sh"[ \t]*$/) engrun = NR
     if (code ~ /^(      - |        )id:[ \t]*container[ \t]*$/) engid = 1
+    if (code ~ /^        run: bash "\$RUNNER_TEMP\/birdtable-ci\/go-lib\/release-start\.sh"[ \t]*$/) engstart = NR
+    if (code ~ /^          TARGET: \$\{\{ matrix\.target \}\}[ \t]*$/) engtarget = 1
+    if (code ~ /^          ENGINE_PATH: \$\{\{ inputs\.engine-path \}\}[ \t]*$/) engpath = 1
+    if (code ~ /^[ \t]+(- )?continue-on-error:/) bad(NR, "job engine: continue-on-error; a red engine publishes nothing")
+    if (engup && index(code, "          name: engine-${{ matrix.pass }}-${{ matrix.target }}") == 1) engupengine = 1
     if (code ~ /^(      - |        )uses:[ \t]*actions\/upload-artifact@/) engup = NR
     if (engup && index(code, "          name: runner-image-${{ matrix.pass }}-${{ matrix.target }}") == 1) engupname = 1
     if (engup && code ~ /^          if-no-files-found:[ \t]*error[ \t]*$/) engupfiles = 1
@@ -467,6 +478,7 @@ END {
   if (profile == "go-release" && ("engine" in jobline)) {
     if (!engcontainer) bad(jobline["engine"], "job engine: no step runs release-container.sh with id: container and if: matrix.container != \047\047, the build in engine-image")
     if (!engrecord) bad(jobline["engine"], "job engine: does not upload runner-image-${{ matrix.pass }}-${{ matrix.target }} with no if: and if-no-files-found: error, the record check reads")
+    if (!engstarts) bad(jobline["engine"], "job engine: no step after its uploads runs release-start.sh, given TARGET and ENGINE_PATH, with if: startsWith(matrix.target, \047darwin_\047) && runner.os == \047macOS\047, the check that a darwin engine holds LC_UUID and starts")
   }
   # A job with an if: after a job that can be skipped starts its if: with !cancelled() or always():
   # with no status function GitHub adds success(), which skips it whenever any job before it, however

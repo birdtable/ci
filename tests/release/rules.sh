@@ -10,7 +10,8 @@
 # job modules, a token asking more than contents: read or not scoped to private-modules, a
 # building job that does not need modules, a guard or modules job that does not
 # pass the repository's visibility, and an engine job whose container step loses its id or
-# release-container.sh, or whose record upload is gone or no longer if-no-files-found: error.
+# release-container.sh, whose record upload is gone or no longer if-no-files-found: error, or whose
+# darwin start check is gone, runs before the engine's upload, on another if:, or cannot fail the job.
 wf=.github/workflows/go-release.yml
 mutate() { # $1 text of the file (its first place), $2 what it becomes, $3 the copy's name in work
   mkdir -p "$work"
@@ -18,6 +19,10 @@ mutate() { # $1 text of the file (its first place), $2 what it becomes, $3 the c
     substr($_, $i, length $ENV{FROM}) = $ENV{TO}; print' "$CI/$wf" >"$work/$3" ||
     fail "mutate: '$1' is not in $wf"
   cp "$CI/.github/workflows/canary-publish-if.yml" "$work/"
+}
+mutate_again() { # $1 a copy mutate made, $2 text of it (its first place), $3 what it becomes
+  FROM=$2 TO=$3 perl -0777 -i -pe '$i = index($_, $ENV{FROM}); die "not in the copy\n" if $i < 0; substr($_, $i, length $ENV{FROM}) = $ENV{TO}' "$work/$1" ||
+    fail "mutate_again: '$2' is not in $1"
 }
 fold_fixture() { # $1 text of canary-publish-if.yml in work, $2 what it becomes
   FROM=$1 TO=$2 perl -0777 -i -pe '$i = index($_, $ENV{FROM}); die "not in the fixture\n" if $i < 0; substr($_, $i, length $ENV{FROM}) = $ENV{TO}' "$work/canary-publish-if.yml" ||
@@ -364,6 +369,43 @@ check() {
   rules engine-record-files.yml
   want_exit 1
   want_says 'job engine: does not upload runner-image-${{ matrix.pass }}-${{ matrix.target }}'
+
+  # The darwin engine's start check: its script, its if:, its place after the uploads, and its red.
+  local start="      - name: the darwin engine holds LC_UUID and starts
+        if: startsWith(matrix.target, 'darwin_') && runner.os == 'macOS'
+        env:
+          TARGET: \${{ matrix.target }}
+          ENGINE_PATH: \${{ inputs.engine-path }}
+        run: bash \"\$RUNNER_TEMP/birdtable-ci/go-lib/release-start.sh\"
+"
+  local no_start='job engine: no step after its uploads runs release-start.sh'
+  mutate "$start" '' engine-start.yml
+  rules engine-start.yml
+  want_exit 1
+  want_says "$no_start"
+
+  mutate "        if: startsWith(matrix.target, 'darwin_') && runner.os == 'macOS'
+" "        if: startsWith(matrix.target, 'darwin_') && runner.os == 'macOS' && matrix.cgo
+" engine-start-if.yml
+  rules engine-start-if.yml
+  want_exit 1
+  want_says "$no_start"
+
+  mutate "$start" '' engine-start-moved.yml
+  mutate_again engine-start-moved.yml "      - name: the caller's engine-command, in engine-image
+" "$start      - name: the caller's engine-command, in engine-image
+"
+  rules engine-start-moved.yml
+  want_exit 1
+  want_says "$no_start"
+
+  mutate "      - name: the darwin engine holds LC_UUID and starts
+" "      - name: the darwin engine holds LC_UUID and starts
+        continue-on-error: true
+" engine-start-continue.yml
+  rules engine-start-continue.yml
+  want_exit 1
+  want_says 'job engine: continue-on-error; a red engine publishes nothing'
 }
 break_file=go-lib/rules.sh
 break_from='if (builds[j] && !tagged[j])'
