@@ -3,7 +3,8 @@
 # vuln-only: a code pull request that touched no dependency runs govulncheck alone, without go mod
 # tidy, download and verify, which a change to the dependencies runs as well.
 check() {
-  mkdir -p "$work"
+  put go.mod 'module example.com/m'
+  commit_work 'a library' >/dev/null
   stub_cmd go 'echo "go $*" >>"$CALLS"'
   stub_cmd govulncheck 'echo "govulncheck $*" >>"$CALLS"'
   : >"$work/calls"

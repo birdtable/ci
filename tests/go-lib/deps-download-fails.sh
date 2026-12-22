@@ -4,7 +4,9 @@
 # and go mod verify is not run in it. The next module is still checked, and a verify that fails there
 # is red with the checksum's message.
 check() {
-  mkdir -p "$work/tools/gate"
+  put go.mod 'module example.com/m'
+  put tools/gate/go.mod 'module example.com/m/tools/gate'
+  commit_work 'a library' >/dev/null
   stub_cmd go 'echo "go $* in ${PWD##*/}" >>"$CALLS"
 case "${PWD##*/}:$*" in
 "work:mod download") echo "go: example.com/x@v1.0.0: 502 Bad Gateway" >&2; exit 1 ;;

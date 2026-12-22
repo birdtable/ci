@@ -5,7 +5,9 @@
 # over a module that is not in the cache. The stub does both, as go does. download and verify run with
 # GOWORK=off, since a workspace's download fetches its whole module graph.
 check() {
-  mkdir -p "$work/tools/gate"
+  put go.mod 'module example.com/m'
+  put tools/gate/go.mod 'module example.com/m/tools/gate'
+  commit_work 'a library' >/dev/null
   stub_cmd go 'echo "go $* GOWORK=${GOWORK:-}" >>"$CALLS"
 case "$*" in
 "mod tidy -diff") [ -e repaired ] || { echo "+example.com/x v1.0.0 h1:x="; exit 1; } ;;

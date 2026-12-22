@@ -10,7 +10,8 @@ join() { # $1 deps-leg's result, $2 deps-leg-macos's
 }
 check() {
   local r
-  mkdir -p "$work"
+  put go.mod 'module example.com/m'
+  commit_work 'a library' >/dev/null
   stub_cmd go 'echo "go $*" >>"$CALLS"'
   stub_cmd govulncheck 'echo "govulncheck $*" >>"$CALLS"'
 

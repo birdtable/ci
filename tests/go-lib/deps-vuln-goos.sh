@@ -5,7 +5,9 @@
 # govulncheck runs once in each module, for the runner's own system.
 calls() { tr '\n' '|' <"$work/calls"; }
 check() {
-  mkdir -p "$work/tools/gate"
+  put go.mod 'module example.com/m'
+  put tools/gate/go.mod 'module example.com/m/tools/gate'
+  commit_work 'a library' >/dev/null
   stub_cmd go ':'
   stub_cmd govulncheck 'echo "govulncheck GOOS=${GOOS:-} CGO=${CGO_ENABLED:-} $* in ${PWD##*/}" >>"$CALLS"
 [ "${GOOS:-}" != windows ] || [ -z "${FAIL_WINDOWS:-}" ]'
