@@ -14,10 +14,10 @@ run_json() { # $1 id, $2 event, $3 conclusion, $4 head repository
 gh_answers() { # $1 the runs' JSON list: writes a gh stub that answers the listing and each run's jobs
   mkdir -p "$stub"
   jq -n -c --argjson runs "$1" '{workflow_runs: $runs}' >"$stub/runs.json"
-  printf '%s' '{"jobs":[{"name":"nightly / changes","conclusion":"success"},{"name":"nightly / deps","conclusion":"success"}]}' >"$stub/jobs-30.json"
-  printf '%s' '{"jobs":[{"name":"nightly / unit core","conclusion":"failure"}]}' >"$stub/jobs-20.json"
-  printf '%s' '{"jobs":[{"name":"nightly / unit core","conclusion":"cancelled"}]}' >"$stub/jobs-10.json"
-  printf '%s' '{"jobs":[{"name":"unit core","conclusion":"success"}]}' >"$stub/jobs-5.json"
+  printf '%s' '{"total_count":2,"jobs":[{"id":1,"run_attempt":1,"name":"nightly / changes","conclusion":"success"},{"id":2,"run_attempt":1,"name":"nightly / deps","conclusion":"success"}]}' >"$stub/jobs-30.json"
+  printf '%s' '{"total_count":1,"jobs":[{"id":1,"run_attempt":1,"name":"nightly / unit core","conclusion":"failure"}]}' >"$stub/jobs-20.json"
+  printf '%s' '{"total_count":1,"jobs":[{"id":1,"run_attempt":1,"name":"nightly / unit core","conclusion":"cancelled"}]}' >"$stub/jobs-10.json"
+  printf '%s' '{"total_count":1,"jobs":[{"id":1,"run_attempt":1,"name":"unit core","conclusion":"success"}]}' >"$stub/jobs-5.json"
   stub_cmd gh "printf '%s\n' \"\$*\" >>'$stub/calls'
 case \"\$*\" in
 */workflows/nightly.yml/runs\?head_sha=$sha*) cat '$stub/runs.json' ;;

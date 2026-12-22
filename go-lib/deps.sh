@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# deps: each module's checksums (go mod verify), its tidiness (go mod tidy -diff: a go.mod or go.sum
-# that tidy would change) and its known vulnerabilities (govulncheck). Licences are not checked yet.
+# deps: each module's tidiness (go mod tidy -diff: a go.mod or go.sum that tidy would change), its
+# checksums (go mod download, then go mod verify) and its known vulnerabilities (govulncheck). Licences
+# are not checked yet.
 # Its page: docs/go-lib.md, "Jobs" and "Failure messages".
 #
 # In (environment): MODULES (JSON list), VULN_GOOS (JSON list of the GOOS values govulncheck reads;
@@ -10,7 +11,7 @@
 # system's C toolchain (docs/go-nightly.md, "A module that needs cgo"):
 #   a leg      VULN_LEG, the one system it scans, with VULN_ONLY=true: red unless the runner is that
 #              system, and scanned with cgo on.
-#   deps       VULN_CGO=true and no VULN_LEG: it verifies and tidies, scans nothing itself, and its
+#   deps       VULN_CGO=true and no VULN_LEG: it tidies and verifies, scans nothing itself, and its
 #              vuln is success only when every leg job ended success. LEG_RESULT is deps-leg's result
 #              (linux and windows) and MACOS_LEG_RESULT deps-leg-macos's (darwin).
 # Out: one red line per module and check that fails, each starting "deps:", and exit 1 on any; and to
@@ -62,8 +63,18 @@ fi
 while IFS= read -r m; do
   echo "deps: module $m"
   if [ "${VULN_ONLY:-false}" != true ]; then
-    (cd "$m" && go mod verify) || bad "deps: go mod verify: module $m: a module's files differ from its checksum"
+    # tidy first: go mod download repairs go.mod and go.sum in place, and tidy would then pass over a
+    # fault the commit holds. verify last: it passes over a module that is not in the cache, so on a
+    # cold cache with no download before it, it is green having checked nothing.
+    # GOWORK=off: go mod tidy reads no go.work, and in a workspace the download would fetch the whole
+    # module graph. Off, it fetches the modules go.mod requires, which a green tidy has fetched already.
     (cd "$m" && go mod tidy -diff) || bad "deps: go mod tidy: module $m: tidy would change go.mod or go.sum, as above"
+    if (cd "$m" && GOWORK=off go mod download); then
+      (cd "$m" && GOWORK=off go mod verify) ||
+        bad "deps: go mod verify: module $m: a module's files differ from its checksum"
+    else
+      bad "deps: go mod download: module $m: a module could not be fetched, so none was verified: the error is above"
+    fi
   fi
   for g in ${goos_list[@]+"${goos_list[@]}"}; do
     env=()

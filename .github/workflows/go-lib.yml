@@ -1927,7 +1927,7 @@ jobs:
         env:
           PREPARE: ${{ inputs.prepare }}
         run: bash "$PREPARE"
-      - name: go mod verify, go mod tidy and govulncheck
+      - name: go mod tidy, download and verify, then govulncheck
         env:
           MODULES: ${{ needs.changes.outputs.modules }}
           VULN_GOOS: ${{ inputs.vuln-goos }}

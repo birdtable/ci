@@ -2134,7 +2134,7 @@ jobs:
         env:
           PREPARE: ${{ inputs.prepare }}
         run: bash "$PREPARE"
-      - name: go mod verify, go mod tidy and govulncheck
+      - name: go mod tidy, download and verify, then govulncheck
         id: deps
         env:
           MODULES: ${{ needs.changes.outputs.modules }}

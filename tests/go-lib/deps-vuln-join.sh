@@ -1,6 +1,6 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2154
 # (A case is sourced by tests/cases.sh; its break strings are text of break_file, taken literally.)
-# deps with cgo: true and vuln-goos scans nothing itself: it verifies and tidies, and is green only when
+# deps with cgo: true and vuln-goos scans nothing itself: it tidies and verifies, and is green only when
 # every leg job that had a system to scan ended success. A leg that failed, was cancelled or skipped,
 # or gave no result is red, naming it.
 join() { # $1 deps-leg's result, $2 deps-leg-macos's
@@ -17,7 +17,7 @@ check() {
   join success success
   want_exit 0
   want_out vuln success
-  [ "$(tr '\n' '|' <"$work/calls")" = 'go mod verify|go mod tidy -diff|' ] || fail "join: want verify and tidy alone, got '$(tr '\n' '|' <"$work/calls")'"
+  [ "$(tr '\n' '|' <"$work/calls")" = 'go mod tidy -diff|go mod download|go mod verify|' ] || fail "join: want tidy, download and verify alone, got '$(tr '\n' '|' <"$work/calls")'"
 
   for r in failure cancelled skipped ''; do
     join "$r" success

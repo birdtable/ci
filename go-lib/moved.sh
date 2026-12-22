@@ -10,7 +10,9 @@
 # be read, so a question GitHub fails to answer runs the night rather than skipping it. A dispatch, a
 # canary (TARGET_REPOSITORY) and only-if-moved: false always run. The jobs of the newest seven
 # earlier runs at the commit are read, and no more: an unmoved main is tested again about once a week,
-# since six unmoved nights hold no unit job.
+# since six unmoved nights hold no unit job. run-jobs.sh reads a run's jobs, 30 a page and 300 at most,
+# since GitHub answers HTTP 502 to 100 jobs of a large run: a page that fails, or a list that is not
+# surely whole, is moved.
 #
 # In (environment): EVENT (github.event_name), ONLY_IF_MOVED (true or false), TARGET_REPOSITORY,
 # REPO (github.repository), WORKFLOW_REF (github.workflow_ref, the caller's file, as
@@ -20,6 +22,8 @@
 set -uo pipefail
 # shellcheck source=go-lib/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+# shellcheck source=go-lib/run-jobs.sh
+. "$(dirname "${BASH_SOURCE[0]}")/run-jobs.sh"
 
 answer() { # $1 true or false, $2 why
   out moved "$1"
@@ -69,12 +73,16 @@ n=0
 for id in $ids; do
   n=$((n + 1))
   [ "$n" -le 7 ] || break
-  if ! jobs=$(ask "repos/$REPO/actions/runs/$id/jobs?filter=latest&per_page=100"); then
-    answer true "GitHub did not list run $id's jobs, so the night runs: $(asked)"
-  fi
+  read_jobs "$id" moved
+  # shellcheck disable=SC2154 # read_jobs sets unread, and listed below
+  case $? in
+  0) ;;
+  1) answer true "GitHub did not list run $id's jobs, $unread, so the night runs: $(asked)" ;;
+  *) answer true "run $id's jobs cannot be judged, so the night runs: $unread" ;;
+  esac
   # A unit job, as the caller names it: "unit <domain>", or "<caller job> / unit <domain>".
   tested=$(jq -r '[.jobs[]? | select(.name | test("(^| / )unit ")) | select(.conclusion == "success" or .conclusion == "failure")] | length' \
-    <<<"$jobs" 2>/dev/null) || tested=0
+    <<<"$listed" 2>/dev/null) || tested=0
   if [[ $tested =~ ^[0-9]+$ ]] && [ "$tested" -gt 0 ]; then
     answer false "run $id tested $sha already, and main has not moved since"
   fi

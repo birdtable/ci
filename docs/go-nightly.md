@@ -115,11 +115,13 @@ Anything else is moved:
 
 - no such run;
 - a run cancelled before its tests ended;
-- an answer from GitHub that cannot be read.
+- an answer from GitHub that cannot be read;
+- a list of an earlier run's jobs that is not surely whole, though a unit job is on it.
 
 A question GitHub fails to answer runs the night rather than skipping it. A dispatch, the canary
 (`target-repository`) and `only-if-moved: false` always run in full. Only the newest seven earlier
-runs at the commit are read, so an unmoved main is tested again about once a week.
+runs at the commit are read, so an unmoved main is tested again about once a week. Their jobs are read
+30 a page and 300 at most, as a release's are ([A run's jobs](tree-proof.md#a-runs-jobs)).
 
 ## Inputs
 
@@ -172,7 +174,7 @@ with cgo does not type-check with cgo off, and cgo needs that system's own C too
   jobs `deps leg <goos>`, of `deps-leg` and, for darwin, `deps-leg-macos` in the
   [macOS chain](#macos-runners). One system's failure cancels no other;
 - a `vuln-goos` system but those three is refused, since no runner would scan it;
-- `deps` verifies and tidies, scans nothing itself, and is red unless every leg job ended `success`:
+- `deps` tidies and verifies, scans nothing itself, and is red unless every leg job ended `success`:
   its `vuln` is `success` only then, `vuln-sha` is the commit the legs read, and it uploads the
   [scan's record](#the-scan-across-runs) as before.
 
@@ -297,7 +299,7 @@ nightly adds:
 | `deps: govulncheck: the leg job <job> (<systems>) ended <result>, not success` · `… ended with no result, …` | a leg of the cgo scan failed, was cancelled or did not run | Read that job's log; run the night again if it was cancelled. |
 | `deps: govulncheck: the leg for <goos> runs on a '<goos>' runner, so nothing was scanned` | the leg's runner is another system | Report it: go-lib picks the legs' runners. |
 | `go-lib: refused: vuln-goos names '<goos>', and with cgo: true …` | no runner scans that system | Drop it from `vuln-goos`. |
-| `moved: ...` | not a failure: why the night ran or did not | Nothing. |
+| `moved: ...` | not a failure: why the night ran or did not | Nothing. `GitHub did not list run <id>'s jobs, page <n>` or `run <id>'s jobs cannot be judged` on every night: an unmoved main is tested each time; report it. |
 
 ## The workflow's own rules
 
@@ -326,6 +328,6 @@ takes it from a run of the library's nightly workflow on main, started by schedu
 holds `vuln` to `success`.
 
 `tests/nightly` holds the nightly's cases, each green on the repository and red under its planted
-break: `moved`, `plan`, `fuzz`, `settings`, `vuln`, `unmoved-proof`, `rules`, `cache-scopes`, `vuln-record`, `plan-vuln-legs` and `settings-vuln-cgo`:
+break: `moved`, `moved-pages`, `moved-page-fails`, `moved-not-whole`, `plan`, `fuzz`, `settings`, `vuln`, `unmoved-proof`, `rules`, `cache-scopes`, `vuln-record`, `plan-vuln-legs` and `settings-vuln-cgo`:
 `bash tests/run.sh nightly`. standard-test runs them. The canary calls go-nightly.yml on go-run's
 main ([canary.md](canary.md)).
