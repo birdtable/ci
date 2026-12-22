@@ -616,6 +616,8 @@ jobs:
           system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
+          # The entry cache-write fills for these legs, by name: a macOS copy has another job id.
+          scope: os-leg
       # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
       - name: set up Node and read npm's cache
         id: node
@@ -789,6 +791,8 @@ jobs:
           system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
+          # The entry cache-write fills for these legs, by name: a macOS copy has another job id.
+          scope: os-leg
       # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
       - name: set up Node and read npm's cache
         id: node
@@ -1107,6 +1111,8 @@ jobs:
           system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
+          # The entry cache-write fills for these legs, by name: a macOS copy has another job id.
+          scope: race
       # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
       - name: set up Node and read npm's cache
         id: node
@@ -1273,6 +1279,8 @@ jobs:
           system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
+          # The entry cache-write fills for these legs, by name: a macOS copy has another job id.
+          scope: race
       # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
       - name: set up Node and read npm's cache
         id: node
