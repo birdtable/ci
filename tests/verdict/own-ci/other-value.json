@@ -1,0 +1,19 @@
+{
+  "why": "own-ci: no, which is neither true nor false",
+  "needs": {
+    "test": {
+      "result": "success",
+      "outputs": {}
+    }
+  },
+  "own-ci": "no",
+  "expect": "red",
+  "rules": {
+    "exit": 1,
+    "says": "::error title=verdict::own-ci is not true or false"
+  },
+  "break": {
+    "from": "*) red \"own-ci is not true or false\" ;;",
+    "to": "*) ;;"
+  }
+}

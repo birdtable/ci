@@ -835,4 +835,6 @@ jobs:
           persist-credentials: false
       - uses: ./actions/verdict # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
         with:
+          # This repository holds the standard's own jobs, which have steps, so own-ci is off here.
+          own-ci: false
           needs: ${{ toJSON(needs) }}

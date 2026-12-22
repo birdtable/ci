@@ -20,6 +20,8 @@ It is red on:
 - an empty `needs` object (a verdict job that needs nothing proves nothing);
 - a hunt dispatch, whatever its jobs end as;
 - with `drain-needs-label`, a push to a ready drain without that label;
+- a workflow of the repository that is more than a call of birdtable/ci, unless the step has
+  `own-ci: false` ([own-ci.md](own-ci.md));
 - an input it cannot read.
 
 It is green otherwise.
@@ -63,7 +65,7 @@ required check counts as passed. `needs` names every other job of the workflow.
 | `drain-needs-label` | string | empty | empty, or the label a push to a ready drain needs to run the call | the repository, when its call skips a push to a ready drain without a label | `ci:full` |
 | `api-budget` | string | empty | empty, or a whole number of GitHub API calls | the repository, to make a run over that many calls red (docs/api-calls.md) | `2000` |
 | `proof` | `true` · `false` | `false` | `true` in a caller whose run can prove a tree | the repository: its test workflow's required job | `true` |
-| `own-ci` | `true` · `false` | `false` | `true` once every workflow of the repository is a call of birdtable/ci | the repository: its test workflow's required job | `true` |
+| `own-ci` | `true` · `false` | `true` | `false` only while a workflow of the repository has steps of its own | the repository: its test workflow's required job | `false` |
 
 - `may-skip`: a job listed here may end as skipped. A name not in `needs` is refused, so a renamed
   job cannot leave a stale allowance behind. A job id is `[A-Za-z_][A-Za-z0-9_-]*`.
@@ -97,8 +99,10 @@ required check counts as passed. `needs` names every other job of the workflow.
   a red job of the caller's own beside the call means no proof. A release looks the artifact up by
   that name ([SPEC §8](../SPEC.md#8-batch-landing-and-the-release-proof)).
 
-- `own-ci`: the verdict is also red when a workflow of the repository has a job with steps of its own,
-  or one that asks to write. Rules and messages: [own-ci.md](own-ci.md).
+- `own-ci`: on by default. The verdict is also red when a workflow of the repository has a job with
+  steps of its own, or one that asks to write. Rules and messages: [own-ci.md](own-ci.md). Only an
+  explicit `own-ci: false` turns it off, and the log and the job summary then say so on every run:
+  `own-ci: off, by own-ci: false on this step: …`. Any other value, an empty one too, is red.
 
 ## Outputs
 
@@ -118,10 +122,10 @@ in a few seconds.
 
 ## What it needs from the caller
 
-The needs context, and, unless `own-ci` is set, nothing else: no secret, no token, no
-permission. With `drain-needs-label` it reads the run's own event (its action, branch, draft state
-and labels), which needs nothing either. It reads no file of the caller's checkout. With `own-ci` it reads the repository's
-workflow files from GitHub with the run's token, which needs `contents: read`.
+The needs context, and `contents: read` on the verdict job: `own-ci`, on by default, reads the
+repository's workflow files from GitHub with the run's token. With `own-ci: false` it needs no
+permission. It needs no secret, and reads no file of the caller's checkout. With `drain-needs-label` it
+reads the run's own event (its action, branch, draft state and labels), which needs nothing.
 
 alls-green runs `python -m` in the job's working directory, which Python
 would search first for the modules it imports, so the action sets `PYTHONSAFEPATH=1` on that
@@ -146,6 +150,9 @@ run's own.
 | ``❌ Invalid input jobs matrix, please provide a non-empty `needs` context`` (alls-green) | `needs` is `{}` | Give the verdict job a `needs:` list of every other job. |
 | `Unknown option: -P` (the `Python 3.11 or later` step) | the runner's `python` is older than 3.11, which would ignore `PYTHONSAFEPATH` | Run the verdict job on `ubuntu-latest`, or set up Python 3.11 or later before it. |
 | `call-skipped is not true or false` · `proof is not true or false` | the input holds something else | Pass a boolean expression. |
+| `own-ci is not true or false` | the input holds something else, or an expression that came out empty | Leave `own-ci` out, or write `own-ci: false` to turn the check off. |
+| `own-ci: off, by own-ci: false on this step: …` | Not a failure: the step turns the check off. | Take `own-ci: false` out once every workflow is a call of birdtable/ci. |
+| `::error title=own-ci::…` | a workflow of the repository is more than a call of birdtable/ci, or the job lacks `contents: read` | [own-ci.md](own-ci.md#failure-messages) has each message. |
 | `a push to a ready drain without <label> runs no proof of its head: set it to draft and ready again, or give it a label` | `drain-needs-label` is set, and this run is a push to a ready drain that lacks the label, so its call was skipped | Set the drain to draft and mark it ready again, or give it a label (any label event runs the call); to prove each later push too, give it `<label>`. |
 | `drain-needs-label is not one line of printable text` | the input holds a newline or a control character | Pass the label's name alone. |
 | `the pull request's labels are not a JSON list of names` | the event's labels could not be read | Report it: the action reads them from the event itself. |
@@ -165,6 +172,11 @@ input unset, a run with no pull request, and a label of two lines. Each gives th
 for, so they run through `run.sh` alone: the action reads the event of the run, which a job
 cannot fake. `drain-label-not-a-drain` runs the input through the whole action on this
 repository's own event, whose branches are never `drain-*`, and must stay green.
+
+`tests/verdict/own-ci/*.json` are the `own-ci` fixtures: no input (action.yml's default), `false` (the
+log and the summary must name the opt-out, on a red run too), another value and an empty one (red). They
+run through `run.sh`, and `verdict-own-ci` runs the whole action on this repository, whose jobs have
+steps: red with no input, green with `false`, red with another value.
 
 `verdict-planted` puts a `normalize_needed_jobs_status.py` in the working directory. Bare
 alls-green must run it, which shows the plant is real. The verdict action must not run it: it

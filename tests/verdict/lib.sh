@@ -7,7 +7,9 @@
 # verdict-fixtures job, which checks "expect". tests/verdict/drain/<name>.json give drain-needs-label
 # and an "event" (action, head_ref, draft, labels) and run through run.sh alone: the action reads the
 # event from the run, which a job cannot fake. drain-label-not-a-drain runs the input through the
-# whole action on this repository's own event, which is no drain. Checks of that file follow: verdict-fixtures and
+# whole action on this repository's own event, which is no drain. tests/verdict/own-ci/<name>.json give
+# own-ci, or leave it out to take action.yml's default, and standard-test.yml's verdict-own-ci runs the
+# whole action with none, false and another value. Checks of that file follow: verdict-fixtures and
 # test-counts-fixtures name every fixture, verdict needs every job, and every copy of a pin agrees.
 set -euo pipefail
 shopt -s nullglob
@@ -17,12 +19,28 @@ fails=0
 pass() { echo "ok   $1"; }
 fail() { echo "FAIL $1: $2"; fails=$((fails + 1)); }
 
+# What the action gives run.sh when a caller passes no own-ci: the input's default in the action.yml $1.
+own_ci_default() {
+  awk '/^  own-ci:$/ {i = 1; next} i && /^  [a-z]/ {exit} i && $1 == "default:" {gsub(/\047/, "", $2); print $2; exit}' "$1"
+}
+own_ci=$(own_ci_default actions/verdict/action.yml)
+planted=$(mktemp)
+printf '%s\n' 'inputs:' '  proof:' "    default: 'true'" '  own-ci:' "    default: 'false'" '  after:' "    default: 'true'" >"$planted"
+if [ "$own_ci" = true ] && [ "$(own_ci_default "$planted")" = false ]; then
+  pass "own-ci is on by default"
+else
+  fail "own-ci is on by default" "action.yml's default is '$own_ci', and a planted false reads '$(own_ci_default "$planted")'"
+fi
+rm -f "$planted"
+
 # judge runs fixture $1 through run.sh at $2 and prints nothing when its rules hold, else why not.
 # Beside "exit", "says" and "allowed-skips", the rules may give "whole-call-skipped" (true or false,
-# default false) and "proof-tree" (default empty), checked when run.sh exits 0.
+# default false) and "proof-tree" (default empty), checked when run.sh exits 0; and "says-not", a text
+# the log must not have, and "summary", one the job summary must have.
 judge() {
-  local f=$1 run=$2 out status want_exit says
+  local f=$1 run=$2 out summary status want_exit says says_not in_summary
   out=$(mktemp)
+  summary=$(mktemp)
   # "api-calls-files": the counts the run's jobs uploaded, each put in a folder of its own as verdict
   # finds them after its download.
   calls_dir=$(mktemp -d)
@@ -42,7 +60,9 @@ judge() {
     HEAD_REF=$(jq -r '.event.head_ref // ""' "$f") \
     DRAFT=$(jq -r '.event.draft // ""' "$f") \
     LABELS=$(jq -c '.event.labels' "$f") \
+    OWN_CI=$(jq -r --arg default "$own_ci" 'if has("own-ci") then .["own-ci"] else $default end' "$f") \
     API_CALLS_DIR=$calls_dir \
+    GITHUB_STEP_SUMMARY=$summary \
     GITHUB_OUTPUT=/dev/stdout \
     bash "$run" >"$out" 2>&1
   status=$?
@@ -50,10 +70,16 @@ judge() {
   rm -rf "$calls_dir"
   want_exit=$(jq -r '.rules.exit // 0' "$f")
   says=$(jq -r '.rules.says // ""' "$f")
+  says_not=$(jq -r '.rules["says-not"] // ""' "$f")
+  in_summary=$(jq -r '.rules.summary // ""' "$f")
   if [ "$status" != "$want_exit" ]; then
     echo "run.sh exit $status, want $want_exit: $(tr '\n' ' ' <"$out")"
   elif [ -n "$says" ] && ! grep -qF -- "$says" "$out"; then
     echo "no line '$says' in: $(tr '\n' ' ' <"$out")"
+  elif [ -n "$says_not" ] && grep -qF -- "$says_not" "$out"; then
+    echo "a line '$says_not' in: $(tr '\n' ' ' <"$out")"
+  elif [ -n "$in_summary" ] && ! grep -qF -- "$in_summary" "$summary"; then
+    echo "no line '$in_summary' in the summary: $(tr '\n' ' ' <"$summary")"
   elif [ "$want_exit" = 0 ] &&
     [ "$(grep '^allowed-skips=' "$out")" != "allowed-skips=$(jq -c '.rules["allowed-skips"]' "$f")" ]; then
     echo "$(grep '^allowed-skips=' "$out" || echo 'no allowed-skips'), want $(jq -c '.rules["allowed-skips"]' "$f")"
@@ -64,7 +90,7 @@ judge() {
     [ "$(grep '^proof-tree=' "$out")" != "proof-tree=$(jq -r '.rules["proof-tree"] // ""' "$f")" ]; then
     echo "$(grep '^proof-tree=' "$out" || echo 'no proof-tree'), want proof-tree=$(jq -r '.rules["proof-tree"] // ""' "$f")"
   fi
-  rm -f "$out"
+  rm -f "$out" "$summary"
 }
 
 # A fixture with "break": {"from", "to"} is run again on a copy of run.sh with that text replaced,
@@ -82,7 +108,7 @@ broken_run() { # $1 fixture -> prints the broken copy's path, or fails saying wh
   printf '%s' "$dst"
 }
 
-for f in tests/verdict/*.json tests/verdict/drain/*.json tests/verdict/event/*.json tests/proof/*.json; do
+for f in tests/verdict/*.json tests/verdict/drain/*.json tests/verdict/event/*.json tests/verdict/own-ci/*.json tests/proof/*.json; do
   name=$(basename "$(dirname "$f")")/$(basename "$f" .json)
   why=$(judge "$f" actions/verdict/run.sh)
   if [ -n "$why" ]; then

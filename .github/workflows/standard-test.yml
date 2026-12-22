@@ -54,6 +54,8 @@
 #                     caller is a fixture that passes actionlint, and each link resolves, web links
 #                     online. Each is run green on this tree and red on repositories the suite builds.
 #   verdict-fixtures  the whole verdict action on each fixture, which must end as it expects.
+#   verdict-own-ci    the whole verdict action on this repository, whose jobs have steps: red with no
+#                     own-ci input, green with own-ci: false, red with any other value.
 #   test-counts-fixtures  the whole test-counts action on each stream: its result and its outputs.
 #                     The page: docs/test-counts.md.
 #   validate-sha      the whole validate-sha action against this repository: a commit on main, a
@@ -789,6 +791,7 @@ jobs:
           call-skipped: ${{ steps.f.outputs.call-skipped }}
           drain-needs-label: ${{ steps.f.outputs.drain-needs-label }}
           api-budget: ${{ steps.f.outputs.api-budget }}
+          own-ci: false
       - name: the verdict is the fixture's expect
         shell: bash
         env:
@@ -835,6 +838,7 @@ jobs:
         continue-on-error: true
         uses: ./actions/verdict # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
         with:
+          own-ci: false
           needs: '{"test": {"result": "failure", "outputs": {}}}'
       - name: the verdict is red, and the planted module never ran
         shell: bash
@@ -850,6 +854,7 @@ jobs:
         continue-on-error: true
         uses: ./actions/verdict # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
         with:
+          own-ci: false
           needs: '{"test": {"result": "success", "outputs": {}}}'
       - name: the verdict is green, and the planted module never ran
         shell: bash
@@ -858,6 +863,45 @@ jobs:
         run: |
           echo "verdict: $OUTCOME; planted module ran: $(cat "$RUNNER_TEMP/planted" 2>/dev/null || echo no)"
           [ "$OUTCOME" = success ] && [ ! -e "$RUNNER_TEMP/planted" ]
+
+  # own-ci is on by default. This repository's workflows have steps, so own-ci.sh is red on it
+  # (script-tests checks that by name), and the first two steps differ in own-ci alone: red with no
+  # input and green with own-ci: false mean the default ran the check and false did not. The other
+  # value is refused. tests/verdict/own-ci holds what the log and the summary say of each.
+  verdict-own-ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: verdict with no own-ci input
+        id: default
+        continue-on-error: true
+        uses: ./actions/verdict # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+        with:
+          needs: '{"test": {"result": "success", "outputs": {}}}'
+      - name: "verdict with own-ci: false"
+        id: "off"
+        continue-on-error: true
+        uses: ./actions/verdict # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+        with:
+          needs: '{"test": {"result": "success", "outputs": {}}}'
+          own-ci: false
+      - name: "verdict with own-ci: no-thanks"
+        id: other
+        continue-on-error: true
+        uses: ./actions/verdict # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+        with:
+          needs: '{"test": {"result": "success", "outputs": {}}}'
+          own-ci: no-thanks
+      - name: red, green, red
+        shell: bash
+        env:
+          OUTCOMES: ${{ steps.default.outcome }} ${{ steps.off.outcome }} ${{ steps.other.outcome }}
+        run: |
+          echo "no input, false, another value: $OUTCOMES; want failure success failure"
+          [ "$OUTCOMES" = "failure success failure" ]
 
   # The whole test-counts action on each recorded go test -json stream of tests/test-counts: it must
   # end as the fixture's .want says, with its four counts as outputs. tests/verdict/lib.sh checks that this
@@ -1022,7 +1066,7 @@ jobs:
   # may be skipped. tests/verdict/lib.sh checks that needs names every job.
   verdict:
     if: ${{ always() }}
-    needs: [public-text-test, go-proc, shared-tools, wrong-sha, other-sha, actionlint, shellcheck, zizmor, writes, changes, script-tests, content, docs, verdict-fixtures, verdict-planted, test-counts-fixtures, validate-sha, tree-proof, go-lib-scripts]
+    needs: [public-text-test, go-proc, shared-tools, wrong-sha, other-sha, actionlint, shellcheck, zizmor, writes, changes, script-tests, content, docs, verdict-fixtures, verdict-planted, verdict-own-ci, test-counts-fixtures, validate-sha, tree-proof, go-lib-scripts]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -1031,4 +1075,6 @@ jobs:
           persist-credentials: false
       - uses: ./actions/verdict # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
         with:
+          # This repository holds the standard's own jobs, which have steps, so own-ci is off here.
+          own-ci: false
           needs: ${{ toJSON(needs) }}

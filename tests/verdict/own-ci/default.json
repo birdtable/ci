@@ -1,0 +1,18 @@
+{
+  "why": "no own-ci input: the check is on, and nothing is said of an opt-out",
+  "needs": {
+    "test": {
+      "result": "success",
+      "outputs": {}
+    }
+  },
+  "expect": "green",
+  "rules": {
+    "allowed-skips": [],
+    "says-not": "own-ci: off"
+  },
+  "break": {
+    "from": "case ${OWN_CI:-} in\ntrue) ;;\nfalse)",
+    "to": "case ${OWN_CI:-} in\ntrue | false)"
+  }
+}

@@ -107,6 +107,7 @@ jobs:
       - uses: birdtable/ci/actions/verdict@main
         with:
           needs: ${{ toJSON(needs) }}
+          own-ci: false           # `contained` has steps of its own (docs/own-ci.md)
 ```
 
 ## What it needs from the caller
