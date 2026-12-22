@@ -1,0 +1,41 @@
+on:
+  pull_request:
+    types: [labeled, ready_for_review, synchronize]
+  merge_group:
+  push:
+    branches: [main]
+concurrency:
+  group: >-
+    ${{ github.event_name != 'pull_request' && github.ref_type == 'tag' && format('test-release-{0}', github.ref_name) || github.event_name != 'pull_request' && format('test-{0}', github.run_id) || github.event.action == 'labeled' && !contains(fromJSON('["ci:full","ci:os","ci:race-all"]'), github.event.label.name) && format('test-label-{0}', github.run_id) || github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.body && format('test-unread-{0}', github.run_id) || startsWith(github.head_ref, 'drain-') && (github.event.pull_request.draft != true && github.event.action != 'synchronize' || contains(github.event.pull_request.labels.*.name, 'ci:full')) && format('test-{0}', github.ref) || !startsWith(github.head_ref, 'drain-') && contains(github.event.pull_request.labels.*.name, 'ci:full') && format('test-ci-full-{0}', github.ref) || format('test-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && (startsWith(github.head_ref, 'drain-') || contains(github.event.pull_request.labels.*.name, 'ci:full')) }}
+permissions:
+  contents: read
+  actions: read
+jobs:
+  ci:
+    uses: birdtable/ci/.github/workflows/go-lib.yml@main
+    with:
+      Secrets-Range: false
+    if: ${{ !github.event.repository.private && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && (contains(github.event.pull_request.labels.*.name, 'ci:full') || startsWith(github.head_ref, 'drain-') && github.event.pull_request.draft != true && github.event.action != 'synchronize')) }}
+  release:
+    uses: birdtable/ci/.github/workflows/go-release.yml@0123456789012345678901234567890123456789
+    permissions:
+      contents: write
+      actions: read
+  verdict:
+    needs: [ci]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: birdtable/ci/actions/verdict@0123456789012345678901234567890123456789
+        with:
+          needs: "{}"
+    if: ${{ !github.event.repository.private && always() && github.event_name != 'push' }}
+  report:
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      actions: write
+    steps:
+      - uses: Birdtable/CI/actions/nightly-report@0123456789012345678901234567890123456789
+        with:
+          result: success

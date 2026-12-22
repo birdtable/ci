@@ -1,0 +1,11 @@
+{
+  "exit": 1,
+  "says": "test.yml: ci: sets env, which a call does not take",
+  "summary": [
+    "test.yml: ci: secrets-range: false turns the secrets scan off"
+  ],
+  "break": {
+    "from": "settings=$(jq -r",
+    "to": "[ -z \"$report\" ] || exit 1\nsettings=$(jq -r"
+  }
+}

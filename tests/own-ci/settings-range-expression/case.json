@@ -1,0 +1,10 @@
+{
+  "says": "own-ci: green",
+  "summary": [
+    "test.yml: ci: secrets-range is not written as true or false, so whether the secrets scan runs cannot be read here"
+  ],
+  "break": {
+    "from": "else \"secrets-range is not written",
+    "to": "elif true then empty else \"secrets-range is not written"
+  }
+}

@@ -15,6 +15,8 @@
 # call's secrets: may pass, each held to its value. A test caller (a call of go-lib.yml or
 # content.yml) has the on: and if:s of test-caller.yml, but in a private repository (PRIVATE=true), and a
 # long run starts on a schedule or by dispatch alone. Red too on anything it cannot read.
+# A call that turns the secrets scan off or names it another rules file is not red: a warning and the
+# job's summary name the file, the job, the setting and its value.
 # In (environment): WORKFLOWS_DIR, a folder of workflow files to read; when unset they are read from
 # the REPO (GITHUB_REPOSITORY) at REF (GITHUB_SHA; empty: its default branch) with gh api, which
 # needs GH_TOKEN with contents: read. NONE_OK=true (the sweep) makes a repository with no workflow
@@ -338,6 +340,40 @@ while IFS= read -r ref; do
 done <<<"$sticky_refs"
 
 report+="${changed:+${report:+$'\n'}$changed}"
+
+# The settings of the secrets scan in each call that has one, a deferred workflow's too: secrets-range, which
+# turns it off, and secrets-config (leaks-config in make-lib.yml), the file its rules come from. One that is
+# not the default is named on every run, red or green, here and not in the scan's own job, which may not run.
+# GitHub reads an input's name in any case. A value is printed only when it can carry no command.
+settings=$(jq -r '
+  .file as $file | .jobs | to_entries[] | .key as $id | .value
+  | ((.uses // "") | tostring | ascii_downcase
+      | capture("^birdtable/ci/\\.github/workflows/(?<name>go-lib|content|make-lib|tag-push)\\.yml@").name) as $called
+  | (.with // {}) | objects | to_entries[]
+  | (.key | ascii_downcase) as $key | (.value | tostring) as $value
+  | if $key == "secrets-range" and ($called == "go-lib" or $called == "content") then
+      if $value == "true" then empty
+      elif $value == "false" then "secrets-range: false turns the secrets scan off"
+      else "secrets-range is not written as true or false, so whether the secrets scan runs cannot be read here"
+      end
+    elif $key == (if $called == "make-lib" then "leaks-config" else "secrets-config" end) then
+      if .value == null or $value == "" or $value == ".gitleaks.toml" then empty
+      elif $value | test("^[A-Za-z0-9._/-]+\\z") then "\($key): \($value) is the rules file of the secrets scan, in place of .gitleaks.toml"
+      else "\($key) is not written as a path, so which rules file the secrets scan reads cannot be read here"
+      end
+    else empty
+    end
+  | "\($file): \($id): \(.)"' "$tmp/all") || red "the settings of the secrets scan could not be read"
+if [ -n "$settings" ]; then
+  while IFS= read -r line; do
+    echo "::warning title=secrets settings::$line"
+  done <<<"$settings"
+  {
+    printf '### Secrets scan settings\n\nThis check does not hold these settings: a change of one needs a reviewer'\''s verdict that names it.\n\n'
+    printf '%s\n' "$settings" | sed 's/^/    /'
+    printf '\n'
+  } >>"${GITHUB_STEP_SUMMARY:-/dev/null}"
+fi
 
 if [ -n "$report" ]; then
   while IFS= read -r line; do

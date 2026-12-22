@@ -24,6 +24,8 @@
 # That range is scanned by the rules it replaces, a push by those at BEFORE, and can be green. The job
 # then says in a warning, and in its summary with the file's diff, that the rules change and need a
 # reviewer's verdict: this script does not hold such a change, only review does.
+# TAG_OBJECT, when set, is the full id of an annotated tag, whose stored text is scanned too, by the same
+# rules, with that of each tag it names in turn; the range may then be empty. tag-push alone sets it.
 set -euo pipefail
 
 refuse() {
@@ -110,6 +112,12 @@ if [ -n "$changed" ]; then
 		refuse "$why, and another file beside it, named above: $how"
 	fi
 	[ "${#bases[@]}" -eq 1 ] || refuse "$why, and its two ends have more than one merge base: cut the branch from the base again"
+	# The new rules are read as the branch holds them. That is what lands only where the base's own copy is
+	# the one the branch left it with: two changes, each fine alone, could merge into rules nothing here read.
+	was=$(git ls-tree "${bases[0]}" -- "$config") || refuse "the tree of ${bases[0]} cannot be read"
+	now=$(git ls-tree "$from" -- "$config") || refuse "the tree of $from cannot be read"
+	[ "$EVENT" = push ] || [ "$was" = "$now" ] ||
+		refuse "$why, and the base changed it too since this branch left it, so the rules read here are not those that would land: merge the base in"
 	if [ "$EVENT" = push ]; then
 		[ "$from" = "${BEFORE:-}" ] || refuse "$why, and the push names no earlier commit, whose rules would scan it"
 		[ "${bases[0]}" = "$from" ] || refuse "$why, and the push does not follow $from, whose rules would scan it"
@@ -140,6 +148,12 @@ if [ "$config" != .gitleaks.toml ]; then
 		left=$(git ls-tree "$at" -- .gitleaks.toml) || refuse "the tree of $at cannot be read"
 		[ -z "$left" ] || refuse "$at adds or changes a root .gitleaks.toml, and the rules here are $config: take it out of the range"
 	done <<<"$listed"
+fi
+
+# The tag's own text is read by its object id, never by a name that a branch could share.
+if [ -n "${TAG_OBJECT:-}" ]; then
+	[[ $TAG_OBJECT =~ $sha_re ]] || refuse "the tag's object is not a full id"
+	[ "$(git cat-file -t "$TAG_OBJECT" 2>/dev/null)" = tag ] || refuse "$TAG_OBJECT is not an annotated tag in the clone"
 fi
 
 # The rules file as the base holds it: a regular file, under folders that are folders, never a link,
@@ -204,6 +218,7 @@ read_rules() {
 }
 # No file is left unread for its size (--max-target-megabytes 0): hatch names one past its cap and stays green.
 args=(secrets --range "$range" --gitleaks "$gitleaks" --max-target-megabytes 0)
+[ -z "${TAG_OBJECT:-}" ] || args+=(--tag "$TAG_OBJECT")
 if [ -n "$listing" ]; then
 	rules="$dir/rules.toml"
 	read_rules "$rules_at" "$rules"

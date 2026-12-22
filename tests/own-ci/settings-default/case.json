@@ -1,0 +1,7 @@
+{
+  "says": "own-ci: green",
+  "break": {
+    "from": " or $value == \".gitleaks.toml\" then empty",
+    "to": " then empty"
+  }
+}

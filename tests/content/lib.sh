@@ -606,6 +606,31 @@ token = $token"
   commit more
   rules_pr rules-two-bases red "its two ends have more than one merge base"
 
+  # A base that moved on since the branch left it. Where it changed another file, the branch's rules are
+  # those that land. Where it changed the rules too, they are not, until the branch merges the base in.
+  cfg_repo
+  git -C "$r" switch -q -c topic
+  loosen
+  commit looser
+  topic=$c
+  git -C "$r" switch -q main
+  printf 'more\n' >"$r/later.txt"
+  commit later
+  base=$c
+  c=$topic
+  rules_pr rules-base-moved 0 "::warning title=secrets rules::$alone"
+  { printf '# the base\n' && cat "$r/gate/leaks.toml"; } >"$scratch/moved.toml"
+  cp "$scratch/moved.toml" "$r/gate/leaks.toml"
+  commit base-rules
+  base=$c
+  c=$topic
+  rules_pr rules-base-rules-moved red "and the base changed it too since this branch left it"
+  sum_empty rules-base-rules-moved-summary
+  git -C "$r" switch -q topic
+  merge topic-takes-base main
+  rules_pr rules-base-rules-merged-in 0 "with the rules of gate/leaks.toml at $base"
+  sum_has rules-base-rules-merged-in-diff '    +description = "looser"'
+
   # The file is changed in place: never added, renamed, deleted, put back after that, or made a link.
   git -C "$r" reset -q --hard "$base"
   git -C "$r" mv gate/leaks.toml gate/rules.toml
@@ -747,6 +772,38 @@ token = $token"
   git -C "$r" -c user.name=t -c user.email=t@example.invalid tag -a v1 -m v1
   expect rules-alone-leaks 0 "$alone" -- env -u RULES_ALONE EVENT=pull_request BASE="$base" HEAD="$c" SECRETS_CONFIG=gate/leaks.toml bash "$scratch/ci/go-lib/leaks.sh" "$scratch/tools"
   expect rules-alone-tag-push red "and no reviewer reads this range" -- env RULES_ALONE=reviewed DEFAULT_BRANCH=main TAGS='["v1"]' RECORDS_DIR="$scratch/records" SECRETS_CONFIG=gate/leaks.toml TOOLS="$scratch/tools" bash "$scratch/ci/go-lib/tag-push-leaks.sh"
+
+  # An annotated tag's own text, with the real tools: a token in it is red and not shown, on a commit main
+  # holds and on one it does not, and in a tag it names; clean text is green. The token is made here.
+  cfg_repo
+  git -C "$r" update-ref refs/remotes/origin/main "$base"
+  printf 'more\n' >"$r/more.txt"
+  commit past
+  past=$c
+  tagged() { git -C "$r" -c user.name=t -c user.email=t@example.invalid -c tag.gpgsign=false -c advice.nestedTag=false tag -a "$1" -m "$2" "$3"; }
+  tag_push() { # tag_push <case> <want> <says> <tag>
+    expect "$1" "$2" "$3" -- env DEFAULT_BRANCH=main TAGS="[\"$4\"]" RECORDS_DIR="$scratch/records" SECRETS_CONFIG=gate/leaks.toml TOOLS="$scratch/tools" bash "$scratch/ci/go-lib/tag-push-leaks.sh"
+  }
+  tagged held-clean fine "$base"
+  tagged held-token "${word}12345678" "$base"
+  tagged held-names-token fine held-token
+  tagged past-clean fine "$past"
+  tagged past-token "${word}12345678" "$past"
+  held_id=$(git -C "$r" rev-parse refs/tags/held-token)
+  past_id=$(git -C "$r" rev-parse refs/tags/past-token)
+  tag_push tag-text-held-clean 0 "and the text of the tag object" held-clean
+  tag_push tag-text-held red "rule content-canary in tag $held_id" held-token
+  tag_push tag-text-held-named red "rule content-canary in tag $held_id" held-names-token
+  tag_push tag-text-past-clean 0 "and the text of the tag object" past-clean
+  tag_push tag-text-past red "rule content-canary in tag $past_id" past-token
+  shown=$(cd "$r" && RUNNER_TEMP="$scratch" DEFAULT_BRANCH=main TAGS='["past-token"]' RECORDS_DIR="$scratch/records" SECRETS_CONFIG=gate/leaks.toml TOOLS="$scratch/tools" bash "$scratch/ci/go-lib/tag-push-leaks.sh" 2>&1) || true
+  if grep -qF "in tag $past_id" <<<"$shown" && ! grep -qF "${word}12345678" <<<"$shown"; then
+    pass content/tag-text-not-shown
+  else
+    fail content/tag-text-not-shown "the finding is missing, or the text it found is in the log"
+  fi
+  expect tag-object-short red "the tag's object is not a full id" -- env TAG_OBJECT=abc123 EVENT=pull_request BASE="$base" HEAD="$past" SECRETS_CONFIG=gate/leaks.toml bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  expect tag-object-commit red "$past is not an annotated tag in the clone" -- env TAG_OBJECT="$past" EVENT=pull_request BASE="$base" HEAD="$past" SECRETS_CONFIG=gate/leaks.toml bash "$sec" "$hatch" "$gitleaks" "$base_rules"
   if grep -qx '          RULES_ALONE: reviewed' .github/workflows/content.yml; then pass content/wf-rules-alone; else fail content/wf-rules-alone "content.yml's secrets step does not set RULES_ALONE: reviewed"; fi
 
   # The name is a slash path below the top: no .., no leading or trailing /, no empty or . part, no

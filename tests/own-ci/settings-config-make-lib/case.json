@@ -1,0 +1,10 @@
+{
+  "says": "own-ci: green",
+  "summary": [
+    "test.yml: ci: leaks-config: gate/leaks.toml is the rules file of the secrets scan, in place of .gitleaks.toml"
+  ],
+  "break": {
+    "from": "if $called == \"make-lib\" then \"leaks-config\" else \"secrets-config\" end",
+    "to": "\"secrets-config\""
+  }
+}
