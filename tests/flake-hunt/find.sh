@@ -42,5 +42,5 @@ esac'
 }
 # An empty list goes on to plan jobs with no -run pattern: every test of every package, hunted.
 break_file=go-lib/flake-hunt.sh
-break_from='if [ -z "$tests" ]; then'
+break_from='if [ -z "$tests${TASK:-}" ]; then'
 break_to='if false; then'

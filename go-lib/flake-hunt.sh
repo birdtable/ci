@@ -5,10 +5,13 @@
 # the names the find-task prints, one per line) and writes the hunt's jobs: shards of them on each
 # system of systems, each running the tests count times in at most minutes minutes. No test to hunt
 # is a plan of no job, and green: a scheduled caller whose find-task finds nothing runs nothing.
-#   In (environment): TEST, FIND_TASK, COUNT, SHARDS, SYSTEMS (JSON list), RACE, MINUTES, PACKAGES,
-#   TAGS, PREPARE, CLEANUP, SHA, TARGET_REPOSITORY, TARGET_REF, SELF_REPOSITORY (github.repository).
+# With TASK the repository's own task is what each job runs, once: no pattern is named, and a setting
+# the task would never see (race, tags, a count, modules) is refused.
+#   In (environment): TEST, FIND_TASK, TASK, COUNT, SHARDS, SYSTEMS (JSON list), RACE, MINUTES, PACKAGES,
+#   TAGS, MODULES (JSON list, read with TASK alone), PREPARE, CLEANUP, SHA, TARGET_REPOSITORY, TARGET_REF,
+#   SELF_REPOSITORY (github.repository).
 #   Out: run={"hunt": true or false}, hunt (a JSON list of {runner, shard, minutes, timeout, label,
-#   race}), tests (the go test -run pattern, empty when no job runs) to $GITHUB_OUTPUT; exit 1 with
+#   race}), tests (the go test -run pattern, empty when no job runs or a task does) to $GITHUB_OUTPUT; exit 1 with
 #   "go-flake-hunt: refused: <why>" when a setting is refused.
 #
 # MODE=gate bash flake-hunt.sh: one result for the call. Red when the plan was not green, or when it named
@@ -94,9 +97,23 @@ done
 [ -z "${CLEANUP:-}" ] || inside "$CLEANUP" || refuse "cleanup $CLEANUP is not a file of the repository"
 
 [ -n "${TEST:-}" ] && [ -n "${FIND_TASK:-}" ] && refuse "test and find-task are both set: name the tests one way"
+[ -n "${TASK:-}" ] && [ -n "${TEST:-}${FIND_TASK:-}" ] && refuse "${TEST:+test}${FIND_TASK:+find-task} and task are both set: name the tests one way"
 case ${TEST:-} in *$'\n'* | *$'\r'*) refuse "test is more than one line: it is one go test -run pattern" ;; esac
 test=${TEST:-}
 [ "${#test}" -le 500 ] || refuse "test is over 500 characters"
+
+# A task runs go test itself, once in each job, from the repository's root: a setting go-lib would hand
+# to its own go test reaches no test there, so it is refused by name and never dropped.
+times=", $count times"
+if [ -n "${TASK:-}" ]; then
+  [[ $TASK =~ ^[A-Za-z0-9_][A-Za-z0-9_:./-]*$ ]] || refuse "task is not a task's name"
+  [ "$race" = false ] || refuse "race is set with task: the task runs go test itself, so -race is the task's to set"
+  [ -z "${TAGS:-}" ] || refuse "tags is set with task: the task runs go test itself, so -tags is the task's to set"
+  [ "$count" = 100 ] || refuse "count is $count with task: a task runs once in each job, so leave count out; shards runs it in more jobs"
+  modules=${MODULES:-'["."]'}
+  [ "$(jq -c . <<<"$modules" 2>/dev/null)" = '["."]' ] || refuse "modules is $modules with task: a task runs once, from the repository's root, so it enters its modules itself"
+  times=
+fi
 
 tests=${TEST:-} from="test"
 if [ -n "${FIND_TASK:-}" ]; then
@@ -116,7 +133,7 @@ if [ -n "${FIND_TASK:-}" ]; then
   from="find-task $FIND_TASK"
 fi
 
-if [ -z "$tests" ]; then
+if [ -z "$tests${TASK:-}" ]; then
   out run '{"hunt":false,"hunt-macos":false}'
   out hunt '[]'
   out hunt-by-os '{"macos":[],"other":[]}'
@@ -133,7 +150,7 @@ hunt=$(while IFS= read -r s; do
   [ "$s" = "$norace" ] && r=false
   for ((i = 1; i <= shards; i++)); do
     jq -n -c --arg runner "$s" --argjson shard "$i" --argjson minutes "$minutes" --arg timeout "$timeout" \
-      --arg label "$timeout × 1 on $s, $count times" --argjson race "$r" \
+      --arg label "$timeout × 1 on $s$times" --argjson race "$r" \
       '{runner: $runner, shard: $shard, minutes: $minutes, timeout: $timeout, label: $label, race: $race}'
   done
 done <<<"$systems" | jq -s -c '.')
@@ -148,4 +165,8 @@ out hunt "$hunt"
 out hunt-by-os "$hunt_by_os"
 out max-parallel "$mmp"
 out tests "$tests"
+if [ -n "${TASK:-}" ]; then
+  echo "go-flake-hunt: task $TASK, once in each of $n jobs (packages: ${PACKAGES:-all})"
+  exit 0
+fi
 echo "go-flake-hunt: $tests, $count times in each of $n jobs (packages: ${PACKAGES:-all}), from $from"
