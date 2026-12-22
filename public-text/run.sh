@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # run.sh is the check step of public-text.yml, in one script so the private names list lives in this one
 # step alone: decoded, read by check.mjs, and deleted by this script's EXIT trap, red, green or killed.
+# So is the folder check.mjs writes the pull request's text to for gitleaks: it is under $work, its TMPDIR.
 # It reads NAMES (the secret, one line of base64 of the plain list; empty when the caller passes none),
 # NAMES_REQUIRED, HEAD_SHA, RUNNER_TEMP and GITHUB_TOKEN from the step's env, and the clone from ./pr.
 # The list reaches no other step: no output, no artifact, no summary, no GITHUB_ENV, no tracing. Every
@@ -9,7 +10,9 @@ set +x
 set -eu
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 dir="$RUNNER_TEMP/names"
-trap 'rm -rf "$dir"' EXIT
+work="$RUNNER_TEMP/public-text-work"
+trap 'rm -rf "$dir" "$work"' EXIT
+mkdir -m 700 "$work"
 
 names=()
 if [ -z "${NAMES:-}" ]; then
@@ -42,4 +45,4 @@ else
   names=(--names-list "$dir/list")
 fi
 
-node "$here/check.mjs" --patterns "$here/patterns.json" --repo pr --gitleaks "$RUNNER_TEMP/gitleaks/gitleaks" --exceptions "$here/exceptions.json" ${names[@]+"${names[@]}"}
+TMPDIR="$work" node "$here/check.mjs" --patterns "$here/patterns.json" --repo pr --gitleaks "$RUNNER_TEMP/gitleaks/gitleaks" --exceptions "$here/exceptions.json" ${names[@]+"${names[@]}"}

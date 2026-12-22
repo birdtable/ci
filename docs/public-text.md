@@ -148,6 +148,15 @@ another. Before it reads any text, the commit of a pin is masked: the 40 hex dig
 line that is `uses: owner/repo@<sha>`, with or without a path or a list dash, and nothing else on
 that line. A pin with any other ref, and 40 hex digits anywhere else, are read as they are.
 
+gitleaks is started once for each of its three configs, not once for each text: a start costs far more
+than the reading, and a pull request of many commits has thousands of texts (a file's added lines, in
+the diff and in each commit's patch, and each message). Each text is a file named by a number, in a new
+folder outside the clone that is removed when the step ends and is never uploaded. gitleaks reads a
+file 100,000 bytes at a time, and a secret across a cut is not found, so only a text of 100,000 bytes or
+less, with the two lines below, goes in the folder, where it is read uncut. A longer one is given
+alone, on a start's stdin. A pull request of many such texts is slow for that reason. In a text that
+long, a secret across one of gitleaks's own cuts can still be missed, on stdin too.
+
 gitleaks is given every text between two fixed lines of the check's own: a first line, `public-text: the
 input begins on the next line`, and a last one, `public-text canary, the last line of every input`.
 Each of the three configs holds the rule `public-text-canary`, which finds that last line. Its finding

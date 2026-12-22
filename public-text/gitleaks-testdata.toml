@@ -1,6 +1,6 @@
 # The gitleaks config check.mjs passes with --config for the lines a pull request adds to a file
 # whose path is plugins/golangci-lint/<version>/testdata/<...>.json, and for no other text: gitleaks's
-# own rules, as in secrets-rules.toml, and the one allowlist entry below. gitleaks reads text on its stdin
+# own rules, as in secrets-rules.toml, and the one allowlist entry below. gitleaks is given text by number
 # and sees no path, so check.mjs decides the path from git's diff (testdataPath there); the entry
 # holds no paths condition, which would never match. Like secrets-rules.toml, it is passed with --config,
 # so nothing in the pull request decides what gitleaks looks for.
