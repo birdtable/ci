@@ -652,6 +652,7 @@ jobs:
         run: bash tests/actions/canary/cgo-defaults.sh
       - name: the cgo row's flags, as go-release's defaults set them
         env:
+          VERSION: 0.0.0-canary
           WORKSPACE: ${{ github.workspace }}
         run: bash go-lib/release-cgo.sh
       # Each engine is moved out of the checkout after it is built, as in engine-image. -a, so that the

@@ -6,8 +6,8 @@
 # is the one it must run on, and a target that is not an OS is refused. go-release.yml's own default for
 # darwin adds no linker flag, -Wl,-no_uuid above all: macOS starts no program without LC_UUID.
 # ENGINE_BUILD_ID, in GOFLAGS by go-release.yml's own default, is 64 hex digits on darwin and empty
-# elsewhere: the same in two checkouts of one tree at two times, another for another tree, target or
-# flag, and refused with no commit to read.
+# elsewhere: the same in two checkouts of one tree at two times, another for another tree, version, target
+# or flag, and refused with no commit to read or no version. go-release.yml gives it guard's version.
 default_of() { # $1 an input of go-release.yml -> its default, with its quotes
   INPUT="$1:" awk '/^      [a-z]/ { on = $1 == ENVIRON["INPUT"] } on && $1 == "default:" { sub(/^ *default: */, ""); print }' \
     "$CI/.github/workflows/go-release.yml"
@@ -21,7 +21,7 @@ commit_in() { # $1 folder, $2 its file's text, $3 the commit's time
 }
 cgo_env() { # $@ NAME=value -> the file GITHUB_ENV names, written
   rm -f "$work/env"
-  run go-lib/release-cgo.sh TARGET=linux_amd64 RUNNER_OS=Linux RUNNER_ARCH=X64 WORKSPACE="$work/a" \
+  run go-lib/release-cgo.sh TARGET=linux_amd64 RUNNER_OS=Linux RUNNER_ARCH=X64 VERSION=1.2.3 WORKSPACE="$work/a" \
     "GOFLAGS_IN=$(default_of cgo-goflags)" 'CFLAGS_IN=-ffile-prefix-map=${WORKSPACE}=.' LDFLAGS_IN= \
     LDFLAGS_DARWIN= LDFLAGS_WINDOWS=-Wl,--no-insert-timestamp EPOCH_IN=1765000000 \
     GITHUB_ENV="$work/env" "$@"
@@ -65,11 +65,16 @@ check() {
   mac_env WORKSPACE="$work/longer/checkout" EPOCH_IN=
   [ "$(env_of ENGINE_BUILD_ID)" = "$id" ] || fail "ENGINE_BUILD_ID: another checkout and time of the same tree changed it"
   local change
-  for change in "WORKSPACE=$work/other" 'GOFLAGS_IN=-trimpath' CFLAGS_IN=-O2 LDFLAGS_IN=-v LDFLAGS_DARWIN=-Wl,-dead_strip; do
+  for change in "WORKSPACE=$work/other" VERSION=1.2.3-rc.1 'GOFLAGS_IN=-trimpath' CFLAGS_IN=-O2 LDFLAGS_IN=-v LDFLAGS_DARWIN=-Wl,-dead_strip; do
     mac_env "$change"
     want_exit 0
     [[ $(env_of ENGINE_BUILD_ID) =~ ^[0-9a-f]{64}$ && $(env_of ENGINE_BUILD_ID) != "$id" ]] || fail "ENGINE_BUILD_ID: $change did not change it"
   done
+  mac_env VERSION=
+  want_exit 1
+  want_says 'go-release: cgo: darwin_arm64: no ENGINE_BUILD_ID: no VERSION'
+  grep -B 14 'go-lib/release-cgo.sh"$' "$CI/.github/workflows/go-release.yml" | grep -qxF '          VERSION: ${{ needs.guard.outputs.version }}' ||
+    fail "go-release.yml does not give release-cgo.sh guard's version"
   mac_env TARGET=darwin_amd64 RUNNER_ARCH=X64
   [ "$(env_of ENGINE_BUILD_ID)" != "$id" ] || fail "ENGINE_BUILD_ID: another target did not change it"
 

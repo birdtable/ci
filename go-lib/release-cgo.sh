@@ -9,7 +9,7 @@
 #   gcc, which is installed when the image lacks one, so the row's engine-command runs under
 #   bash -euo pipefail with gcc on its PATH.
 #
-# In (environment): TARGET (<os>_<arch>), RUNNER_OS (Linux, macOS or Windows), RUNNER_ARCH (X64 or
+# In (environment): TARGET (<os>_<arch>), VERSION (the release's, read on darwin alone), RUNNER_OS (Linux, macOS or Windows), RUNNER_ARCH (X64 or
 # ARM64: the target's arch, amd64 or arm64), WORKSPACE (the checkout
 # of the tag's commit), the inputs GOFLAGS_IN (cgo-goflags), CFLAGS_IN (cgo-cflags, with ${WORKSPACE}
 # replaced by the checkout's path; in GOFLAGS_IN, ${ENGINE_BUILD_ID} is replaced by the row's build id,
@@ -23,8 +23,10 @@
 # windows. go makes a Mach-O program's LC_UUID from a build id that is not empty. With an empty one the
 # system's linker makes it, and that UUID changes with the length of the path of go's temporary folder,
 # which has a random number of 9 or 10 digits in it: the same source and flags then differ now and then.
-# The id is a sha256 of what the row is built from: the commit's tree, TARGET and the flags as the
-# inputs give them, with no path and no time in it.
+# The id is a sha256 of what the row is built from: the commit's tree, VERSION, TARGET and the flags as
+# the inputs give them, with no path and no time in it. VERSION is in it because engine-command may
+# write it into the program: a candidate and the release cut from the same commit then have other bytes,
+# and need another LC_UUID.
 set -uo pipefail
 # shellcheck source=go-lib/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -94,11 +96,12 @@ epoch=${EPOCH_IN:-}
 
 build_id=
 if [ "$os" = darwin ]; then
+  [ -n "${VERSION:-}" ] || refuse "no ENGINE_BUILD_ID: no VERSION"
   tree=$(git -C "$ws" rev-parse --verify --quiet 'HEAD^{tree}') ||
     refuse "no ENGINE_BUILD_ID: the checkout has no commit to read the tree of"
   sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi; }
-  build_id=$(printf '%s\n' "tree $tree" "target $TARGET" "goflags ${GOFLAGS_IN:-}" "cflags ${CFLAGS_IN:-}" \
-    "ldflags $ldflags" | sha256 | awk '{print $1}')
+  build_id=$(printf '%s\n' "tree $tree" "version $VERSION" "target $TARGET" "goflags ${GOFLAGS_IN:-}" \
+    "cflags ${CFLAGS_IN:-}" "ldflags $ldflags" | sha256 | awk '{print $1}')
   [[ $build_id =~ ^[0-9a-f]{64}$ ]] || refuse "no ENGINE_BUILD_ID: no sha256 of the row's inputs"
 fi
 # shellcheck disable=SC2016

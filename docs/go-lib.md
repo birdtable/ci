@@ -697,6 +697,12 @@ by the rules below, and `go-nightly.yml`, `go-release-proof.yml`, `go-release.ym
 [go-release.md](go-release.md#the-workflows-own-rules),
 [go-flake-hunt.md](go-flake-hunt.md#the-workflows-own-rules),
 [go-golden-update.md](go-golden-update.md#the-workflows-own-rules)); the profile is the file's name.
+
+In each of them, and in every other workflow beside them, a key is written plain: with no quotes, no `?` before
+it, no space before its colon and not in a `{...}` mapping, and with no dash alone on its line, anchor, alias or
+tag. GitHub reads `"if": false` and `if : false` as `if: false`; a rule that reads the text sees no `if:`. The lines
+of a script or of a folded `if:` are text, and are not read this way.
+
 For `go-lib.yml`:
 
 - no `concurrency:` (a group set in a called workflow can cancel its caller);

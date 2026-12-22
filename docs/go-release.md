@@ -243,10 +243,11 @@ random number of 9 or 10 digits. Two builds of the same source with the same fla
 then, in the `LC_UUID` and the code signature over it. With a `-buildid` that is not empty, go makes the
 `LC_UUID` from it.
 
-So each cgo row has `ENGINE_BUILD_ID`. On darwin it is a sha256 of the commit's tree, the target and the
-row's flags (`cgo-goflags`, `cgo-cflags`, `cgo-ldflags` and `cgo-ldflags-darwin`, as they are given): two
-runners get the same one, and another commit's tree, target or flag gives another. On linux and windows it is
-empty. The default `cgo-goflags` passes it. A caller with its own `cgo-goflags`, or an `engine-command`
+So each cgo row has `ENGINE_BUILD_ID`. On darwin it is a sha256 of the commit's tree, the version, the target
+and the row's flags (`cgo-goflags`, `cgo-cflags`, `cgo-ldflags` and `cgo-ldflags-darwin`, as they are given):
+two runners get the same one, and another commit's tree, version, target or flag gives another. A candidate and
+the release cut from the same commit, each with its version written in, so have an `LC_UUID` each. On linux and
+windows it is empty. The default `cgo-goflags` passes it. A caller with its own `cgo-goflags`, or an `engine-command`
 with its own `-ldflags`, passes it itself:
 
 ```bash
@@ -598,6 +599,13 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
   `[guard, build, rebuild, install, os]`; `publish` `[guard, verdict, check]`;
 - `check` keeps its `if:` word for word: on a release `install` and `os` green, or skipped when not asked
   for, since `publish` asks nothing of them itself; on a dry run `build` and `rebuild` alone;
+- `check` runs, once each and in this order, `go-lib/release-check.sh`, the download of `install-digest-*`,
+  `go-lib/release-digest.sh compare` and the upload of the release. The first and the last have no `if:`, the two
+  between them only `if: fromJSON(needs.guard.outputs.run).digest`, and none has a key besides those it needs, so no
+  `shell:` or `working-directory:`. Nothing else is uploaded there but the API call count, and nothing in the job
+  has `continue-on-error` but that step, as in `engine`. The values in a step's `env:` are not checked;
+- `defaults:` is `run: shell: bash`, at the top, and nothing else: another shell or folder there would be every
+  `run:` step's;
 - there is no `gate`;
 - the file's first lines point to this page.
 
@@ -606,7 +614,7 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 `tests/release` holds `cgo` (a cgo row's environment per system, the runner it must run on, and a real
 program built in two folders to the same bytes, which loses `-buildid=` when its build passes its own
 `-ldflags`; go-release.yml's own default adds no darwin linker flag; `ENGINE_BUILD_ID` on darwin is the
-same in two checkouts of one tree and another for another tree, target or flag, and empty elsewhere), `start-uuid`, `start-signal`,
+same in two checkouts of one tree and another for another tree, version, target or flag, and empty elsewhere), `start-uuid`, `start-signal`,
 `start-timeout` and `start-exit` (`release-start.sh` over programs that are scripts, with `file` and
 `otool` stubbed: no `LC_UUID`, in one architecture of two as well, a death by signal, an exit code of 126,
 127 or 134, and a program still running at its time are red; any other exit code counts as started, and
@@ -639,7 +647,9 @@ a building job that does not need `modules`, and an `engine` job whose container
 its `release-container.sh`, whose record upload is gone or no longer `if-no-files-found: error`, or whose darwin start check is
 gone, on another `if:`, before the uploads, under `continue-on-error`, or given a `shell:`, a
 `working-directory:` or another `env:`, or which has `continue-on-error` anywhere but on the step that keeps the
-API call count, a job whose step for that count lacks it, and a `build` or a `rebuild` without the
+API call count, a `check` job with `continue-on-error` anywhere but there, or with its comparison, its digest steps
+and its upload out of order, missing, twice, or given another `if:` or key, another `defaults:`, a key that is not
+written plain, a job whose step for that count lacks it, and a `build` or a `rebuild` without the
 `engine` condition), each green on the repository and red under
 its planted break: `bash tests/run.sh release`. The canary calls the workflow on a tag this
 repository never has, so GitHub reads the whole file and guard refuses the tag; `publish` never

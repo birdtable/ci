@@ -13,12 +13,18 @@
 # release-container.sh, whose record upload is gone or no longer if-no-files-found: error, or whose
 # darwin start check is gone, runs before the engine's upload, on another if:, or cannot fail the job, or
 # is given a shell:, a working-directory: or another env:, or whose continue-on-error is anywhere but on the
-# step that keeps the API call count, or any job whose step for that count is without it. So is a build or a rebuild without the
+# step that keeps the API call count, or any job whose step for that count is without it. So is a check job
+# with continue-on-error in any spelling but on that step, or whose release-check.sh, digest steps and
+# upload are not there once each, in that order, with their own if: and keys alone; a defaults: but the
+# file's own; and, in each file beside it, a key that is not written plain. So is a build or a rebuild without the
 # engine condition, which keeps a refused engine out of the release, or with a way round it. So is a
 # check that runs past a red install or os on a release, or that does not run past one on a dry run.
 wf=.github/workflows/go-release.yml
+# rules.sh reads every workflow beside the one it is given, so each copy is alone in work: a rule that names an
+# earlier copy would answer for this one.
+alone() { mkdir -p "$work" && find "$work" -maxdepth 1 -name '*.yml' -delete; }
 mutate() { # $1 text of the file (its first place), $2 what it becomes, $3 the copy's name in work
-  mkdir -p "$work"
+  alone
   FROM=$1 TO=$2 perl -0777 -ne '$i = index($_, $ENV{FROM}); exit 1 if $i < 0;
     substr($_, $i, length $ENV{FROM}) = $ENV{TO}; print' "$CI/$wf" >"$work/$3" ||
     fail "mutate: '$1' is not in $wf"
@@ -29,7 +35,7 @@ mutate_again() { # $1 a copy mutate made, $2 text of it (its first place), $3 wh
     fail "mutate_again: '$2' is not in $1"
 }
 mutate_job() { # $1 job, $2 text in it (its first place there), $3 what it becomes, $4 the copy's name in work
-  mkdir -p "$work"
+  alone
   JOB=$1 FROM=$2 TO=$3 perl -0777 -ne '$j = index($_, "\n  $ENV{JOB}:\n"); exit 1 if $j < 0;
     $i = index($_, $ENV{FROM}, $j); exit 1 if $i < 0; substr($_, $i, length $ENV{FROM}) = $ENV{TO}; print' "$CI/$wf" >"$work/$4" ||
     fail "mutate_job: '$2' is not in job $1 of $wf"
@@ -482,6 +488,163 @@ ${upload/- uses/  uses}        with:
   rules engine-job-continue.yml
   want_exit 1
   want_says "$coe"
+
+  # The check job: continue-on-error on none of its steps, nor on the job, but on the count's.
+  local ccoe='job check: continue-on-error; a red check publishes nothing'
+  local order='job check: its steps are not, once each and in this order, release-check.sh with no if:'
+  local checked='      - name: the two builds are the same, and the release staged
+' fetched='      - if: fromJSON(needs.guard.outputs.run).digest
+' compared='      - name: the runners install-digest names installed the same digest
+' uploaded='      - id: upload
+' at i=0
+  for at in "$checked" "$fetched" "$compared" "$uploaded"; do
+    i=$((i + 1))
+    mutate_job check "$at" "$at        continue-on-error: true
+" "check-continue-$i.yml"
+    rules "check-continue-$i.yml"
+    want_exit 1
+    want_says "$ccoe"
+  done
+  mutate_job check '    timeout-minutes: 10
+' '    timeout-minutes: 10
+    continue-on-error: true
+' check-job-continue.yml
+  rules check-job-continue.yml
+  want_exit 1
+  want_says "$ccoe"
+  want_not_says "$order"
+
+  # Its order: the digest steps gone, each alone and both; both after the upload; release-check.sh after it.
+  local pair text
+  pair=$(perl -0777 -ne 'print $1 if /(      - if: fromJSON\(needs\.guard\.outputs\.run\)\.digest\n.*?)      - id: upload\n/s' "$CI/$wf"; echo .)
+  pair=${pair%.}
+  text=${pair#*"$compared"}
+  for at in "$pair" "${pair%"$compared$text"}" "$compared$text"; do
+    i=$((i + 1))
+    mutate_job check "$at" '' "check-order-$i.yml"
+    rules "check-order-$i.yml"
+    want_exit 1
+    want_says "$order"
+  done
+  mutate_job check "$pair" '' check-late-digest.yml
+  mutate_again check-late-digest.yml '      - name: report API calls
+        if: always()
+        env:
+          JOB: check
+' "$pair"'      - name: report API calls
+        if: always()
+        env:
+          JOB: check
+'
+  rules check-late-digest.yml
+  want_exit 1
+  want_says "$order"
+  text=$(perl -0777 -ne 'print $1 if /(      - name: the two builds are the same, and the release staged\n.*?release-check\.sh"\n)/s' "$CI/$wf"; echo .)
+  text=${text%.}
+  mutate_job check "$text" '' check-late.yml
+  mutate_again check-late.yml '      - name: report API calls
+        if: always()
+        env:
+          JOB: check
+' "$text"'      - name: report API calls
+        if: always()
+        env:
+          JOB: check
+'
+  rules check-late.yml
+  want_exit 1
+  want_says "$order"
+
+  # Each of the four keeps its own if: and keys: an upload that runs past a red comparison, a second one, a
+  # comparison that is skipped, on another if:, in another shell, or whose script goes on on the next line.
+  local held
+  for held in "$uploaded|$uploaded        if: always()
+" "$uploaded|      - uses: actions/upload-artifact@v7
+        with:
+          name: other
+$uploaded" "$checked|$checked        if: inputs.dry-run
+" "$checked|$checked        shell: 'true {0}'
+" "$fetched|      - if: always()
+" "$compared        if: fromJSON(needs.guard.outputs.run).digest
+|$compared        if: inputs.dry-run
+" 'go-lib/release-check.sh"
+|go-lib/release-check.sh"
+          || true
+' 'release-digest.sh" compare
+|release-digest.sh" compare || true
+'; do
+    i=$((i + 1))
+    mutate_job check "${held%%|*}" "${held#*|}" "check-held-$i.yml"
+    rules "check-held-$i.yml"
+    want_exit 1
+    want_says "$order"
+    want_not_says "$ccoe"
+  done
+
+  # A defaults: of a job, or another shell in the file's own, is every run: step's.
+  mutate_job check '    timeout-minutes: 10
+' "    timeout-minutes: 10
+    defaults:
+      run:
+        shell: 'true {0}'
+" check-defaults.yml
+  rules check-defaults.yml
+  want_exit 1
+  want_says "defaults: is more than the file's own run: shell: bash"
+  mutate '    shell: bash
+' "    shell: 'true {0}'
+" top-defaults.yml
+  rules top-defaults.yml
+  want_exit 1
+  want_says "defaults: is more than the file's own run: shell: bash"
+
+  # Every other spelling of a key that GitHub reads as the same one: in the engine and check jobs
+  # continue-on-error is red by its own rule too, and any key is red by the rule of the keys.
+  local plain='a key is not written plain' key why
+  for job in engine check; do
+    for key in '"continue-on-error": true|in quotes' "'continue-on-error': true|in quotes" \
+      'continue-on-error : true|a space before its colon' '? continue-on-error|after a ?'; do
+      i=$((i + 1))
+      mutate_job "$job" '      - name: count API calls
+' "      - name: count API calls
+        ${key%|*}
+" "spelled-$i.yml"
+      rules "spelled-$i.yml"
+      want_exit 1
+      want_says "$plain (${key#*|})"
+      want_says "job $job: continue-on-error; a red $job publishes nothing"
+    done
+  done
+  for key in '"if": false|in quotes' "'shell': bash|in quotes" 'working-directory : dist|a space before its colon' \
+    '"continue\x2don-error": true|in quotes' 'env: {A: b}|in a {...} mapping' 'env: &a|an anchor, an alias or a tag' \
+    'env: *a|an anchor, an alias or a tag' '!!str if: false|an anchor, an alias or a tag'; do
+    i=$((i + 1))
+    mutate_job engine '      - name: count API calls
+' "      - name: count API calls
+        ${key%|*}
+" "spelled-$i.yml"
+    rules "spelled-$i.yml"
+    want_exit 1
+    want_says "$plain (${key#*|})"
+  done
+  for key in '- {name: x, run: "true"}|in a {...} mapping' '-|a dash alone on its line' '- *a|an anchor, an alias or a tag'; do
+    i=$((i + 1))
+    mutate_job check "$uploaded" "      ${key%|*}
+$uploaded" "spelled-$i.yml"
+    rules "spelled-$i.yml"
+    want_exit 1
+    want_says "$plain (${key#*|})"
+  done
+  # In a file beside it too; and not in a script, where such a line is text.
+  mkdir -p "$work/beside"
+  cp "$CI/$wf" "$CI/.github/workflows/canary-publish-if.yml" "$work/beside/"
+  printf '%s\n' 'jobs:' '  a:' '    steps:' '      - run: |' '          "if": false' '          x : y' >"$work/beside/other.yml"
+  rules beside/go-release.yml
+  want_exit 0
+  printf '%s\n' '        "if": false' >>"$work/beside/other.yml"
+  rules beside/go-release.yml
+  want_exit 1
+  want_says "other.yml:7: $plain (in quotes)"
 
   # Every step that keeps the count has it: in engine, in another job, and under another name.
   local kept='      - name: keep the API call count
