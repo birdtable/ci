@@ -19,7 +19,7 @@
 # A call that turns the secrets scan off or names it another rules file is not red: a warning and the
 # job's summary name the file, the job, the setting and its value. A second file that reports a required
 # check is red, and so are a job whose name: is an expression, which could be one, and a job verdict that a
-# workflow_dispatch can start, but in a private repository's file that does not run on pull_request.
+# workflow_dispatch can start, but in a private repository's file that no pull request and no merge queue starts.
 # In (environment): WORKFLOWS_DIR, a folder of workflow files to read; when unset they are read from
 # the REPO (GITHUB_REPOSITORY) at REF (GITHUB_SHA; empty: its default branch) with gh api, which
 # needs GH_TOKEN with contents: read. NONE_OK=true (the sweep) makes a repository with no workflow
@@ -403,15 +403,16 @@ fi
 # deferred workflow reports its checks too, so it is read here.
 # A file that reports verdict is red too when a workflow_dispatch can start it, the file meant among them: a
 # run by hand at a pull request's head reports verdict there, beside the pull request's own. In a private
-# repository (PRIVATE=true) a file that does not run on pull_request is left out: its run by hand is its test
-# run (tools/callers), and stands for no other.
+# repository (PRIVATE=true) a file that runs on none of pull_request, pull_request_target and merge_group is left
+# out: its run by hand is its test run (tools/callers), and stands for no other.
 checks=$(jq -rs --arg private "${PRIVATE:-false}" '
   def events: (.on // empty) | if type == "string" then [.] elif type == "array" then . elif type == "object" then keys else [] end;
   def names: ((.name // "" | tostring | gsub("^\\s+|\\s+$"; "")) as $own | (if $own == "" then .id else $own end) | ascii_downcase) as $n
     | $n, (select((.uses // "") | tostring | ascii_downcase | startswith("birdtable/ci/.github/workflows/public-text.yml@")) | $n + " / public-text");
   [.[] | select(events != ["workflow_call"]) | .file as $file | (events | any(. == "pull_request")) as $pr
     | (events | any(. == "workflow_dispatch")) as $hand
-    | .jobs | to_entries[] | {file: $file, pr: $pr, hand: $hand, id: .key, job: (.value + {id: .key})}] as $jobs
+    | (events | any(IN("pull_request", "pull_request_target", "merge_group"))) as $merge
+    | .jobs | to_entries[] | {file: $file, pr: $pr, hand: $hand, merge: $merge, id: .key, job: (.value + {id: .key})}] as $jobs
   | ($jobs[] | select(.job.name | strings | contains("${{"))
       | "\(.file): \(.id): its name: is an expression, so whether it reports a required check cannot be read here"),
     (("verdict", "public-text / public-text") as $check
@@ -424,7 +425,7 @@ checks=$(jq -rs --arg private "${PRIVATE:-false}" '
           "\(.file): \(.id): reports the required check \($check), which is \($meant[0])\u0027s, the file that runs on pull_request: give this job a name of its own"
         elif $several and ($meant | length) != 1 then
           "\(.file): \(.id): reports the required check \($check), and so does \($files - [$f] | join(", ")): \(if $meant == [] then "none" else "more than one" end) of them runs on pull_request, so the one meant cannot be told: one file reports it"
-        elif $check == "verdict" and .hand and (.pr or $private != "true") then
+        elif $check == "verdict" and .hand and (.merge or $private != "true") then
           "\(.file): \(.id): reports the required check verdict, and a workflow_dispatch can start it: a run by hand at a pull request\u0027s head could stand for the pull request\u0027s own: take workflow_dispatch away, or give this job a name of its own"
         else empty
         end)' "$tmp/all") || red "the required checks could not be read"

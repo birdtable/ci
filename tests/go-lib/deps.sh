@@ -2,7 +2,9 @@
 # (A case is sourced by tests/cases.sh; its break strings are text of break_file, taken literally.)
 # deps: each module's checksums, tidiness and known vulnerabilities, a red line per module and check.
 check() {
-  mkdir -p "$work/tools/gate"
+  put go.mod 'module example.com/m'
+  put tools/gate/go.mod 'module example.com/m/tools/gate'
+  commit_work 'a library' >/dev/null
   stub_cmd go '
 case "$PWD:$*" in
 */tools/gate:"mod tidy -diff") echo "+require example.com/x v1.0.0"; exit 1 ;;

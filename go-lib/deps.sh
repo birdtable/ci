@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # deps: each module's tidiness (go mod tidy -diff: a go.mod or go.sum that tidy would change), its
 # checksums (go mod download, then go mod verify) and its known vulnerabilities (govulncheck). Licences
-# are not checked yet.
+# are not checked yet. The go.mod and go.sum judged are the commit's, whatever a step before this one, the
+# caller's prepare above all, made of them.
 # Its page: docs/go-lib.md, "Jobs" and "Failure messages".
 #
 # In (environment): MODULES (JSON list), VULN_GOOS (JSON list of the GOOS values govulncheck reads;
@@ -60,9 +61,40 @@ elif [ -n "${VULN_GOOS:-}" ]; then
     ;;
   esac
 fi
+# as_committed puts module $1's go.mod and go.sum back as HEAD holds them, and says so where one had changed: a
+# prepare that downloads repairs them, and tidy would then pass over a fault the commit holds. A go.sum the
+# commit lacks is taken away, since its absence is such a fault. A module whose go.mod the commit does not hold
+# is written by prepare, so there is nothing to put back.
+as_committed() {
+  local f p
+  if ! git rev-parse -q --verify 'HEAD^{commit}' >/dev/null 2>&1; then
+    bad "deps: module $1: the commit could not be read, so its go.mod and go.sum are not judged"
+    return
+  fi
+  if ! git cat-file -e "HEAD:./$1/go.mod" 2>/dev/null; then
+    echo "deps: module $1: the commit holds no go.mod for it, so its files are judged as they are here"
+    return
+  fi
+  for f in go.mod go.sum; do
+    p=$1/$f
+    if git cat-file -e "HEAD:./$p" 2>/dev/null; then
+      ! git diff --quiet --no-ext-diff HEAD -- "$p" || continue
+      git -c core.hooksPath=/dev/null checkout -q HEAD -- "$p" || {
+        bad "deps: module $1: $f could not be put back as the commit holds it, so it is not judged: the error is above"
+        continue
+      }
+    elif [ -e "$p" ]; then
+      rm -f "$p"
+    else
+      continue
+    fi
+    echo "deps: module $1: a step before this check, such as prepare, had changed $f: it is put back as the commit holds it, and judged so"
+  done
+}
 while IFS= read -r m; do
   echo "deps: module $m"
   if [ "${VULN_ONLY:-false}" != true ]; then
+    as_committed "$m"
     # tidy first: go mod download repairs go.mod and go.sum in place, and tidy would then pass over a
     # fault the commit holds. verify last: it passes over a module that is not in the cache, so on a
     # cold cache with no download before it, it is green having checked nothing.

@@ -1,0 +1,4 @@
+{"private": true, "exit": 1, "says": "own-ci: red",
+ "checks": ["a.yml: runs on pull_request_target or workflow_run, which would run a fork's change with the repository's token",
+  "a.yml: verdict: reports the required check verdict, and a workflow_dispatch can start it: a run by hand at a pull request's head could stand for the pull request's own: take workflow_dispatch away, or give this job a name of its own"],
+ "break": {"from": "\"pull_request_target\", \"merge_group\"))) as $merge", "to": "\"merge_group\"))) as $merge"}}

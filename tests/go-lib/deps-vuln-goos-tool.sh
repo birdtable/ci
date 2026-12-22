@@ -4,7 +4,9 @@
 # go that builds it. PATH leaves out every folder holding a govulncheck of its own.
 calls() { tr '\n' '|' <"$work/calls"; }
 check() {
+  put go.mod 'module example.com/m'
   put tools/govulncheck.mod 'module example.com/m/tools'
+  commit_work 'a library' >/dev/null
   stub_cmd go 'echo "go GOOS=${GOOS:-} $*" >>"$CALLS"
 case "$1 $2" in "tool -n") echo "$BUILT" ;; esac'
   stub_cmd built-vuln 'echo "built-vuln GOOS=${GOOS:-} CGO=${CGO_ENABLED:-} $*" >>"$CALLS"'
