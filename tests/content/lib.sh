@@ -6,6 +6,8 @@
 # that is not there is a failure, never a case left out. Needs bash, jq and git besides.
 # shellcheck disable=SC2016 # bash -c scripts take their own $1 and $2
 set -euo pipefail
+# shellcheck source=/dev/null
+. "$(dirname "${BASH_SOURCE[0]}")/../git-env.sh"
 cd "$(dirname "$0")/../.."
 here=$PWD
 

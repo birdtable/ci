@@ -17,6 +17,8 @@ set -euo pipefail
 suite_dir=$(cd "$1" && pwd)
 shift
 root=$(cd "$suite_dir/../.." && pwd)
+# shellcheck source=/dev/null
+. "$root/tests/git-env.sh"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 

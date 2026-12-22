@@ -41,7 +41,8 @@
 #                     make-lib's over make-lib.yml's scripts and its own rules (tests/make-lib), with
 #                     the runner's own jq and the yq it fetches: every case green, each planted break red.
 #                     ref-against-base's over ref-against-base.yml's inputs, table and rules
-#                     (tests/ref-against-base): every case green, each planted break red.
+#                     (tests/ref-against-base): every case green, each planted break red. And the git-env
+#                     suite: the GIT_* variables of a repository never reach a suite (tests/git-env).
 #   go-lib-scripts    go-lib's scripts (tests/run.sh go-lib, deadline, proof, os, nightly,
 #                     release-proof, release, flake-hunt, module-live, golden and tagpush): every case green, and each
 #                     case's planted break red. release's offline case and module-live's install and
@@ -645,7 +646,7 @@ jobs:
           YQ: ${{ runner.temp }}/bin/yq
         run: |
           red=0
-          for suite in verdict test-counts validate-sha tree-proof actions own-ci callers make-lib ref-against-base; do
+          for suite in verdict test-counts validate-sha tree-proof actions own-ci callers make-lib ref-against-base git-env; do
             bash tests/run.sh "$suite" || red=1
           done
           [ "$red" = 0 ]
