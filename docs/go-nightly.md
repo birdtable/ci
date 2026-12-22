@@ -172,7 +172,7 @@ with cgo does not type-check with cgo off, and cgo needs that system's own C too
   jobs `deps leg <goos>`, of `deps-leg` and, for darwin, `deps-leg-macos` in the
   [macOS chain](#macos-runners). One system's failure cancels no other;
 - a `vuln-goos` system but those three is refused, since no runner would scan it;
-- `deps` verifies and tidies, scans nothing itself, and is red unless every leg job ended `success`:
+- `deps` tidies and verifies, scans nothing itself, and is red unless every leg job ended `success`:
   its `vuln` is `success` only then, `vuln-sha` is the commit the legs read, and it uploads the
   [scan's record](#the-scan-across-runs) as before.
 
