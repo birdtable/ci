@@ -139,6 +139,13 @@ if [ -n "${EXTRA_CHECKS:-}" ]; then
     refuse "extra-checks names the system $stranger, which is not a label GitHub hosts: only $what can name one that GitHub does not host"
   why=$(extra_checks_refusal "$EXTRA_CHECKS" "$allowed" "$what" "" "$max" "$rep") || refuse "$why"
   extra=$(extra_checks "$EXTRA_CHECKS")
+  # ubuntu-latest in systems is the runner input, so a task on both is one job (plan.sh), with one timeout.
+  # Its paths are one list already: extra_checks_refusal holds a task to that.
+  linux=${RUNNER:-ubuntu-latest}
+  parted=$(jq -r --arg l "$linux" '[.[] | select(.runner == "ubuntu-latest" or .runner == $l)] | group_by(.task)
+    | map(select(map(.minutes) | unique | length > 1) | .[0].task) | first // empty' <<<"$extra" | tr -d '\r')
+  [ -z "$parted" ] ||
+    refuse "extra-checks gives $parted two timeouts on $linux: ubuntu-latest in systems is the runner input, so the two entries are one job"
   lines=$(jq -r '[.[] | .task as $t | .paths[] | "extra-check:\($t) \(.)"] | unique | .[]' <<<"$extra" | tr -d '\r')
   [ -z "$lines" ] || printf 'extra-paths<<EXTRA_PATHS\n%s\nEXTRA_PATHS\n' "$lines" >>"${GITHUB_OUTPUT:-/dev/stdout}"
 fi

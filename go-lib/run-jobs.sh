@@ -1,6 +1,7 @@
 # shellcheck shell=bash
-# read_jobs: every job of one workflow run, for a release's checks. actions/tree-proof/run.sh and
-# go-lib/os-proof.sh source this file. Its page: docs/tree-proof.md, "A run's jobs".
+# read_jobs: every job of one workflow run, for a release's checks and the nightly's moved check.
+# actions/tree-proof/run.sh, go-lib/os-proof.sh and go-lib/moved.sh source this file. Its page:
+# docs/tree-proof.md, "A run's jobs".
 #
 # GitHub answers HTTP 502 to 100 jobs of a large run, each time, so the jobs are read 30 a page, 10
 # pages at most, and joined. A list that is not surely the whole of one attempt is never handed on as

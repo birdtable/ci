@@ -363,7 +363,7 @@ It reads its settings from the environment. Give each the value `release.yml` gi
 
 | Variable | go-release's | When it is not set |
 |---|---|---|
-| `TARGET` | the row's `target`, `linux_*` alone, of the runner's own architecture | refused |
+| `TARGET` | the row's `target`, `linux_*` alone. With `CGO` `true` it is of the runner's own architecture, or it is refused; without, any runner builds it, as in the release | refused |
 | `ENGINE_COMMAND` | `engine-command` | refused |
 | `CGO` | the row's `cgo`, `true` or `false` | `false` |
 | `ENGINE_IMAGE` | `engine-image` | the input's default |
@@ -383,7 +383,8 @@ It reads its settings from the environment. Give each the value `release.yml` gi
 **What it does not prove:** that the target builds to the same bytes twice. It builds once, and the second
 pass and the comparison are the release's; [a dry run](#a-dry-run) on main does both. Nor does it build a
 darwin or windows target, or one whose release sets `engine-image: ''`: those build on their own runner, and
-it refuses them.
+it refuses them. It builds with the Go that go-lib.yml's job sets up, from `go.mod`; the release sets up the
+Go of its own `go-version-file`, so a release that names another file can build with another Go.
 
 ## Private modules
 

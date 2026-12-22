@@ -159,7 +159,11 @@ done <<<"$systems" | jq -s -c '.')
 # macOS rows run in hunt-macos and the others in hunt. Each half runs only when it has rows.
 mmp=${MACOS_MAX_PARALLEL:-2}
 [[ $mmp =~ ^[1-9][0-9]*$ ]] || refuse "macos-max-parallel is '$mmp', which is not a whole number of 1 or more"
-hunt_by_os=$(jq -c '{macos: [.[] | select(.runner | test("^macos-"))], other: [.[] | select(.runner | test("^macos-") | not)]}' <<<"$hunt")
+mac=$(while IFS= read -r s; do
+  if is_macos "$s"; then printf '%s\n' "$s"; fi
+done <<<"$systems")
+hunt_by_os=$(jq -c --arg mac "$mac" '($mac | split("\n")) as $m
+  | {macos: [.[] | select(.runner | IN($m[]))], other: [.[] | select(.runner | IN($m[]) | not)]}' <<<"$hunt")
 out run "$(jq -c '{hunt: (.other != []), "hunt-macos": (.macos != [])}' <<<"$hunt_by_os")"
 out hunt "$hunt"
 out hunt-by-os "$hunt_by_os"

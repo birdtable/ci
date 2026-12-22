@@ -178,14 +178,17 @@ for t in $targets; do tgt="$tgt$(jq -n -c --arg target "$t" '{target: $target}')
 # it reads. An entry with paths runs when the changes action switched its check on: a changed file
 # matched, or the run is not narrowed (every push, tag and schedule). A check that changes does not
 # name runs too. Its timeout-minutes is the entry's timeout, else 10, whatever test-timeout and
-# deadline-scale are.
+# deadline-scale are. ubuntu-latest is the runner input, so a task on both is one job, planned once:
+# settings.sh refuses the two when their timeouts differ.
 checks=${CHECKS:-}
 [ -n "$checks" ] || checks='{}'
-test_said=false
+test_said=false planned=$nl
 [ "${TEST:-false}" = true ] && test_said=true
 while IFS=$'\t' read -r task r minutes rep; do
   [ -n "$task" ] || continue
   [ "$r" = ubuntu-latest ] && r=$linux
+  case $planned in *"$nl$task $r ${rep:-0}$nl"*) continue ;; esac
+  planned="$planned$task $r ${rep:-0}$nl"
   extra="$extra$(entry "$r" extra-check |
     jq -c --arg task "$task" --argjson minutes "$minutes" --argjson rep "${rep:-0}" '. + {task: $task, minutes: $minutes, rep: $rep}')$nl"
 done < <(extra_checks "${EXTRA_CHECKS:-[]}" |
@@ -263,8 +266,15 @@ if [ "${NIGHTLY:-false}" = true ]; then
   [[ ${MACOS_MAX_PARALLEL:-2} =~ ^[1-9][0-9]*$ ]] ||
     red "go-nightly: macos-max-parallel is '${MACOS_MAX_PARALLEL:-}', which is not a whole number of 1 or more"
   max_parallel=${MACOS_MAX_PARALLEL:-2}
-  # by_os: a matrix's rows on macOS (a macos- label, or an xcode- one, which GitHub also hosts on macOS) and the rest.
-  by_os() { jq -s -c '{macos: [.[] | select(.runner | test("^(macos|xcode)-"))], other: [.[] | select(.runner | test("^(macos|xcode)-") | not)]}' <<<"$1"; }
+  # by_os: a matrix's rows on macOS (is_macos says which labels are) and the rest.
+  by_os() {
+    local r mac=''
+    while IFS= read -r r; do
+      if is_macos "$r"; then mac="$mac$r$nl"; fi
+    done < <(jq -r '.runner' <<<"$1" | tr -d '\r')
+    jq -s -c --arg mac "$mac" '($mac | split("\n")) as $m
+      | {macos: [.[] | select(.runner | IN($m[]))], other: [.[] | select(.runner | IN($m[]) | not)]}' <<<"$1"
+  }
   legs_by_os=$(by_os "$legs")
   race_by_os=$(by_os "$race")
   extra_by_os=$(by_os "$extra")

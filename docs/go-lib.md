@@ -228,9 +228,10 @@ at once.
 - **runner** moves every job fixed on Linux (modules, changes, parts, workflow-lint, leaks, deps, docs,
   api, build-matrix, gate, proof) and the unit, race and static jobs. `ubuntu-latest` in `os-pr`,
   `checks-os` or an extra check's `systems` means this runner, so a Linux job never runs twice; any
-  other label there (`ubuntu-24.04-arm`) is its own leg. A job whose name carries its runner (an
-  os-leg, race, static or extra check) carries this one, so a verdict's required names follow it;
-  the unit job's name carries none. A runner group is reached through its runners' label.
+  other label there (`ubuntu-24.04-arm`) is its own leg. So an extra check on `ubuntu-latest` and on this
+  runner's own label is one job, and two entries that give it two timeouts are refused. A job whose name
+  carries its runner (an os-leg, race, static or extra check) carries this one, so a verdict's required
+  names follow it; the unit job's name carries none. A runner group is reached through its runners' label.
 - **A label no runner carries** is never red: every job, `changes` first, waits for a runner that has
   it, and the run stays queued until GitHub drops it. A queued run whose jobs all wait on `runner` is a
   misspelled label: cancel it and fix the label.
@@ -456,6 +457,8 @@ names it (in go-nightly.yml, `os-pr` or `os-extra`): no runner has a mistyped la
 and never be red. The labels are in `go-lib/hosted-runners.txt`, one list for go-lib.yml and go-nightly.yml,
 taken from [GitHub's page](https://docs.github.com/en/actions/reference/runners/github-hosted-runners); a
 new one gets in by a line there. Larger runners are not on that page, so `checks-os` or `runner` names one.
+GitHub ends a job on `ubuntu-slim` at 15 minutes, so a longer `timeout` there, which go-nightly.yml takes, is
+cut, and red.
 content.yml allows `ubuntu-latest` alone, and go-release-proof.yml the runners of its `os`.
 
 A job on any label but `ubuntu-latest` reads the os leg's cache entry of its own system and architecture.
@@ -663,7 +666,7 @@ Every message starts with the job's name, so a search of the log finds it.
 | `unit: deadline: <job> ran out of job time (<minutes>m): <packages still running>` | The job reached its own deadline, two minutes short of `timeout-minutes`, while its packages ran in turns. | Split the domain: its packages together take longer than one job. |
 | `os: <runner> is report-only: gate does not read this job` | Not a failure: the line an Intel macOS leg prints first. | Nothing; read its result if it matters to you. |
 | `static: gofmt: <file>` | A file is not formatted. | `gofmt -w <file>`. |
-| `go-lib: refused: extra-checks is not a JSON list of task names and … objects` · `extra-checks holds an entry that is not a task's name` · `extra-checks names the system "<label>", which is not a label GitHub hosts: only checks-os or runner can name one that GitHub does not host` (go-nightly.yml: `only os-pr or os-extra`) · `extra-checks names a task twice on one system` · `extra-checks holds a timeout that is not a whole number of minutes from 1 to 10` (to 60 in go-nightly.yml) · `extra-checks holds paths that are not a list of globs without spaces` · `extra-checks names one task with two different paths` | An entry is of the wrong shape, is a flag or holds a space or `=`, names a system that is mistyped or not one GitHub hosts, repeats a task on a system, has a timeout such as `0`, `11`, `5.5` or `"5m"`, has `paths` that are empty or hold a space, or gives one task two sets of `paths`. | Fix the entry. A runner GitHub does not host has to be in `checks-os` or `runner` too; a new label of GitHub's goes into `go-lib/hosted-runners.txt` ([extra-checks](#extra-checks)). |
+| `go-lib: refused: extra-checks is not a JSON list of task names and … objects` · `extra-checks holds an entry that is not a task's name` · `extra-checks names the system "<label>", which is not a label GitHub hosts: only checks-os or runner can name one that GitHub does not host` (go-nightly.yml: `only os-pr or os-extra`) · `extra-checks names a task twice on one system` · `extra-checks holds a timeout that is not a whole number of minutes from 1 to 10` (to 60 in go-nightly.yml) · `extra-checks holds paths that are not a list of globs without spaces` · `extra-checks names one task with two different paths` · `extra-checks gives <task> two timeouts on <runner>` | An entry is of the wrong shape, is a flag or holds a space or `=`, names a system that is mistyped or not one GitHub hosts, repeats a task on a system, has a timeout such as `0`, `11`, `5.5` or `"5m"`, has `paths` that are empty or hold a space, or gives one task two sets of `paths`; or two entries of one task, on `ubuntu-latest` and on `runner`'s own label, which are one job, have two timeouts. | Fix the entry. A runner GitHub does not host has to be in `checks-os` or `runner` too; a new label of GitHub's goes into `go-lib/hosted-runners.txt` ([extra-checks](#extra-checks)). |
 | `go-lib: refused: extra-checks holds artifact, which only content.yml takes` | An entry names a folder to upload. | Drop the field: go-lib.yml and go-nightly.yml, which refuses it too, upload nothing of an extra-check. |
 | `extra-check <task> <runner>: task <task> failed: its output is above` | The task exited non-zero. | Read its output above the line; `task <task>` runs it on any machine. |
 | `extra-check <task> <runner>: no task runner: put task on PATH (tools.lock) or pin it in tools/task.mod` | The repository pins no task runner. | Pin one. |
