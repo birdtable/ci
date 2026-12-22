@@ -1,6 +1,6 @@
 {
   "exit": 1,
-  "says": "test.yml: report: asks to write: actions, issues",
+  "says": "test.yml: report: names an action of birdtable/ci at a ref that is neither main nor a 40-hex commit",
   "break": {
     "from": "\"@(main|",
     "to": "\"@(my-branch|main|"
