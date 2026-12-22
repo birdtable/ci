@@ -74,7 +74,7 @@ const cases = {
   },
   decision: {
     hit: [j("P", "D-1"), j("as G", "D-43 says"), j("X", "D-9"), j("D", "L-886"), j("AB", "C", "D-12")],
-    miss: [j("BS", "D-3"), j("BS", "D-2-Clause"), j("P", "D-"), j("p", "d-1"), j("ABC", "D", "D-1")],
+    miss: [j("BS", "D-3"), j("BS", "D-2-Clause"), j("P", "D-"), j("p", "d-1"), j("ABC", "D", "D-1"), j("GM-CM", "D-1"), j("OC-CM", "D-001: x")],
   },
   session: {
     hit: [j("https://claude.ai/code/", "session_", "01R3"), j("session_", "014a3uhWBYey8jPfkQ93")],
@@ -191,6 +191,30 @@ test("email: Dependabot's sign-off passes as its whole line alone", () => {
   }
   // Anything more on the line makes the address a hit again, beside the other class's own.
   assert.deepEqual(classesOf(`${line} ${j("P", "D-1")}`), ["email", "decision"]);
+});
+
+test("decision: a public linter's two rule prefixes let their own ids by, and nothing else by", () => {
+  for (const t of [j("GM-CM", "D-1"), j("OC-CM", "D-1"), j("rules/GM-CM", "D-012.md"), j("(OC-CM", "D-7)")]) {
+    assert.deepEqual(classesOf(t), [], t);
+  }
+  for (const t of [
+    j("CM", "D-1"),
+    j("a/CM", "D-1"),
+    j("fix-CM", "D-1"),
+    j("FIX-CM", "D-1"),
+    j("GM/CM", "D-1"),
+    j("GM CM", "D-1"),
+    j("gm-CM", "D-1"),
+    j("XGM-CM", "D-1"),
+    j("GM-P", "D-1"),
+    j("OC-P", "D-1"),
+    j("GM-D", "L-1"),
+    j("GM-XM", "D-1"),
+  ]) {
+    assert.deepEqual(classesOf(t), ["decision"], t);
+  }
+  // One that passes hides no other on its line.
+  assert.deepEqual(classesOf(j("GM-CM", "D-1 CM", "D-2")), ["decision"]);
 });
 
 test("load: allowLine wraps each expression, so no alternative matches part of a line", () => {

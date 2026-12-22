@@ -153,6 +153,9 @@ on the last line is the proof that gitleaks read the text to its end, so a text 
 read as clean: the check fails closed, naming it. Line numbers are the text's own, and the canary's
 findings are never hits, wherever its line is.
 
+`decision` lets by a `CMD` id with `GM-` or `OC-` right before it: those are a public linter's rule ids.
+A bare one, one after any other prefix, and any other decision id after those two are hits.
+
 A class has a `pattern`, its `flags`, and an optional `allow` pattern for the matches it lets by.
 `home` lets by the account names an example may use, each listed by name: `someone`, `me`, `test`,
 `x` and `<user>`, and `.` and `..`, which name no account. Any other name is a hit, a one-letter one too.
@@ -174,7 +177,8 @@ The same bytes anywhere else let nothing by: a body line with a milestone id and
 version, an optional `/go.mod` and an `h1:` hash, with nothing more on the line, where the base64
 of a hash can hold one. The older classes read a binary file's line as before.
 Each new allow entry is asked for and ruled before it lands.
-A new pattern lands with a test that it is red on what it is for and green on a near miss.
+A new pattern lands with a test that it is red on what it is for and green on a near miss. A lookahead or
+lookbehind in it holds no group: `hatch leak` reads the same file, and skips a line fast only when it can cut those out.
 
 ## Texts mode
 
