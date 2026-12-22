@@ -1723,6 +1723,42 @@ test("binaryLine: a line of 1 MB is read at once", () => {
   }
 });
 
+// A pull request may add a line of any length, base64 for example. The shorter lines come first, so a class
+// that takes the square of the length is red in seconds here, not after the minutes 1 MB would take it.
+test("patterns: every class reads one unbroken run of 1 MB in under a second", () => {
+  const local = "a".repeat(8);
+  for (const size of [100000, 1000000]) {
+    const lines = {
+      "a run": "a".repeat(size),
+      "base64": "aB3+x9".repeat(size / 6),
+      "a run, then @": j("a".repeat(size), "@"),
+      "@, then a run": j(local, "@", "b".repeat(size)),
+      "@, then dots": j(local, "@", "b1.".repeat(size / 3), "1"),
+      "many @": j(local, "@").repeat(size / 9),
+    };
+    for (const [name, line] of Object.entries(lines)) {
+      for (const c of classes) {
+        const t0 = performance.now();
+        const hits = scan([c], line);
+        const ms = Math.round(performance.now() - t0);
+        assert.equal(hits.length, 0, `${c.name}, ${name}`);
+        assert.ok(ms < 1000, `${c.name}: ${name}, ${line.length} characters, took ${ms} ms`);
+      }
+    }
+  }
+});
+
+// The email class reads at most 8 characters before the @, which bounds its time. 8 is one more than the
+// longest name an allow entry gives whole, noreply, so a longer name that ends in it is still a hit.
+test("email: a name longer than the pattern reads, and a second address in one run, are each a hit", () => {
+  const n = (t) => classesOf(t).filter((c) => c === "email").length;
+  assert.equal(n(j("noreply", "@", "github.com")), 0);
+  assert.equal(n(j("xnoreply", "@", "github.com")), 1);
+  assert.equal(n(j("x.".repeat(50), "noreply", "@", "github.com")), 1);
+  assert.equal(n(j("a", "@", "example.com_real", "@", "birdtable.fixture")), 1);
+  assert.equal(n(j("x".repeat(100), "@", "users.noreply.github.com")), 0);
+});
+
 test("binaryPaths: the paths numstat calls binary, a rename's new one, and a line it cannot read throws", () => {
   assert.deepEqual([...binaryPaths("1\t0\ta.txt\0-\t-\tb.png\0-\t-\t\0old.bin\0new.bin\0" + "3\t1\t\0o.txt\0n.txt\0")], ["b.png", "new.bin"]);
   assert.deepEqual([...binaryPaths("\n-\t-\tc d\te.bin\0")], ["c d\te.bin"]);
