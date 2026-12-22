@@ -12,7 +12,8 @@
 # pass the repository's visibility, and an engine job whose container step loses its id or
 # release-container.sh, whose record upload is gone or no longer if-no-files-found: error, or whose
 # darwin start check is gone, runs before the engine's upload, on another if:, or cannot fail the job, or
-# is given a shell:, a working-directory: or another env:. So is a build or a rebuild without the
+# is given a shell:, a working-directory: or another env:, or whose continue-on-error is anywhere but on the
+# step that keeps the API call count, or any job whose step for that count is without it. So is a build or a rebuild without the
 # engine condition, which keeps a refused engine out of the release, or with a way round it.
 wf=.github/workflows/go-release.yml
 mutate() { # $1 text of the file (its first place), $2 what it becomes, $3 the copy's name in work
@@ -416,6 +417,71 @@ check() {
   want_exit 1
   want_says 'job engine: continue-on-error; a red engine publishes nothing'
 
+  # continue-on-error is let by in the engine job on the step that keeps the API call count, and nowhere else:
+  # not on the engine's upload, the image record's, a step that takes the count's name or its artifact, or the job.
+  local coe='job engine: continue-on-error; a red engine publishes nothing'
+  local count='the step that keeps the API call count is not if: always(), continue-on-error: true and the upload'
+  local upload='      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+' name job
+  for name in engine runner-image; do
+    mutate "${upload}        with:
+          name: $name-\${{ matrix.pass }}" "${upload}        continue-on-error: true
+        with:
+          name: $name-\${{ matrix.pass }}" "$name-continue.yml"
+    rules "$name-continue.yml"
+    want_exit 1
+    want_says "$coe"
+    want_not_says "$count"
+  done
+
+  mutate "${upload}        with:
+          name: engine-" "      - name: keep the API call count
+        if: always()
+        continue-on-error: true
+${upload/- uses/  uses}        with:
+          name: engine-" engine-count-name.yml
+  rules engine-count-name.yml
+  want_exit 1
+  want_says "$coe"
+  want_says "job engine: $count"
+
+  mutate "      - name: this pass's runner image
+" "      - name: this pass's runner image
+        continue-on-error: true # name: api-calls-
+" engine-count-comment.yml
+  rules engine-count-comment.yml
+  want_exit 1
+  want_says "$coe"
+
+  mutate '    name: engine ${{ matrix.pass }} ${{ matrix.target }}
+' '    name: engine ${{ matrix.pass }} ${{ matrix.target }}
+    continue-on-error: true
+' engine-job-continue.yml
+  rules engine-job-continue.yml
+  want_exit 1
+  want_says "$coe"
+
+  # Every step that keeps the count has it: in engine, in another job, and under another name.
+  local kept='      - name: keep the API call count
+        if: always()
+        continue-on-error: true
+'
+  for job in engine publish; do
+    mutate_job "$job" "$kept" '      - name: keep the API call count
+        if: always()
+' "$job-count.yml"
+    rules "$job-count.yml"
+    want_exit 1
+    want_says "job $job: $count"
+    want_not_says "$coe"
+  done
+  mutate_job guard "$kept" '      - name: the count
+        if: always()
+' guard-count-renamed.yml
+  rules guard-count-renamed.yml
+  want_exit 1
+  want_says "job guard: $count"
+
   # Nothing else in that step: a shell: that runs nothing, another folder, a longer time.
   local more='job engine: the step that runs release-start.sh holds more than its name:, if:, env: (TARGET and ENGINE_PATH) and run:'
   local run_line="        run: bash \"\$RUNNER_TEMP/birdtable-ci/go-lib/release-start.sh\"
@@ -440,7 +506,7 @@ $run_line" engine-start-env.yml
 
   # The engine job uploads an engine before it can refuse it: build and rebuild each keep the condition
   # that it did not, and nothing beside it lets them run.
-  local job other cond="
+  local other cond="
       && (needs.engine.result == 'success' || (needs.engine.result == 'skipped' && !fromJSON(needs.guard.outputs.run).engine))"
   for job in build rebuild; do
     other=build

@@ -422,6 +422,7 @@ jobs:
           [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
       - name: keep the API call count
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: api-calls-${{ job.check_run_id }}
@@ -693,6 +694,7 @@ jobs:
           [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
       - name: keep the API call count
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: api-calls-${{ job.check_run_id }}
@@ -863,6 +865,7 @@ jobs:
           [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
       - name: keep the API call count
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: api-calls-${{ job.check_run_id }}
@@ -1050,6 +1053,7 @@ jobs:
           [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
       - name: keep the API call count
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: api-calls-${{ job.check_run_id }}
@@ -1227,6 +1231,7 @@ jobs:
           [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
       - name: keep the API call count
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: api-calls-${{ job.check_run_id }}
@@ -1394,6 +1399,7 @@ jobs:
           [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
       - name: keep the API call count
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: api-calls-${{ job.check_run_id }}
@@ -1466,6 +1472,7 @@ jobs:
           [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
       - name: keep the API call count
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: api-calls-${{ job.check_run_id }}
@@ -1575,6 +1582,7 @@ jobs:
           [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
       - name: keep the API call count
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: api-calls-${{ job.check_run_id }}
@@ -1668,6 +1676,7 @@ jobs:
           [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
       - name: keep the API call count
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: api-calls-${{ job.check_run_id }}
@@ -1771,6 +1780,7 @@ jobs:
           [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
       - name: keep the API call count
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: api-calls-${{ job.check_run_id }}
@@ -1843,6 +1853,7 @@ jobs:
           [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
       - name: keep the API call count
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: api-calls-${{ job.check_run_id }}
@@ -1935,6 +1946,7 @@ jobs:
           [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
       - name: keep the API call count
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: api-calls-${{ job.check_run_id }}
@@ -1998,6 +2010,7 @@ jobs:
           [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
       - name: keep the API call count
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: api-calls-${{ job.check_run_id }}
@@ -2084,6 +2097,7 @@ jobs:
           [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
       - name: keep the API call count
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: api-calls-${{ job.check_run_id }}
@@ -2182,6 +2196,7 @@ jobs:
           [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
       - name: keep the API call count
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: api-calls-${{ job.check_run_id }}
@@ -2330,6 +2345,7 @@ jobs:
           [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
       - name: keep the API call count
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: api-calls-${{ job.check_run_id }}
@@ -2464,6 +2480,7 @@ jobs:
           [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
       - name: keep the API call count
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: api-calls-${{ job.check_run_id }}
@@ -2611,6 +2628,7 @@ jobs:
           [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
       - name: keep the API call count
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: api-calls-${{ job.check_run_id }}
@@ -2665,6 +2683,7 @@ jobs:
           [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
       - name: keep the API call count
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: api-calls-${{ job.check_run_id }}
@@ -2735,6 +2754,7 @@ jobs:
           [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
       - name: keep the API call count
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: api-calls-${{ job.check_run_id }}

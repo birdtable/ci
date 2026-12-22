@@ -728,6 +728,9 @@ For `go-lib.yml`:
   object names it: `if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).<job>`,
   with `always() && ` before it on `parts`, which follows test jobs that may be skipped;
 - `gate` has `if: always()` and needs every job but itself, `proof` and `os-report`;
+- each step that keeps the API call count, known by its name or its `api-calls-` artifact, is the step of
+  [api-calls.md](api-calls.md#in-a-job) word for word, `continue-on-error: true` in it, in each workflow read
+  here: a count that cannot be uploaded turns no job red;
 - the file's first lines point to this page;
 
 - in every workflow of this repository, not `go-lib.yml` alone, each `actions/checkout` step sets
