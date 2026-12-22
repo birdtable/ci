@@ -2,7 +2,7 @@
 # workflow. It calls this head's public-text.yml as a caller would, and on purpose sets no
 # concurrency of its own, so the only group that can cancel a run of it is the called workflow's.
 # Two runs on one pull request's ref (a push, then another push or an edit of the title or body,
-# before the first run ends): the first run's public-text job is cancelled, and GitHub names
+# before the first run ends): the first run's public-text-cancel job is cancelled, and GitHub names
 # public-text.yml's group as the reason. A first run that ends green instead is the proof failing.
 # Its page: docs/public-text.md.
 name: public-text-cancel
@@ -15,5 +15,6 @@ permissions:
   contents: read
 
 jobs:
-  public-text:
+  # Not public-text: that name is the required check's, which public-text-pr.yml alone reports, from main's copy.
+  public-text-cancel:
     uses: ./.github/workflows/public-text.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
