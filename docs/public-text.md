@@ -169,13 +169,18 @@ diff adds to a file git calls binary, in the head diff and in each commit's patc
 by its own test, a NUL in the file's first 8000 bytes (`git diff --numstat`, read with the empty
 tree's attributes, so a pull request's own `.gitattributes` cannot call a text file binary).
 `binaryLine` never applies to a text file's line, a path, the branch name, the title, the body, a
-revision, a commit's message or identities, or a `--texts` entry. `plan`, `milestone` and
-`bare-decision` have one: a line that holds a byte text never has, a C0 control other than tab and
-the line breaks, DEL, or U+FFFD, which is how the diff's `--text` reads a binary file such as a PNG.
+revision, a commit's message or identities, or a `--texts` entry. `plan`, `milestone`,
+`bare-decision`, `agent` and `decision` have one: a line that holds a byte text never has, a C0
+control other than tab and the line breaks, DEL, or U+FFFD, which is how the diff's `--text` reads a binary file such as a PNG.
 The same bytes anywhere else let nothing by: a body line with a milestone id and a U+FFFD is a hit.
 `milestone` and `bare-decision` also have an `allowLine`: a Go checksum line, a module, a
 version, an optional `/go.mod` and an `h1:` hash, with nothing more on the line, where the base64
-of a hash can hold one. The older classes read a binary file's line as before.
+of a hash can hold one.
+Compressed bytes hold an id of three or four bytes by chance, a longer one hardly ever, and a
+compiled file holds real text. So `agent` lets by only `W-<n>` on such a line, and `decision` only an
+id of one digit: a line that also holds any other agent name, or a decision id of two digits or
+more, has all its hits of that class. `home`, `email`, `session`, `private` and the private names
+list read a binary file's line as any other.
 Each new allow entry is asked for and ruled before it lands.
 A new pattern lands with a test that it is red on what it is for and green on a near miss. A lookahead or
 lookbehind in it holds no group: `hatch leak` reads the same file, and skips a line fast only when it can cut those out.
