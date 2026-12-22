@@ -186,6 +186,9 @@ list read a binary file's line as any other.
 Each new allow entry is asked for and ruled before it lands.
 A new pattern lands with a test that it is red on what it is for and green on a near miss. A lookahead or
 lookbehind in it holds no group: `hatch leak` reads the same file, and skips a line fast only when it can cut those out.
+A pattern's time grows with a line's length, never with its square: a test reads one unbroken run of 1 MB through
+every class. So `email` reads at most 8 characters before the `@`. An allow entry that gives a name of 8
+characters or more whole needs that number raised above its length, or it never matches.
 
 ## Texts mode
 
