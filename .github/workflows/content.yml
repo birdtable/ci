@@ -88,7 +88,8 @@ on:
           The repository's own tasks, each its own job (docs/go-lib.md, "extra-checks"): a JSON list of task
           names and {"task" or "run", "timeout", "paths", "go-version-file", "node-version-file"} objects (the toolchain files
           install that toolchain before the check; run names an executable script of the repository in place of a task:
-          docs/content.md, "extra-checks"). The task runner is pinned in the repository's tools.lock.
+          docs/content.md, "extra-checks"; artifact, a folder uploaded once the check is green: "artifact" there).
+          The task runner is pinned in the repository's tools.lock.
         type: string
         default: '[]'
       js:
@@ -471,6 +472,25 @@ jobs:
           MINUTES: ${{ matrix.minutes }}
           CI_FULL: ${{ needs.changes.outputs.full }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/extra-check.sh"
+      # The entry's artifact, when it names one: the folder is read as the check left it, since the upload
+      # follows links, and is uploaded only when it holds files and leads nowhere else.
+      - name: the artifact folder
+        if: matrix.artifact != ''
+        env:
+          JOB: extra-check ${{ matrix.task }} ${{ matrix.runner }}
+          ARTIFACT: ${{ matrix.artifact }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/content/artifact-check.sh"
+      - name: upload the artifact
+        if: matrix.artifact != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.artifact-name }}
+          path: ${{ matrix.artifact }}
+          retention-days: 7
+          # A re-run replaces the first try's.
+          overwrite: true
+          if-no-files-found: error
+          include-hidden-files: true
 
   # The js setting's legs (docs/content.md, "js"): one job each, on ubuntu-latest, from the lockfile with
   # the npm cache. The cache is restored on every run and written on a push to the default branch alone,

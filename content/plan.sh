@@ -10,12 +10,15 @@
 # In (environment): SKIP (changes' skip), LINKS, SECRETS (the settings links and secrets-range),
 # VALIDATE (the validate setting), EXTRA_CHECKS (the setting, checked by extra.sh) and CHECKS (changes'
 # checks, an object of check -> true/false). Out ($GITHUB_OUTPUT, stdout when unset): validate, links,
-# secrets, extra-check (true or false), extra (a JSON list of {task, runner, minutes}) and skipped (a
+# secrets, extra-check (true or false), extra (a JSON list of {task, runner, minutes}, and artifact and
+# artifact-name for an entry that names an artifact: content/artifact.sh) and skipped (a
 # JSON list), js-check (true or false) and js (a JSON list of {leg, name, dir, command, minutes}: content/js.sh,
 # read from JS, the js setting), and one line of them in the log.
 set -euo pipefail
 # shellcheck source=go-lib/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../go-lib/lib.sh"
+# shellcheck source=content/artifact.sh
+. "$(dirname "${BASH_SOURCE[0]}")/artifact.sh"
 
 if [ -z "${VALIDATE//[[:space:]]/}" ]; then
   echo "::error title=content::the validate setting is empty: name the command that validates the repository"
@@ -26,10 +29,12 @@ case ${SKIP:-} in true | false) ;; *) echo "::error title=content::changes gave 
 on() { [ "$SKIP" = false ] && [ "$1" = true ] && echo true || echo false; }
 validate=$(on true) links=$(on "${LINKS:-}")
 secrets=false
-extra=$(extra_checks "${EXTRA_CHECKS:-[]}" |
-  jq -c --argjson code "$([ "$SKIP" = false ] && echo true || echo false)" --argjson checks "${CHECKS:-}" '[.[]
+extra=$(extra_checks "$(artifact_less "${EXTRA_CHECKS:-[]}")" |
+  jq -c --argjson set "${EXTRA_CHECKS:-[]}" --argjson code "$([ "$SKIP" = false ] && echo true || echo false)" --argjson checks "${CHECKS:-}" "$artifact_jq"'[.[]
     | select(if .paths == [] then $code else $checks["extra-check:" + .task] != false end)
-    | {task, run, runner, minutes, go, node}]')
+    | . as $row | {task, run, runner, minutes, go, node}
+      + ([$set[] | objects | select(has("artifact") and (.task // .run) == $row.task)
+        | {artifact, "artifact-name": artifact_name($row.task; $row.runner)}] | add // {})]')
 extra_check=$(jq -r 'length > 0' <<<"$extra")
 [ "${SECRETS:-}" = true ] && secrets=true
 # js: the legs of the js setting that changes switched on, none when the setting is off or only non-code files changed.

@@ -1222,14 +1222,74 @@ test("workflow: no job of public-text.yml is skipped by the event", () => {
 // The names list is a secret, so this repository hands it to main's copy of the check and to nothing
 // else: a job that ran the pull request's own copy with it would run what the pull request wrote.
 // names-required is not set, as Dependabot's runs have no secret and the check is a required one.
+// secretUses lists what a workflow's text does with secrets, by an allow-list. GitHub reads the context's
+// name in any case, by an index or whole, and evaluates an expression inside a comment of a run block, so
+// each expression that holds the word is listed, wherever it stands. A secrets key is listed unless it opens
+// a mapping of names, so no spelling of inherit passes, and so is a line that could spell either word by a
+// YAML escape.
+const secretUses = (text) => {
+  const uses = [...text.matchAll(/\$\{\{(?:'[^']*'|[^'])*?\}\}/g)].map((m) => m[0])
+    .filter((e) => /(?<![\w.-])secrets(?![\w-])/i.test(e));
+  const lines = text.split("\n").filter((l) => l.trim() && !/^\s*#/.test(l)).map((l) => l.replace(/\s+#.*$/, "").trimEnd());
+  lines.forEach((l, i) => {
+    const key = /(^|[{,?-])\s*(?:[&!]\S*\s+)*["']?secrets["']?\s*(:|$)/i.test(l);
+    const named = /^\s*secrets:$/.test(l) && /^\s+[\w-]+:(\s|$)/.test(lines[i + 1] ?? "");
+    const bare = /(^|[:{,-])\s*(?:[&!]\S*\s+)*["']?inherit["']?\s*([,}]|$)/i.test(l);
+    if ((key && !named) || bare || /\\(x[0-9a-f]{2}|u[0-9a-f]{4})/i.test(l)) uses.push(l.trim());
+  });
+  return uses;
+};
+
+test("workflow: each use of a secret is one of those known, in any spelling", () => {
+  const dir = join(here, "..", ".github", "workflows");
+  const app = ["${{ secrets.modules-app-id != '' }}", "${{ secrets.modules-app-key != '' }}", "${{ secrets.modules-app-id }}", "${{ secrets.modules-app-key }}"];
+  const known = {
+    // Not the context: an output of its plan, and an input's name.
+    "content.yml": ["secrets: ${{ steps.plan.outputs.secrets }}", "SECRETS: ${{ inputs.secrets-range }}"],
+    "go-lib.yml": app,
+    "go-release-proof.yml": app,
+    "go-release.yml": app,
+    "public-text-pr.yml": ["${{ secrets.PUBLIC_TEXT_NAMES }}"],
+    "public-text.yml": ["${{ secrets.names }}"],
+  };
+  const read = (f) => readFileSync(join(dir, f), "utf8");
+  for (const f of readdirSync(dir)) assert.deepEqual(secretUses(read(f)), known[f] ?? [], f);
+  // Each spelling, put at the end of a workflow that uses none, is listed.
+  const cancel = read("public-text-cancel.yml");
+  for (const plant of [
+    "    env:\n      A: ${{ secrets.PUBLIC_TEXT_NAMES }}",
+    "    env:\n      A: ${{ secrets.public_text_names }}",
+    "    env:\n      A: ${{ SECRETS.public_text_names }}",
+    "    env:\n      A: ${{ secrets['PUBLIC_TEXT_NAMES'] }}",
+    "    env:\n      A: ${{ secrets[format('{0}_NAMES', 'PUBLIC_TEXT')] }}",
+    "    env:\n      A: ${{ toJSON(secrets) }}",
+    "    env:\n      A: ${{ toJSON( Secrets ) }}",
+    "    env:\n      A: ${{ format('}}{0}', secrets.PUBLIC_TEXT_NAMES) }}",
+    "    env:\n      A: >-\n        ${{\n        secrets.PUBLIC_TEXT_NAMES }}",
+    "      - run: |\n          # ${{ secrets.PUBLIC_TEXT_NAMES }}",
+    "      - run: 'true # ${{ secrets.PUBLIC_TEXT_NAMES }}'",
+    "    secrets: inherit",
+    "    secrets:   inherit # all of them",
+    "    secrets: \"inherit\"",
+    "    secrets: 'inherit'",
+    "    secrets:\n      inherit",
+    "    secrets: >-\n      inherit",
+    "    secrets: &all inherit",
+    "    secrets: *all",
+    "    \"secrets\": inherit",
+    "    ? secrets\n    : inherit",
+    "    \"\\x73ecrets\": \"\\u0069nherit\"",
+    "  other: {uses: ./x.yml, secrets: inherit}",
+  ]) assert.notDeepEqual(secretUses(`${cancel}\n${plant}\n`), [], plant);
+});
+
 test("workflow: the names list goes to main's copy of the check alone", () => {
   const dir = join(here, "..", ".github", "workflows");
   const code = (f) => readFileSync(join(dir, f), "utf8").split("\n").filter((l) => !/^\s*#/.test(l)).map((l) => l.replace(/\s+#.*$/, ""));
   const holders = [];
   for (const f of readdirSync(dir)) {
     const lines = code(f);
-    assert.ok(!lines.some((l) => /secrets:\s*inherit/.test(l)), `${f} passes every secret`);
-    if (lines.some((l) => l.includes("PUBLIC_TEXT_NAMES"))) holders.push(f);
+    if (lines.some((l) => /public_text_names/i.test(l))) holders.push(f);
   }
   assert.deepEqual(holders, ["public-text-pr.yml"]);
   const lines = code("public-text-pr.yml");

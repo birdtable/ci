@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # content/extra.sh: content.yml's extra-checks setting, refused before any job runs, and the globs of
 # the entries that name paths. The setting is go-lib's (docs/go-lib.md, "extra-checks"), read by the
-# same function, but a content run has one system, ubuntu-latest.
+# same function, but a content run has one system, ubuntu-latest, and an entry may name an artifact, which
+# content/artifact.sh reads.
 #
 # In (environment): EXTRA_CHECKS (the setting; empty or [] for none).
 # Out ($GITHUB_OUTPUT, stdout when unset): extra-paths, the lines "extra-check:<task> <glob>" that the
@@ -9,11 +10,15 @@
 set -euo pipefail
 # shellcheck source=go-lib/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../go-lib/lib.sh"
+# shellcheck source=content/artifact.sh
+. "$(dirname "${BASH_SOURCE[0]}")/artifact.sh"
 
 [ -n "${EXTRA_CHECKS:-}" ] || EXTRA_CHECKS='[]'
-why=$(extra_checks_refusal "$EXTRA_CHECKS" '["ubuntu-latest"]' 'content.yml (ubuntu-latest alone)' toolchain) ||
+less=$(artifact_less "$EXTRA_CHECKS")
+why=$(extra_checks_refusal "$less" '["ubuntu-latest"]' 'content.yml (ubuntu-latest alone)' toolchain) ||
   red "content: refused: $why"
-lines=$(extra_checks "$EXTRA_CHECKS" |
+why=$(artifact_refusal "$EXTRA_CHECKS") || red "content: refused: $why"
+lines=$(extra_checks "$less" |
   jq -r '[.[] | .task as $t | .paths[] | "extra-check:\($t) \(.)"] | unique | .[]' | tr -d '\r')
 [ -z "$lines" ] || printf 'extra-paths<<EXTRA_PATHS\n%s\nEXTRA_PATHS\n' "$lines" >>"${GITHUB_OUTPUT:-/dev/stdout}"
 
