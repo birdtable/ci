@@ -1283,6 +1283,48 @@ test("workflow: each use of a secret is one of those known, in any spelling", ()
   ]) assert.notDeepEqual(secretUses(`${cancel}\n${plant}\n`), [], plant);
 });
 
+test("workflow: one file here reports each required check", () => {
+  // GitHub knows a check by its name on a commit, whatever file it came from: a second file's job of a
+  // required name could stand for the one meant, and public-text-cancel.yml runs a pull request's own copy.
+  const dir = join(here, "..", ".github", "workflows");
+  const reporters = (files) => {
+    const by = { verdict: [], canary: [], "public-text / public-text": [] };
+    for (const [f, text] of Object.entries(files)) {
+      const lines = text.split("\n").filter((l) => !/^\s*(#|$)/.test(l)).map((l) => l.replace(/\s+#.*$/, ""));
+      const block = (key) => {
+        const from = lines.indexOf(key);
+        assert.notEqual(from, -1, `${f}: no ${key} on a line of its own`);
+        const end = lines.findIndex((l, i) => i > from && /^\S/.test(l));
+        return lines.slice(from + 1, end === -1 ? undefined : end);
+      };
+      // A file on workflow_call alone reports under its caller's job.
+      const events = block("on:").filter((l) => /^ {2}\S/.test(l)).map((l) => l.trim().replace(/:.*$/, ""));
+      if (events.length === 1 && events[0] === "workflow_call") continue;
+      const jobs = [];
+      for (const l of block("jobs:")) {
+        const id = /^ {2}([\w-]+):$/.exec(l);
+        if (id) jobs.push({ name: id[1], uses: "" });
+        else assert.match(l, /^ {4}/, `${f}: a job this test cannot read: ${l}`);
+        const key = /^ {4}(name|uses): (.*)$/.exec(l);
+        if (key) jobs.at(-1)[key[1]] = key[2].replace(/^(["'])(.*)\1$/, "$2");
+      }
+      for (const { name, uses } of jobs) {
+        assert.ok(uses === "" || !name.includes("${{"), `${f}: a call's name is an expression`);
+        const checks = [name, ...(/\/public-text\.yml(@|$)/.test(uses) ? [`${name} / public-text`] : [])];
+        for (const c of checks) if (c in by && !by[c].includes(f)) by[c].push(f);
+      }
+    }
+    return by;
+  };
+  const files = Object.fromEntries(readdirSync(dir).map((f) => [f, readFileSync(join(dir, f), "utf8")]));
+  const want = { verdict: ["standard-test.yml"], canary: ["canary.yml"], "public-text / public-text": ["public-text-pr.yml"] };
+  assert.deepEqual(reporters(files), want);
+  // The job under its old name is found.
+  const old = files["public-text-cancel.yml"].replace("\n  public-text-cancel:\n", "\n  public-text:\n");
+  assert.notEqual(old, files["public-text-cancel.yml"]);
+  assert.deepEqual(reporters({ ...files, "public-text-cancel.yml": old })["public-text / public-text"], ["public-text-cancel.yml", "public-text-pr.yml"]);
+});
+
 test("workflow: the names list goes to main's copy of the check alone", () => {
   const dir = join(here, "..", ".github", "workflows");
   const code = (f) => readFileSync(join(dir, f), "utf8").split("\n").filter((l) => !/^\s*#/.test(l)).map((l) => l.replace(/\s+#.*$/, ""));

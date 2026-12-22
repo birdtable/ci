@@ -1,0 +1,27 @@
+name: a
+on:
+  workflow_dispatch:
+concurrency:
+  group: >-
+    ${{ github.event_name != 'pull_request' && github.ref_type == 'tag' && format('a-release-{0}', github.ref_name)
+    || github.event_name != 'pull_request' && format('a-{0}', github.run_id)
+    || github.event.action == 'labeled' && !contains(fromJSON('["ci:full","ci:os","ci:race-all"]'), github.event.label.name) && format('a-label-{0}', github.run_id)
+    || github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.body && format('a-unread-{0}', github.run_id)
+    || startsWith(github.head_ref, 'drain-') && (github.event.pull_request.draft != true && github.event.action != 'synchronize' || contains(github.event.pull_request.labels.*.name, 'ci:full')) && format('a-{0}', github.ref)
+    || !startsWith(github.head_ref, 'drain-') && contains(github.event.pull_request.labels.*.name, 'ci:full') && format('a-ci-full-{0}', github.ref)
+    || format('a-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && (startsWith(github.head_ref, 'drain-') || contains(github.event.pull_request.labels.*.name, 'ci:full')) }}
+permissions:
+  contents: read
+jobs:
+  lib:
+    uses: birdtable/ci/.github/workflows/make-lib.yml@main
+  joined:
+    name: ${{ github.event.inputs.name }}
+    if: always()
+    needs: lib
+    runs-on: ubuntu-latest
+    steps:
+      - uses: birdtable/ci/actions/verdict@main
+        with:
+          needs: ${{ toJSON(needs) }}
