@@ -1,0 +1,3 @@
+{"exit": 1, "says": "own-ci: red",
+ "checks": ["daily.yml: verdict: reports the required check verdict, which is test.yml's, the file that runs on pull_request: give this job a name of its own"],
+ "break": {"from": "if $own == \"\" then .id", "to": "if $own == \"\" then \"none\""}}

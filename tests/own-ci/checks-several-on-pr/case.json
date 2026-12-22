@@ -1,4 +1,4 @@
-{"exit": 0, "says": "own-ci: green",
+{"exit": 1, "says": "own-ci: red",
  "checks": ["a.yml: verdict: reports the required check verdict, and so does b.yml: more than one of them runs on pull_request, so the one meant cannot be told: one file reports it",
    "b.yml: verdict: reports the required check verdict, and so does a.yml: more than one of them runs on pull_request, so the one meant cannot be told: one file reports it"],
  "break": {"from": "($meant | length) == 1", "to": "($meant | length) >= 1"}}

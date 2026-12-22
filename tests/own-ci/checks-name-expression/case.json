@@ -1,3 +1,3 @@
-{"exit": 0, "says": "own-ci: green",
+{"exit": 1, "says": "own-ci: red",
  "checks": ["a.yml: joined: its name: is an expression, so whether it reports a required check cannot be read here"],
  "break": {"from": "contains(\"${{\")", "to": "contains(\"$[[\")"}}
