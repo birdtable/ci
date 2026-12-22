@@ -159,3 +159,7 @@ fixtures.
 no test. It is the shim that the [hatch](https://github.com/birdtable/hatch) pinned in `tools/hatch.mod`
 prints, byte for byte: to change the check, move the pin, and take the new version's `hatch hook shim` with it.
 A clone runs the hook once it is armed: `go tool -modfile=tools/hatch.mod hatch hook arm`.
+
+## License
+
+[Apache-2.0](LICENSE).
