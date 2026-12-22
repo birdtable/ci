@@ -15,7 +15,7 @@
 # caller's ask holds gh's error), and 2 when GitHub answered and the answer is not a whole list.
 # The jobs go to jq by its stdin, never as an argument: a run's pages are more than Linux takes in one.
 read_jobs() {
-  local id=$1 reader=$2 page body n total=''
+  local id=$1 reader=$2 page body n whole total=''
   listed='{"total_count":0,"jobs":[]}'
   for ((page = 1; page <= 10; page++)); do
     unread="page $page"
@@ -35,8 +35,9 @@ read_jobs() {
     [ "$total" -le 300 ] || return 2
     [ $((page * 30)) -lt "$total" ] || break
   done
+  # The answer has a name of its own: when this jq fails, on a job that is no object, unread keeps its reason.
   unread="its jobs could not be read"
-  unread=$(jq -r '
+  whole=$(jq -r '
     .total_count as $total | (.jobs | length) as $read
     | ([.jobs[].id | numbers] | unique | length) as $ids
     | ([.jobs[].run_attempt] | unique | length) as $attempts
@@ -44,6 +45,7 @@ read_jobs() {
       elif $ids != $total then "GitHub counts \($total) jobs of it, and lists \($ids) by their id"
       elif $attempts > 1 then "its jobs are of \($attempts) attempts: it was run again while they were read"
       else "whole" end' <<<"$listed" 2>/dev/null) || return 2
-  [ "${unread%$'\r'}" = whole ] || return 2
+  whole=${whole%$'\r'}
+  [ "$whole" = whole ] || { unread=${whole:-$unread}; return 2; }
   unread=
 }

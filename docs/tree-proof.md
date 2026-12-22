@@ -175,7 +175,7 @@ joined before they are judged. A run may have 300 jobs at most. `go-lib/run-jobs
 tree-proof and for [os-proof](go-release-proof.md#os-proof). A page whose request fails is red. The run
 is no proof when the list is not surely the whole of one attempt:
 
-- an answer is not a list of jobs and their number: an empty one, say;
+- an answer is not a list of jobs and their number: an empty one, say, or one with an entry that is no job;
 - GitHub's count of the jobs differs between two pages;
 - the jobs listed, or their different ids, are not as many as GitHub counts;
 - the jobs are of more than one attempt. After a re-run of the failed jobs alone, GitHub lists the kept
@@ -245,7 +245,7 @@ The log line for each run of the tree that was not taken is
 | `it has N jobs, and tree-proof reads 300` / `it lists no job` | the jobs could not all be read |
 | `GitHub counts N jobs of it, and lists M`, or `M by their id` | a job is left out of the list, or is on it twice ([A run's jobs](#a-runs-jobs)) |
 | `GitHub counted N jobs of it, and M at page <n>` / `its jobs are of N attempts: it was run again while they were read` | the run changed while it was read. Re-run the tag's job once the run has ended |
-| `GitHub's answer for page <n> of its jobs is not a list of jobs and their number` / `its jobs could not be read` | an empty answer, or one of another shape. Re-run the tag's job |
+| `GitHub's answer for page <n> of its jobs is not a list of jobs and their number` / `its jobs could not be read` / `the list of its jobs is not whole` | an empty answer, or one of another shape. Re-run the tag's job |
 
 ## Tests
 
@@ -286,8 +286,9 @@ The other cases each cover one more rule:
 - the pages of jobs (`jobs-*`): 99 jobs over four pages and 300 over ten are proof, and so is a re-run of
   the failed jobs alone; a red job on the last page is named; a first or a third page that fails is red;
   and each list that is not whole is refused: over 300, one missing, one twice, one more, an id that is
-  not a number, a count that moves, two attempts, an empty answer, no count, no list. Each of these cases
-  has a `break`, a line changed in a copy of the script, under which it must be red;
+  not a number, a count that moves, two attempts, an empty answer, no count, no list, an entry that is no object
+  beside a red job, a list refused with no reason given. Each of these cases has a `break`, a line changed
+  in a copy of the script, under which it must be red;
 - reading: the nightly (`nightly`) and a second workflow file (`second-file`), and a run met on two
   pages (`drift`);
 - the tag's commit: another commit of the same tree is proven (`tag-same-tree`); another tree is

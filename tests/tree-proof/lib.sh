@@ -21,7 +21,8 @@ fail() { echo "FAIL $1: $2"; fails=$((fails + 1)); }
 # "proof-jobs" may be such a list, of [from, to] and {"<name>": "<conclusion>"}.
 #
 # A case with a "break" is run twice: as it is, and on a copy where "from", which is once in "file",
-# reads "to". The case must be red there, so the line it is for is seen to do its work.
+# reads "to". The case must be red there, so the line it is for is seen to do its work. A "given" is an
+# edit of the same form that both runs have: a fault in one script, for a line of another that holds it.
 stub=$(mktemp -d)
 cat >"$stub/gh" <<'EOF'
 #!/usr/bin/env bash
@@ -76,25 +77,34 @@ judge() { # $1 the case, $2 the folder whose tree-proof runs: prints what is wro
   fi
   rm -f "$out" "$calls" "$gho" "$ghs"
 }
+edit() { # $1 the case, $2 its edit's name, $3 the copy: makes the edit there, or fails
+  local file text
+  file=$(jq -r --arg e "$2" '.[$e].file' "$1")
+  text=$(jq -e -j --arg e "$2" --rawfile s "$3/$file" '.[$e] as $b | ($s | split($b.from))
+    | if length == 2 then join($b.to) + "." else error("not once") end' "$1" 2>/dev/null) || return 1
+  printf '%s' "${text%.}" >"$3/$file"
+}
 for f in tests/tree-proof/*.json; do
   name=$(basename "$f" .json)
   # shellcheck disable=SC2053 # a case's name may be a glob, such as 'jobs-*'
   [ "$#" = 0 ] || [[ $name == $1 ]] || continue
-  why=$(judge "$f" .)
-  if [ -z "$why" ] && jq -e 'has("break")' "$f" >/dev/null; then
-    broken=$(mktemp -d)
-    mkdir "$broken/actions" "$broken/go-lib"
-    cp -R actions/tree-proof "$broken/actions/"
-    cp go-lib/run-jobs.sh "$broken/go-lib/"
-    edited=$(jq -r '.break.file' "$f")
-    if ! jq -e -j --rawfile s "$edited" '.break as $b | ($s | split($b.from)) | if length == 2 then join($b.to) else error("not once") end' \
-      "$f" >"$broken/$edited" 2>/dev/null; then
-      why="its break's text is not in $edited exactly once"
-    elif [ -z "$(judge "$f" "$broken")" ]; then
-      why="stays right with its line broken in $edited"
-    fi
-    rm -rf "$broken"
+  copy=$(mktemp -d)
+  mkdir "$copy/actions" "$copy/go-lib"
+  cp -R actions/tree-proof "$copy/actions/"
+  cp go-lib/run-jobs.sh "$copy/go-lib/"
+  if jq -e 'has("given")' "$f" >/dev/null && ! edit "$f" given "$copy"; then
+    why="its given's text is not in its file exactly once"
+  else
+    why=$(judge "$f" "$copy")
   fi
+  if [ -z "$why" ] && jq -e 'has("break")' "$f" >/dev/null; then
+    if ! edit "$f" break "$copy"; then
+      why="its break's text is not in its file exactly once"
+    elif [ -z "$(judge "$f" "$copy")" ]; then
+      why="stays right with its line broken"
+    fi
+  fi
+  rm -rf "$copy"
   if [ -z "$why" ]; then pass "tree-proof/$name"; else fail "tree-proof/$name" "$why"; fi
 done
 rm -rf "$stub"

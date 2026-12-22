@@ -282,7 +282,8 @@ for wf in "${workflows[@]}"; do
               ($j.name | tostring) as $k | ($j.conclusion // $j.status // "unknown" | tostring) as $c
               | if (.[$k] // "success") as $o | $o == "success" or $o == "skipped" then .[$k] = $c else . end)
           ' <<<"$listed" 2>/dev/null || echo '{}')
-          why=$unread
+          # An empty why is proof, so a list that is not whole always has a reason.
+          why=${unread:-the list of its jobs is not whole}
           [ "$got" != 0 ] || why=$(jq -r '
             def shown: tostring | gsub("[^ -~]"; "?") | .[0:100];
             (.jobs // []) as $j
