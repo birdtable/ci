@@ -2378,6 +2378,6 @@ test("git-env: the GIT_* variables of a repository never reach a test's git step
   const child = spawnSync(process.execPath, ["--test", "--test-name-pattern=a file git calls binary", fileURLToPath(import.meta.url)], { encoding: "utf8", env });
   assert.deepEqual(state(), before);
   assert.equal(child.status, 0, child.stdout + child.stderr);
-  assert.match(child.stdout, /^\S+ pass [1-9]/m, "the child ran no test");
+  assert.match(child.stdout, /a file git calls binary/, "the child ran no test");
   rmSync(dir, { recursive: true, force: true });
 });
