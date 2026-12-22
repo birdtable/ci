@@ -11,7 +11,8 @@
 # of birdtable/ci is at main, exactly as written, or at a 40-hex commit of main; any other ref is red
 # (SPEC section 9 says what protects main). The two jobs hold no other key (an env: would reach the
 # action's shell), a file has no env: or defaults:, states its permissions, and has the standard
-# concurrency block of concurrency.yml, named for the file. A test caller (a call of go-lib.yml or
+# concurrency block of concurrency.yml, named for the file. No expression reads a secret, but those a
+# call's secrets: may pass, each held to its value. A test caller (a call of go-lib.yml or
 # content.yml) has the on: and if:s of test-caller.yml, but in a private repository (PRIVATE=true), and a
 # long run starts on a schedule or by dispatch alone. Red too on anything it cannot read.
 # In (environment): WORKFLOWS_DIR, a folder of workflow files to read; when unset they are read from
@@ -70,7 +71,7 @@ for f in "${files[@]}"; do
     >/dev/null 2>&1 <<<"$doc" || red "$name: not one workflow with jobs"
   jq -e '.jobs | keys | all(.[]; test("^[A-Za-z_][A-Za-z0-9_-]*\\z"))' >/dev/null <<<"$doc" ||
     red "$name: a job id is not [A-Za-z_][A-Za-z0-9_-]*"
-  jq -c --arg file "$name" '{file: $file, keys: keys, on: .on, permissions: .permissions, concurrency: .concurrency, jobs: .jobs}' <<<"$doc" >>"$tmp/all"
+  jq -c --arg file "$name" '{file: $file, keys: keys, on: .on, permissions: .permissions, concurrency: .concurrency, jobs: .jobs, doc: .}' <<<"$doc" >>"$tmp/all"
 done
 
 # The standard concurrency block: concurrency.yml, beside this script, holds the one value a
@@ -160,13 +161,34 @@ report=$(jq -r --argjson exc "$excepted" --argjson std "$std" --argjson tc "$tc"
   def sticky: (.uses // "") | tostring | test("^birdtable/ci/\\.github/workflows/sticky-comment\\.yml" + at);
   # go-lib.yml takes them too, for its private-modules, as go-release.yml does.
   def lib: uses | test("^birdtable/ci/\\.github/workflows/go-lib\\.yml" + at);
+  # Each is held to its value, from one app'\''s pair: birdtable'\''s own, or the one docs/private-callers.md
+  # names for a repository of another organization. A key of one with the id of the other is no app.
+  def module_pairs: ("MODULES", "BIRDTABLE")
+    | {"modules-app-id": "${{ secrets.\(.)_APP_ID }}", "modules-app-key": "${{ secrets.\(.)_APP_KEY }}"};
   def module_secrets: (release or lib) and (.secrets | type == "object"
-    and (keys - ["modules-app-id", "modules-app-key"]) == []);
+    and (. as $s | any(module_pairs; . as $p | all($s | to_entries[]; .key as $k | ($p | has($k)) and .value == $p[$k]))));
   # public-text.yml takes the one secret it reads, the private names list: names, from
   # secrets.PUBLIC_TEXT_NAMES, and nothing else.
   def ptext: uses | test("^birdtable/ci/\\.github/workflows/public-text\\.yml" + at);
   def names_secret: ptext and (.secrets | type == "object"
     and keys == ["names"] and .names == "${{ secrets.PUBLIC_TEXT_NAMES }}");
+  # An expression of a string: what each ${{ opens, up to the first }} outside a quoted string, or to the end.
+  def bodies: match("\\$\\{\\{((?:[^\u0027}]+|\u0027[^\u0027]*(?:\u0027|\\z)|\\}(?!\\}))*)"; "g").captures[0].string;
+  # An expression reads a secret when it names the secrets context in any case: by a name, by an index or
+  # whole. The word in a quoted string, or as a property of another context (it has a dot before it), is none.
+  def reads_secret: any(match("\u0027[^\u0027]*\u0027|\\.?\\s*[A-Za-z_][A-Za-z0-9_-]*"; "g").string; test("^\\s*secrets\\z"; "i"));
+  # Every value and every key of the file is read, and an if: whole too, since GitHub reads one without
+  # braces as an expression. A call'\''s secrets: is left out: why holds it to its keys and their values.
+  def secret_reads:
+    .doc | paths as $p
+    | select(($p | length) < 3 or $p[0] != "jobs" or $p[2] != "secrets")
+    | (getpath($p) | strings) as $v
+    | select(any($v | bodies; reads_secret) or ($p[-1] == "if" and ($v | reads_secret)))
+    | $p;
+  def secret_keys:
+    .doc | paths as $p | select($p[-1] | strings | any(bodies; reads_secret)) | $p;
+  # Where, with a name of the file'\''s own printed only when it can carry no command.
+  def place: map(if type == "number" then "[\(.)]" elif test("^[A-Za-z0-9_-]+\\z") then ".\(.)" else ".?" end) | add | ltrimstr(".");
   def why:
     if has("uses") then
       if uses | startswith("birdtable/ci/.github/workflows/") | not then
@@ -182,7 +204,7 @@ report=$(jq -r --argjson exc "$excepted" --argjson std "$std" --argjson tc "$tc"
         "calls birdtable/ci at a ref that is neither main nor a 40-hex commit"
       else
         (select(has("secrets") and (module_secrets | not) and (names_secret | not)) |
-          "passes secrets:, and only go-release.yml and go-lib.yml take them: modules-app-id and modules-app-key, and public-text.yml takes names from secrets.PUBLIC_TEXT_NAMES"),
+          "passes secrets:, and only go-release.yml and go-lib.yml take them: modules-app-id and modules-app-key, from secrets.MODULES_APP_ID and secrets.MODULES_APP_KEY or from secrets.BIRDTABLE_APP_ID and secrets.BIRDTABLE_APP_KEY, and public-text.yml takes names from secrets.PUBLIC_TEXT_NAMES"),
         # concurrency: stays in call_more, so this line alone names it: a job-level group would cancel a
         # call whatever the standard block of the file says, a run on main, a drain-* batch or a tag among them.
         (select(has("concurrency")) | "sets a job-level concurrency:, which can cancel a run on main, a drain-* batch or a tag: the file'\''s top-level standard block is its only one"),
@@ -244,6 +266,7 @@ report=$(jq -r --argjson exc "$excepted" --argjson std "$std" --argjson tc "$tc"
     tag_runs,
     (select(events | any(. == "pull_request_target" or . == "workflow_run")) |
       "\($file): runs on pull_request_target or workflow_run, which would run a fork'\''s change with the repository'\''s token"),
+    ([secret_reads, secret_keys] | unique[] | "\($file): \(place): an expression reads a secret, and a caller reads one only in the secrets: of a call that takes it"),
     (select(writes != []) | "\($file): the top-level permissions ask to write: \(writes | join(", "))"),
     (.jobs | to_entries[] | .key as $id | .value | (why, write_why) | "\($file): \($id): \(.)")
     end' "$tmp/all") ||

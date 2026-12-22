@@ -1,0 +1,7 @@
+{
+  "says": "own-ci: green",
+  "break": {
+    "from": "|\\\\.?\\\\s*[A-Za-z_]",
+    "to": "|\\\\s*[A-Za-z_]"
+  }
+}

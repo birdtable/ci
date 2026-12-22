@@ -25,7 +25,16 @@ repository's own code inside it. A shared workflow runs with `GITHUB_TOKEN` alon
 key is red, with two exceptions: a job that calls `go-release.yml` or `go-lib.yml` may pass
 `modules-app-id` and `modules-app-key`, by those names, which let it read private modules, and a job that
 calls `public-text.yml` may pass `names` from `secrets.PUBLIC_TEXT_NAMES`. `secrets: inherit` and any
-other name are red.
+other name are red. The two module secrets are held to their values too, one app's pair:
+`${{ secrets.MODULES_APP_ID }}` and `${{ secrets.MODULES_APP_KEY }}`, or `${{ secrets.BIRDTABLE_APP_ID }}`
+and `${{ secrets.BIRDTABLE_APP_KEY }}`, each written so. Another secret, or one of each pair, is red.
+
+No other expression in the file reads a secret: not in a `with:`, an `if:` (with `${{ }}` or without), a
+`run-name:` or a key, and not one of the names above outside its place. An expression reads a secret when
+it names the `secrets` context, in capitals or not, by a name (`secrets.X`), by an index (`secrets['X']`)
+or whole (`toJSON(secrets)`). So `secrets.GITHUB_TOKEN` is red too: write `github.token`. The word in
+plain text, in a quoted string, or as a property of another context (`needs.a.outputs.secrets`) is not a
+read.
 
 A file holds only `name`, `run-name`, `on`, `permissions`, `concurrency` and `jobs` at the top,
 states its `permissions:`, so its token never has the repository's default, and has the standard
@@ -185,7 +194,8 @@ REPO=<owner>/<name> REF= bash actions/verdict/own-ci.sh
 | `<file>: calls tag-push.yml and runs on pull_request: …` | a call that pushes tags would start on a pull request | Run it on a push, a dispatch, a schedule or a release. |
 | `<file>: <job>: calls sticky-comment.yml at a ref that is neither main nor a 40-hex commit, or by a path not spelled birdtable/ci/.github/workflows/sticky-comment.yml` | a tag or a branch, or the path in other capitals, on a call that may write | Call `birdtable/ci/.github/workflows/sticky-comment.yml@main`. |
 | `birdtable/ci@<ref>: sticky-comment.yml: <job>: writes and has a checkout step: …` · `… has a run: step` · `… runs a local action or a container` · `… calls a workflow` · `… names an action at a ref that is not a 40-hex commit` · `… asks to write <scopes>, more than pull-requests` · `… its top-level permissions ask to write` · `… cannot read it` · `… not one workflow with jobs` | the ref called holds a `sticky-comment.yml` whose writing job could run a pull request's code, or asks more, or the check cannot read it | Call it at `@main`; red there is a fault of birdtable/ci: report it. The verdict job needs `contents: read`. |
-| `<file>: <job>: passes secrets:, and only go-release.yml and go-lib.yml take them: modules-app-id and modules-app-key, and public-text.yml takes names from secrets.PUBLIC_TEXT_NAMES` | `secrets: inherit`, another name, or secrets on another call | Take it out, or name only those two on the `go-release.yml` or `go-lib.yml` call; `public-text.yml` takes `names: ${{ secrets.PUBLIC_TEXT_NAMES }}` and no other. |
+| `<file>: <job>: passes secrets:, and only go-release.yml and go-lib.yml take them: modules-app-id and modules-app-key, from secrets.MODULES_APP_ID and secrets.MODULES_APP_KEY or from secrets.BIRDTABLE_APP_ID and secrets.BIRDTABLE_APP_KEY, and public-text.yml takes names from secrets.PUBLIC_TEXT_NAMES` | `secrets: inherit`, another name, another secret under an allowed name, or secrets on another call | Take it out, or pass only those two, from one pair, on the `go-release.yml` or `go-lib.yml` call; `public-text.yml` takes `names: ${{ secrets.PUBLIC_TEXT_NAMES }}` and no other. |
+| `<file>: <place>: an expression reads a secret, and a caller reads one only in the secrets: of a call that takes it` | a `with:`, an `if:` or another value names the `secrets` context; `<place>` is its path, as `jobs.verdict.steps[0].with.needs` | Take it out. For the run's own token, write `github.token`. |
 | `<file>: <job>: sets <keys>, which … does not take` · `<file>: sets <keys> at the top, which a caller does not take` | a key outside the lists above | Take it out. |
 | `<file>: <job>: runs on something other than ubuntu-latest` · `has a step with no with:` | the standard's job is changed | Copy it from the page of the workflow it follows. |
 | `<file>: runs on pull_request_target or workflow_run, …` | the file would run a fork's change with the repository's token | Run on `pull_request`. |
@@ -206,7 +216,8 @@ REPO=<owner>/<name> REF= bash actions/verdict/own-ci.sh
 
 `tests/own-ci/<case>/` holds one case per rule (`concurrency-missing`, `concurrency-other`,
 `concurrency-other-file`, `concurrency-one-line` and `concurrency-on-call` for the concurrency block,
-`shape-*` for the test caller, `long-run-on-pr` for a long run, and `*-at-main` with a red neighbour at a
+`shape-*` for the test caller, `secret-*` for a secret read in an expression, `release-secrets-*` for the
+module secrets, `long-run-on-pr` for a long run, and `*-at-main` with a red neighbour at a
 branch or a tag for the ref), each a folder of workflow files, most with a planted
 break of `own-ci.sh`. `bash tests/run.sh own-ci` runs them; it needs `yq`. standard-test.yml's
 `script-tests` job also reads this repository's own workflows from GitHub with it.

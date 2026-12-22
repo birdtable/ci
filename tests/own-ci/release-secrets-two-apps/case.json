@@ -1,0 +1,8 @@
+{
+  "exit": 1,
+  "says": "test.yml: release: passes secrets:, and only go-release.yml and go-lib.yml take them: modules-app-id and modules-app-key, from secrets.MODULES_APP_ID",
+  "break": {
+    "from": "and .value == $p[$k]",
+    "to": ""
+  }
+}

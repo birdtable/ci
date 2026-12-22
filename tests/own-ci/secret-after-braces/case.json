@@ -1,0 +1,8 @@
+{
+  "exit": 1,
+  "says": "test.yml: jobs.report.steps[0].with.result: an expression reads a secret, and a caller reads one only in the secrets: of a call that takes it",
+  "break": {
+    "from": "(?:[^\\u0027}]+|",
+    "to": "(?:[^}]+|"
+  }
+}

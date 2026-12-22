@@ -1,2 +1,2 @@
 {"says": "own-ci: green",
- "break": {"from": "\"modules-app-key\"]) == []", "to": "\"other\"]) == []"}}
+ "break": {"from": "\"modules-app-key\": ", "to": "\"other\": "}}
