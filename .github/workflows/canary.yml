@@ -43,7 +43,9 @@
 #   golden-update-refused, golden-update  this head's go-golden-update.yml called with a branch it
 #                 refuses (refs/heads/x): red at its inputs step, with no artifact and no sha
 #   content-workflow  this head's content.yml, called on this pull request as a content
-#                 repository calls it, with a pinned gragas as its validate
+#                 repository calls it, with a pinned gragas as its validate, and two extra-checks
+#                 that make one folder each, of which one names it as its artifact
+#   content-artifact  that run holds that one artifact, with the folder's files, and no other
 #   make-lib-workflow  this head's make-lib.yml, called on this pull request with the root
 #                 Makefile's targets: its own suite on Linux, two targets in order on macOS
 #   canary        the one check a ruleset requires: actions/verdict over the jobs above
@@ -262,6 +264,30 @@ jobs:
       validate: gragas version
       prepare: tests/content/prepare.sh
       secrets-range: false
+      extra-checks: >-
+        [{"run": "tests/content/canary-artifact.sh", "artifact": "out/canary-artifact"},
+         {"run": "tests/content/canary-no-artifact.sh"}]
+
+  # What content-workflow's extra-checks uploaded: the folder of the one that names an artifact, and
+  # nothing of the other. No other job of this run names an artifact extra-*.
+  content-artifact:
+    if: ${{ always() }}
+    needs: [content-workflow]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: extra-*
+          path: got
+      - name: one artifact, whole
+        env:
+          SKIP: ${{ needs.content-workflow.outputs.skip }}
+          GOT: got
+        run: bash tests/content/canary-artifact-check.sh
 
   # This head's make-lib.yml, as a repository built with make calls it, on this pull request, with
   # the root Makefile's targets: make-lib's own suite on Linux, run as well when docs/make-lib.md alone
@@ -842,7 +868,7 @@ jobs:
   # The check a ruleset requires, by this name: red unless every job above is green.
   canary:
     if: ${{ always() }}
-    needs: [public-text-workflow, public-text-go-run, go-lib-private, cgo, cgo-nightly, cgo-vuln, engine-image, engine-darwin, apt-sources, go-run, go-lib, go-lib-lint-task, node-prepare, userns, go-nightly, go-flake-hunt, release-proof, publish-if, golden-update, content-workflow, make-lib-workflow, table]
+    needs: [public-text-workflow, public-text-go-run, go-lib-private, cgo, cgo-nightly, cgo-vuln, engine-image, engine-darwin, apt-sources, go-run, go-lib, go-lib-lint-task, node-prepare, userns, go-nightly, go-flake-hunt, release-proof, publish-if, golden-update, content-workflow, content-artifact, make-lib-workflow, table]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

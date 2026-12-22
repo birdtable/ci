@@ -267,6 +267,35 @@ regular file git tracks at the commit under test. go-lib.yml refuses both fields
  {"task": "checkers-node", "node-version-file": ".node-version"}]
 ```
 
+### artifact
+
+An entry's `artifact` names a folder its script makes, from the repository's root, and the job uploads it
+once the script has ended green, for 7 days. Without the field nothing is uploaded.
+
+```json
+[{"run": ".github/ci/bundle.sh", "artifact": "dist/bundle"}]
+```
+
+- **The path** is of `[A-Za-z0-9._/-]`, with no leading `/` or `-`, no trailing `/` and no `.`, `..` or
+  `.git` part. `changes` refuses any other before a job runs.
+- **The folder** is read again after the script. The job is red, and uploads nothing, when the folder is
+  missing or holds no file, when it really lies outside the checkout or in `.git`, and when it holds a link
+  that leads out of it or to nothing, anything named `.git`, or anything that is not a file, a folder or a
+  link. A link that stays inside is uploaded as the file it names. A hidden file is uploaded.
+- **The name** is `extra-<task>-ubuntu-latest`, where `<task>` is the task's name or the script's path, and
+  each character outside `[A-Za-z0-9._-]` is written `-`: the entry above gives
+  `extra-.github-ci-bundle.sh-ubuntu-latest`. Two entries that come to one name are refused. Two calls of
+  content.yml in one run share the run's names, so the same task with an artifact in both is red at its upload.
+
+**In a public repository the artifact is public.** Anyone who can read the run can fetch it for those 7 days,
+and no leak scan reads it: put nothing in the folder that the repository itself may not show.
+
+**A release takes it only from a run it can trust.** The same job runs on a pull request, where the script is
+the pull request's own. So a release fetches the artifact only from a run on the default branch or on the
+tag, at the commit it releases, and checks the sha256 of what it fetched.
+
+go-lib.yml refuses the field.
+
 ## run and tools-file
 
 An entry names a script in place of a task: `{"run": "bin/check.sh", "paths": [...], "timeout": 5}`. `run` and `task` are exclusive. The path is written from the repository's root, as the toolchain files are (no `.` or `..` part, no leading `/` or `-`, no space, so no arguments and no inline shell), and the file must be tracked with the executable bit; the job runs it as `./<path>` and the task runner is not installed for it. The job is named by the path.
@@ -338,6 +367,8 @@ go-lib.yml. With neither set a run is as before.
 | `content: refused: extra-checks holds a go-version-file or node-version-file that is not a path ...` | `changes` | Write it from the repository's root, with no `.` or `..` part. |
 | `content: refused: extra-checks holds an entry with both task and run` · `... holds a run that is not a path ...` · `extra-checks holds run, which only content.yml takes` | `changes` | Name the check one way; write run as a path from the root; go-lib.yml takes tasks alone. |
 | `content: refused: tools-file, <path>, is not a path ...` · `tools-file is set, and extra-checks holds go-version-file or node-version-file` | `changes` | Write the path from the root; name the versions one way. |
+| `content: refused: extra-checks holds an artifact, <value>, that is not a folder's path ...` · `extra-checks holds two entries whose artifact would have one name, <name>: ...` | `changes` | Write the path from the root ([artifact](#artifact)); rename a task or a script. |
+| `content: extra-check <task> ubuntu-latest: the artifact folder, <path>, ...: nothing is uploaded` | `extra-check` | The script left no such folder or no file in it, or something in it leads elsewhere: the line says which ([artifact](#artifact)). |
 | `content: run, <path>, is not an executable file` · `content: tools-file, <path>, has no top-level go key holding a version` (also `node`) | `extra-check` | Track the script with the executable bit; give the file both keys. |
 | `extra-checks holds go-version-file or node-version-file, which only content.yml takes` | `changes` | go-lib.yml pins its Go: drop the field. |
 | `extra-check <task> ubuntu-latest: task <task> failed: its output is above` | `extra-check` | The task failed: read its output. |

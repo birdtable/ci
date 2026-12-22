@@ -937,6 +937,49 @@ done
 expect extra-toolchain-go-lib red "extra-checks holds go-version-file or node-version-file, which only content.yml takes" -- \
   bash -c '. "$1/go-lib/lib.sh"; extra_checks_refusal "$2" "[\"ubuntu-latest\"]" checks-os' _ "$here" "$tc"
 
+# artifact: the folder an entry's job uploads. Its row carries the folder and the artifact's name; a row
+# without one is as it was. The path is refused as text before a job runs, and so are two of one name.
+extra_case plan-extra-artifact 'true [{"task":"bin/a.sh","run":"bin/a.sh","runner":"ubuntu-latest","minutes":10,"go":"","node":"","artifact":"dist/out","artifact-name":"extra-bin-a.sh-ubuntu-latest"},{"task":"a:b","run":"","runner":"ubuntu-latest","minutes":10,"go":"","node":""}]' SKIP=false LINKS=true SECRETS=true VALIDATE=v EXTRA_CHECKS='[{"run":"bin/a.sh","artifact":"dist/out"},"a:b"]' CHECKS='{}'
+expect extra-artifact-ok 0 "" -- env -u GITHUB_OUTPUT EXTRA_CHECKS='[{"task":"a","artifact":"dist/.out"},{"run":"b.sh","artifact":"dist/.out"}]' bash "$extra"
+for bad in '""' '"."' '"./a"' '".."' '"../a"' '"a/../b"' '"/a"' '"-a"' '"a/"' '"a//b"' '"a b"' '"a*"' '"a\nb"' '".git"' '".git/a"' '"a/.GIT"' 7 false null '["a"]'; do
+  expect "extra-artifact-path ($bad)" red "content: refused: extra-checks holds an artifact, " -- env EXTRA_CHECKS="[{\"task\":\"a\",\"artifact\":$bad}]" bash "$extra"
+done
+expect extra-artifact-one-name red "content: refused: extra-checks holds two entries whose artifact would have one name, extra-a-b-ubuntu-latest" -- \
+  env EXTRA_CHECKS='[{"task":"a:b","artifact":"x"},{"task":"a/b","artifact":"y"}]' bash "$extra"
+expect extra-artifact-one-name-without 0 "" -- env -u GITHUB_OUTPUT EXTRA_CHECKS='[{"task":"a:b","artifact":"x"},{"task":"a/b"}]' bash "$extra"
+expect extra-artifact-bare red "content: refused: extra-checks is not a JSON list" -- env EXTRA_CHECKS='[{"artifact":"x"}]' bash "$extra"
+# go-lib.yml and go-nightly.yml refuse the field by its name.
+for night in false true; do
+  expect "extra-artifact-go-lib (nightly $night)" red "go-lib: refused: extra-checks holds artifact, which only content.yml takes" -- \
+    env NIGHTLY="$night" OS_PR='["ubuntu-latest"]' CHECKS_OS='["ubuntu-latest"]' EXTRA_CHECKS='[{"task":"a","artifact":"x"}]' bash "$here/go-lib/settings.sh"
+done
+
+# artifact-check.sh: the folder as the script left it, read before the upload.
+# artifact_case <case> <want: 0 or red> <line> <script that makes the folder, run at the checkout's root>
+artifact_case() {
+  new_repo
+  (cd "$r" && bash -c "$4")
+  expect "artifact-$1" "$2" "$3" -- env JOB=j ARTIFACT=out/a bash "$here/content/artifact-check.sh"
+}
+artifact_case files 0 "holds 3 files" 'mkdir -p out/a/b; echo 1 >out/a/1; echo 2 >out/a/b/2; echo 3 >out/a/.3'
+artifact_case link-inside 0 "holds 1 files" 'mkdir -p out/a/b; echo 1 >out/a/b/1; ln -s b/1 out/a/1'
+artifact_case folder-link-inside 0 "holds 1 files" 'mkdir -p out real; echo 1 >real/1; ln -s ../real out/a'
+artifact_case missing red "is not there after the script" 'mkdir out'
+artifact_case a-file red "is not there after the script, or is not a folder" 'mkdir out; echo 1 >out/a'
+artifact_case empty red "holds no file" 'mkdir -p out/a'
+artifact_case empty-folders red "holds no file" 'mkdir -p out/a/b/c'
+artifact_case folder-link-out red "is a link out of the repository's checkout" 'mkdir out; ln -s "$(mktemp -d "${TMPDIR:-/tmp}/out.XXXXXX")" out/a'
+artifact_case folder-link-root red "is a link out of the repository's checkout" 'mkdir out; ln -s .. out/a'
+artifact_case parent-link-git red "leads into .git" 'mkdir -p .git/a; echo 1 >.git/a/1; ln -s .git out'
+artifact_case link-out red "holds 1, a link that leads out of it" 'mkdir -p out/a; echo 1 >out/1; echo 2 >out/a/2; ln -s ../1 out/a/1'
+artifact_case link-out-absolute red "a link that leads out of it" 'mkdir -p out/a; echo 2 >out/a/2; ln -s /etc/hosts out/a/hosts'
+artifact_case link-out-folder red "a link that leads out of it" 'mkdir -p out/a/b; echo 2 >out/a/2; ln -s ../../../.git out/a/b/g'
+artifact_case link-out-chain red "a link that leads out of it" 'mkdir -p out/a; echo 1 >out/1; echo 2 >out/a/2; ln -s ../1 out/a/x; ln -s x out/a/y'
+artifact_case link-to-nothing red "a link to nothing" 'mkdir -p out/a; echo 2 >out/a/2; ln -s gone out/a/x'
+artifact_case sibling-prefix red "a link that leads out of it" 'mkdir -p out/a out/ab; echo 1 >out/ab/1; echo 2 >out/a/2; ln -s ../ab/1 out/a/x'
+artifact_case git-inside red "a repository's own folder or file" 'mkdir -p out/a/r/.git; echo 1 >out/a/r/.git/config'
+artifact_case pipe red "is not a file, a folder or a link" 'mkdir -p out/a; echo 1 >out/a/1; mkfifo out/a/p'
+
 # toolchain.sh: each file is a regular file git tracks, and holds a version.
 # shellcheck disable=SC2016 # the inner shells' own $1 and $2
 tcs="$here/content/toolchain.sh"
@@ -1208,6 +1251,25 @@ if grep -qF "github.event_name == 'push' && github.ref == format('refs/heads/{0}
 if [ "$(grep -c 'actions/cache/save@' "$wf")" = 2 ] && [ "$(grep -c "^        if: .*github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)" "$wf")" = 2 ]; then pass content/wf-cache-save-twice-on-main; else fail content/wf-cache-save-twice-on-main "the npm and Playwright saves are not each on the default branch alone"; fi
 if grep -qF 'retention-days: 3' "$wf" && grep -qF 'if: failure()' "$wf"; then pass content/wf-log-kept-3-days; else fail content/wf-log-kept-3-days "the failed leg's log is not kept three days"; fi
 if grep -qF "pull_request | push | workflow_dispatch) ;;" "$wf"; then pass content/wf-dispatch-accepted; else fail content/wf-dispatch-accepted "workflow_dispatch is refused"; fi
+
+# The upload runs only for an entry that names a folder, after the check of it, and only when all before it is green.
+upload=$(awk '/^      - name: the artifact folder$/ { on = 1 } on && /^$/ { exit } on' "$wf" | grep -vE '^ *#')
+want='      - name: the artifact folder
+        if: matrix.artifact != '"''"'
+        env:
+          JOB: extra-check ${{ matrix.task }} ${{ matrix.runner }}
+          ARTIFACT: ${{ matrix.artifact }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/content/artifact-check.sh"
+      - name: upload the artifact
+        if: matrix.artifact != '"''"'
+        uses: actions/upload-artifact@<sha>
+        with:
+          name: ${{ matrix.artifact-name }}
+          path: ${{ matrix.artifact }}
+          retention-days: 7
+          if-no-files-found: error
+          include-hidden-files: true'
+if [ "$(sed -E 's/@[0-9a-f]{40} # v.*/@<sha>/' <<<"$upload")" = "$want" ]; then pass content/wf-artifact; else fail content/wf-artifact "the artifact's two steps are not as they should be: $upload"; fi
 
 echo "$fails failed"
 [ "$fails" = 0 ]

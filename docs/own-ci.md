@@ -146,7 +146,9 @@ schedule or by `workflow_dispatch`, never on a pull request, a label or a push.
 
 A call of `go-lib.yml`, `content.yml`, `make-lib.yml` or `tag-push.yml` may turn its secrets scan off or
 name it another rules file. own-ci is not red on that. It names each such setting on every run, in a
-warning and in the job's summary, whether the run is green or red and whether the scan ran or not:
+warning and in the job's summary, whether the run is green or red and whether the scan ran or not. The one
+exception is a run that stops at a workflow file own-ci can't read, or at a merge key: it is red before the
+settings are read, and names none.
 
 | Setting | Of | Named when |
 |---|---|---|

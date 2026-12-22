@@ -124,6 +124,9 @@ if [ -n "${EXTRA_CHECKS:-}" ]; then
   else
     allowed=${CHECKS_OS:-'["ubuntu-latest"]'} what=checks-os max=10 rep=
   fi
+  if jq -e 'type == "array" and any(.[] | objects; has("artifact"))' <<<"$EXTRA_CHECKS" >/dev/null 2>&1; then
+    refuse "extra-checks holds artifact, which only content.yml takes"
+  fi
   why=$(extra_checks_refusal "$EXTRA_CHECKS" "$allowed" "$what" "" "$max" "$rep") || refuse "$why"
   extra=$(extra_checks "$EXTRA_CHECKS")
   lines=$(jq -r '[.[] | .task as $t | .paths[] | "extra-check:\($t) \(.)"] | unique | .[]' <<<"$extra" | tr -d '\r')
