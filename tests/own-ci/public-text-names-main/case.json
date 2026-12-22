@@ -1,2 +1,7 @@
-{"exit": 1, "says": "test.yml: ci: passes secrets:, and only go-release.yml and go-lib.yml at a 40-hex commit take them",
- "break": {"from": "(names_secret | not)", "to": "(names_secret | not | not)"}}
+{
+  "says": "own-ci: green",
+  "break": {
+    "from": "\"@(main|[0-9a-f]{40})",
+    "to": "\"@([0-9a-f]{40})"
+  }
+}

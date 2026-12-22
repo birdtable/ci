@@ -1,0 +1,8 @@
+{
+  "exit": 1,
+  "says": "test.yml: report: asks to write: actions, issues",
+  "break": {
+    "from": "\"@(main|",
+    "to": "\"@(my-branch|main|"
+  }
+}

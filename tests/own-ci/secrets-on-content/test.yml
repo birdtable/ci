@@ -2,7 +2,7 @@ on: pull_request
 permissions: {contents: read}
 jobs:
   ci:
-    uses: birdtable/ci/.github/workflows/go-lib.yml@main
+    uses: birdtable/ci/.github/workflows/content.yml@main
     secrets:
       modules-app-id: ${{ secrets.MODULES_APP_ID }}
       modules-app-key: ${{ secrets.MODULES_APP_KEY }}
