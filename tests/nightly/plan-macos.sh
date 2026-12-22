@@ -40,5 +40,5 @@ check() {
   want_says "go-nightly: macos-max-parallel is '0', which is not a whole number of 1 or more"
 }
 break_file=go-lib/plan.sh
-break_from='macos: [.[] | select(.runner | test("^(macos|xcode)-"))]'
-break_to='macos: [.[] | select(.runner | test("^macos-"))]'
+break_from='      if is_macos "$r"; then mac="$mac$r$nl"; fi'
+break_to='      case $r in macos-*) mac="$mac$r$nl" ;; esac'

@@ -1091,12 +1091,9 @@ export function generate(dir, { leave = [], pending = [], private: priv = false,
       if (call.preset === 'go-lib') settings['proof-from-label'] = true;
       const entries = sortJobs(file, call.preset, 'check', acc, settings);
       applyVuln(file, settings, acc);
-      if (entries.length) {
-        const os = new Set(JSON.parse(settings['checks-os'] ?? '["ubuntu-latest"]'));
-        for (const e of entries) e.systems.forEach((s) => os.add(s));
-        if (os.size > 1 || !os.has('ubuntu-latest')) settings['checks-os'] = JSON.stringify([...os]).replace(/","/g, '", "');
-        settings['extra-checks'] = extraChecksValue(entries);
-      }
+      // An entry's systems are its own job's alone. checks-os stays as the caller set it: a system there is
+      // a static job for every domain.
+      if (entries.length) settings['extra-checks'] = extraChecksValue(entries);
       const proof = Object.values(wf.jobs ?? {}).some((j) => (j.steps ?? []).some((s) => /actions\/verdict@/.test(s.uses ?? '') && String(s.with?.proof) === 'true'));
       const ref = refFor(file, prCall?.repo === 'ci' ? prCall.ref : undefined, acc);
       if (/^[0-9a-f]{40}$/.test(call.ref) && !priv && entries.length) acc.lines.push(`${file} keeps its pin at \`${call.ref.slice(0, 8)}\`, which predates extra-checks: pin it at the commit extra-checks lands at.`);

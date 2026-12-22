@@ -4,7 +4,8 @@
 # default, and one that is set, empty too, is kept; a target that is not cgo gets none of the job's own cgo
 # environment; engine-command's exit status is the check's. Refused, with no container started: no target,
 # one that is not linux, no command, a CGO that is no boolean, an image that is not by digest or is empty,
-# a runner of another architecture, and an input of go-release.yml with no default. Needs yq.
+# a cgo target of another architecture than the runner's, and an input of go-release.yml with no default. The
+# other four refusals are engine-check-*.sh, a case each. Needs yq.
 default_in_file() { # $1 an input of go-release.yml -> its default, read without yq
   INPUT="$1:" awk '/^      [a-z]/ { on = $1 == ENVIRON["INPUT"] } on && $1 == "default:" { sub(/^ *default: */, ""); print }' \
     "$CI/.github/workflows/go-release.yml"

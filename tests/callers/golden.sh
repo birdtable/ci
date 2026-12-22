@@ -1,6 +1,5 @@
 # shellcheck shell=bash disable=SC2034,SC2154
-# The generator over repo/ writes want/ exactly: the go-lib caller with its build-targets, checks-os and
-# extra-checks; the public-text caller; the moved tasks at the Taskfile's end; and the notes, every job
+# The generator over repo/ writes want/ exactly: the go-lib caller with its build-targets and extra-checks; the public-text caller; the moved tasks at the Taskfile's end; and the notes, every job
 # dropped, moved or listed for a hand port. daily.yml (a hunt, and a job go-nightly has no input to run),
 # release-tier.yml (steps go-release-proof has no input for) and flake-hunt.yml are left as they were.
 check() {

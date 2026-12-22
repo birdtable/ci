@@ -7,7 +7,7 @@
 # release-cgo.sh hands a cgo row's flags on in GITHUB_ENV, which only the steps after it see. A task is
 # one step, so here that file is one of this script's own, read back into the environment.
 #
-# In (environment): TARGET (linux_<arch>, the runner's own) and ENGINE_COMMAND, both required; and
+# In (environment): TARGET (linux_<arch>; a cgo one, the runner's own) and ENGINE_COMMAND, both required; and
 # go-release's settings, under the names its engine job gives the two scripts: CGO (true or false, the
 # row's cgo; false when unset), ENGINE_IMAGE (engine-image), SYSTEM_PACKAGES (system-packages),
 # GOFLAGS_IN (cgo-goflags), CFLAGS_IN (cgo-cflags), LDFLAGS_IN (cgo-ldflags) and EPOCH_IN

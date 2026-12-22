@@ -41,9 +41,10 @@ dur_secs() {
   echo $((10#$h * 3600 + 10#$m * 60 + 10#$s))
 }
 
-# is_macos says whether a runner label is a hosted macOS runner, Intel or Apple silicon.
+# is_macos says whether a runner label is a hosted macOS runner, Intel or Apple silicon: a macos- label,
+# or an xcode- one (xcode-27), which GitHub hosts on macOS too.
 is_macos() {
-  [[ $1 =~ ^macos- ]]
+  [[ $1 =~ ^(macos|xcode)- ]]
 }
 
 # is_intel_macos says whether a runner label is a hosted Intel macOS runner: macos-13, a -large
