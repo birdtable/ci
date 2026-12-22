@@ -12,8 +12,9 @@
 #   go-run        this head's setup-go-lib, set up on go-run's main on each system go-run tests on,
 #                 then go-run's build, vet and tests there
 #   cgo           this head's setup-go-lib with cgo: true, then tests/cgo-fixture tested on each system
-#   engine-image  this head's go-lib/release-container.sh in go-release's default engine-image, on amd64
-#                 and arm64: a static cgo engine built twice to the same bytes, with system-packages
+#   engine-image  this head's go-lib/engine-check.sh, and so release-cgo.sh and release-container.sh, in
+#                 go-release's default engine-image, on amd64 and arm64: a static cgo engine built twice to
+#                 the same bytes, with system-packages
 #   engine-darwin this head's go-lib/release-cgo.sh and release-start.sh on macOS, at go-release's default
 #                 flags: a cgo engine built twice, in temporary folders of two lengths, to the same bytes,
 #                 which holds LC_UUID and starts; and one linked with -Wl,-no_uuid, which
@@ -586,10 +587,12 @@ jobs:
             exit 1
           fi
 
-  # This head's go-lib/release-container.sh on each Linux architecture, as go-release's engine job runs
-  # it in its default engine-image (read from go-release.yml): tests/cgo-fixture/cmd/engine linked
-  # statically against the image's libc, twice, into two folders, the same bytes both times, written as
-  # the runner's user, with a system-packages package installed in the container first.
+  # This head's go-lib/engine-check.sh, the script a caller's extra-check runs, on each Linux architecture:
+  # release-cgo.sh and release-container.sh as go-release's engine job runs them, in its default
+  # engine-image and with its default flags, which the script reads from go-release.yml:
+  # tests/cgo-fixture/cmd/engine linked statically against the image's libc, twice, into two folders, the
+  # same bytes both times, written as the runner's user, with a system-packages package installed in the
+  # container first.
   engine-image:
     strategy:
       fail-fast: false
@@ -612,44 +615,26 @@ jobs:
         with:
           working-directory: tests/cgo-fixture
           cache: off
-      - name: go-lib's own files where go-release puts them, and its default engine-image
-        id: image
+      - name: birdtable/ci's own files where go-lib puts them
         run: |
           mkdir -p "$RUNNER_TEMP/birdtable-ci"
-          cp -R actions go-lib "$RUNNER_TEMP/birdtable-ci/"
-          image=$(yq '.on.workflow_call.inputs.engine-image.default' .github/workflows/go-release.yml)
-          echo "engine-image: $image"
-          case $image in *@sha256:*) ;; *) echo "::error title=canary::go-release.yml's engine-image default '$image' is not by digest"; exit 1 ;; esac
-          echo "image=$image" >>"$GITHUB_OUTPUT"
-      - name: go-release's defaults for a cgo row
-        run: bash tests/actions/canary/cgo-defaults.sh
-      # As go-release's engine job runs a cgo row: release-cgo.sh's flags at go-release's defaults
-      # (CONTAINER set, so it leaves the compiler and libc to the container), written to GITHUB_ENV.
-      - name: the cgo row's flags, as go-release's defaults set them
+          cp -R .github actions go-lib "$RUNNER_TEMP/birdtable-ci/"
+      # One step, as a caller's task is, with nothing named but what the fixture needs, so the image and
+      # the flags are go-release.yml's defaults. Each pass's engine is moved out of the checkout after it
+      # is built, so the second pass sees the clean tree the first did (go stamps vcs.modified), as each
+      # pass of go-release has a checkout of its own.
+      - name: the static engine, built twice by engine-check.sh
         env:
           TARGET: ${{ matrix.target }}
-          WORKSPACE: ${{ github.workspace }}
-          CONTAINER: ${{ steps.image.outputs.image }}
-        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-cgo.sh"
-      # Each pass's engine is moved out of the checkout after it is built, so the second pass sees the
-      # clean tree the first did (go stamps vcs.modified), as each pass of go-release has a checkout of
-      # its own.
-      - name: the static engine, built twice in engine-image
-        env:
-          ENGINE_IMAGE: ${{ steps.image.outputs.image }}
-          TARGET: ${{ matrix.target }}
-          VERSION: v0.0.0-ci-test.0
-          DRY_RUN: '1'
           CGO: 'true'
           SYSTEM_PACKAGES: jq
-          WORKSPACE: ${{ github.workspace }}
         run: |
           for pass in a b; do
             ENGINE_COMMAND="command -v jq >/dev/null
           mkdir -p .tools/engine
           cd tests/cgo-fixture
           go build -ldflags='-buildid= -linkmode external -extldflags -static' -o ../../.tools/engine/engine ./cmd/engine
-          ../../.tools/engine/engine" bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-container.sh"
+          ../../.tools/engine/engine" bash "$RUNNER_TEMP/birdtable-ci/go-lib/engine-check.sh"
             mkdir -p "$RUNNER_TEMP/engines/$pass"
             mv .tools/engine/engine "$RUNNER_TEMP/engines/$pass/engine"
             git status --porcelain --ignored

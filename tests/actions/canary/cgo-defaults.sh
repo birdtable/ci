@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# canary's engine jobs: go-release.yml's own defaults for a cgo row, read from the file and written to
+# canary's engine-darwin job: go-release.yml's own defaults for a cgo row, read from the file and written to
 # GITHUB_ENV under the names go-release's engine job gives go-lib/release-cgo.sh. Run from the
 # repository's root, with yq (mikefarah's, on the hosted images) on PATH. An input that is not there, or
 # has no default, is red: yq prints null for it.
