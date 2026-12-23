@@ -19,7 +19,8 @@ repository's url, or a secret that gitleaks finds.
            each commit's message, identities and own patch
                      │
                      ▼
-         red: one line per hit, its place and class, never the text
+         red: one line per hit, its place and class, never the text;
+              the names list's result is one line
 ```
 
 What it reads, from the merge base to the head:
@@ -96,14 +97,15 @@ A pull request from a fork or from Dependabot gets no secrets: with `names-requi
 
 **The reader is this check's own,** not `hatch leak`'s: that reads a push's patches and refuses (exit 2) a commit that adds a large binary, which would make a pull request that adds a wasm file unreadable. It uses the same format.
 
-**No name reaches the log.** The secret is one line of base64, so the runner registers one mask for it and not one for each name: with a plain multi-line secret, a bare name would become a mask on every log line, and a pull request could test a guess by a file named after it (the `***` in a hit's path). A secret of more than one line is refused. One step, `check`, runs `public-text/run.sh`, which holds the secret in its own env (the runner prints a step's env in its header, so that one line's masking is relied on), decodes it to a file of mode 600 in `RUNNER_TEMP`, checks out the head, runs the check, and deletes the list in its own EXIT trap, red, green or killed; the list reaches no other step's env, no output, artifact or summary, and no shell tracing is on. A hit prints its place and a byte offset (a line, for the title, body and messages) and its class, never the name or the text around it; every path the check prints, in any class (an annotation's `file=`, a place, the exception notice), is printed with `<name>` for each name in it, and a file whose own path is a name prints no path. Every error is a fixed line: a file that cannot be read is named by no path. A list that cannot be read, is a hashed list, has a line that is no regular expression or matches the empty text, or holds no entry is exit 2 with one line that holds none of it. The check's `--exceptions` file applies to its own classes only, never to a name.
+**The list never reaches the log.** The secret is one line of base64, so the runner registers one mask for it and not one for each name: with a plain multi-line secret, a bare name would become a mask on every log line, and a pull request could test a guess by a file named after it (the `***` in a hit's path). A secret of more than one line is refused. One step, `check`, runs `public-text/run.sh`, which holds the secret in its own env (the runner prints a step's env in its header, so that one line's masking is relied on), decodes it to a file of mode 600 in `RUNNER_TEMP`, checks out the head, runs the check, and deletes the list in its own EXIT trap, red, green or killed; the list reaches no other step's env, no output, artifact or summary, and no shell tracing is on. The names list's result is one line, the `public-text names::` row of the Failure messages below, and exit 1. Another class's hit and the exception notice print a path as it stands, and `names read: <n> files, list present` says that the read ran. Every error is a fixed line: a file that cannot be read is named by no path. A list that cannot be read, is a hashed list, has a line that is no regular expression or matches the empty text, or holds no entry is exit 2 with one line that holds none of it. The check's `--exceptions` file applies to its own classes only, never to a name.
 
-**What the read leaves out, and what it leaves open.** A name stored as UTF-16 or Latin-1 in a binary is not matched (each line is read as UTF-8). A hit's place tells a writer whether a guess is on the list, so only a branch of the repository itself can probe it: a fork's or Dependabot's pull request gets no secret and reads no names. Never run this on `pull_request_target`, and never pass the secret to a fork. The list's expressions run against text the pull request writes, so a backtracking entry can run until the job's timeout: that is red, not a leak.
+**What the read leaves out, and what it leaves open.** A name stored as UTF-16 or Latin-1 in a binary is not matched (each line is read as UTF-8). A red run tells a writer whether a guess is on the list, so only a branch of the repository itself can probe it: a fork's or Dependabot's pull request gets no secret and reads no names. Never run this on `pull_request_target`, and never pass the secret to a fork. The list's expressions run against text the pull request writes, so a backtracking entry can run until the job's timeout: that is red, not a leak.
 
 ## Outputs
 
 None. The result is the job's own conclusion. The log and the job summary end with one line:
-`public-text: no hits over ...` or `public-text: <n> hits (<class> <n>, ...) over ...`.
+`public-text: no hits over ...` or `public-text: <n> hits (<class> <n>, ...) over ...`, which are the
+hits of the patterns and gitleaks. The names list's result is one line of its own, above it.
 
 ## Jobs and when
 
@@ -243,6 +245,7 @@ printed, so the log does not publish it a second time.
 | Message | Why | What to do |
 |---|---|---|
 | `public-text <class>::<place>: <what>` | the place holds text of that class | Remove it from the place: a new commit for a file, an edit for the title or body, a new branch (and pull request) for the branch name. A hit in a commit's message or patch, or in an earlier revision, stays public: rewrite the branch's history only if the repository allows it, else close the pull request and open a new one. |
+| ``public-text names::the private names list refuses this pull request; run `hatch leak` on your own machine to see where`` | the names list's result is one line, and it is this one | Run `hatch leak` on your own machine, which shows where, and change that place as in the row above. |
 | `the check cannot name its own commit: ...` | the workflow was not loaded from birdtable/ci at a full sha | Call it as `birdtable/ci/.github/workflows/public-text.yml@<ref>`, never from a copy. |
 | `public-text runs on pull_request only, and this run is <event>` | the caller's file runs it on another event | Run it on `pull_request` alone. |
 | `the check could not run, so nothing was checked: <reason>` | git, gitleaks or GitHub's API failed | Re-run the job; if it stays red, read the reason. Nothing was checked, so it is never passed. |
