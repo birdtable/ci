@@ -538,6 +538,7 @@ jobs:
           ref: ${{ job.workflow_sha }}
           path: .birdtable-ci
           sparse-checkout: |
+            actions/playwright-system-packages
             actions/setup-node-npm
             content
             go-lib

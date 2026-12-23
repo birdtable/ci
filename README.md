@@ -140,6 +140,7 @@ what a thin caller is.
 | `actions/verdict` | One red or green for a whole run. | [verdict](docs/verdict.md) |
 | `actions/setup-go-lib` | Sets up Go and restores the caches for a Go job. | [setup-go-lib](docs/setup-go-lib.md) |
 | `actions/setup-node-npm` | Sets up Node and npm's download cache. | [setup-node-npm](docs/setup-node-npm.md) |
+| `actions/playwright-system-packages` | Installs the system packages of Playwright's browsers, two tries each cut by the clock. | [playwright-system-packages](docs/playwright-system-packages.md) |
 | `actions/test-counts` | Turns `go test -json` into one red or green. | [test-counts](docs/test-counts.md) |
 | `actions/tree-proof` | Finds the run that proves a commit's tree. | [tree-proof](docs/tree-proof.md) |
 | `actions/validate-sha` | Checks out a commit that a run's input names. | [validate-sha](docs/validate-sha.md) |

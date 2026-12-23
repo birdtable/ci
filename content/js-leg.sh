@@ -5,8 +5,9 @@
 #   vitest      npm ci, then vitest over the files related to the change: --changed <base>, or every test
 #               when the setting says "whole", changes ran everything (FULL true) or the run names no base
 #   storybook   npm ci, then the command of the setting (npm run build-storybook): the job exists only
-#               when a shared part the setting names changed. With playwright true, the headless Chromium
-#               shell is installed first (its browsers are cached by the job)
+#               when a shared part the setting names changed. With playwright true, Chromium's system
+#               packages (actions/playwright-system-packages) and then its headless shell are installed
+#               first (the browsers are cached by the job)
 #   node-test   node --test in the directory; npm ci first when it holds a package-lock.json
 #   static      npm ci, then the command of the named static check (Biome, tsc, knip, npm audit, a licence
 #               check): the caller's own command
@@ -19,6 +20,7 @@
 set -euo pipefail
 # shellcheck source=go-lib/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../go-lib/lib.sh"
+packages=$(cd "$(dirname "${BASH_SOURCE[0]}")/../actions/playwright-system-packages" && pwd)/install.sh
 
 start=$SECONDS
 summary() {
@@ -56,7 +58,12 @@ storybook)
   install
   [ -n "${COMMAND:-}" ] || red "content: js storybook: no command"
   if [ "${PLAYWRIGHT:-}" = true ]; then
-    npx --no-install playwright install --with-deps --only-shell chromium
+    # The system packages first, two tries each cut by the clock, then the browser in a call of its own,
+    # cut too where the runner has timeout (a macOS runner has none of its own).
+    DIR=. BROWSERS=chromium bash "$packages"
+    limit=()
+    ! command -v timeout >/dev/null || limit=(timeout --kill-after=10 120)
+    ${limit[@]+"${limit[@]}"} npx --no-install playwright install --only-shell chromium
   fi
   bash -c "$COMMAND"
   ;;
