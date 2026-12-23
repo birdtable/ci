@@ -225,7 +225,8 @@ jq -r --arg system "$system" '.stale[]
 
 # Each failed, skipped or unfinished test's own output, and each build failure's, in the log. A
 # timeout's panic, which lists the running tests, can be filed under a test that has ended, so a
-# package's output is printed from that line on, whichever test it is under. Each event is printed once,
+# package's output is printed from that line on, whichever test it is under. The panic is looked for
+# anywhere in an output: go test -json joins it to a line a test left with no end. Each event is printed once,
 # with workflow commands stopped, so a line a test prints cannot act as one.
 if [ "$red" = 1 ]; then
   token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
@@ -235,7 +236,7 @@ if [ "$red" = 1 ]; then
     (map(select(.Test != null))) as $t
     | ([$t[] | select(.Action == "fail" or .Action == "skip") | k] + ($t | unended(k))) as $bad
     | foreach .[] as $e ({};
-        if $e.Action == "output" and ($e.Output // "" | tostring | startswith("panic: test timed out after "))
+        if $e.Action == "output" and ($e.Output // "" | tostring | contains("panic: test timed out after "))
         then .[$e.Package // ""] = true else . end;
         . as $timedout | $e
     | select((.Action == "output" and .Test != null and (k as $x | $bad | index($x)))
