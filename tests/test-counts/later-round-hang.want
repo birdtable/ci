@@ -1,0 +1,10 @@
+{
+  "why": "go test -count=3: a test that passed in one round and hangs in the next",
+  "exit": 1,
+  "says": "started and never ended (1), a panic outside the test or a killed binary: example.invalid/tc/laterround TestHangs",
+  "counts": "tests: 1 passed, 0 failed, 0 skipped, 1 unfinished",
+  "prints": [
+    "waiting for the reader",
+    "\t\tTestHangs (1s)"
+  ]
+}

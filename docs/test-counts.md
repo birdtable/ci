@@ -19,7 +19,9 @@ It is red on:
 - a failed test or subtest;
 - a skipped test or subtest;
 - a package that did not build;
-- a test that started and never ended: a panic outside the test's own goroutine, or a killed binary;
+- a test that started and never ended: a panic outside the test's own goroutine, a timeout, or a killed
+  binary. Under `-count` a test starts once a round, and one that ended fewer times than it started is
+  unfinished, whichever round it hung in;
 - a package that started and never ended: the stream was cut;
 - a package that failed with no failed test of its own, as when `TestMain` exits 1 after its tests;
 - a package with no passing test of its own: it has no test files, all its tests skipped, or `-run`
@@ -87,7 +89,7 @@ has no line when there is none.
 | `passed` | number | tests and subtests that passed |
 | `failed` | number | tests and subtests that failed |
 | `skipped` | number | tests and subtests that were skipped |
-| `unfinished` | number | tests and subtests that started and never ended |
+| `unfinished` | number | tests and subtests that ended fewer times than they started, each named and counted once |
 
 The log's first line is `tests: <passed> passed, <failed> failed, <skipped> skipped, <unfinished> unfinished`,
 and the job summary starts with the same line.
@@ -104,7 +106,8 @@ The file, and nothing else: no secret, no token, no permission.
 
 ## How it treats test output
 
-The output of each test that made the run red is printed to the log between `::stop-commands::`
+The output of each test that made the run red is printed to the log, and after a timeout the package's
+output from `panic: test timed out after` on, whichever test `go test -json` files it under. It stands between `::stop-commands::`
 and its resume line, with a random token, so a line a test prints cannot act as a workflow command.
 That includes `::add-mask::`, `::error` and the rest. Every test and package name in an `::error`
 line or the summary is shown as printable ASCII, with each other character as `?`. So a name in a
@@ -121,7 +124,7 @@ Each message is an `::error title=test-counts::` line. A list names at most ten,
 | `json names no file: go test -json's output was not written there` | no file at `json` | Check the test step writes to the same path, and that it ran. |
 | `failed (N): <package> <test>, ...` | tests failed | Read each one's output below the error lines. |
 | `skipped (N), and a skip proves nothing on this runner: <package> <test>, ...` | tests were skipped | Make the test run on this runner, or keep it off this runner with `-run` or a build tag. |
-| `started and never ended (N), a panic outside the test or a killed binary: <package> <test>, ...` | a test has a `run` event and no end | Read its output: a panic in a goroutine it started, or the binary was killed (timeout, out of memory). |
+| `started and never ended (N), a panic outside the test or a killed binary: <package> <test>, ...` | a test has more `run` events than ends | Read its output: a panic in a goroutine it started, a timeout, or the binary was killed (out of memory). After a timeout, `running tests:` in the output below lists what ran. |
 | `did not build (N): <package>, ...` | a package or its test binary did not compile | Read the build output below the error lines. |
 | `package started and never ended (N), the stream is cut: <package>, ...` | the file ends mid-package | The test step was killed or its output cut: check its timeout and the runner's log. |
 | `package failed with no failed test (N): <package>, ...` | a package failed though each test passed | Read the package's output below: `TestMain` exited non-zero, or a test binary's own check failed. |
@@ -140,7 +143,7 @@ the exit, the `::error` line and the counts line, and the inputs `exit-status`, 
 `no-test-packages`, `package-line` and `runner` when the case sets them. `over-line`, `under-line`,
 `over-line-default`, `over-line-runner`, `under-line-runner` and `refused-package-line` are short streams written by hand,
 with the package's time set, and the suite takes out the comparison to see `over-line` turn green. All
-the others but `truncated`, `forged-name`, `no-passing-test`, `chosen-tests` and `exit-status` are go 1.27.4's own output from a small module, with paths cut to
+the others but `truncated`, `forged-name`, `later-round-hang`, `timeout-under-ended`, `three-rounds`, `no-passing-test`, `chosen-tests` and `exit-status` are go 1.27.4's own output from a small module, with paths cut to
 `/tmp/tc` and `/usr/local/go`. `no-passing-test` (and `chosen-tests`, the same stream with
 `every-package: false`) is `skip`'s passing package followed by `zero-passes`' package under another
 name; `exit-status` is `all-green` with `exit-status: 2`. `all-green` and `exit-status` name their
@@ -148,6 +151,9 @@ package with no test files in `no-test-packages`; `no-test-files` is the same st
 The other three `refused-*` cases are those streams with an input that is not of its type (`every-package: yes`,
 `exit-status: two`, `no-test-packages` an object): each is red on its refusal, with an empty counts line,
 since nothing is read.
+`later-round-hang`, `timeout-under-ended` and `three-rounds` are written by hand in the form of go's own:
+a test that passes in the first round of `-count=3` and hangs in the second, a timeout filed under a test that has ended while
+another runs, and three green rounds.
 `truncated` is `all-green` cut after a test's `run` event. `forged-name` is written by hand, since
 go itself escapes such names. `bash tests/run.sh test-counts` (`tests/test-counts/lib.sh`) runs
 `run.sh` on each and checks the exit, the
