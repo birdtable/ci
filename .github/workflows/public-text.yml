@@ -144,8 +144,8 @@ jobs:
           tar -xzf gitleaks.tar.gz gitleaks
           ./gitleaks version
       # One step holds the private names list: public-text/run.sh decodes the caller's secret into a file of
-      # mode 600, checks out the pull request's head so its files are read whole (no hook runs, no LFS
-      # fetch), runs check.mjs, and an EXIT trap deletes the list, red, green or killed. The list reaches no
+      # mode 600, runs check.mjs, which reads the head's files whole from git's objects, and an EXIT trap
+      # deletes the list, red, green or killed. The list reaches no
       # other step: no output, artifact, summary or GITHUB_ENV, and no shell tracing. The secret is one line
       # of base64 (the runner masks each line of a longer secret separately, so a bare name would mask every
       # log line and a pull request could test a guess); a longer one is refused. A run with no list is red
@@ -158,5 +158,4 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           NAMES: ${{ secrets.names }}
           NAMES_REQUIRED: ${{ inputs.names-required }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: bash check/public-text/run.sh
