@@ -29,7 +29,7 @@ from (its own `Get:` lines, `none` without one), the exit and the seconds.
 ```yaml
       - run: npm ci
         working-directory: web
-      - uses: birdtable/ci/actions/playwright-system-packages@<sha>
+      - uses: birdtable/ci/actions/playwright-system-packages@main
         with:
           directory: web
           browsers: chromium webkit
