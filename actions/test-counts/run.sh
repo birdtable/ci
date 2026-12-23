@@ -11,11 +11,11 @@
 # listed entries whose package passed, and those that skipped. Empty, or no listed skips: nothing.
 # Out: passed, failed, skipped and unfinished counts to $GITHUB_OUTPUT; the counts and a table of
 # every test or package that made it red to $GITHUB_STEP_SUMMARY (each is stdout when unset); the
-# output of each such test, and of a package that failed with no failed test, to the log, read as
-# text alone; and exit 1 with ::error lines when red.
+# output of each such test, of a package that failed with no failed test, and of a package from its
+# timeout's panic on, to the log, read as text alone; and exit 1 with ::error lines when red.
 #
-# Red on: a failed test or package, a skipped test ALLOWED_SKIPS does not name here, a build failure, a test or package that started
-# and never ended (a panic outside the test's own goroutine, a killed binary, a cut stream), a package
+# Red on: a failed test or package, a skipped test ALLOWED_SKIPS does not name here, a build failure, a test that started more often
+# than it ended (-count runs it more than once) or a package that never ended (a panic outside the test's own goroutine, a killed binary, a cut stream), a package
 # with no passing test, its test files none (unless EVERY_PACKAGE is false or NO_TEST_PACKAGES names
 # it), a package over PACKAGE_LINE, a non-zero EXIT_STATUS when nothing else is red, and no test
 # passed.
@@ -86,18 +86,23 @@ events=$(mktemp)
 trap 'rm -f "$events"' EXIT
 jq -R -c 'fromjson? | select(type == "object")' "$JSON" >"$events"
 
+# For both readings of the events below. unended: the tests, each as k names it, with more run events
+# than ends. Events are counted, not names: under -count a test can end in one round and hang in a later one.
+defs='
+  def ended: .Action == "pass" or .Action == "fail" or .Action == "skip";
+  def unended(k): map(select(.Action == "run" or ended)) | group_by(k)
+    | map(select((map(select(.Action == "run")) | length) > (map(select(ended)) | length)) | .[0] | k);
+'
+
 # Each name is shown as printable ASCII alone, so a test's name cannot carry a line break or a
 # control character into the log, an annotation or the summary.
-report=$(jq -s -c --argjson exempt "$exempt" --argjson limit "$limit" --argjson allowed "$allowed" --arg system "$system" '
-  def ended: .Action == "pass" or .Action == "fail" or .Action == "skip";
+report=$(jq -s -c --argjson exempt "$exempt" --argjson limit "$limit" --argjson allowed "$allowed" --arg system "$system" "$defs"'
   def shown: tostring | gsub("[^ -~]"; "?");
   def key: [(.Package // "" | shown), (.Test // "" | shown)];
   # Matched on the names as go wrote them, not as they are shown.
   def named: . as $e | any($allowed[]; .system == $system and .package == $e.Package and .test == $e.Test);
   (map(select(.Test != null))) as $t
   | (map(select(.Test == null and .Package != null))) as $p
-  | ([$t[] | select(.Action == "run") | key] | unique) as $started
-  | ([$t[] | select(ended) | key] | unique) as $done
   | ([$p[] | select(.Action == "start") | .Package | shown] | unique) as $pstarted
   | ([$p[] | select(ended) | .Package | shown] | unique) as $pdone
   | ([$t[] | select(.Action == "pass") | .Package | shown] | unique) as $ppassed
@@ -115,7 +120,7 @@ report=$(jq -s -c --argjson exempt "$exempt" --argjson limit "$limit" --argjson 
         | select(any($t[]; .Package == $a.package and .Test == $a.test and .Action == "skip") | not)
         | select(env.EVERY_PACKAGE != "false" or any($t[]; .Package == $a.package and .Test == $a.test))
         | [($a.package | shown), ($a.test | shown)]] | unique,
-      unfinished: ($started - $done),
+      unfinished: ($t | unended(key)),
       build: ([.[] | select(.Action == "build-fail") | (.ImportPath // .Package // "") | shown]
               + [$p[] | select(.Action == "fail" and (.FailedBuild // "") != "") | .FailedBuild | shown]
              | unique),
@@ -218,24 +223,27 @@ jq -r --arg system "$system" '.stale[]
   fi
 } >>"$summary"
 
-# Each failed, skipped or unfinished test's own output, and each build failure's, in the log. It is
-# printed with workflow commands stopped, so a line a test prints cannot act as one.
+# Each failed, skipped or unfinished test's own output, and each build failure's, in the log. A
+# timeout's panic, which lists the running tests, can be filed under a test that has ended, so a
+# package's output is printed from that line on, whichever test it is under. Each event is printed once,
+# with workflow commands stopped, so a line a test prints cannot act as one.
 if [ "$red" = 1 ]; then
   token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
   echo "::stop-commands::$token"
-  jq -j -s --argjson plone "$(jq -c .plone <<<"$report")" '
-    def ended: .Action == "pass" or .Action == "fail" or .Action == "skip";
+  jq -j -s --argjson plone "$(jq -c .plone <<<"$report")" "$defs"'
     def k: (.Package // "") + " " + (.Test // "");
     (map(select(.Test != null))) as $t
-    | ([$t[] | select(.Action == "run") | k] | unique) as $started
-    | ([$t[] | select(ended) | k] | unique) as $done
-    | ([$t[] | select(.Action == "fail" or .Action == "skip") | k] + ($started - $done)) as $bad
-    | .[]
+    | ([$t[] | select(.Action == "fail" or .Action == "skip") | k] + ($t | unended(k))) as $bad
+    | foreach .[] as $e ({};
+        if $e.Action == "output" and ($e.Output // "" | tostring | startswith("panic: test timed out after "))
+        then .[$e.Package // ""] = true else . end;
+        . as $timedout | $e
     | select((.Action == "output" and .Test != null and (k as $x | $bad | index($x)))
              or (.Action == "output" and .Test == null
                  and (((.Package // "") | gsub("[^ -~]"; "?")) as $p | $plone | index($p)))
+             or (.Action == "output" and $timedout[.Package // ""])
              or .Action == "build-output")
-    | .Output // empty' "$events" | tr -d '\r' | awk 1 # awk ends the last line, so the token below starts one
+    | .Output // empty)' "$events" | tr -d '\r' | awk 1 # awk ends the last line, so the token below starts one
   echo "::$token::"
   exit 1
 fi

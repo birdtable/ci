@@ -13,7 +13,8 @@ fail() { echo "FAIL $1: $2"; fails=$((fails + 1)); }
 # runner and allowed-skips when <name>.want sets them, on a Linux runner;
 # <name>.want says the exit, an ::error line it must print ("says"),
 # and the counts line, which must be in the log and the summary; an empty counts line is an input
-# refused before anything is read, so no counts line and no output may be written. A red run's log must stop workflow
+# refused before anything is read, so no counts line and no output may be written; and, when set, a line
+# or a list of lines, each of which the log must hold once ("prints"). A red run's log must stop workflow
 # commands before any test's output and resume them at the end.
 for f in tests/test-counts/*.jsonl; do
   name=$(basename "$f" .jsonl)
@@ -33,7 +34,9 @@ for f in tests/test-counts/*.jsonl; do
   want_exit=$(jq -r '.exit' "$want")
   says=$(jq -r '.says' "$want")
   counts=$(jq -r '.counts' "$want")
-  prints=$(jq -r '.prints // ""' "$want")
+  lacks=$(jq -r '.prints // empty | if type == "array" then .[] else . end' "$want" | while IFS= read -r l; do
+    [ "$(grep -cxF -- "$l" "$out")" = 1 ] || echo "'$l'"
+  done)
   warns=$(jq -r '.warns // ""' "$want")
   warned=$(sed -n 's/^::warning title=test-counts:://p' "$out")
   record=$(jq -c '.record // empty' "$want")
@@ -47,8 +50,8 @@ for f in tests/test-counts/*.jsonl; do
     fail "test-counts/$name" "record '$(cat "$rec")', want '$record'"
   elif [ "$warned" != "$warns" ]; then
     fail "test-counts/$name" "warnings '$warned', want '$warns'"
-  elif [ -n "$prints" ] && { ! grep -qxF -- "$prints" "$out"; }; then
-    fail "test-counts/$name" "no line '$prints'"
+  elif [ -n "$lacks" ]; then
+    fail "test-counts/$name" "not in the log once: $lacks"
   elif [ -z "$counts" ]; then
     if [ "$want_exit" != 1 ] || [ -s "$gho" ] || [ -s "$ghs" ] || grep -q '^tests: ' "$out"; then
       fail "test-counts/$name" "a refused input, yet it read the stream: $(tr '\n' ' ' <"$out")"

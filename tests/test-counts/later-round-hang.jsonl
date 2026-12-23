@@ -1,0 +1,17 @@
+{"Time":"2026-12-23T10:00:00.010000+01:00","Action":"start","Package":"example.invalid/tc/laterround"}
+{"Time":"2026-12-23T10:00:00.020000+01:00","Action":"run","Package":"example.invalid/tc/laterround","Test":"TestHangs"}
+{"Time":"2026-12-23T10:00:00.030000+01:00","Action":"output","Package":"example.invalid/tc/laterround","Test":"TestHangs","Output":"=== RUN   TestHangs\n","OutputType":"frame"}
+{"Time":"2026-12-23T10:00:00.040000+01:00","Action":"output","Package":"example.invalid/tc/laterround","Test":"TestHangs","Output":"--- PASS: TestHangs (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-23T10:00:00.050000+01:00","Action":"pass","Package":"example.invalid/tc/laterround","Test":"TestHangs","Elapsed":0}
+{"Time":"2026-12-23T10:00:00.060000+01:00","Action":"run","Package":"example.invalid/tc/laterround","Test":"TestHangs"}
+{"Time":"2026-12-23T10:00:00.070000+01:00","Action":"output","Package":"example.invalid/tc/laterround","Test":"TestHangs","Output":"=== RUN   TestHangs\n","OutputType":"frame"}
+{"Time":"2026-12-23T10:00:00.080000+01:00","Action":"output","Package":"example.invalid/tc/laterround","Test":"TestHangs","Output":"waiting for the reader\n"}
+{"Time":"2026-12-23T10:00:00.090000+01:00","Action":"output","Package":"example.invalid/tc/laterround","Test":"TestHangs","Output":"panic: test timed out after 1s\n"}
+{"Time":"2026-12-23T10:00:00.100000+01:00","Action":"output","Package":"example.invalid/tc/laterround","Test":"TestHangs","Output":"\trunning tests:\n"}
+{"Time":"2026-12-23T10:00:00.110000+01:00","Action":"output","Package":"example.invalid/tc/laterround","Test":"TestHangs","Output":"\t\tTestHangs (1s)\n"}
+{"Time":"2026-12-23T10:00:00.120000+01:00","Action":"output","Package":"example.invalid/tc/laterround","Test":"TestHangs","Output":"\n"}
+{"Time":"2026-12-23T10:00:00.130000+01:00","Action":"output","Package":"example.invalid/tc/laterround","Test":"TestHangs","Output":"goroutine 34 [running]:\n"}
+{"Time":"2026-12-23T10:00:00.140000+01:00","Action":"output","Package":"example.invalid/tc/laterround","Test":"TestHangs","Output":"testing.(*M).startAlarm.func1()\n"}
+{"Time":"2026-12-23T10:00:00.150000+01:00","Action":"output","Package":"example.invalid/tc/laterround","Test":"TestHangs","Output":"\t/usr/local/go/src/testing/testing.go:2802 +0x34c\n"}
+{"Time":"2026-12-23T10:00:00.160000+01:00","Action":"output","Package":"example.invalid/tc/laterround","Output":"FAIL\texample.invalid/tc/laterround\t1.152s\n","OutputType":"frame"}
+{"Time":"2026-12-23T10:00:00.170000+01:00","Action":"fail","Package":"example.invalid/tc/laterround","Elapsed":0}

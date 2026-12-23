@@ -1,0 +1,7 @@
+{
+  "why": "a timeout filed under a test that has ended, while another runs",
+  "exit": 1,
+  "says": "started and never ended (1), a panic outside the test or a killed binary: example.invalid/tc/otherends TestHangs",
+  "counts": "tests: 1 passed, 0 failed, 0 skipped, 1 unfinished",
+  "prints": "\t\tTestHangs (1s)"
+}
