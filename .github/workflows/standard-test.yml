@@ -2,6 +2,8 @@
 # hand: a dispatched run would report verdict at a pull request's head beside the pull request's own
 # (docs/own-ci.md). Each unit's tests are jobs here, and every file is linted:
 #
+#   mac-units         whether go-proc runs on macOS: only when a file it reads changed, and always on
+#                     a pull request to any base but main (tools/mac-units; docs/canary.md, "macOS jobs").
 #   public-text-test  public-text's own tests (public-text/check.test.mjs), with the same gitleaks
 #                     that public-text.yml fetches. On a pull request, one test reads that pull
 #                     request's own body revisions with the token, as public-text.yml's check step
@@ -41,8 +43,9 @@
 #                     make-lib's over make-lib.yml's scripts and its own rules (tests/make-lib), with
 #                     the runner's own jq and the yq it fetches: every case green, each planted break red.
 #                     ref-against-base's over ref-against-base.yml's inputs, table and rules
-#                     (tests/ref-against-base): every case green, each planted break red. And the git-env
+#                     (tests/ref-against-base): every case green, each planted break red. The git-env
 #                     suite: the GIT_* variables of a repository never reach a suite (tests/git-env).
+#                     And mac-units' over tools/mac-units and the workflows it reads (tests/mac-units).
 #   go-lib-scripts    go-lib's scripts (tests/run.sh go-lib, deadline, proof, os, nightly,
 #                     release-proof, release, flake-hunt, module-live, golden and tagpush): every case green, and each
 #                     case's planted break red. release's offline case and module-live's install and
@@ -95,6 +98,36 @@ env:
   GO_PROC_SHA: 965ff36b5a5e4d88508b2211d3e67c72a6fd65b7
 
 jobs:
+  # canary.yml's job of the same name, over a pull request's change or a push's own range. The script
+  # and its table are the base commit's; with no answer from them, or on a pull request whose base is
+  # not main, every job runs. event.before is read on a push alone: a pull request's event has one too.
+  mac-units:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      units: ${{ steps.units.outputs.units }}
+      line: ${{ steps.units.outputs.line }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: units
+        name: the macOS jobs this change needs
+        shell: bash
+        env:
+          WORKFLOW: standard-test.yml
+          BASE: ${{ github.event_name == 'push' && github.event.before || github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.sha || '' }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          script=$RUNNER_TEMP/mac-units.sh
+          if [[ $BASE =~ ^[0-9a-f]{40}$ ]] && git show "$BASE:tools/mac-units/run.sh" >"$script" && bash "$script"; then
+            exit 0
+          fi
+          line="macOS: every job runs: the base is not main, or its tools/mac-units/run.sh gave no answer"
+          echo "$line"
+          printf '%s\n' 'units={}' 'skip=[]' "line=$line" >>"$GITHUB_OUTPUT"
+
   public-text-test:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -127,10 +160,11 @@ jobs:
           GITLEAKS="$RUNNER_TEMP/gitleaks/gitleaks" node --test public-text/check.test.mjs
 
   go-proc:
+    needs: mac-units
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: ${{ fromJSON(fromJSON(needs.mac-units.outputs.units).go-proc != 'no' && '["ubuntu-latest", "macos-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:
@@ -643,7 +677,7 @@ jobs:
           YQ: ${{ runner.temp }}/bin/yq
         run: |
           red=0
-          for suite in verdict test-counts validate-sha tree-proof actions own-ci callers make-lib ref-against-base git-env; do
+          for suite in verdict test-counts validate-sha tree-proof actions own-ci callers make-lib ref-against-base git-env mac-units; do
             bash tests/run.sh "$suite" || red=1
           done
           [ "$red" = 0 ]
@@ -1064,13 +1098,18 @@ jobs:
   # may be skipped. tests/verdict/lib.sh checks that needs names every job.
   verdict:
     if: ${{ always() }}
-    needs: [public-text-test, go-proc, shared-tools, wrong-sha, other-sha, actionlint, shellcheck, zizmor, writes, changes, script-tests, content, docs, verdict-fixtures, verdict-planted, verdict-own-ci, test-counts-fixtures, validate-sha, tree-proof, go-lib-scripts]
+    needs: [mac-units, public-text-test, go-proc, shared-tools, wrong-sha, other-sha, actionlint, shellcheck, zizmor, writes, changes, script-tests, content, docs, verdict-fixtures, verdict-planted, verdict-own-ci, test-counts-fixtures, validate-sha, tree-proof, go-lib-scripts]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: the macOS jobs left out
+        env:
+          LINE: ${{ needs.mac-units.outputs.line }}
+        run: |
+          echo "${LINE:-macOS: mac-units gave no answer}" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: ./actions/verdict # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
         with:
           # This repository holds the standard's own jobs, which have steps, so own-ci is off here.
