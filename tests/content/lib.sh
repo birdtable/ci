@@ -881,6 +881,27 @@ plan_case plan-secrets-off 'false false false ["validate","links","secrets","ext
 plan_case plan-links-off 'true false true ["links","extra-check","js"]' SKIP=false LINKS=false SECRETS=true VALIDATE=v
 expect plan-no-validate red "the validate setting is empty" -- env SKIP=false LINKS=true SECRETS=true VALIDATE=' ' bash "$plan"
 expect plan-bad-skip red "changes gave skip 'maybe'" -- env SKIP=maybe LINKS=true SECRETS=true VALIDATE=v bash "$plan"
+# validate-minutes: a whole number from 1 to 90, refused and never cut to the nearest allowed value.
+expect plan-minutes-default 0 "content: validate true" -- env -u VALIDATE_MINUTES -u GITHUB_OUTPUT SKIP=false LINKS=true SECRETS=true VALIDATE=v bash "$plan"
+for ok in 1 90; do
+  expect "plan-minutes ($ok)" 0 "content: validate true" -- env -u GITHUB_OUTPUT VALIDATE_MINUTES="$ok" SKIP=false LINKS=true SECRETS=true VALIDATE=v bash "$plan"
+done
+for bad in 0 91 30.5 -1; do
+  expect "plan-minutes-refused ($bad)" red "content::validate-minutes is '$bad', which is not a whole number from 1 to 90" -- \
+    env -u GITHUB_OUTPUT VALIDATE_MINUTES="$bad" SKIP=false LINKS=true SECRETS=true VALIDATE=v bash "$plan"
+done
+# content.yml holds the job validate, and no other, to the input, whose default is 30, and hands it to plan.sh.
+minutes_wiring() {
+  awk '/^      [a-z-]+:$/ { input = $1 } /^  [a-z-]+:$/ { job = $1 }
+    input == "validate-minutes:" && /^        (type|default):/ { print $1 $2 }
+    /timeout-minutes:.*validate-minutes/ { sub(/^ +/, ""); print job " " $0 }
+    /VALIDATE_MINUTES:/ { sub(/^ +/, ""); print job " " $0 }' "$here/.github/workflows/content.yml"
+}
+want='type:number
+default:30
+changes: VALIDATE_MINUTES: ${{ inputs.validate-minutes }}
+validate: timeout-minutes: ${{ inputs.validate-minutes }}'
+if [ "$(minutes_wiring)" = "$want" ]; then pass content/wf-validate-minutes; else fail content/wf-validate-minutes "validate-minutes is not wired as it should be: $(minutes_wiring | tr '\n' ' ')"; fi
 
 # extra_case <case> <want: extra-check extra, two lines> <NAME=value...>: plan.sh's extra-check switch and matrix.
 extra_case() {
