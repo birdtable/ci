@@ -321,8 +321,9 @@ Labels only widen a run. No label, title or commit message narrows one.
 | `ci:os` | Adds each `os-label` runner missing from `os` (by default macOS and Windows), over the same packages. |
 | `ci:race-all` | `race-parts` is every domain with a reached package, whatever the race file says. |
 
-A label is read when the run starts. Adding one to an open pull request starts a new run, because the
-caller's trigger includes `labeled`.
+A label is read when the run starts. Adding one of these three to an open pull request starts a
+new run, because the caller's trigger includes `labeled`. Any other label runs no job of the call, and leaves
+the head's verdict as it was ([own-ci.md](own-ci.md#the-test-caller)).
 
 ## The reason output, line by line
 

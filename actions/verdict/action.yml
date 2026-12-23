@@ -30,6 +30,13 @@ inputs:
       when at least one need exists and every need was skipped; otherwise the rules above apply.
     required: false
     default: 'false'
+  other-label:
+    description: >-
+      true on a pull request's labeled event whose label is not ci:full, ci:os or ci:race-all, as the
+      test caller's shape sets it beside a job name that is not verdict (docs/own-ci.md). Green only on
+      that event with every need skipped, red on anything else.
+    required: false
+    default: 'false'
   proof:
     description: >-
       true in a caller whose run can prove a tree: uploads proved-tree-<tree> when a need's
@@ -85,6 +92,7 @@ runs:
         SKIP: ${{ inputs.skip }}
         HUNT: ${{ inputs.hunt }}
         CALL_SKIPPED: ${{ inputs.call-skipped }}
+        OTHER_LABEL: ${{ inputs.other-label }}
         PROOF: ${{ inputs.proof }}
         DRAIN_NEEDS_LABEL: ${{ inputs.drain-needs-label }}
         API_BUDGET: ${{ inputs.api-budget }}
@@ -92,6 +100,7 @@ runs:
         API_CALLS_DIR: ${{ runner.temp }}/api-calls-in
         EVENT_NAME: ${{ github.event_name }}
         EVENT_ACTION: ${{ github.event.action }}
+        EVENT_LABEL: ${{ github.event.label.name }}
         HEAD_REF: ${{ github.head_ref }}
         DRAFT: ${{ github.event.pull_request.draft }}
         LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}

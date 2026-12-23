@@ -1,0 +1,35 @@
+{
+  "why": "other-label true with a need that ran",
+  "needs": {
+    "ci": {
+      "result": "success",
+      "outputs": {}
+    },
+    "docs": {
+      "result": "skipped",
+      "outputs": {}
+    }
+  },
+  "other-label": true,
+  "proof": true,
+  "event": {
+    "name": "pull_request",
+    "action": "labeled",
+    "label": "wip",
+    "head_ref": "drain-0412",
+    "draft": "false",
+    "labels": [
+      "ci:full",
+      "wip"
+    ]
+  },
+  "expect": "red",
+  "rules": {
+    "exit": 1,
+    "says": "other-label is true, and not every need was skipped"
+  },
+  "break": {
+    "from": "length > 0 and all(.[]; .result == \"skipped\")",
+    "to": "length > 0"
+  }
+}

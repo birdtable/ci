@@ -1,0 +1,11 @@
+{
+  "exit": 1,
+  "says": "own-ci: red",
+  "checks": [
+    "test.yml: verdict: its name: is an expression, so whether it reports a required check cannot be read here"
+  ],
+  "break": {
+    "from": "if $test and (",
+    "to": "if ("
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "why": "other-label true on the merge queue",
+  "needs": {
+    "ci": {
+      "result": "skipped",
+      "outputs": {}
+    }
+  },
+  "other-label": true,
+  "proof": true,
+  "event": {
+    "name": "merge_group",
+    "action": "labeled",
+    "label": "wip",
+    "head_ref": "drain-0412",
+    "draft": "false",
+    "labels": [
+      "ci:full",
+      "wip"
+    ]
+  },
+  "expect": "red",
+  "rules": {
+    "exit": 1,
+    "says": "other-label is true on a run that is not a pull request's labeled event"
+  },
+  "break": {
+    "from": "[ \"${EVENT_NAME:-}\" != pull_request ] || ",
+    "to": ""
+  }
+}

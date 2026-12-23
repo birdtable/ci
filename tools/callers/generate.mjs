@@ -528,7 +528,8 @@ function extraChecksValue(entries) {
   return parts.length ? `[${parts.join(', ')}]` : '';
 }
 
-// The test caller's shape, skein's: its on: as the file writes it, and the if: of its ci and verdict jobs.
+// The test caller's shape, skein's: its on: as the file writes it, the if: of its ci and verdict jobs, and the
+// verdict job's name: and other-label:.
 const TEST_CALLER_FILE = join(ciRoot, 'actions', 'verdict', 'test-caller.yml');
 // Read when a caller is written, once yq is found.
 let testCaller = null;
@@ -544,8 +545,9 @@ const actionPin = (wf, action, dflt) => Object.values(wf?.jobs ?? {}).flatMap((j
 const verdictHas = (wf, key) => Object.values(wf?.jobs ?? {}).some((j) => (j.steps ?? []).some((s) => /actions\/verdict@/.test(s.uses ?? "") && String(s.with?.[key]) === "true"));
 
 function verdictJob(pins, needs, proof, ownCi, test = false) {
-  return `  verdict:\n    if: ${test ? TEST_CALLER('verdict-if') : 'always()'}\n    needs: [${needs.join(', ')}]\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n` +
+  return `  verdict:\n${test ? `    name: ${TEST_CALLER('verdict-name')}\n` : ''}    if: ${test ? TEST_CALLER('verdict-if') : 'always()'}\n    needs: [${needs.join(', ')}]\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n` +
     `      - uses: birdtable/ci/actions/verdict${atRef(pins.verdict)}\n        with:\n          needs: \${{ toJSON(needs) }}\n` +
+    (test ? `          other-label: ${TEST_CALLER('verdict-other-label')}\n` : '') +
     (proof ? '          proof: true\n' : '') +
     (ownCi ? '          own-ci: true\n' : '');
 }
@@ -1109,6 +1111,8 @@ export function generate(dir, { leave = [], pending = [], private: priv = false,
       const proof = Object.values(wf.jobs ?? {}).some((j) => (j.steps ?? []).some((s) => /actions\/verdict@/.test(s.uses ?? '') && String(s.with?.proof) === 'true'));
       const ref = refFor(file, prCall?.repo === 'ci' ? prCall.ref : undefined, acc);
       if (/^[0-9a-f]{40}$/.test(call.ref) && !priv && entries.length) acc.lines.push(`${file} keeps its pin at \`${call.ref.slice(0, 8)}\`, which predates extra-checks: pin it at the commit extra-checks lands at.`);
+      const judge = actionPin(wf, 'verdict', pins.verdict);
+      if (/^[0-9a-f]{40}$/.test(judge) && !priv) acc.lines.push(`${file}'s verdict step keeps its pin at \`${judge.slice(0, 8)}\`: its own-ci is that commit's, and is red on this shape where the commit has no \`other-label\` input. Pin it at one that has, or at main.`);
       finish(file, acc, goLibCaller(file, call.preset, wf, { ref }, settings, pins, proof, on.text, priv),
         { file, was: describe(wf), now: `${call.preset}.yml@${ref.length === 40 ? ref.slice(0, 8) : ref}` });
       continue;

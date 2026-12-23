@@ -1,2 +1,2 @@
 {"exit": 1, "says": "test.yml: ci: its if: is not the test caller's ci-if",
- "break": {"from": "select(test_call and .if != $tc[\"ci-if\"])", "to": "select(false)"}}
+ "break": {"from": "select(test_call and .if != $tc[\"ci-if\"] and .if != $tc[\"ci-if-old\"])", "to": "select(false)"}}

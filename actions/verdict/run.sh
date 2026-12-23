@@ -4,11 +4,13 @@
 # In (environment): NEEDS, the needs object (toJSON(needs)); MAY_SKIP, a JSON list of the job ids
 # the caller lets be skipped; SKIP, the JSON list of job ids the changes job ordered skipped, or
 # empty when no changes job ran; HUNT, non-empty on a hunt dispatch; CALL_SKIPPED, true when the
-# caller's if: skipped its whole call; PROOF, true when this required job uploads the proof;
+# caller's if: skipped its whole call; OTHER_LABEL, true when the test caller says this event is a label
+# that changes nothing; PROOF, true when this required job uploads the proof;
 # DRAIN_NEEDS_LABEL, empty or the label a push to a ready drain needs; API_BUDGET, empty or a whole
 # number of GitHub API calls the run may make; OWN_CI, true or false, whether the action runs own-ci.sh
 # after this (action.yml's default is true); and the run's event:
-# EVENT_NAME (pull_request, merge_group, push), EVENT_ACTION, HEAD_REF, DRAFT (true, false or empty) and LABELS (a JSON list of the pull request's
+# EVENT_NAME (pull_request, merge_group, push), EVENT_ACTION, EVENT_LABEL (the label a labeled event
+# added, or empty), HEAD_REF, DRAFT (true, false or empty) and LABELS (a JSON list of the pull request's
 # label names, or null).
 # Out: to $GITHUB_OUTPUT (stdout when unset) allowed-skips=<JSON list>, whole-call-skipped=true or
 # false, and proof-tree=<tree> or proof-tree=; one line per skipped job with why; and exit 1 with a
@@ -54,15 +56,40 @@ jq -e "$id_list" >/dev/null 2>&1 <<<"$may_skip" ||
 unknown=$(jq -r --argjson needs "$NEEDS" '[.[] | select($needs[.] == null)] | join(", ")' <<<"$may_skip")
 [ -z "$unknown" ] || red "may-skip names a job that is not in needs: $unknown"
 
-for flag in call-skipped:CALL_SKIPPED proof:PROOF; do
+for flag in call-skipped:CALL_SKIPPED other-label:OTHER_LABEL proof:PROOF; do
   var=${flag#*:}
   case ${!var:-false} in true | false) ;; *) red "${flag%%:*} is not true or false" ;; esac
 done
 
+# A label that is not ci:full, ci:os or ci:race-all changes nothing a run proves. The test caller's if:
+# skips the call on it, and its name: gives this job another name than verdict, so the head keeps the
+# verdict it had. other-label is the caller's word for that event, and it is held to the run's own event
+# and to every need skipped: true on anything else is red, so the input alone passes no run. The names
+# ignore case, as the caller's contains() does. The label is the event's text and is never printed.
+if [ "${OTHER_LABEL:-false}" = true ]; then
+  shape="take the test caller's shape whole (docs/own-ci.md)"
+  if [ "${EVENT_NAME:-}" != pull_request ] || [ "${EVENT_ACTION:-}" != labeled ] || [ -z "${EVENT_LABEL:-}" ]; then
+    red "other-label is true on a run that is not a pull request's labeled event: $shape"
+  fi
+  case $(printf '%s' "$EVENT_LABEL" | tr '[:upper:]' '[:lower:]') in
+  ci:full | ci:os | ci:race-all) red "other-label is true, and the label is one that changes what runs: $shape" ;;
+  esac
+  jq -e 'length > 0 and all(.[]; .result == "skipped")' >/dev/null <<<"$NEEDS" ||
+    red "other-label is true, and not every need was skipped: $shape"
+  echo "verdict: this label changes nothing: no job ran for it, and the head's own verdict stands"
+  {
+    echo "allowed-skips=$(jq -c 'keys' <<<"$NEEDS")"
+    echo "whole-call-skipped=true"
+    echo "proof-tree="
+  } >>"${GITHUB_OUTPUT:-/dev/stdout}"
+  exit 0
+fi
+
 # A push to a ready drain (a drain-* branch, not a draft) runs the call only when the pull request
 # has drain-needs-label: without it the call is skipped, and call-skipped would pass that as green
-# though nothing proved the new head. So it is red. Marking the drain ready, or labelling it, is no
-# push and runs the call. Neither the branch name nor the labels are printed: they are the event's.
+# though nothing proved the new head. So it is red. Marking the drain ready, or labelling it ci:full,
+# ci:os or ci:race-all, is no push and runs the call. Neither the branch name nor the labels are
+# printed: they are the event's.
 drain_label=${DRAIN_NEEDS_LABEL:-}
 if [ -n "$drain_label" ]; then
   [[ $drain_label =~ ^[[:print:]]+$ ]] || red "drain-needs-label is not one line of printable text"
@@ -74,7 +101,7 @@ if [ -n "$drain_label" ]; then
   head_ref=$(printf '%s' "${HEAD_REF:-}" | tr '[:upper:]' '[:lower:]')
   if [ "${EVENT_ACTION:-}" = synchronize ] && [[ $head_ref == drain-* ]] && [ "${DRAFT:-}" != true ] &&
     ! jq -e --arg l "$drain_label" 'any(.[]; ascii_downcase == ($l | ascii_downcase))' >/dev/null <<<"$labels"; then
-    red "a push to a ready drain without $drain_label runs no proof of its head: set it to draft and ready again, or give it a label"
+    red "a push to a ready drain without $drain_label runs no proof of its head: set it to draft and ready again, or label it ci:full, ci:os or ci:race-all"
   fi
 fi
 
