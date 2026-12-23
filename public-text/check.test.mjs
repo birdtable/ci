@@ -11,7 +11,7 @@ import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
-import { binaryPaths, canaryRule, fetchRevisions, gitleaksCanary, gitleaksHead, gitleaksPiece, gosumPath, load, loadExceptions, readRevisions, run, scan, scanDiff, testdataPath, unquote } from "./check.mjs";
+import { binaryPaths, canaryRule, fetchRevisions, gitleaksCanary, gitleaksHead, gitleaksPiece, gosumPath, load, loadExceptions, parsePlain, plainNames, readRevisions, redactNames, run, scan, scanDiff, testdataPath, unquote } from "./check.mjs";
 import "./git-env.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -1598,6 +1598,8 @@ test("names: a list that is no plain list is 2 with one line, and the log holds 
     [hashed, /is a hashed list, not a plain one/],
     ["ok[a-z]+\n(broken\n", /names list line 2 is not a regular expression/],
     ["ok[a-z]+\n.*\n", /line 2 matches the empty text/],
+    ["ok[a-z]+\n^$\n", /line 2 matches the empty text/],
+    ["ok[a-z]+\nbroken(?!$)\n", /names list line 2 has an anchor this check cannot read/],
     ["# only a comment\n\n", /holds no entry/],
   ]) {
     const { code, out } = withNames(r, {}, listFile(text));
@@ -1607,6 +1609,61 @@ test("names: a list that is no plain list is 2 with one line, and the log holds 
     assert.ok(!/ok\[a-z\]|broken|a hashed entry/.test(out), "a line of the list is printed");
     noName(out);
   }
+});
+
+// testdata/names-rows.json is hatch's table, the same file byte for byte (internal/leak/testdata/names-rows.json):
+// an entry, and the texts it is found in and those it is not, or that its line is refused. Every name in it is made
+// up. notHere is the entries that are no expression in JavaScript, which this check refuses whatever the row says.
+const notHere = ["(?#[)^quill"];
+
+test("names: each row of the shared table is found, not found or refused as it says", () => {
+  const rows = JSON.parse(readFileSync(join(here, "testdata", "names-rows.json"), "utf8"));
+  assert.ok(rows.length > 0, "the table holds no row");
+  for (const { entry, found = [], not = [], refused = false } of rows) {
+    const list = listFile(`# made up\n${entry}\n`);
+    if (refused || notHere.includes(entry)) {
+      assert.throws(() => parsePlain(list), (e) => /^names list line 2 /.test(e.message) && !e.message.includes(entry), `${entry}: not refused by its number alone`);
+      continue;
+    }
+    assert.ok(found.length > 0, `${entry}: the row holds no text it is found in`);
+    const res = parsePlain(list);
+    for (const [texts, want] of [[found, true], [not, false]]) {
+      for (const text of texts) assert.equal(plainNames(res, ["--stdin"], text).length > 0, want, `${entry} in ${JSON.stringify(text)}`);
+    }
+  }
+});
+
+test("names: printed text has each stretch an entry matches taken out whole, and its other words left", () => {
+  for (const [entries, text, want] of [
+    [["^quill$"], "see quill, and marrow", "see <name>, and marrow"],
+    [["^quill$"], "quill/a quill.txt", "<name>/a <name>.txt"],
+    [["^quill$"], "quills", "quills"],
+    [["^zork|zorkmid"], "a zorkmid", "a <name>"],
+    [["^zork|zork mid"], "a zork mid", "a <name>"],
+    [["^quill$", "quill-marrow"], "a quill-marrow b", "a <name> b"],
+    [["quill-m", "m[a-z]+w"], "a quill-marrow b", "a <name> b"],
+    [["quill"], "xquills", "x<name>s"],
+  ]) {
+    assert.equal(redactNames(parsePlain(listFile(`${entries.join("\n")}\n`)), text), want, `${entries.join(" and ")} in ${text}`);
+  }
+});
+
+test("names: an entry with anchors is found in a path, the branch, the title, the body and a message, and never printed", () => {
+  const list = listFile(`^${fakeName}$\n`);
+  const r = repo({ [`dir/a ${fakeName}.txt`]: "x\n", "b.txt": `one\nsee "${fakeName}", here\n` }, `subject\n\nhas ${fakeName} in it`);
+  const { code, out } = withNames(r, { PR_BRANCH: `fix/${fakeName}`, PR_TITLE: `t: ${fakeName}`, PR_BODY: `fine\n(${fakeName})` }, list);
+  assert.equal(code, 1, out);
+  for (const re of [
+    /::dir\/a <name>\.txt, its path: a name/,
+    /::b\.txt, byte 4: a name/,
+    /the pull request's branch name: a name/,
+    /the pull request's title: a name/,
+    /the pull request's body, line 2: a name/,
+    /commit [0-9a-f]{40}, message line 3: a name/,
+  ]) assert.match(out, re);
+  noName(out);
+  const clean = withNames(repo({ "a.txt": `x${fakeName} ${fakeName}s\n` }, "m"), {}, list);
+  assert.equal(clean.code, 0, clean.out);
 });
 
 test("names: another class's hit, its annotation, its place and the exception notice never print a path that holds a name", () => {

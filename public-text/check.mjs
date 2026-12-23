@@ -35,6 +35,7 @@
 //
 // --names-list is the private names list, plain: one regular expression a line, `#` comments and blanks
 // ignored, matched without case, the format `hatch leak --names-list-env` and the fleet's names helper read.
+// A `^` in it is read as no word character before here, and a `$` as none after here (readAnchors).
 // `hatch leak` reads a push's patches and refuses (exit 2) a commit that adds a large binary, so this file
 // reads the list itself: every tracked file of the clone whole, binaries included (the clone is checked out at
 // the head), every path, the title, the body, every earlier revision and each commit's author, committer and
@@ -538,9 +539,59 @@ export const gitleaksHead = "public-text: the input begins on the next line";
 export const gitleaksCanary = "public-text canary, the last line of every input";
 export const canaryRule = "public-text-canary";
 
+// readAnchors returns the expression a line of the names list is read as: a ^ is no word character before here,
+// a $ is none after here, and the rest is as it stands. An escaped one, and one in a set, is the character. A word
+// character is one of A-Z, a-z, 0-9 and _: with the flag i and no u or v, JavaScript folds no other character
+// into that set. `hatch leak` reads a line the same way, and testdata/names-rows.json is hatch's own table.
+//
+// No entry may find less by this reading than its line does as it stands. Where that is not sure, the line is
+// refused, and the result is undefined:
+//   - an anchor in a negative lookaround, at any depth: where the anchor holds, the lookaround does not;
+//   - an anchor and a back reference, anywhere in one line: a lookahead does not go back for another way, so its
+//     group can hold another text;
+//   - an anchor beside a [ in a set, or a letter's escape other than the ones named below, which the readers of
+//     the list do not all take alike;
+//   - \A, \G, \Z and \z, anchors elsewhere and plain letters in JavaScript.
+// l is a line that compiles as it stands, so its groups and sets are closed.
+function readAnchors(l) {
+  let out = "";
+  let inSet = false;
+  let anchored = false;
+  let refused = false;
+  const negative = []; // for each open group, whether it is a negative lookaround or in one
+  for (let i = 0; i < l.length; i++) {
+    const c = l[i];
+    if (c === "\\") {
+      const next = l[++i];
+      if (!inSet && /[AGZz]/.test(next)) return undefined;
+      if (/(?![BDSWbdfnrstuvwx])[A-Za-z]/.test(next) || (!inSet && /[1-9]/.test(next))) refused = true;
+      out += c + next;
+      continue;
+    }
+    if (inSet) {
+      if (c === "[") refused = true;
+      if (c === "]") inSet = false;
+    } else if (c === "[") {
+      inSet = true;
+    } else if (c === "(") {
+      negative.push(negative.at(-1) === true || /^\(\?<?!/.test(l.slice(i, i + 4)));
+    } else if (c === ")") {
+      negative.pop();
+    } else if (c === "^" || c === "$") {
+      anchored = true;
+      if (negative.at(-1)) refused = true;
+      out += c === "^" ? "(?<![0-9A-Za-z_])" : "(?![0-9A-Za-z_])";
+      continue;
+    }
+    out += c;
+  }
+  return anchored && refused ? undefined : out;
+}
+
 // parsePlain reads the plain list (one regular expression a line, # comments and blanks ignored, matched
-// without case, as the fleet's names helper reads it) and returns its expressions. Every message is a fixed
-// line: a line of the list is named by its number alone, and the list's own path is never printed.
+// without case, as the fleet's names helper reads it) and returns its entries, each a {re, cuts}: re finds the
+// entry, and cuts are what redactNames takes out. Every message is a fixed line: a line of the list is named by
+// its number alone, and the list's own path is never printed.
 export function parsePlain(list) {
   let text;
   try {
@@ -557,24 +608,50 @@ export function parsePlain(list) {
   text.split("\n").forEach((raw, i) => {
     const l = raw.trim();
     if (!l || l.startsWith("#")) return;
-    let re;
-    try {
-      re = new RegExp(l, "i");
-    } catch {
-      throw new Error(`names list line ${i + 1} is not a regular expression, so nothing was checked`);
-    }
+    const compile = (source, flags) => {
+      try {
+        return new RegExp(source, flags);
+      } catch {
+        throw new Error(`names list line ${i + 1} is not a regular expression, so nothing was checked`);
+      }
+    };
+    // The line is compiled as it stands first: one that is no expression is never read as another.
+    const cuts = [compile(l, "gi")];
+    const source = readAnchors(l);
+    if (source === undefined) throw new Error(`names list line ${i + 1} has an anchor this check cannot read, so nothing was checked`);
+    const re = compile(source, "i");
+    if (source !== l) cuts.push(compile(source, "gi"));
     // An entry that matches nothing at all would hit every line.
     if (re.test("")) throw new Error(`names list line ${i + 1} matches the empty text, so nothing was checked`);
-    res.push(re);
+    res.push({ re, cuts });
   });
   if (res.length === 0) throw new Error("the names list holds no entry, so nothing was checked");
   return res;
 }
 
-// redactNames puts <name> where an expression of the list matches in text.
-export const redactNames = (res, text) => res.reduce((s, re) => s.replace(new RegExp(re.source, "gi"), "<name>"), text);
+// redactNames puts <name> where an entry of the list matches in text: each stretch it matches as it is read, and
+// each its line matches as it stands, whose way through an alternation can be the longer one. Every stretch is
+// found in text itself, from each place one can start, and those that overlap are taken out as one.
+export function redactNames(res, text) {
+  const found = [];
+  for (const cut of res.flatMap((r) => r.cuts)) {
+    cut.lastIndex = 0;
+    for (let m = cut.exec(text); m; m = cut.exec(text)) {
+      if (m[0]) found.push([m.index, m.index + m[0].length]);
+      cut.lastIndex = m.index + 1;
+    }
+  }
+  found.sort((a, b) => a[0] - b[0]);
+  let out = "";
+  let at = 0; // the end of what is written or taken out
+  for (const [start, end] of found) {
+    if (start >= at) out += `${text.slice(at, start)}<name>`;
+    at = Math.max(at, end);
+  }
+  return out + text.slice(at);
+}
 
-// plainNames returns the places the expressions res match, each a {place, line, byte}: a path is line 0, a file
+// plainNames returns the places the entries res match, each a {place, line, byte}: a path is line 0, a file
 // is read whole as bytes and a hit is the byte offset of its line's start, and text (--stdin) is a line number.
 // A line is decoded to match it, and the offset is taken from the bytes, so a high byte before it moves
 // nothing. Every error is a fixed line: a path that is a name never reaches one.
@@ -590,7 +667,7 @@ export function plainNames(res, argv, input, stat) {
       if (end < 0) end = buf.length;
       n++;
       const line = buf.toString("utf8", at, end);
-      if (res.some((re) => re.test(line))) out.push({ line: n, byte: at });
+      if (res.some(({ re }) => re.test(line))) out.push({ line: n, byte: at });
       at = end + 1;
     }
     return out;
@@ -605,7 +682,7 @@ export function plainNames(res, argv, input, stat) {
   }
   for (const p of paths) {
     // A path that is itself a name is printed with the name left out.
-    const named = res.some((re) => re.test(p));
+    const named = res.some(({ re }) => re.test(p));
     if (named) {
       const cut = redactNames(res, p);
       out.push({ place: cut === p ? "a path whose own name is on the list" : cut, line: 0 });
