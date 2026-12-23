@@ -12,7 +12,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
 import assert from "node:assert/strict";
-import { binaryPaths, canaryRule, fetchRevisions, gitleaksCanary, gitleaksHead, gitleaksPiece, gosumPath, load, loadExceptions, namesLine, parsePlain, plainNames, readRevisions, run, scan, scanDiff, testdataPath, unquote } from "./check.mjs";
+import { binaryPaths, canaryRule, fetchRevisions, gitleaksCanary, gitleaksHead, gitleaksPiece, gosumPath, load, loadExceptions, namesLine, namesRefused, parsePlain, plainNames, readRevisions, run, scan, scanDiff, testdataPath, unquote } from "./check.mjs";
 import "./git-env.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -1673,14 +1673,75 @@ test("names: each row of the shared table is found, not found or refused as it s
   for (const { entry, found = [], not = [], refused = false } of rows) {
     const list = listFile(`# made up\n${entry}\n`);
     if (refused || notHere.includes(entry)) {
-      assert.throws(() => parsePlain(list), (e) => /^names list line 2 /.test(e.message) && !e.message.includes(entry), `${entry}: not refused by its number alone`);
+      assert.throws(() => parsePlain(list, {}), (e) => /^names list line 2 /.test(e.message) && !e.message.includes(entry), `${entry}: not refused by its number alone`);
       continue;
     }
     assert.ok(found.length > 0, `${entry}: the row holds no text it is found in`);
-    const res = parsePlain(list);
+    const res = parsePlain(list, {});
     for (const [texts, want] of [[found, true], [not, false]]) {
       for (const text of texts) assert.equal(plainNames(res, empty, none, [text]).hit, want, `${entry} in ${JSON.stringify(text)}`);
     }
+  }
+});
+
+// Every kind of line that is refused: the words that say why, outside Actions, and made-up entries of that kind.
+const refusedKinds = [
+  ["a letter's escape", "has an escape this check does not read", ["\\p{L}quill", "(?<n>zork)-\\k<n>", "\\Qquill", "\\Aquill", "quill\\cA", "[\\q]uill", "\\équill", "\\x7quill", "\\u{71}uill"]],
+  ["an escaped half of a surrogate pair", "has an escape this check does not read", ["\\uD83D\\uDE00quill", "\\ud83dquill", "[\\uDFFF]quill"]],
+  ["a flag", "sets a flag, which this check does not read", ["(?i)quill", "(?-i)quill", "(?i:quill)", "a(?s:.)quill", "quill(?i)"]],
+  ["a [ in a set", "has a [ in a set that is not written \\[", ["[[:space:]]quill", "[a-z-[aeiou]]quill", "[[]quill"]],
+  ["a ] first in a set", "has a ] first in a set that is not written \\]", ["[]x]quill", "[^]x]quill", "[]quill", "[^]quill"]],
+  ["\\w and a character outside ASCII in a set", "has a set with \\w or \\W beside", ["[\\wé]quill", "[^\\w\\u00e9]quill", "[\\w\\xe9]quill", "[\\w!-é]quill"]],
+  ["\\W and a letter in a set", "has a set with \\w or \\W beside", ["[\\Wq]uill", "[^\\Wq]uill", "[\\W\\x71]uill", "[\\W!-~]quill", "[\\Wé]quill"]],
+  ["\\w and \\W in a set", "has a set with \\w or \\W beside", ["[\\w\\W]quill", "[\\W\\w]quill"]],
+  ["an escaped - at an end of a range", "or with \\- at an end of a range", ["[\\--z]quill", "[+-\\-]quill"]],
+  ["an anchor in a negative lookaround", "has an anchor this check cannot read", ["quill(?!$)"]],
+  ["an anchor and a back reference", "has an anchor this check cannot read", ["(^quill)\\1"]],
+  ["no expression", "is not a regular expression", ["(quill"]],
+  ["the empty text", "matches the empty text", ["q*"]],
+];
+for (const [kind, why, entries] of refusedKinds) {
+  test(`names: a refused line is named by its number and its kind outside Actions, and by neither in Actions: ${kind}`, () => {
+    const dir = mkdtempSync(join(tmpdir(), "public-text-empty-"));
+    for (const entry of entries) {
+      const list = listFile(`${"# made up\n".repeat(6)}${entry}\n`);
+      const summary = join(mkdtempSync(join(tmpdir(), "public-text-summary-")), "summary");
+      const outside = check({ dir, base: "", head: "" }, {}, ["--names-list", list]);
+      assert.equal(outside.code, 2, `${entry}: ${outside.out}`);
+      assert.ok(outside.out.startsWith("::error title=public-text::names list line 7 ") && outside.out.includes(why), `${entry}: ${outside.out}`);
+      assert.ok(!outside.out.includes(entry) && !outside.out.includes("\n"), `${entry}: ${outside.out}`);
+      const inActions = check({ dir, base: "", head: "" }, { GITHUB_ACTIONS: "true", GITHUB_STEP_SUMMARY: summary }, ["--names-list", list], { title: [], body: [] });
+      assert.deepEqual(inActions, { code: 2, out: `::error title=public-text::${namesRefused}` }, entry);
+      assert.ok(!existsSync(summary), `${entry}: the summary is written`);
+    }
+  });
+}
+
+test("names: what is said in Actions of a refused line holds no digit and no kind", () => {
+  assert.ok(!/\d/.test(namesRefused), namesRefused);
+  assert.ok(!/escape|flag|\bset\b|anchor|expression|empty|\[|\]|\\/.test(namesRefused), namesRefused);
+});
+
+test("names: an escape, a set and a group that the engines read alike are read", () => {
+  const empty = mkdtempSync(join(tmpdir(), "public-text-empty-"));
+  execFileSync("git", ["init", "-q", empty]);
+  const none = execFileSync("git", ["-C", empty, "hash-object", "-t", "tree", "--stdin"], { encoding: "utf8", input: "" }).trim();
+  for (const [entry, text] of [
+    ["\\x71uill", "quill"],
+    ["\\u0071uill", "quill"],
+    ["\\ud7ffquill", "\ud7ffquill"],
+    ["\\Bquill\\D\\S\\W", "aquill-- "],
+    ["quill\\t\\v\\f", "quill\t\v\f"],
+    ["(zork)-\\1", "zork-zork"],
+    ["(?<n>zork)", "zork"],
+    ["[(?i)]quill", "?quill"],
+    ["[\\w\\s.-]quill", ".quill"],
+    ["[\\W0-9_]quill", "7quill"],
+    ["[\\W×]quill", "×quill"],
+    ["[a-z\\-]quill", "-quill"],
+    ["[é]quill", "équill"],
+  ]) {
+    assert.equal(plainNames(parsePlain(listFile(`${entry}\n`), {}), empty, none, [text]).hit, true, entry);
   }
 });
 

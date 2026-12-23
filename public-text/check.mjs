@@ -35,7 +35,8 @@
 //
 // --names-list is the private names list, plain: one regular expression a line, `#` comments and blanks
 // ignored, matched without case, the format `hatch leak --names-list-env` and the fleet's names helper read.
-// A `^` in it is read as no word character before here, and a `$` as none after here (readAnchors).
+// A `^` in it is read as no word character before here, and a `$` as none after here (readAnchors). A line that is
+// refused is named by its number and by why, and never by its text; in Actions the message has neither (namesRefused).
 // `hatch leak` reads a push's patches and refuses (exit 2) a commit that adds a large binary, so this file
 // reads the list itself: every tracked file of the head whole, binaries included, from git's objects and never
 // from a checked-out tree, every path, the title, the body, every earlier revision and each commit's author,
@@ -545,16 +546,19 @@ export const canaryRule = "public-text-canary";
 // character is one of A-Z, a-z, 0-9 and _: with the flag i and no u or v, JavaScript folds no other character
 // into that set. `hatch leak` reads a line the same way, and testdata/names-rows.json is hatch's own table.
 //
+// The result is {source}, the expression; or {unread}, why the line is not read, in words that hold nothing of it.
+// The engines that read the list do not all read these alike, so a line with one is unread, with an anchor or not:
+//   - a letter's escape other than those of readEscape;
+//   - a group that sets a flag, on or off;
+//   - in a set, a [, or a ] that comes first, not written \[ or \];
+//   - a set that mixes what mixedSet names.
+//
 // In a text, no entry may find less by this reading than its line does as it stands. In a binary file, the length
-// judged (inText) is that of the match this reading finds. Where the first is not sure, the line is refused, and
-// the result is undefined:
+// judged (inText) is that of the match this reading finds. Where the first is not sure, source is undefined:
 //   - an anchor in a negative lookaround, at any depth: where the anchor holds, the lookaround does not;
 //   - an anchor and a back reference, anywhere in one line: a lookahead does not go back for another way, so its
-//     group can hold another text;
-//   - an anchor beside a [ in a set, or a letter's escape other than the ones named below, which the readers of
-//     the list do not all take alike;
-//   - \A, \G, \Z and \z, anchors elsewhere and plain letters in JavaScript.
-// l is a line that compiles as it stands, so its groups and sets are closed.
+//     group can hold another text.
+// l need not compile: a line that is no expression gives either result, and the caller compiles it as it stands.
 function readAnchors(l) {
   let out = "";
   let inSet = false;
@@ -564,18 +568,21 @@ function readAnchors(l) {
   for (let i = 0; i < l.length; i++) {
     const c = l[i];
     if (c === "\\") {
-      const next = l[++i];
-      if (!inSet && /[AGZz]/.test(next)) return undefined;
-      if (/(?![BDSWbdfnrstuvwx])[A-Za-z]/.test(next) || (!inSet && /[1-9]/.test(next))) refused = true;
+      if (/^\\\p{L}/u.test(l.slice(i)) && !readEscape.test(l.slice(i))) return { unread: "has an escape this check does not read" };
+      const next = l[++i] ?? "";
+      if (!inSet && /[1-9]/.test(next)) refused = true;
       out += c + next;
       continue;
     }
     if (inSet) {
-      if (c === "[") refused = true;
+      if (c === "[") return { unread: "has a [ in a set that is not written \\[" };
       if (c === "]") inSet = false;
     } else if (c === "[") {
+      if (/^\[\^?\]/.test(l.slice(i, i + 3))) return { unread: "has a ] first in a set that is not written \\]" };
+      if (mixedSet(l.slice(i + 1))) return { unread: "has a set with \\w or \\W beside what is not read with them, or with \\- at an end of a range" };
       inSet = true;
     } else if (c === "(") {
+      if (/^\(\?[-+A-Za-z]+[):]/.test(l.slice(i))) return { unread: "sets a flag, which this check does not read" };
       negative.push(negative.at(-1) === true || /^\(\?<?!/.test(l.slice(i, i + 4)));
     } else if (c === ")") {
       negative.pop();
@@ -587,14 +594,71 @@ function readAnchors(l) {
     }
     out += c;
   }
-  return anchored && refused ? undefined : out;
+  return { source: anchored && refused ? undefined : out };
 }
+
+// readEscape is a letter's escape that a line of the names list may hold. A \u that names half of a surrogate pair
+// is not one: JavaScript finds that half, and an engine that reads whole characters does not.
+const readEscape = /^\\(?:[bBdDsSwWtnrfv]|x[0-9A-Fa-f]{2}|u(?:[0-9A-CEFa-cef][0-9A-Fa-f]{3}|[Dd][0-7][0-9A-Fa-f]{2}))/;
+
+// mixedSet says whether a set, given from after its [, holds a mix the engines read differently: \w and a character
+// outside ASCII, \W and a letter, \w and \W, or an escaped - at an end of a range. A character or a letter is one the
+// set holds or spells as an escape, alone or in a range, and not one that a class such as \s stands for.
+function mixedSet(text) {
+  let rest = text.replace(/^\^/, "");
+  let word = false; // \w
+  let notWord = false; // \W
+  let letter = false;
+  let wide = false; // a character outside ASCII
+  while (rest !== "" && rest[0] !== "]") {
+    const dash = rest.startsWith("\\-");
+    const low = setMember(rest);
+    rest = rest.slice(low.length);
+    if (low.cls) {
+      word ||= low.cls === "w";
+      notWord ||= low.cls === "W";
+      continue;
+    }
+    let high = low;
+    if (/^-[^\]]/.test(rest)) {
+      const end = setMember(rest.slice(1));
+      if (!end.cls) {
+        if (dash || rest.startsWith("-\\-")) return true;
+        high = end;
+        rest = rest.slice(1 + end.length);
+      }
+    }
+    wide ||= high.code > 127;
+    letter ||= holdsLetter(low.code, high.code);
+  }
+  return (word && (wide || notWord)) || (notWord && letter);
+}
+
+// setMember is the first member of text, the inside of a set: its length, and a class's letter or a character's code.
+function setMember(text) {
+  const [all, cls, x, u, octal, escaped, plain] = /^(?:\\(?:([wWdDsS])|x([0-9A-Fa-f]{2})|u([0-9A-Fa-f]{4})|([0-7]{1,3})|(.))|(.))/su.exec(text);
+  const length = all.length;
+  if (cls) return { length, cls };
+  if (x ?? u) return { length, code: parseInt(x ?? u, 16) };
+  if (octal) return { length, code: parseInt(octal, 8) };
+  const control = { b: 8, t: 9, n: 10, v: 11, f: 12, r: 13 }[escaped];
+  return { length, code: control ?? (escaped ?? plain).codePointAt(0) };
+}
+
+// holdsLetter says whether the range low to high holds a letter. A range that reaches outside ASCII is taken to.
+function holdsLetter(low, high) {
+  if ((low <= 90 && high >= 65) || (low <= 122 && high >= 97)) return true;
+  return high > 127 && (low !== high || /\p{L}/u.test(String.fromCodePoint(low)));
+}
+
+// namesRefused is all that is said in Actions of a line of the names list that is refused.
+export const namesRefused = "a line of the private names list is refused, so nothing was checked; run public-text/check.mjs with --names-list on your own machine to see which";
 
 // parsePlain reads the plain list (one regular expression a line, # comments and blanks ignored, matched
 // without case, as the fleet's names helper reads it) and returns its expressions, each as readAnchors reads its
-// line. Every message is a fixed line: a line of the list is named by its number alone, and the list's own path is
-// never printed.
-export function parsePlain(list) {
+// line. Every message is a fixed line that holds nothing of the list, and the list's own path is never printed. A
+// line that is refused is named by its number and by why; in Actions the message is namesRefused, with neither.
+export function parsePlain(list, env) {
   let text;
   try {
     text = readFileSync(list, "utf8");
@@ -610,22 +674,29 @@ export function parsePlain(list) {
   text.split("\n").forEach((raw, i) => {
     const l = raw.trim();
     if (!l || l.startsWith("#")) return;
+    // Every refusal of a line is made here, so that this one place says what is told of it.
+    const refused = (why) => new Error(env.GITHUB_ACTIONS === "true" ? namesRefused : `names list line ${i + 1} ${why}, so nothing was checked`);
+    let unread;
     let re;
     let empty;
     try {
-      // The line is compiled as it stands first: one that is no expression is never read as another.
-      new RegExp(l, "i");
-      const source = readAnchors(l);
-      if (source !== undefined) {
-        re = new RegExp(source, "i");
-        empty = re.test("");
+      const read = readAnchors(l);
+      unread = read.unread;
+      if (!unread) {
+        // The line is compiled as it stands first: one that is no expression is never read as another.
+        new RegExp(l, "i");
+        if (read.source !== undefined) {
+          re = new RegExp(read.source, "i");
+          empty = re.test("");
+        }
       }
     } catch {
-      throw new Error(`names list line ${i + 1} is not a regular expression, so nothing was checked`);
+      throw refused("is not a regular expression");
     }
-    if (!re) throw new Error(`names list line ${i + 1} has an anchor this check cannot read, so nothing was checked`);
+    if (unread) throw refused(unread);
+    if (!re) throw refused("has an anchor this check cannot read");
     // An entry that matches nothing at all would hit every line.
-    if (empty) throw new Error(`names list line ${i + 1} matches the empty text, so nothing was checked`);
+    if (empty) throw refused("matches the empty text");
     res.push(re);
   });
   if (res.length === 0) throw new Error("the names list holds no entry, so nothing was checked");
@@ -901,7 +972,7 @@ export function run(argv, env, out = console.log, revisions = undefined) {
   if (args["names-list"]) {
     args["names-list"] = resolve(args["names-list"]);
     try {
-      nameRes = parsePlain(args["names-list"]);
+      nameRes = parsePlain(args["names-list"], env);
     } catch (e) {
       out(`::error title=public-text::${escape(e.message)}`);
       return 2;
