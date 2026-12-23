@@ -1,0 +1,31 @@
+{
+  "why": "other-label true on a labeled event with no label to read",
+  "needs": {
+    "ci": {
+      "result": "skipped",
+      "outputs": {}
+    }
+  },
+  "other-label": true,
+  "proof": true,
+  "event": {
+    "name": "pull_request",
+    "action": "labeled",
+    "label": "",
+    "head_ref": "drain-0412",
+    "draft": "false",
+    "labels": [
+      "ci:full",
+      ""
+    ]
+  },
+  "expect": "red",
+  "rules": {
+    "exit": 1,
+    "says": "other-label is true on a run that is not a pull request's labeled event"
+  },
+  "break": {
+    "from": " || [ -z \"${EVENT_LABEL:-}\" ]",
+    "to": ""
+  }
+}

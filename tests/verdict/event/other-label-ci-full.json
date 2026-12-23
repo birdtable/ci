@@ -1,0 +1,31 @@
+{
+  "why": "other-label true with the label ci:full, in another case as contains() ignores it",
+  "needs": {
+    "ci": {
+      "result": "skipped",
+      "outputs": {}
+    }
+  },
+  "other-label": true,
+  "proof": true,
+  "event": {
+    "name": "pull_request",
+    "action": "labeled",
+    "label": "CI:Full",
+    "head_ref": "drain-0412",
+    "draft": "false",
+    "labels": [
+      "ci:full",
+      "CI:Full"
+    ]
+  },
+  "expect": "red",
+  "rules": {
+    "exit": 1,
+    "says": "other-label is true, and the label is one that changes what runs"
+  },
+  "break": {
+    "from": "ci:full | ci:os | ci:race-all) red",
+    "to": "ci:os | ci:race-all) red"
+  }
+}

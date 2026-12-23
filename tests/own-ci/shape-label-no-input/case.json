@@ -1,0 +1,8 @@
+{
+  "exit": 1,
+  "says": "test.yml: mixes the test caller's shape with the one before it",
+  "break": {
+    "from": " and all(other_labels; . == [$tc[\"verdict-other-label\"]])",
+    "to": ""
+  }
+}

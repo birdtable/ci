@@ -1,2 +1,2 @@
 {"private": true, "says": "own-ci: green",
- "break": {"from": "select($private != \"true\" and", "to": "select("}}
+ "break": {"from": "def shaped: $private != \"true\" and any(", "to": "def shaped: any("}}

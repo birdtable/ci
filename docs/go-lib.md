@@ -67,11 +67,12 @@ permissions:
   contents: read
 jobs:
   ci:
-    if: ${{ !github.event.repository.private && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && (contains(github.event.pull_request.labels.*.name, 'ci:full') || startsWith(github.head_ref, 'drain-') && github.event.pull_request.draft != true && github.event.action != 'synchronize')) }}
+    if: ${{ !github.event.repository.private && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && !(github.event.action == 'labeled' && !contains(fromJSON('["ci:full","ci:os","ci:race-all"]'), github.event.label.name)) && (contains(github.event.pull_request.labels.*.name, 'ci:full') || startsWith(github.head_ref, 'drain-') && github.event.pull_request.draft != true && github.event.action != 'synchronize')) }}
     uses: birdtable/ci/.github/workflows/go-lib.yml@main
     with:
       modules: '[".", "tools/gate"]'
   verdict:
+    name: ${{ github.event_name == 'pull_request' && github.event.action == 'labeled' && !contains(fromJSON('["ci:full","ci:os","ci:race-all"]'), github.event.label.name) && 'verdict-label' || 'verdict' }}
     if: ${{ !github.event.repository.private && always() && github.event_name != 'push' }}
     needs: [ci]
     runs-on: ubuntu-latest
@@ -80,6 +81,7 @@ jobs:
       - uses: birdtable/ci/actions/verdict@main
         with:
           needs: ${{ toJSON(needs) }}
+          other-label: ${{ github.event_name == 'pull_request' && github.event.action == 'labeled' && !contains(fromJSON('["ci:full","ci:os","ci:race-all"]'), github.event.label.name) }}
 ```
 
 A library with a domains file, a set-up script and one job of its own:
