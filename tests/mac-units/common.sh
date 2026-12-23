@@ -21,6 +21,13 @@ judge_range() { # $1 base, $2 head, $3 the workflow
   want_exit 0
 }
 
+want_base() { # $1 workflow, $2 the github context, $3 the commit its mac-units step reads as BASE
+  local e got
+  e=$("${YQ:-yq}" '.jobs.mac-units.steps[] | select(.id == "units") | .env.BASE' "$CI/.github/workflows/$1")
+  got=$(node "$root/tests/callers/expr.mjs" "$e" "$2" 2>&1) || got="no value: $got"
+  [ "$got" = "\"$3\"" ] || fail "$1: BASE: want \"$3\", got $got, on $2"
+}
+
 want_left() { # $1 the jobs left out of macOS, in the table's order; empty: none is
   want_jq units 'length > 0' 'a yes or a no for each job'
   local no

@@ -101,7 +101,9 @@ Every macOS job runs when:
 - a changed file is in no line of the table;
 - `canary.yml`, `standard-test.yml` or a file of `tools/mac-units` changed;
 - the names cannot be read, or there are none;
-- the base commit has no table, or one that cannot be read.
+- the base commit has no table, or one that cannot be read;
+- the pull request's base is not main. A change of base starts no run, so a green won against another branch
+  would stand once the pull request is moved to main.
 
 The table and the script are the base commit's, never the pull request's, so a pull request cannot shorten the
 list for itself: a new line counts from the next one. The summary of `canary`, and of standard-test's

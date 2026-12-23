@@ -2,8 +2,8 @@
 # hand: a dispatched run would report verdict at a pull request's head beside the pull request's own
 # (docs/own-ci.md). Each unit's tests are jobs here, and every file is linted:
 #
-#   mac-units         whether go-proc runs on macOS: only when a file it reads changed
-#                     (tools/mac-units; docs/canary.md, "macOS jobs").
+#   mac-units         whether go-proc runs on macOS: only when a file it reads changed, and always on
+#                     a pull request to any base but main (tools/mac-units; docs/canary.md, "macOS jobs").
 #   public-text-test  public-text's own tests (public-text/check.test.mjs), with the same gitleaks
 #                     that public-text.yml fetches. On a pull request, one test reads that pull
 #                     request's own body revisions with the token, as public-text.yml's check step
@@ -99,7 +99,8 @@ env:
 
 jobs:
   # canary.yml's job of the same name, over a pull request's change or a push's own range. The script
-  # and its table are the base commit's; with no answer from them every job runs.
+  # and its table are the base commit's; with no answer from them, or on a pull request whose base is
+  # not main, every job runs. event.before is read on a push alone: a pull request's event has one too.
   mac-units:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -116,14 +117,14 @@ jobs:
         shell: bash
         env:
           WORKFLOW: standard-test.yml
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event_name == 'push' && github.event.before || github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.sha || '' }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           script=$RUNNER_TEMP/mac-units.sh
           if [[ $BASE =~ ^[0-9a-f]{40}$ ]] && git show "$BASE:tools/mac-units/run.sh" >"$script" && bash "$script"; then
             exit 0
           fi
-          line="macOS: every job runs: the base's tools/mac-units/run.sh gave no answer"
+          line="macOS: every job runs: the base is not main, or its tools/mac-units/run.sh gave no answer"
           echo "$line"
           printf '%s\n' 'units={}' 'skip=[]' "line=$line" >>"$GITHUB_OUTPUT"
 

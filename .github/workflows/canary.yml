@@ -8,7 +8,8 @@
 # pull_request run holds a write.
 #
 #   mac-units     which jobs below take a macOS runner: those that read a file this pull request
-#                 changes, by the base commit's tools/mac-units; all of them on any doubt
+#                 changes, by the base commit's tools/mac-units; all of them on any doubt, and on
+#                 any base but main
 #   public-text   this head's public-text.yml, run on this pull request as a caller runs it; and
 #                 this head's check.mjs and patterns.json over the last change go-run's main took
 #   go-run        this head's setup-go-lib, set up on go-run's main on each system go-run tests on,
@@ -77,9 +78,10 @@ permissions:
 
 jobs:
   # Which jobs below run on macOS: those that read a file this pull request changes. The script and its
-  # table (tools/mac-units) are the base commit's, so a pull request cannot shorten its own list. With no
-  # answer from the base's script, units is empty and every job runs: a job asks for != 'no', which a
-  # missing answer is not. Linux and Windows run whatever it says.
+  # table (tools/mac-units) are the base commit's, so a pull request cannot shorten its own list. A base
+  # other than main is not read, and every job runs: a change of base starts no run, so the green of this
+  # one would stand on main. With no answer from the base's script, units is empty and every job runs: a
+  # job asks for != 'no', which a missing answer is not. Linux and Windows run whatever it says.
   mac-units:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -97,14 +99,14 @@ jobs:
         shell: bash
         env:
           WORKFLOW: canary.yml
-          BASE: ${{ github.event.pull_request.base.sha }}
+          BASE: ${{ github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.sha || '' }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           script=$RUNNER_TEMP/mac-units.sh
           if [[ $BASE =~ ^[0-9a-f]{40}$ ]] && git show "$BASE:tools/mac-units/run.sh" >"$script" && bash "$script"; then
             exit 0
           fi
-          line="macOS: every job runs: the base's tools/mac-units/run.sh gave no answer"
+          line="macOS: every job runs: the base is not main, or its tools/mac-units/run.sh gave no answer"
           echo "$line"
           printf '%s\n' 'units={}' 'skip=[]' "line=$line" >>"$GITHUB_OUTPUT"
 
