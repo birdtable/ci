@@ -1789,6 +1789,59 @@ for (const [row, want, content, entry] of [
   });
 }
 
+// tarred is a tar of one empty file, "a", in format, with the user and group names given. A pax one has an extended
+// header before the file's own.
+function tarred(format, user, group) {
+  const header = (type, name, size, uname, gname) => {
+    const b = Buffer.alloc(512);
+    b.write(name, 0);
+    const octal = (n, at, width) => b.write(n.toString(8).padStart(width - 1, "0"), at);
+    octal(0o600, 100, 8);
+    octal(0, 108, 8);
+    octal(0, 116, 8);
+    octal(size, 124, 12);
+    octal(0, 136, 12);
+    b.write(type, 156);
+    b.write(format === "gnu" ? "ustar  \0" : "ustar\x0000", 257);
+    b.write(uname, 265);
+    b.write(gname, 297);
+    // the sum of the header's bytes, its own field read as spaces
+    b.fill(" ", 148, 156);
+    b.write(`${b.reduce((sum, x) => sum + x, 0).toString(8).padStart(6, "0")}\0 `, 148);
+    return b;
+  };
+  const record = Buffer.alloc(512);
+  const size = record.write("15 mtime=1.500\n");
+  const extended = format === "pax" ? [header("x", "PaxHeaders.0/a", size, "", ""), record] : [];
+  return Buffer.concat([...extended, header("0", "a", 0, user, group), Buffer.alloc(1024)]).toString("latin1");
+}
+
+// The rows of hatch's test of the same rule (internal/leak/shortfield_test.go): a field, and a marker in a run.
+for (const [row, want, content] of [
+  ["the user of a ustar tar", 1, tarred("ustar", short, "")],
+  ["the group of a ustar tar", 1, tarred("ustar", "", short)],
+  ["the user of a GNU tar", 1, tarred("gnu", short, "")],
+  ["the group of a GNU tar", 1, tarred("gnu", "", short)],
+  ["the user of a pax tar", 1, tarred("pax", short, "")],
+  ["the group of a pax tar", 1, tarred("pax", "", short)],
+  ["a PNG text chunk with a keyword of 2", 1, `\0\x01tEXtBy\0${short}\x01`],
+  ["a field", 1, `\x01\0\0${short}\0\0\x01`],
+  ["a field at the file's start", 1, `${short}\0\0\x01`],
+  ["a field at the file's end", 1, `\x01\0\0${short}`],
+  ["a field after one NUL, the file's first byte", 1, `\0${short}\0\0\x01`],
+  ["a field before one NUL, the file's last byte", 1, `\x01\0\0${short}\0`],
+  ["between two bytes", 0, `\0\x01${short}\xff\x02`],
+  ["one NUL before", 0, `\x01\0${short}\0\0\x01`],
+  ["one NUL after", 0, `\x01\0\0${short}\0\x01`],
+  ["a marker after the name", 0, `\0\x01${short}\0tEXt\x01`],
+  ["a marker two NULs before the name", 0, `\0\x01ustar\0\0${short}\x01`],
+]) {
+  test(`names: a short name of a binary counts by its field or its marker: ${row}`, () => {
+    const { code, out } = shortIn(content);
+    assert.equal(code, want, out);
+  });
+}
+
 test("names: a match that does not count in a binary changes nothing in the output", () => {
   const none = shortIn("\0\x01abc\xff\x02abc\x03");
   const some = shortIn(chance);
