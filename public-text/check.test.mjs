@@ -11,7 +11,7 @@ import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
-import { binaryPaths, canaryRule, fetchRevisions, gitleaksCanary, gitleaksHead, gitleaksPiece, gosumPath, load, loadExceptions, readRevisions, run, scan, scanDiff, testdataPath, unquote } from "./check.mjs";
+import { binaryPaths, canaryRule, fetchRevisions, gitleaksCanary, gitleaksHead, gitleaksPiece, gosumPath, load, loadExceptions, namesLine, plainNames, readRevisions, run, scan, scanDiff, testdataPath, unquote } from "./check.mjs";
 import "./git-env.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -1483,7 +1483,7 @@ test("exceptions.json: the file this repository records is one loadExceptions re
 
 // The private names list, plain: one regular expression a line, # comments and blanks ignored, matched
 // without case. Every name here is a fake one built at run time, and the list is made from it: never the real
-// list. A hit prints a place and a byte offset, and the log must never hold a name or a line of the list.
+// list. The names list's result is one line, namesLine, and the log holds no line of the list.
 const fakeName = j("zzfake", "namezz");
 // listFile writes a list into a folder of its own, outside every repository, mode 600.
 const listFile = (text) => {
@@ -1501,6 +1501,14 @@ const big = (size, offsets) => {
   return b;
 };
 const MiB = 1 << 20;
+// oneLine is the names list's result in out: namesLine, once, and nothing else that names the class.
+const oneLine = (out) => {
+  const lines = out.split("\n").filter((l) => /public-text names|private names list|names \d/.test(l));
+  assert.deepEqual(lines, [namesLine], out);
+};
+// quietList is a list that matches nothing here, and besides is out without the names list's line.
+const quietList = () => listFile("zzquiet[0-9]+zz\n");
+const besides = (out) => out.split("\n").filter((l) => l !== namesLine).join("\n");
 // noName is the whole log's check: it holds neither the fake name nor a line of the fake list.
 const noName = (out) => assert.ok(!out.includes(fakeName) && !/zzother|ZZFAKE/i.test(out), "the log holds a name or a line of the list");
 
@@ -1510,10 +1518,7 @@ test("names: a binary of 6.8 MiB with an entry past its first MiB, at a boundary
   for (const at of [MiB - 5, MiB + 9, 3 * MiB + 3, 65536 - 6, size - 40]) {
     const { code, out } = withNames(repo({ "plugin.wasm": big(size, [at]) }, "m"), {}, list);
     assert.equal(code, 1, `offset ${at}: ${out}`);
-    assert.match(out, /::error title=public-text names::plugin\.wasm, byte \d+: a name on the private names list/);
-    // the byte offset is the start of the line the name is on, 255 bytes a line
-    const got = Number(out.match(/plugin\.wasm, byte (\d+)/)[1]);
-    assert.equal(got, Math.floor(at / 256) * 256, `offset ${at}: the line starts at ${got}`);
+    oneLine(out);
     noName(out);
     assert.match(out, /, with the names list/);
   }
@@ -1536,7 +1541,7 @@ test("names: a commit that adds a large binary, whose patch is one line, is refu
   assert.match(g("diff", "--no-color", base, "HEAD"), /Binary files .* differ/);
   const { code, out } = withNames({ dir, base, head: g("rev-parse", "HEAD").trim() });
   assert.equal(code, 1, out);
-  assert.match(out, /p\.wasm, byte \d+: a name on the private names list/);
+  oneLine(out);
   noName(out);
 });
 
@@ -1552,33 +1557,56 @@ test("names: a file the pull request changes is read whole, an entry in a part i
   g("commit", "-q", "-a", "-m", "m");
   const { code, out } = withNames({ dir, base, head: g("rev-parse", "HEAD").trim() });
   assert.equal(code, 1, out);
-  assert.match(out, /a\.bin, byte \d+: a name on the private names list/);
+  oneLine(out);
   noName(out);
 });
 
-test("names: the title, the body, a message and an identity are each read, and the log holds none of it", () => {
-  const r = repo({ "a.txt": "x\n" }, `subject\n\nhas ${fakeName} in it`);
-  const env = { PR_TITLE: `t ${fakeName}`, PR_BODY: `fine\n${fakeName}` };
-  const { code, out } = withNames(r, env);
-  assert.equal(code, 1, out);
-  for (const re of [/the pull request's title: a name/, /the pull request's body, line 2: a name/, /commit [0-9a-f]{40}, message line 3: a name/]) assert.match(out, re);
-  noName(out);
-  const clean = withNames(repo({ "a.txt": "x\n" }, "m"), { PR_TITLE: "t", PR_BODY: "b" });
-  assert.equal(clean.code, 0, clean.out);
-});
-
-test("names: a path that is itself a name is a hit, and the path's name is never printed", () => {
-  for (const [path, want] of [[`dir/${fakeName}.txt`, /dir\/<name>\.txt, its path/]]) {
-    const { code, out } = withNames(repo({ [path]: "x\n" }, "m"));
-    assert.equal(code, 1, out);
-    assert.match(out, want);
-    noName(out);
+test("names: the list's result is one line, for a text file, a binary, a path, a title, a body, a message and an author", () => {
+  assert.equal(namesLine, "::error title=public-text names::the private names list refuses this pull request; run `hatch leak` on your own machine to see where");
+  const plain = { PR_TITLE: "t", PR_BODY: "b" };
+  const at = "2026-01-02T03:04:05Z";
+  const author = { GIT_AUTHOR_NAME: fakeName };
+  const rows = [
+    ["a text file", repo({ "a.txt": `x\n${fakeName}\n` }, "m"), plain],
+    ["a binary", repo({ "a.wasm": big(4096, [700]) }, "m"), plain],
+    ["a line after high bytes", repo({ "h.wasm": Buffer.concat([Buffer.alloc(1000, 0xff), Buffer.from(`\n${fakeName}\n`)]) }, "m"), plain],
+    ["a path", repo({ [`dir/${fakeName}.txt`]: "x\n" }, "m"), plain],
+    ["a path and its file", repo({ [`${fakeName}.txt`]: `${fakeName}\n` }, "m"), plain],
+    ["the branch name", repo({ "a.txt": "x\n" }, "m"), { ...plain, PR_BRANCH: `b/${fakeName}` }],
+    ["the title", repo({ "a.txt": "x\n" }, "m"), { ...plain, PR_TITLE: `t ${fakeName}` }],
+    ["the body", repo({ "a.txt": "x\n" }, "m"), { ...plain, PR_BODY: `fine\n${fakeName}` }],
+    ["an earlier title", repo({ "a.txt": "x\n" }, "m"), plain, { title: [{ at, text: fakeName }], body: [] }],
+    ["an earlier body", repo({ "a.txt": "x\n" }, "m"), plain, { title: [], body: [{ at, text: `fine\n${fakeName}` }] }],
+    ["a message", repo({ "a.txt": "x\n" }, `subject\n\nhas ${fakeName} in it`), plain],
+    ["an author", repo({}, "m", author), plain],
+  ];
+  for (const [what, r, env, revisions] of rows) {
+    const summary = (list) => {
+      const file = join(mkdtempSync(join(tmpdir(), "public-text-summary-")), "summary");
+      return { ...check(r, { ...env, GITHUB_STEP_SUMMARY: file }, ["--names-list", list], revisions), summary: readFileSync(file, "utf8") };
+    };
+    const hit = summary(namesList());
+    const quiet = summary(quietList());
+    assert.equal(hit.code, 1, `${what}: ${hit.out}`);
+    assert.equal(quiet.code, 0, `${what}: ${quiet.out}`);
+    oneLine(hit.out);
+    noName(hit.out);
+    assert.equal(besides(hit.out), quiet.out, what);
+    assert.equal(hit.summary, quiet.summary, what);
   }
-  // a file whose own path is a name and whose content is too: the place is not printed at all
-  const both = withNames(repo({ [`${fakeName}.txt`]: `${fakeName}\n` }, "m"));
-  assert.equal(both.code, 1, both.out);
-  assert.match(both.out, /a place whose own name is on the list, byte 0/);
-  noName(both.out);
+});
+
+test("names: the list's result is one line, for two hits and for twenty", () => {
+  const of = (n) => {
+    const files = {};
+    for (let i = 0; i < 20; i++) files[`f${i}.txt`] = i < n ? `${fakeName}\n` : "x\n";
+    files["g.txt"] = `${fakeName}\n`.repeat(n);
+    return withNames(repo(files, "m"));
+  };
+  const two = of(2);
+  assert.equal(two.code, 1, two.out);
+  oneLine(two.out);
+  assert.deepEqual(of(20), two);
 });
 
 test("names: a list that cannot be read, a head that is not checked out, and no flag value are 2, never a pass", () => {
@@ -1609,28 +1637,38 @@ test("names: a list that is no plain list is 2 with one line, and the log holds 
   }
 });
 
-test("names: another class's hit, its annotation, its place and the exception notice never print a path that holds a name", () => {
-  // a file whose path is a fake name and whose content is a home path: the patterns class names the path
+test("names: the list's result is one line, beside another class's hit and the exception notice", () => {
+  // a file whose path is a fake name and whose content is a home path
   const home = j("/Use", "rs/fixture/x");
-  const r = repo({ [`dir/${fakeName}.txt`]: `see ${home}\n` }, "m");
-  const { code, out } = withNames(r);
-  assert.equal(code, 1, out);
-  assert.match(out, /title=public-text home::/);
-  assert.match(out, /file=dir\/<name>\.txt,/);
-  noName(out);
-  // a path that is excepted prints its notice with the name left out too
+  const path = `dir/${fakeName}.txt`;
+  const r = repo({ [path]: `see ${home}\n` }, "m");
+  const hit = withNames(r);
+  assert.equal(hit.code, 1, hit.out);
+  oneLine(hit.out);
+  assert.ok(hit.out.includes(`::error file=${path},line=1,title=public-text home::${path}, line 1: `), hit.out);
+  assert.match(hit.out, /^public-text: 1 hits \(home 1\) over /m);
+  const quiet = withNames(r, {}, quietList());
+  assert.equal(quiet.code, 1, quiet.out);
+  assert.equal(besides(hit.out), quiet.out);
+  // with no list at all, the class's own line is that line too
+  const own = (out) => out.split("\n").filter((l) => /public-text home::/.test(l));
+  assert.deepEqual(own(hit.out), own(check(r, {}).out));
+
   const ex = join(mkdtempSync(join(tmpdir(), "public-text-ex-")), "exceptions.json");
   const sha = createHash("sha256").update(`see ${home}\n`).digest("hex");
-  writeFileSync(ex, JSON.stringify({ version: 1, exceptions: [{ repo: "o/r", path: `dir/${fakeName}.txt`, sha256: sha, reason: "a fixture" }] }));
-  const withEx = check(r, { GITHUB_REPOSITORY: "o/r" }, ["--names-list", namesList(), "--exceptions", ex]);
-  // only the names class is left: the path is a name, and the home hit is excepted
-  assert.equal(withEx.code, 1, withEx.out);
-  assert.ok(!/public-text home/.test(withEx.out), withEx.out);
-  assert.match(withEx.out, /exception::dir\/<name>\.txt is read as an exception/);
-  noName(withEx.out);
+  writeFileSync(ex, JSON.stringify({ version: 1, exceptions: [{ repo: "o/r", path, sha256: sha, reason: "a fixture" }] }));
+  const withEx = (list) => check(r, { GITHUB_REPOSITORY: "o/r" }, ["--names-list", list, "--exceptions", ex]);
+  const noted = withEx(namesList());
+  // only the names list is left: the home hit is excepted
+  assert.equal(noted.code, 1, noted.out);
+  oneLine(noted.out);
+  assert.ok(noted.out.includes(`::notice title=public-text exception::${path} is read as an exception`), noted.out);
+  const notedQuiet = withEx(quietList());
+  assert.equal(notedQuiet.code, 0, notedQuiet.out);
+  assert.equal(besides(noted.out), notedQuiet.out);
 });
 
-test("names: a tracked file that cannot be read is 2 with a fixed line, and the path's name is never printed", () => {
+test("names: a tracked file that cannot be read is 2 with a fixed line", () => {
   const r = repo({ [`${fakeName}.txt`]: "x\n", "b.txt": "y\n" }, "m");
   rmSync(join(r.dir, `${fakeName}.txt`));
   const { code, out } = withNames(r);
@@ -1639,12 +1677,10 @@ test("names: a tracked file that cannot be read is 2 with a fixed line, and the 
   noName(out);
 });
 
-test("names: a byte offset counts the file's bytes, high bytes before the entry included", () => {
-  const body = Buffer.concat([Buffer.alloc(1000, 0xff), Buffer.from("\n"), Buffer.from(`${fakeName}\n`)]);
-  const { code, out } = withNames(repo({ "h.wasm": body }, "m"));
-  assert.equal(code, 1, out);
-  assert.match(out, /h\.wasm, byte 1001: a name on the private names list/);
-  noName(out);
+test("names: a list that cannot be matched is a fixed line", () => {
+  const r = repo({ "a.txt": "x\n" }, "m");
+  const res = [{ test: () => { throw new Error("an entry"); } }];
+  assert.throws(() => plainNames(res, r.dir, []), { message: "the names list could not be matched, so nothing was checked" });
 });
 
 // The workflow's one step: public-text/run.sh, run on a folder of its own with a fake list as base64.
@@ -1714,7 +1750,7 @@ test("run.sh: a valid list is decoded, read to the end, and its folder is gone a
   assert.ok(!existsSync(join(green.tmp, "names")), "the list is left behind after a green run");
   const red = runShOn(repo({ "p.wasm": big(2 * MiB, [MiB + 7]) }, "m"), fakeList);
   assert.equal(red.code, 1, red.out);
-  assert.match(red.out, /p\.wasm, byte \d+: a name on the private names list/);
+  assert.ok(red.out.split("\n").includes(namesLine), red.out);
   noName(red.out);
   assert.ok(!existsSync(join(red.tmp, "names")), "the list is left behind after a red run");
 });
@@ -1755,20 +1791,18 @@ test("run.sh: git's own checkout error, which names a path, never reaches the lo
   noName(out);
 });
 
-test("names: the log's one line says the read ran, a count and fixed text only", () => {
+test("names: the log says the read ran and over how many files", () => {
   const r = repo({ "a.txt": "nothing here\n", "dir/b.txt": "or here\n" }, "add two");
   const tracked = execFileSync("git", ["ls-files"], { cwd: r.dir, encoding: "utf8" }).split("\n").filter(Boolean).length;
   const clean = withNames(r);
   assert.equal(clean.code, 0, clean.out);
   const lines = clean.out.split("\n").filter((l) => l.startsWith("names read"));
-  assert.deepEqual(lines, [`names read: ${tracked} files, list present, no hit`]);
-  assert.match(lines[0], /^names read: [1-9]\d* files, list present, no hit$/);
+  assert.deepEqual(lines, [`names read: ${tracked} files, list present`]);
+  assert.match(lines[0], /^names read: [1-9]\d* files, list present$/);
   noName(clean.out);
-  // with a hit the line says how many, still no path, name or text
-  const hit = withNames(repo({ "a.txt": `${fakeName}\n` }, "m"));
+  const hit = withNames(repo({ "a.txt": `${fakeName}\n`, "dir/b.txt": "or here\n" }, "add two"));
   assert.equal(hit.code, 1, hit.out);
-  assert.equal(hit.out.split("\n").filter((l) => l.startsWith("names read")).length, 1);
-  assert.match(hit.out, /^names read: \d+ files, list present, 1 hits$/m);
+  assert.deepEqual(hit.out.split("\n").filter((l) => l.startsWith("names read")), lines);
   // with no list there is no such line
   const none = check(r, {});
   assert.ok(!/names read/.test(none.out), none.out);
