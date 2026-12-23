@@ -260,7 +260,10 @@ that adds the lines (the head, and each commit of the pull request in turn). A c
 different sha256, so it voids the exception and every line of the file is read again, as is the same
 file in another repository or at another path. The file's path is still read. The log names each
 exception it applied, with its reason, as a notice. A new one lands with the sha256 taken from the file
-at the commit and, where a manifest pins the file's digest, checked against it.
+at the commit and, where a manifest pins the file's digest, checked against it. One other case is
+recorded the same way: published licence texts, held word for word as their publishers wrote them,
+whose addresses are read rightly and are meant to be public. Each address is checked against the
+package it comes from before the entry lands.
 
 ## Failure messages
 
