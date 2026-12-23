@@ -1703,6 +1703,7 @@ for (const [row, want, content, entry] of [
   ["a run of 12, after the name", 1, `\0\x01${short} :written\x01`],
   ["one NUL, both sides needed", 1, `\0\x01name:\0${short} src\x01`],
   ["two NULs", 0, `\0\x01name:\0\0${short} src\x01`],
+  ["one byte that is no text and no NUL", 0, `\0\x01name:\x01${short} src\x01`],
   ["one that does not count after one that does, on one line", 1, before + written + bare],
   ["one that counts after one that does not, on one line", 1, `${before}${short}\x02\xff \xc3\xa9\x01${written}\x01`],
   ["a boundary, between two bytes", 0, `\0\x01${short}\xff\x02`, `\\b${short}\\b`],
