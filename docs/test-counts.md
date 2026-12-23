@@ -107,7 +107,8 @@ The file, and nothing else: no secret, no token, no permission.
 ## How it treats test output
 
 The output of each test that made the run red is printed to the log, and after a timeout the package's
-output from `panic: test timed out after` on, whichever test `go test -json` files it under. It stands between `::stop-commands::`
+output from `panic: test timed out after` on, whichever test `go test -json` files it under, and also when the panic
+follows a line a test left with no end, such as a prompt. It stands between `::stop-commands::`
 and its resume line, with a random token, so a line a test prints cannot act as a workflow command.
 That includes `::add-mask::`, `::error` and the rest. Every test and package name in an `::error`
 line or the summary is shown as printable ASCII, with each other character as `?`. So a name in a
@@ -143,7 +144,7 @@ the exit, the `::error` line and the counts line, and the inputs `exit-status`, 
 `no-test-packages`, `package-line` and `runner` when the case sets them. `over-line`, `under-line`,
 `over-line-default`, `over-line-runner`, `under-line-runner` and `refused-package-line` are short streams written by hand,
 with the package's time set, and the suite takes out the comparison to see `over-line` turn green. All
-the others but `truncated`, `forged-name`, `later-round-hang`, `timeout-under-ended`, `three-rounds`, `no-passing-test`, `chosen-tests` and `exit-status` are go 1.27.4's own output from a small module, with paths cut to
+the others but `truncated`, `forged-name`, `later-round-hang`, `timeout-under-ended`, `timeout-after-open-line`, `three-rounds`, `no-passing-test`, `chosen-tests` and `exit-status` are go 1.27.4's own output from a small module, with paths cut to
 `/tmp/tc` and `/usr/local/go`. `no-passing-test` (and `chosen-tests`, the same stream with
 `every-package: false`) is `skip`'s passing package followed by `zero-passes`' package under another
 name; `exit-status` is `all-green` with `exit-status: 2`. `all-green` and `exit-status` name their
@@ -151,9 +152,9 @@ package with no test files in `no-test-packages`; `no-test-files` is the same st
 The other three `refused-*` cases are those streams with an input that is not of its type (`every-package: yes`,
 `exit-status: two`, `no-test-packages` an object): each is red on its refusal, with an empty counts line,
 since nothing is read.
-`later-round-hang`, `timeout-under-ended` and `three-rounds` are written by hand in the form of go's own:
+`later-round-hang`, `timeout-under-ended`, `timeout-after-open-line` and `three-rounds` are written by hand in the form of go's own:
 a test that passes in the first round of `-count=3` and hangs in the second, a timeout filed under a test that has ended while
-another runs, and three green rounds.
+another runs, the same after a prompt with no line end, and three green rounds.
 `truncated` is `all-green` cut after a test's `run` event. `forged-name` is written by hand, since
 go itself escapes such names. `bash tests/run.sh test-counts` (`tests/test-counts/lib.sh`) runs
 `run.sh` on each and checks the exit, the
