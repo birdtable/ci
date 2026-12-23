@@ -117,9 +117,12 @@ jobs:
         shell: bash
         env:
           WORKFLOW: standard-test.yml
-          BASE: ${{ github.event_name == 'push' && github.event.before || github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.sha || '' }}
+          BASE: ${{ github.event_name == 'push' && github.event.before || github.event.pull_request.base.sha }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
+          # The base's name is compared here, letter case included: an expression's == ignores it.
+          [ "$GITHUB_EVENT_NAME" = push ] || [ "$BASE_REF" = main ] || BASE=''
           script=$RUNNER_TEMP/mac-units.sh
           if [[ $BASE =~ ^[0-9a-f]{40}$ ]] && git show "$BASE:tools/mac-units/run.sh" >"$script" && bash "$script"; then
             exit 0

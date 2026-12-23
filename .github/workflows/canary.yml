@@ -99,9 +99,12 @@ jobs:
         shell: bash
         env:
           WORKFLOW: canary.yml
-          BASE: ${{ github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.sha || '' }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
+          # The base's name is compared here, letter case included: an expression's == ignores it.
+          [ "$BASE_REF" = main ] || BASE=''
           script=$RUNNER_TEMP/mac-units.sh
           if [[ $BASE =~ ^[0-9a-f]{40}$ ]] && git show "$BASE:tools/mac-units/run.sh" >"$script" && bash "$script"; then
             exit 0
