@@ -3,7 +3,8 @@
 # step alone: decoded, read by check.mjs, and deleted by this script's EXIT trap, red, green or killed.
 # So is the folder check.mjs writes the pull request's text to for gitleaks: it is under $work, its TMPDIR.
 # It reads NAMES (the secret, one line of base64 of the plain list; empty when the caller passes none),
-# NAMES_REQUIRED, HEAD_SHA, RUNNER_TEMP and GITHUB_TOKEN from the step's env, and the clone from ./pr.
+# NAMES_REQUIRED, RUNNER_TEMP and GITHUB_TOKEN from the step's env, and the clone from ./pr, of which check.mjs
+# reads git's objects alone: nothing is checked out.
 # The list reaches no other step: no output, no artifact, no summary, no GITHUB_ENV, no tracing. Every
 # message here is a fixed line, and none holds a byte of the list.
 set +x
@@ -36,12 +37,6 @@ else
     exit 1
   fi
   echo "public-text: the private names list is on this run"
-  # The head is checked out so its files are read whole: no hook runs, no LFS fetch.
-  # git's own errors name paths, so its stderr is dropped and one fixed line says what failed.
-  if ! GIT_LFS_SKIP_SMUDGE=1 git -C pr -c core.hooksPath=/dev/null -c core.fsmonitor=false checkout --quiet --detach "$HEAD_SHA" 2>/dev/null; then
-    echo "::error title=public-text::the pull request's head could not be checked out, so the names were not read"
-    exit 1
-  fi
   names=(--names-list "$dir/list")
 fi
 

@@ -37,11 +37,11 @@
 // ignored, matched without case, the format `hatch leak --names-list-env` and the fleet's names helper read.
 // A `^` in it is read as no word character before here, and a `$` as none after here (readAnchors).
 // `hatch leak` reads a push's patches and refuses (exit 2) a commit that adds a large binary, so this file
-// reads the list itself: every tracked file of the clone whole, binaries included (the clone is checked out at
-// the head), every path, the title, the body, every earlier revision and each commit's author, committer and
-// message. In a binary file a match under 5 characters counts only in a run of text (inText). The names
-// list's result is one line, namesLine, and exit 1. A list that cannot be read, one that
-// is no plain list, or a head that is not checked out, is exit 2: nothing was checked.
+// reads the list itself: every tracked file of the head whole, binaries included, from git's objects and never
+// from a checked-out tree, every path, the title, the body, every earlier revision and each commit's author,
+// committer and message. In a binary file a match under 5 characters counts only in a run of text (inText). The
+// names list's result is one line, namesLine, and exit 1. A list that cannot be read, one that is no plain list,
+// or a file of the head that cannot be read, is exit 2: nothing was checked.
 //
 // --exceptions names the recorded exceptions (exceptions.json beside this file, in birdtable/ci, never
 // a file of the pull request's repository): a file of one repository at one sha256 whose content
@@ -57,7 +57,7 @@
 // executed.
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -545,8 +545,9 @@ export const canaryRule = "public-text-canary";
 // character is one of A-Z, a-z, 0-9 and _: with the flag i and no u or v, JavaScript folds no other character
 // into that set. `hatch leak` reads a line the same way, and testdata/names-rows.json is hatch's own table.
 //
-// No entry may find less by this reading than its line does as it stands. Where that is not sure, the line is
-// refused, and the result is undefined:
+// In a text, no entry may find less by this reading than its line does as it stands. In a binary file, the length
+// judged (inText) is that of the match this reading finds. Where the first is not sure, the line is refused, and
+// the result is undefined:
 //   - an anchor in a negative lookaround, at any depth: where the anchor holds, the lookaround does not;
 //   - an anchor and a back reference, anywhere in one line: a lookahead does not go back for another way, so its
 //     group can hold another text;
@@ -663,11 +664,69 @@ function inText(text, from, m) {
   return n >= countedLength || n + runBeside(text, from - 1, -1) + runBeside(text, from + m.length, 1) >= leastRun;
 }
 
-// plainNames reads every tracked file of the clone dir, whole and as bytes, every path and each of texts, line by
-// line, against the expressions res, and returns {hit, files}: whether any matched, and how many files it read.
-// All of it is read, whatever matched before. A match in a binary file that does not count (inText) is no match,
-// and nothing says that there was one. Every error is a fixed line.
-export function plainNames(res, dir, texts) {
+// treeEntries is every entry of the tree of head, a commit or a tree of the clone dir, in all its folders: {path,
+// link, id, size}, where a submodule's has no id.
+function treeEntries(dir, head) {
+  let list;
+  try {
+    list = execFileSync("git", ["ls-tree", "-r", "-z", "--long", "--full-tree", head], { cwd: dir, maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "ignore"] }).toString("utf8");
+  } catch {
+    throw new Error("the tracked files of the head could not be listed, so nothing was checked");
+  }
+  return list.split("\0").filter(Boolean).map((e) => {
+    const [, mode, type, id, size, path] = /^(\d+) (\w+) ([0-9a-f]+) +(\S+)\t([^]+)$/.exec(e) ?? [];
+    if (type === "commit") return { path };
+    // git gives an object it does not have no size.
+    if (type !== "blob" || !/^\d+$/.test(size)) throw new Error(unreadFile);
+    return { path, link: mode === "120000", id, size: Number(size) };
+  });
+}
+const unreadFile = "a tracked file of the head could not be read, so nothing was checked";
+
+// fileBytes gives each of files, entries of treeEntries with an id, with its bytes as git's object holds them: no
+// attribute and no filter, which the pull request can write, has a say in them. git is started once for them all
+// and writes to a file of this function's own, deleted at the end, so one file at a time is in memory.
+function* fileBytes(dir, files) {
+  const own = mkdtempSync(join(tmpdir(), "public-text-objects-"));
+  let fd;
+  // The n bytes of git's output from place at on; an output that ends before them is an error.
+  const bytes = (at, n) => {
+    const buf = Buffer.alloc(n);
+    for (let got = 0; got < n; ) {
+      const more = readSync(fd, buf, got, n - got, at + got);
+      if (more === 0) throw new Error(unreadFile);
+      got += more;
+    }
+    return buf;
+  };
+  try {
+    fd = openSync(join(own, "objects"), "wx+", 0o600);
+    execFileSync("git", ["cat-file", "--batch", "--buffer"], { cwd: dir, input: files.map((f) => `${f.id}\n`).join(""), stdio: ["pipe", fd, "ignore"] });
+    let at = 0;
+    for (const f of files) {
+      // Each object comes after a line with its id, type and size, and before a line end.
+      const first = Buffer.from(`${f.id} blob ${f.size}\n`);
+      const got = bytes(at, first.length + f.size + 1);
+      if (!got.subarray(0, first.length).equals(first) || got[got.length - 1] !== 10) throw new Error(unreadFile);
+      yield [f, got.subarray(first.length, -1)];
+      at += got.length;
+    }
+    // As many objects as were asked for, and no byte more.
+    if (fstatSync(fd).size !== at) throw new Error(unreadFile);
+  } catch {
+    throw new Error(unreadFile);
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+    rmSync(own, { recursive: true, force: true });
+  }
+}
+
+// plainNames reads every tracked file of head, a commit or a tree of the clone dir, whole and as bytes, every path
+// and each of texts, line by line, against the expressions res, and returns {hit, files}: whether any matched, and
+// how many files it read. A link's bytes are its target, and a submodule holds no file. All of it is read, whatever
+// matched before. A match in a binary file that does not count (inText) is no match, and nothing says that there
+// was one. Every error is a fixed line.
+export function plainNames(res, dir, head, texts) {
   let hit = false;
   let files = 0;
   // counts, given for a line of a binary file, says whether one match in it counts: every match is asked, since
@@ -702,29 +761,21 @@ export function plainNames(res, dir, texts) {
       at = end + 1;
     }
   };
-  let paths;
-  try {
-    paths = execFileSync("git", ["ls-files", "-z"], { cwd: dir, maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "ignore"] }).toString("utf8").split("\0").filter(Boolean);
-  } catch {
-    throw new Error("the tracked files of the head could not be listed, so nothing was checked");
-  }
-  for (const p of paths) {
-    match(p);
-    let body;
-    let binary; // a binary file's whole text
-    try {
-      const full = join(dir, p);
-      const st = lstatSync(full);
-      // A link is read as its target text, never followed out of the clone; a folder (a submodule) holds no file.
-      if (st.isDirectory()) continue;
-      body = st.isSymbolicLink() ? Buffer.from(readlinkSync(full), "utf8") : readFileSync(full);
-      if (st.isFile() && isBinary(body)) binary = body.toString("utf8");
-    } catch {
-      throw new Error("a tracked file of the head could not be read, so nothing was checked");
-    }
+  const entries = treeEntries(dir, head);
+  for (const e of entries) match(e.path);
+  for (const [e, body] of fileBytes(dir, entries.filter((x) => x.id !== undefined))) {
     files++;
-    if (binary === undefined) read(body);
-    else readBinary(binary);
+    if (e.link || !isBinary(body)) {
+      read(body);
+      continue;
+    }
+    let text;
+    try {
+      text = body.toString("utf8");
+    } catch {
+      throw new Error(unreadFile); // longer than a string can be
+    }
+    readBinary(text);
   }
   for (const t of texts) if (t.trim()) read(Buffer.from(t, "utf8"));
   return { hit, files };
@@ -1001,13 +1052,11 @@ export function run(argv, env, out = console.log, revisions = undefined) {
       }
     }
 
-    // The private names list, read here, every file whole and binaries included. The clone must be checked
-    // out at the head: a tracked file gone from disk is an error, never a file read as empty.
+    // The private names list, read here, every file whole and binaries included.
     if (args["names-list"]) {
-      if (git("rev-parse", "HEAD").trim() !== pr.head) throw new Error("the names read wants the clone checked out at the pull request's head");
       // The tree is read whole, never through a patch: a reader of patches refuses a commit that adds a
       // large binary. Each commit's message and identities are read as text.
-      namesRead = plainNames(nameRes, args.repo, [
+      namesRead = plainNames(nameRes, args.repo, pr.head, [
         pr.branch,
         pr.title,
         pr.body,

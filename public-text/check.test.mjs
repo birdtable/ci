@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { deflateSync } from "node:zlib";
 import assert from "node:assert/strict";
 import { binaryPaths, canaryRule, fetchRevisions, gitleaksCanary, gitleaksHead, gitleaksPiece, gosumPath, load, loadExceptions, namesLine, parsePlain, plainNames, readRevisions, run, scan, scanDiff, testdataPath, unquote } from "./check.mjs";
 import "./git-env.mjs";
@@ -1609,14 +1610,12 @@ test("names: the list's result is one line, for two hits and for twenty", () => 
   assert.deepEqual(of(20), two);
 });
 
-test("names: a list that cannot be read, a head that is not checked out, and no flag value are 2, never a pass", () => {
+test("names: a list that cannot be read and no flag value are 2, never a pass", () => {
   const r = repo({ "a.txt": "x\n" }, "m");
   const gone = withNames(r, {}, join(tmpdir(), "no-such-names-list"));
   assert.equal(gone.code, 2, gone.out);
   noName(gone.out);
   assert.equal(check(r, {}, ["--names-list"]).code, 2);
-  execFileSync("git", ["-C", r.dir, "checkout", "-q", "--detach", r.base]);
-  assert.equal(withNames(r).code, 2, "the clone is at the base, not the head");
 });
 
 test("names: a list that is no plain list is 2 with one line, and the log holds no line of it", () => {
@@ -1649,6 +1648,7 @@ test("names: each row of the shared table is found, not found or refused as it s
   assert.ok(rows.length > 0, "the table holds no row");
   const empty = mkdtempSync(join(tmpdir(), "public-text-empty-")); // a clone that tracks no file
   execFileSync("git", ["init", "-q", empty]);
+  const none = execFileSync("git", ["-C", empty, "hash-object", "-t", "tree", "--stdin"], { encoding: "utf8", input: "" }).trim();
   for (const { entry, found = [], not = [], refused = false } of rows) {
     const list = listFile(`# made up\n${entry}\n`);
     if (refused || notHere.includes(entry)) {
@@ -1658,7 +1658,7 @@ test("names: each row of the shared table is found, not found or refused as it s
     assert.ok(found.length > 0, `${entry}: the row holds no text it is found in`);
     const res = parsePlain(list);
     for (const [texts, want] of [[found, true], [not, false]]) {
-      for (const text of texts) assert.equal(plainNames(res, empty, [text]).hit, want, `${entry} in ${JSON.stringify(text)}`);
+      for (const text of texts) assert.equal(plainNames(res, empty, none, [text]).hit, want, `${entry} in ${JSON.stringify(text)}`);
     }
   }
 });
@@ -1823,18 +1823,86 @@ test("names: another class reads a binary file as it did, beside a short match t
 });
 
 test("names: a tracked file that cannot be read is 2 with a fixed line", () => {
-  const r = repo({ [`${fakeName}.txt`]: "x\n", "b.txt": "y\n" }, "m");
-  rmSync(join(r.dir, `${fakeName}.txt`));
-  const { code, out } = withNames(r);
-  assert.equal(code, 2, out);
-  assert.match(out, /a tracked file of the head could not be read, so nothing was checked/);
-  noName(out);
+  // The file is the base's too, so the names read alone reads its object: one that is gone, one whose bytes end
+  // before its size, and one of another type.
+  for (const [what, spoiled] of [["gone", null], ["cut short", "blob 40\0x\n"], ["no file", "tree 0\0"]]) {
+    const r = repo({ [`${fakeName}.txt`]: "x\n", "b.txt": "y\n" }, "m");
+    const g = (...a) => execFileSync("git", ["-C", r.dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a], { encoding: "utf8" }).trim();
+    const id = g("rev-parse", `HEAD:${fakeName}.txt`);
+    g("commit", "-q", "--allow-empty", "-m", "m");
+    const later = { dir: r.dir, base: r.head, head: g("rev-parse", "HEAD") };
+    assert.match(withNames(later, {}, quietList()).out, /^names read: 3 files/m);
+    const object = join(r.dir, ".git", "objects", id.slice(0, 2), id.slice(2));
+    rmSync(object);
+    if (spoiled !== null) writeFileSync(object, deflateSync(spoiled));
+    const { code, out } = withNames(later, {}, quietList());
+    assert.equal(code, 2, `${what}: ${out}`);
+    assert.match(out, /a tracked file of the head could not be read, so nothing was checked/, what);
+    noName(out);
+  }
+});
+
+// cloned is r as the workflow has it: a clone with nothing checked out.
+const cloned = (r) => {
+  const dir = join(mkdtempSync(join(tmpdir(), "public-text-clone-")), "pr");
+  execFileSync("git", ["clone", "-q", "--no-checkout", r.dir, dir]);
+  return { ...r, dir };
+};
+
+test("names: a file is read as git holds it, whatever the pull request's .gitattributes says of it", () => {
+  // The attributes come after the file, so git takes the file in as it is written here.
+  const said = (text, attributes) => cloned(repo({ "a.txt": text, ...(attributes ? { ".gitattributes": `*.txt ${attributes}\n` } : {}) }, "m"));
+  for (const [what, text, attributes, entry, want] of [
+    ["working-tree-encoding", `one\n${fakeName}\n`, "text working-tree-encoding=UTF-16LE", fakeName, 1],
+    ["ident, a name beside it", `$${"Id$"} ${fakeName}\n`, "ident", fakeName, 1],
+    ["ident, what it would write", `$${"Id$"}\n`, "ident", "Id: [0-9a-f]{40}", 0],
+    ["eol, a name at a line's end", `${fakeName}\ntwo\n`, "text eol=crlf", `${fakeName}$`, 1],
+    ["eol, what it would write", "one\ntwo\n", "text eol=crlf", "one\\r", 0],
+  ]) {
+    for (const a of [attributes, ""]) {
+      const { code, out } = runShOn(said(text, a), `${entry}\n`);
+      assert.equal(code, want, `${what}, ${a ? "with" : "without"} the attribute: ${out}`);
+      assert.equal(out.split("\n").includes(namesLine), want === 1, out);
+    }
+  }
+});
+
+test("names: a link is read as its target and not followed, and a submodule is a path and no file", () => {
+  const other = "1".repeat(40);
+  for (const [what, add, want] of [
+    ["a target that is a name", (dir, g) => { symlinkSync(fakeName, join(dir, "l")); g("add", "l"); }, [1, 3]],
+    ["a file outside that holds a name", (dir, g) => { symlinkSync("../aside", join(dir, "l")); g("add", "l"); }, [0, 3]],
+    ["a submodule", (dir, g) => g("update-index", "--add", "--cacheinfo", `160000,${other},sub`), [0, 2]],
+    ["a submodule whose path is a name", (dir, g) => g("update-index", "--add", "--cacheinfo", `160000,${other},${fakeName}`), [1, 2]],
+  ]) {
+    const r = repo({ "a.txt": "x\n" }, "m");
+    const g = (...a) => execFileSync("git", ["-C", r.dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a], { encoding: "utf8" }).trim();
+    add(r.dir, g);
+    g("commit", "-q", "-m", "m");
+    const c = cloned({ ...r, head: g("rev-parse", "HEAD") });
+    writeFileSync(join(c.dir, "..", "aside"), `${fakeName}\n`);
+    const { code, out } = withNames(c);
+    assert.equal(code, want[0], `${what}: ${out}`);
+    assert.match(out, new RegExp(`^names read: ${want[1]} files, list present$`, "m"), what);
+  }
+});
+
+test("names: files one after another are each read to their end, an empty one and two of one object among them", () => {
+  const files = { "a.bin": big(2 * MiB, []), "b.txt": "", "c.bin": big(MiB, []), "d.bin": big(MiB, []), "e.txt": "x" };
+  const clean = withNames(repo(files, "m"));
+  assert.equal(clean.code, 0, clean.out);
+  assert.match(clean.out, /^names read: 6 files, list present$/m);
+  for (const [f, size] of [["a.bin", 2 * MiB], ["d.bin", MiB]]) {
+    const { code, out } = withNames(repo({ ...files, [f]: big(size, [size - 40]) }, "m"));
+    assert.equal(code, 1, `${f}: ${out}`);
+    oneLine(out);
+  }
 });
 
 test("names: a list that cannot be matched is a fixed line", () => {
   const r = repo({ "a.txt": "x\n" }, "m");
   const res = [{ test: () => { throw new Error("an entry"); } }];
-  assert.throws(() => plainNames(res, r.dir, []), { message: "the names list could not be matched, so nothing was checked" });
+  assert.throws(() => plainNames(res, r.dir, r.head, []), { message: "the names list could not be matched, so nothing was checked" });
 });
 
 // The workflow's one step: public-text/run.sh, run on a folder of its own with a fake list as base64.
@@ -1931,7 +1999,7 @@ test("run.sh: the folder gitleaks reads is private, outside the clone, and gone 
   assert.ok(!existsSync(join(killed.tmp, "names")), "the list is left behind by a check that was killed");
 });
 
-test("run.sh: git's own checkout error, which names a path, never reaches the log", () => {
+test("run.sh: a head that cannot be checked out is read all the same", () => {
   const r = repo({ "a.txt": "x\n" }, "m");
   const g = (...a) => execFileSync("git", ["-C", r.dir, ...a], { encoding: "utf8", input: a[0] === "hash-object" ? "x\n" : undefined }).trim();
   const blob = g("hash-object", "-w", "--stdin");
@@ -1941,7 +2009,7 @@ test("run.sh: git's own checkout error, which names a path, never reaches the lo
   g("reset", "-q", "--hard", r.base);
   const { code, out } = runShOn({ ...r, head }, fakeList);
   assert.equal(code, 1, out);
-  assert.match(out, /the pull request's head could not be checked out, so the names were not read/);
+  assert.ok(out.split("\n").includes(namesLine), out);
   noName(out);
 });
 
