@@ -1668,6 +1668,108 @@ test("names: the list's result is one line, beside another class's hit and the e
   assert.equal(besides(noted.out), notedQuiet.out);
 });
 
+// A short made-up name, under 5 characters, and what the check says of one binary file for an entry of the list.
+// content is bytes as latin1 text, so a character past ASCII is written as its UTF-8 bytes.
+const short = "qzx";
+const bytes = (content) => Buffer.from(content, "latin1");
+const shortIn = (content, entry = short, files = {}) => withNames(repo({ ...files, "art/logo.bin": bytes(content) }, "m"), {}, listFile(`${entry}\n`));
+const chance = `\0\x01${short}\xff\x02${short}\x03`;
+
+for (const [row, content, entry] of [
+  ["the author of a PNG text chunk", `\x89PNG\x1a\0\0\0\x01tEXtAuthor\0${short}\x9c\x01`],
+  ["a source path in a wasm file", j("\0asm\x01\0\0\0\xff/Us", "ers/", short, "/src/main.go\0\xff")],
+  ["a long name between two bytes", "\0\x01qzxvkw\xff\x02", "qzxvkw"],
+  ["a run over line ends, in a text with a NUL", `a first line\0\nan ordinary line\n${short}\nand one more\n`],
+]) {
+  test(`names: a binary's name is found: ${row}`, () => {
+    const { code, out } = shortIn(content, entry);
+    assert.equal(code, 1, out);
+    oneLine(out);
+  });
+}
+
+// Where the rule turns: the length of a name and of a run, the NUL that joins a run, the places after bytes that
+// are more than one to a character or no character at all, and an entry with a boundary.
+const before = `\0\xff\xfe${"\xc3\xa9".repeat(20)}\x01`;
+const bare = `\x01\xff \xc3\xa9\x01${short}\x02`;
+const written = `written by ${short} here`;
+for (const [row, want, content, entry] of [
+  ["4 characters", 0, "\0\x01qzxv\xff\x02", "qzxv"],
+  ["5 characters", 1, "\0\x01qzxvk\xff\x02", "qzxvk"],
+  ["4 characters, one of them two UTF-16 units", 0, "\0\x01qz\xf0\x9f\x98\x80x\xff\x02", "qz\u{1f600}x"],
+  ["a run of 11", 0, `\0\x01written ${short}\x01`],
+  ["a run of 12", 1, `\0\x01written: ${short}\x01`],
+  ["a run of 11, after the name", 0, `\0\x01${short} written\x01`],
+  ["a run of 12, after the name", 1, `\0\x01${short} :written\x01`],
+  ["one NUL, both sides needed", 1, `\0\x01name:\0${short} src\x01`],
+  ["two NULs", 0, `\0\x01name:\0\0${short} src\x01`],
+  ["one that does not count after one that does, on one line", 1, before + written + bare],
+  ["one that counts after one that does not, on one line", 1, `${before}${short}\x02\xff \xc3\xa9\x01${written}\x01`],
+  ["a boundary, between two bytes", 0, `\0\x01${short}\xff\x02`, `\\b${short}\\b`],
+  ["a boundary, in text", 1, `\0\x01${written}\x01`, `\\b${short}\\b`],
+  ["a NUL in byte 8000", 0, `\x01${short}\x02${"\x01".repeat(7994)}\0`],
+  ["a first NUL in byte 8001, so a text file", 1, `\x01${short}\x02${"\x01".repeat(7995)}\0`],
+]) {
+  test(`names: a short name of a binary counts by its run: ${row}`, () => {
+    const { code, out } = shortIn(content, entry);
+    assert.equal(code, want, out);
+  });
+}
+
+test("names: a match that does not count in a binary changes nothing in the output", () => {
+  const none = shortIn("\0\x01abc\xff\x02abc\x03");
+  const some = shortIn(chance);
+  assert.equal(none.code, 0, none.out);
+  assert.deepEqual(some, none);
+  // beside one that counts, the output is the one line
+  const both = shortIn(`${chance}${written}\x04`);
+  assert.equal(both.code, 1, both.out);
+  oneLine(both.out);
+  assert.equal(besides(both.out), none.out);
+});
+
+test("names: a short name counts wherever it stands in all that is no binary file's content", () => {
+  const list = listFile(`${short}\n`);
+  const plain = { PR_TITLE: "t", PR_BODY: "b" };
+  const r = repo({ "a.txt": "x\n" }, "m");
+  const at = "2026-01-02T03:04:05Z";
+  // a link whose target is the name, in a commit of its own
+  const link = repo({ "a.txt": "x\n" }, "m");
+  symlinkSync(short, join(link.dir, "l"));
+  const g = (...a) => execFileSync("git", ["-C", link.dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a], { encoding: "utf8" });
+  g("add", "l");
+  g("commit", "-q", "-m", "m");
+  link.head = g("rev-parse", "HEAD").trim();
+  for (const [what, from, env, revisions] of [
+    ["a text file", repo({ "a.txt": `\x01${short}\x02` }, "m"), plain],
+    ["a text file that .gitattributes calls binary", repo({ ".gitattributes": "*.txt binary\n", "a.txt": `\x01${short}\x02` }, "m"), plain],
+    ["a binary's path", repo({ [`${short}.bin`]: bytes("\0\x01") }, "m"), plain],
+    ["a link's target", link, plain],
+    ["the branch name", r, { ...plain, PR_BRANCH: short }],
+    ["the title", r, { ...plain, PR_TITLE: short }],
+    ["the body", r, { ...plain, PR_BODY: short }],
+    ["an earlier title", r, plain, { title: [{ at, text: short }], body: [] }],
+    ["an earlier body", r, plain, { title: [], body: [{ at, text: short }] }],
+    ["a message", repo({ "a.txt": "x\n" }, short), plain],
+    ["an author", repo({}, "m", { GIT_AUTHOR_NAME: short }), plain],
+  ]) {
+    const { code, out } = check(from, env, ["--names-list", list], revisions);
+    assert.equal(code, 1, `${what}: ${out}`);
+    oneLine(out);
+  }
+  // and .gitattributes that calls a binary file text does not make it one
+  const attrs = shortIn(chance, short, { ".gitattributes": "*.bin diff\n" });
+  assert.equal(attrs.code, 0, attrs.out);
+});
+
+test("names: another class reads a binary file as it did, beside a short match that does not count", () => {
+  const home = j("/Use", "rs/fixture/x");
+  const { code, out } = shortIn(`${chance}\n${home}\n`);
+  assert.equal(code, 1, out);
+  assert.match(out, /::error file=art\/logo\.bin,line=2,title=public-text home::/);
+  assert.ok(!out.includes(namesLine), out);
+});
+
 test("names: a tracked file that cannot be read is 2 with a fixed line", () => {
   const r = repo({ [`${fakeName}.txt`]: "x\n", "b.txt": "y\n" }, "m");
   rmSync(join(r.dir, `${fakeName}.txt`));
