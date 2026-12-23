@@ -7,6 +7,9 @@
 # and the second try runs; on a GitHub-hosted runner whose apt sources use the image's mirror list, from
 # Ubuntu's main mirror over https. apt's signature check is not touched.
 #
+# A dpkg that outlives a cut is not killed by force: a package half written is worse than a wait. The wait
+# for its lock and dpkg --configure -a are there for it.
+#
 # The worst case with the default of 150 s a try, and js-leg.sh's browser download after it:
 #   first try 160 (150 and 10 to kill it), dpkg 49 (9 for its lock, 30 and 10 for the last call),
 #   second try 160, browser 130 (120 and 10): 499 s, inside a 10 minute job.
@@ -48,19 +51,22 @@ fi
 root=()
 [ "$(id -u)" = 0 ] || root=(sudo)
 
-log=$(mktemp)
-trap 'rm -f "$log"' EXIT
+logs=$(mktemp -d)
+trap 'rm -rf "$logs"' EXIT
 
 # attempt <try>: one install-deps under the clock. Sets status, and cut to 1 when the clock ended it.
+# Its output goes to a file of its own and is shown when it ends: a pipe would be waited for until the last
+# process holding it ends, and one that outlives the cut would hold the try past its clock.
 attempt() {
-  local start=$SECONDS took hosts
+  local start=$SECONDS took hosts log=$logs/$1
   echo "$name: try $1: cut after $limit s"
   set +e
   ${root[@]+"${root[@]}"} timeout --kill-after="$kill_after" "$limit" \
     env "PATH=$PATH" npm_config_logs_max=0 npm_config_update_notifier=false \
-    npx --no-install playwright install-deps "${browsers[@]}" 2>&1 | tee "$log"
-  status=${PIPESTATUS[0]}
+    npx --no-install playwright install-deps "${browsers[@]}" >"$log" 2>&1
+  status=$?
   set -e
+  cat "$log"
   took=$((SECONDS - start))
   cut=0
   if { [ "$status" = 124 ] || [ "$status" = 137 ]; } && [ "$took" -ge "$limit" ]; then cut=1; fi

@@ -63,7 +63,11 @@ storybook)
     DIR=. BROWSERS=chromium bash "$packages"
     limit=()
     ! command -v timeout >/dev/null || limit=(timeout --kill-after=10 120)
-    ${limit[@]+"${limit[@]}"} npx --no-install playwright install --only-shell chromium
+    ${limit[@]+"${limit[@]}"} npx --no-install playwright install --only-shell chromium || {
+      status=$?
+      [ "$status" != 124 ] && [ "$status" != 137 ] || echo "::error title=content::js storybook: the browser download was cut after 120 s"
+      exit "$status"
+    }
   fi
   bash -c "$COMMAND"
   ;;

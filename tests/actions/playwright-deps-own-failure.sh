@@ -1,5 +1,6 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2154
 # An install-deps that fails by itself is red with its own exit: no second try, no word on the mirrors.
+# shellcheck source=tests/actions/playwright-deps-common.sh
 . "$suite_dir/playwright-deps-common.sh"
 break_file=actions/playwright-system-packages/install.sh
 break_from='[ "$cut" = 1 ] || red "playwright install-deps failed with exit $status" "$status"

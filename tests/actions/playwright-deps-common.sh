@@ -1,7 +1,7 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2154
 # Stand-ins for the playwright-deps-* cases of actions/playwright-system-packages/install.sh: sudo, id,
 # uname, dpkg and npx on PATH. NPX_PLAN names one behaviour a try: hang (deaf to the soft signal),
-# serve or fail. DPKG_PLAN names dpkg's exits in turn.
+# linger (ends on the soft signal and leaves a deaf child holding its output), serve or fail. DPKG_PLAN names dpkg's exits in turn.
 deps=actions/playwright-system-packages/install.sh
 
 deps_stubs() {
@@ -19,6 +19,7 @@ plan=($DPKG_PLAN); echo "dpkg $*" >>"$CALLS"; exit "${plan[$n]:-0}"'
 plan=($NPX_PLAN); echo "npx $*" >>"$CALLS"
 case ${plan[$n]:-serve} in
 hang) echo "Get:1 http://slow.example/ubuntu noble/main a"; trap "" TERM; echo $$ >>"$STATE/pids"; sleep 8 ;;
+linger) echo "Get:1 http://slow.example/ubuntu noble/main a"; sh -c '\''trap "" TERM; echo $$ >>"$STATE/pids"; exec sleep 8'\'' & wait ;;
 fail) exit 7 ;;
 serve) echo "Get:1 https://fast.example/ubuntu noble/main a" ;;
 esac'

@@ -1,5 +1,6 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2154
 # A browser name that is an option or more than a name is red before anything runs as root.
+# shellcheck source=tests/actions/playwright-deps-common.sh
 . "$suite_dir/playwright-deps-common.sh"
 break_file=actions/playwright-system-packages/install.sh
 break_from='|| red "browsers holds a name that is not letters, digits and dashes"'

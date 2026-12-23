@@ -1,5 +1,6 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2154
 # A first try that hangs is cut, and the second serves from the other mirror: green, both named.
+# shellcheck source=tests/actions/playwright-deps-common.sh
 . "$suite_dir/playwright-deps-common.sh"
 break_file=actions/playwright-system-packages/install.sh
 break_from='attempt 2

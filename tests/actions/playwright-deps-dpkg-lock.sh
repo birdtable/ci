@@ -1,5 +1,6 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2154
 # dpkg's lock held once, then free: the mend is tried again.
+# shellcheck source=tests/actions/playwright-deps-common.sh
 . "$suite_dir/playwright-deps-common.sh"
 break_file=actions/playwright-system-packages/install.sh
 break_from='[ "$mended" != 2 ]'
