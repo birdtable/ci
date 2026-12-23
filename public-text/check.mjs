@@ -39,7 +39,7 @@
 // `hatch leak` reads a push's patches and refuses (exit 2) a commit that adds a large binary, so this file
 // reads the list itself: every tracked file of the head whole, binaries included, from git's objects and never
 // from a checked-out tree, every path, the title, the body, every earlier revision and each commit's author,
-// committer and message. In a binary file a match under 5 characters counts only in a run of text (inText). The
+// committer and message. In a binary file a match under 5 characters counts by what stands around it (inText). The
 // names list's result is one line, namesLine, and exit 1. A list that cannot be read, one that is no plain list,
 // or a file of the head that cannot be read, is exit 2: nothing was checked.
 //
@@ -633,7 +633,8 @@ export function parsePlain(list) {
 }
 
 // In a binary file a match of the names list counts when it has countedLength characters or more, wherever it
-// stands, and a shorter one only in a run of text of leastRun characters.
+// stands. A shorter one counts in a run of text of leastRun characters, after a marker in its run, or where it
+// fills a field. `hatch leak` counts by the same rule.
 const countedLength = 5;
 const leastRun = 12;
 
@@ -645,23 +646,39 @@ const isBinary = (buf) => buf.subarray(0, 8000).includes(0);
 // byte that is no valid UTF-8 is decoded to U+FFFD, which is none of them.
 const inRun = (text, i) => /[\x20-\x7e\t\n\r]/.test(text.charAt(i));
 
-// runBeside counts the characters of a run from text[i] on, step -1 reading back and 1 forward. One NUL between
-// two characters of a run joins them and is not counted. It stops at leastRun, so a long line full of matches is
-// not walked once for each.
+// runBeside counts the characters of a run from text[i] on, step -1 reading back and 1 forward, and returns
+// {n, stop}: how many, and the first place past them. One NUL between two characters of a run joins them and is not
+// counted. It stops at leastRun, so a long line full of matches is not walked once for each.
 function runBeside(text, i, step) {
   let n = 0;
   for (; i >= 0 && i < text.length && n < leastRun; i += step) {
     if (inRun(text, i)) n++;
     else if (text[i] !== "\0" || !inRun(text, i + step)) break;
   }
-  return n;
+  return { n, stop: i };
 }
+
+// walled says whether the text ends at text[i], or a NUL stands there with a second NUL or the end of the text
+// after it, step -1 reading back and 1 forward.
+function walled(text, i, step) {
+  const ends = (at) => at < 0 || at >= text.length;
+  return ends(i) || (text[i] === "\0" && (ends(i + step) || text[i + step] === "\0"));
+}
+
+// The type of a PNG text chunk and the magic of a tar header, each a little before a keyword or a user name.
+const markers = ["tEXt", "ustar"];
 
 // inText says whether the match m, which starts at text[from] in the whole text of a binary file, counts. Its
 // length is in characters, not UTF-16 units, and its own characters belong to the run whatever they are.
 function inText(text, from, m) {
   const n = [...m].length;
-  return n >= countedLength || n + runBeside(text, from - 1, -1) + runBeside(text, from + m.length, 1) >= leastRun;
+  if (n >= countedLength) return true;
+  const to = from + m.length;
+  const left = runBeside(text, from - 1, -1);
+  if (n + left.n + runBeside(text, to, 1).n >= leastRun) return true;
+  // The run before the match is shorter than leastRun here, so runBeside read all of it.
+  const run = text.slice(left.stop + 1, from);
+  return markers.some((marker) => run.includes(marker)) || (walled(text, from - 1, -1) && walled(text, to, 1));
 }
 
 // treeEntries is every entry of the tree of head, a commit or a tree of the clone dir, in all its folders: {path,
