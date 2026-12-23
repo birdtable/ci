@@ -1,0 +1,39 @@
+# What each macOS job of canary.yml and standard-test.yml reads, and what none of them reads.
+# tools/mac-units/run.sh reads this file at the base commit. docs/canary.md, "macOS jobs".
+#
+#   <workflow> <job> <glob>...   a change to one of these files runs the job on macOS
+#   none <glob>...               no macOS job reads these
+#
+# A glob is a file's path, or a folder's with /** after it. A job may have more than one line. A file in
+# a job's line is read by that job even where a none line holds it too. A file in no line runs every
+# macOS job, so a new file is safe before it is listed. tests/mac-units holds the lines to the workflows.
+
+canary.yml go-run go-lib/** actions/setup-go-lib/**
+canary.yml go-lib go-lib/** actions/setup-go-lib/** actions/setup-node-npm/** actions/test-counts/** actions/changes/** .github/workflows/go-lib.yml
+canary.yml go-lib-lint-task go-lib/** actions/setup-go-lib/** actions/setup-node-npm/** actions/test-counts/** actions/changes/** .github/workflows/go-lib.yml
+canary.yml go-lib-private go-lib/** actions/setup-go-lib/** actions/setup-node-npm/** actions/test-counts/** actions/changes/** .github/workflows/go-lib.yml
+canary.yml node-prepare actions/setup-node-npm/** tests/node-fixture/**
+canary.yml make-lib-workflow make-lib/** go-lib/** actions/changes/** .github/workflows/make-lib.yml Makefile
+canary.yml cgo go-lib/** actions/setup-go-lib/** tests/cgo-fixture/**
+canary.yml cgo-nightly go-lib/** actions/setup-go-lib/** actions/setup-node-npm/** actions/test-counts/** actions/changes/** .github/workflows/go-nightly.yml tests/cgo-only-fixture/**
+canary.yml engine-darwin go-lib/** actions/setup-go-lib/** tests/cgo-fixture/** tests/actions/canary/cgo-defaults.sh .github/workflows/go-release.yml
+standard-test.yml go-proc go-lib/** actions/setup-go-lib/**
+
+# Text, and the units that run on Linux alone.
+none .changes/** docs/** examples/** CHANGELOG.md CODEOWNERS LICENSE README.md SPEC.md
+none public-text/** content/** ref-against-base/** hooks/** tools/callers/**
+none actions/nightly-report/** actions/tree-proof/** actions/validate-sha/** actions/verdict/**
+none .github/actionlint.yaml .github/dependabot.yml
+none .github/workflows/api-calls-sweep.yml .github/workflows/canary-publish-if.yml .github/workflows/canary-release.yml
+none .github/workflows/content.yml .github/workflows/go-flake-hunt.yml .github/workflows/go-golden-update.yml
+none .github/workflows/go-module-live.yml .github/workflows/go-release-proof.yml .github/workflows/own-ci-sweep.yml
+none .github/workflows/public-text-cancel.yml .github/workflows/public-text-pr.yml .github/workflows/public-text.yml
+none .github/workflows/ref-against-base.yml .github/workflows/sticky-comment.yml .github/workflows/tag-push.yml
+
+# The suites of tests/run.sh, which run on Linux.
+none tests/run.sh tests/cases.sh tests/git-env.sh tests/parts-real.sh
+none tests/actions/** tests/callers/** tests/changes/** tests/content/** tests/deadline/** tests/docs/** tests/flake-hunt/**
+none tests/git-env/** tests/go-lib/** tests/golden/** tests/mac-units/** tests/make-lib/** tests/module-live/**
+none tests/nightly/** tests/os/** tests/own-ci/** tests/proof/** tests/ref-against-base/** tests/release/**
+none tests/release-proof/** tests/tagpush/** tests/test-counts/** tests/tree-proof/** tests/validate-sha/**
+none tests/verdict/** tests/writes/** tests/cgo-vuln-fixture/** tests/hunt-task-fixture/** tests/userns-fixture/**

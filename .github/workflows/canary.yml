@@ -7,6 +7,8 @@
 # called by canary-release.yml, on main and by hand: its call grants contents: write, and no
 # pull_request run holds a write.
 #
+#   mac-units     which jobs below take a macOS runner: those that read a file this pull request
+#                 changes, by the base commit's tools/mac-units; all of them on any doubt
 #   public-text   this head's public-text.yml, run on this pull request as a caller runs it; and
 #                 this head's check.mjs and patterns.json over the last change go-run's main took
 #   go-run        this head's setup-go-lib, set up on go-run's main on each system go-run tests on,
@@ -74,6 +76,38 @@ permissions:
   contents: read
 
 jobs:
+  # Which jobs below run on macOS: those that read a file this pull request changes. The script and its
+  # table (tools/mac-units) are the base commit's, so a pull request cannot shorten its own list. With no
+  # answer from the base's script, units is empty and every job runs: a job asks for != 'no', which a
+  # missing answer is not. Linux and Windows run whatever it says.
+  mac-units:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      units: ${{ steps.units.outputs.units }}
+      skip: ${{ steps.units.outputs.skip }}
+      line: ${{ steps.units.outputs.line }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: units
+        name: the macOS jobs this change needs
+        shell: bash
+        env:
+          WORKFLOW: canary.yml
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          script=$RUNNER_TEMP/mac-units.sh
+          if [[ $BASE =~ ^[0-9a-f]{40}$ ]] && git show "$BASE:tools/mac-units/run.sh" >"$script" && bash "$script"; then
+            exit 0
+          fi
+          line="macOS: every job runs: the base's tools/mac-units/run.sh gave no answer"
+          echo "$line"
+          printf '%s\n' 'units={}' 'skip=[]' "line=$line" >>"$GITHUB_OUTPUT"
+
   # This head's public-text.yml, as a caller calls it, on this pull request. The required public-text
   # check is main's copy (public-text-pr.yml); this proves the copy a merge would publish runs.
   public-text-workflow:
@@ -118,10 +152,11 @@ jobs:
   # This head's setup-go-lib on go-run's main, on the three systems go-run's own test job runs on, as
   # go-run's test job sets it up, then go-run's two modules built, vetted and tested.
   go-run:
+    needs: mac-units
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON(fromJSON(needs.mac-units.outputs.units).go-run != 'no' && '["ubuntu-latest", "windows-latest", "macos-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
@@ -166,8 +201,10 @@ jobs:
   # This head's go-lib.yml, called as a caller's thin test.yml calls it, over go-run's main and its two
   # modules. target-repository makes changes read the whole tree and keeps proof from naming one.
   go-lib:
+    needs: mac-units
     uses: ./.github/workflows/go-lib.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
     with:
+      macos: ${{ fromJSON(needs.mac-units.outputs.units).go-lib != 'no' && 'always' || 'never' }}
       target-repository: birdtable/go-run
       target-ref: main
       modules: '[".", "tools/gate"]'
@@ -185,8 +222,10 @@ jobs:
   # lint-task on go-run's own lint task, which replaces the golangci-lint step: its pinned task runner
   # and linter, from tools/. One os-pr runner and no race, to keep the call small.
   go-lib-lint-task:
+    needs: mac-units
     uses: ./.github/workflows/go-lib.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
     with:
+      macos: ${{ fromJSON(needs.mac-units.outputs.units).go-lib-lint-task != 'no' && 'always' || 'never' }}
       target-repository: birdtable/go-run
       target-ref: main
       modules: '[".", "tools/gate"]'
@@ -207,8 +246,10 @@ jobs:
   # The public calls above are go-lib's public callers, unchanged. target-repository must stay a public
   # repository: this repository is public, so a red test leg's kept events are served to anyone.
   go-lib-private:
+    needs: mac-units
     uses: ./.github/workflows/go-lib.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
     with:
+      macos: ${{ fromJSON(needs.mac-units.outputs.units).go-lib-private != 'no' && 'always' || 'never' }}
       target-repository: birdtable/go-run
       target-ref: main
       canary-visibility: private
@@ -230,10 +271,11 @@ jobs:
   # go-lib.yml: its jobs set up Go from the target's root go.mod, and this repository's holds no package. The
   # go-lib calls above set no node input, so their jobs skip the Node step and run as they did.
   node-prepare:
+    needs: mac-units
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON(fromJSON(needs.mac-units.outputs.units).node-prepare != 'no' && '["ubuntu-latest", "windows-latest", "macos-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
         # Each input of setup-node-npm, to the same release: 24, the major tests/node-fixture/.nvmrc names.
         input: [node-version, node-version-file]
     runs-on: ${{ matrix.os }}
@@ -303,11 +345,12 @@ jobs:
   # changes (its paths), and two targets in order as one row on macOS, under a cap of one; OSV-Scanner
   # reads one lockfile, a Package.resolved with one pin.
   make-lib-workflow:
+    needs: mac-units
     uses: ./.github/workflows/make-lib.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
     with:
       targets: >-
-        [{"target": "make-lib-suite", "timeout": 5, "paths": ["docs/make-lib.md"]},
-         {"target": ["canary-first", "canary-second"], "timeout": 5, "runner": "macos-latest"}]
+        [{"target": "make-lib-suite", "timeout": 5, "paths": ["docs/make-lib.md"]}
+        ${{ fromJSON(needs.mac-units.outputs.units).make-lib-workflow != 'no' && ', {"target": ["canary-first", "canary-second"], "timeout": 5, "runner": "macos-latest"}' || '' }}]
       osv-lockfiles: tests/make-lib/canary/Package.resolved
       macos-max-parallel: 1
 
@@ -510,10 +553,11 @@ jobs:
   # tested there: on Windows the image's MinGW gcc, or an installed one, must be on PATH, and CGO_ENABLED
   # must be 1 in the steps after the setup.
   cgo:
+    needs: mac-units
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON(fromJSON(needs.mac-units.outputs.units).cgo != 'no' && '["ubuntu-latest", "windows-latest", "macos-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     defaults:
@@ -538,6 +582,7 @@ jobs:
   # builds only with cgo, so the scan is green only if each system's leg scans it on that system's own
   # runner with cgo on. The rest of the night is cut to unit on Linux: os-extra is empty.
   cgo-nightly:
+    needs: mac-units
     permissions:
       contents: read
       actions: read
@@ -547,7 +592,8 @@ jobs:
       target-ref: ${{ github.event.pull_request.head.sha || github.sha }}
       modules: '["tests/cgo-only-fixture"]'
       cgo: true
-      vuln-goos: '["linux", "darwin", "windows"]'
+      # With cgo on, darwin is scanned on a macOS runner.
+      vuln-goos: ${{ fromJSON(needs.mac-units.outputs.units).cgo-nightly != 'no' && '["linux", "darwin", "windows"]' || '["linux", "windows"]' }}
       os-pr: '["ubuntu-latest"]'
       os-extra: '[]'
       race: off
@@ -662,6 +708,8 @@ jobs:
   # dyld kills. All builds are on one runner: that two runners agree is what go-release's check compares,
   # on a release or a dry run.
   engine-darwin:
+    needs: mac-units
+    if: ${{ fromJSON(needs.mac-units.outputs.units).engine-darwin != 'no' }}
     runs-on: macos-latest
     timeout-minutes: 15
     defaults:
@@ -869,18 +917,27 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: bash tests/ref-against-base/canary/check.sh
 
-  # The check a ruleset requires, by this name: red unless every job above is green.
+  # The check a ruleset requires, by this name: red unless every job above is green. engine-darwin, which
+  # runs on macOS alone, may be skipped, and only when mac-units said so: skip is never empty, since an
+  # empty one leaves may-skip to decide alone.
   canary:
     if: ${{ always() }}
-    needs: [public-text-workflow, public-text-go-run, go-lib-private, cgo, cgo-nightly, cgo-vuln, engine-image, engine-darwin, apt-sources, go-run, go-lib, go-lib-lint-task, node-prepare, userns, go-nightly, go-flake-hunt, go-flake-hunt-task, release-proof, publish-if, golden-update, content-workflow, content-artifact, make-lib-workflow, table]
+    needs: [mac-units, public-text-workflow, public-text-go-run, go-lib-private, cgo, cgo-nightly, cgo-vuln, engine-image, engine-darwin, apt-sources, go-run, go-lib, go-lib-lint-task, node-prepare, userns, go-nightly, go-flake-hunt, go-flake-hunt-task, release-proof, publish-if, golden-update, content-workflow, content-artifact, make-lib-workflow, table]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: the macOS jobs left out
+        env:
+          LINE: ${{ needs.mac-units.outputs.line }}
+        run: |
+          echo "${LINE:-macOS: mac-units gave no answer}" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: ./actions/verdict # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
         with:
           # This repository holds the standard's own jobs, which have steps, so own-ci is off here.
           own-ci: false
           needs: ${{ toJSON(needs) }}
+          may-skip: '["engine-darwin"]'
+          skip: ${{ needs.mac-units.outputs.skip || '[]' }}

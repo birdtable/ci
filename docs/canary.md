@@ -53,10 +53,12 @@ need of the `canary` job.
 
 ## Jobs and when
 
-All on `pull_request`, every pull request, and again when a draft is marked ready.
+All on `pull_request`, every pull request, and again when a draft is marked ready. A job's macOS runner is
+taken only when the pull request changes a file the job reads: [macOS jobs](#macos-jobs).
 
 | Job | Runner | What it proves |
 |---|---|---|
+| `mac-units` | `ubuntu-latest` | nothing of a unit: it says which of the jobs below run on macOS, and why ([macOS jobs](#macos-jobs)). |
 | `public-text-workflow` | `ubuntu-latest` | this head's `public-text.yml` runs on a pull request as a caller runs it, and passes this pull request. The required public-text check is main's copy; this is the copy a merge would publish. |
 | `public-text-go-run` | `ubuntu-latest` | this head's `check.mjs` and `patterns.json` find nothing in the last change go-run's main took: its patch, its commit's message and identities, and its subject and body as the title and body. A hit means the new patterns would turn go-run red on text go-run already publishes. gitleaks is not run here: its pin is proved by `public-text-test`. |
 | `go-run` | Ubuntu, Windows, macOS | this head's setup-go-lib sets go-run's main up as go-run's own test job does, and go-run's two modules (`.` and `tools/gate`) build, vet and pass their tests, with the race detector on Ubuntu as go-run's own test job runs them. |
@@ -81,6 +83,40 @@ All on `pull_request`, every pull request, and again when a draft is marked read
 | `canary` | `ubuntu-latest` | `actions/verdict` over every job above but the two release-proof calls, the red publish-if call, the golden-update call and the two table calls: the one check a ruleset requires, by this name. |
 
 Each go-run job prints the go-run commit it ran on, as `canary: go-run at <sha>`.
+
+## macOS jobs
+
+A macOS runner is the scarcest there is, so a job of `canary.yml` or `standard-test.yml` takes one only when a
+file it reads changes. Linux and Windows run as they always do; a job on several systems loses its macOS leg
+alone.
+
+`tools/mac-units/units.txt` is the table: for each such job the files and folders it reads, and one list,
+`none`, of what no macOS job reads. The first job of each workflow, `mac-units`, runs `tools/mac-units/run.sh`,
+which holds the names of the changed files to the table. A renamed file counts by its old name and its new one.
+The names are those between the merge base and the head on a pull request, and those of the push's own range on
+a push to main.
+
+Every macOS job runs when:
+
+- a changed file is in no line of the table;
+- `canary.yml`, `standard-test.yml` or a file of `tools/mac-units` changed;
+- the names cannot be read, or there are none;
+- the base commit has no table, or one that cannot be read.
+
+The table and the script are the base commit's, never the pull request's, so a pull request cannot shorten the
+list for itself: a new line counts from the next one. The summary of `canary`, and of standard-test's
+`verdict`, names each job left out and the reason in one line:
+
+    macOS left out of go-run, cgo: none of the 3 changed files is one they read
+    macOS: every job runs: a changed file is in no line of the table
+
+`engine-darwin` runs on macOS alone, so it is skipped whole, and `canary` takes that skip only when `mac-units`
+gave it. A `mac-units` that is red, or did not run, is a red `canary`.
+
+A new job on macOS needs a line in the table, and a job that starts to read another folder needs that folder in
+its line. `tests/mac-units` is red when a macOS job has no line, or names a path of this repository that its line
+does not hold. It reads names in the workflows and in the scripts they run, not what a program opens while it
+runs: add that by hand.
 
 ## Inputs
 
