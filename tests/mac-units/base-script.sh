@@ -4,13 +4,7 @@
 # shellcheck source=tests/mac-units/common.sh
 . "$suite_dir/common.sh"
 step() { # $1 workflow, $2 base
-  mkdir -p "$out_dir"
-  : >"$out_dir/output"
-  "${YQ:-yq}" '.jobs.mac-units.steps[] | select(.id == "units") | .run' "$CI/.github/workflows/$1" >"$out_dir/step.sh"
-  status=0
-  (cd "$work" && env -i PATH="$PATH" HOME="${HOME:-/tmp}" RUNNER_TEMP="$out_dir" GITHUB_OUTPUT="$out_dir/output" \
-    WORKFLOW="$1" BASE="$2" HEAD="$head" bash --noprofile --norc -eo pipefail "$out_dir/step.sh") >"$out_dir/log" 2>&1 || status=$?
-  want_exit 0
+  run_step "$1" GITHUB_EVENT_NAME=pull_request WORKFLOW="$1" BASE="$2" BASE_REF=main HEAD="$head"
 }
 check() {
   local f bare
