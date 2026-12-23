@@ -38,7 +38,8 @@
 // `hatch leak` reads a push's patches and refuses (exit 2) a commit that adds a large binary, so this file
 // reads the list itself: every tracked file of the clone whole, binaries included (the clone is checked out at
 // the head), every path, the title, the body, every earlier revision and each commit's author, committer and
-// message. The names list's result is one line, namesLine, and exit 1. A list that cannot be read, one that
+// message. In a binary file a match under 5 characters counts only in a run of text (inText). The names
+// list's result is one line, namesLine, and exit 1. A list that cannot be read, one that
 // is no plain list, or a head that is not checked out, is exit 2: nothing was checked.
 //
 // --exceptions names the recorded exceptions (exceptions.json beside this file, in birdtable/ci, never
@@ -573,15 +574,54 @@ export function parsePlain(list) {
   return res;
 }
 
+// In a binary file a match of the names list counts when it has countedLength characters or more, wherever it
+// stands, and a shorter one only in a run of text of leastRun characters.
+const countedLength = 5;
+const leastRun = 12;
+
+// isBinary is git's own test, a NUL in the first 8000 bytes, made here on the bytes themselves: no
+// .gitattributes, which the pull request writes, has a say in it.
+const isBinary = (buf) => buf.subarray(0, 8000).includes(0);
+
+// inRun says whether the character at text[i] is part of a run of text: printable ASCII, a tab or a line end. A
+// byte that is no valid UTF-8 is decoded to U+FFFD, which is none of them.
+const inRun = (text, i) => /[\x20-\x7e\t\n\r]/.test(text.charAt(i));
+
+// runBeside counts the characters of a run from text[i] on, step -1 reading back and 1 forward. One NUL between
+// two characters of a run joins them and is not counted. It stops at leastRun, so a long line full of matches is
+// not walked once for each.
+function runBeside(text, i, step) {
+  let n = 0;
+  for (; i >= 0 && i < text.length && n < leastRun; i += step) {
+    if (inRun(text, i)) n++;
+    else if (text[i] !== "\0" || !inRun(text, i + step)) break;
+  }
+  return n;
+}
+
+// inText says whether the match m, which starts at text[from] in the whole text of a binary file, counts. Its
+// length is in characters, not UTF-16 units, and its own characters belong to the run whatever they are.
+function inText(text, from, m) {
+  const n = [...m].length;
+  return n >= countedLength || n + runBeside(text, from - 1, -1) + runBeside(text, from + m.length, 1) >= leastRun;
+}
+
 // plainNames reads every tracked file of the clone dir, whole and as bytes, every path and each of texts, line by
 // line, against the expressions res, and returns {hit, files}: whether any matched, and how many files it read.
-// All of it is read, whatever matched before. Every error is a fixed line.
+// All of it is read, whatever matched before. A match in a binary file that does not count (inText) is no match,
+// and nothing says that there was one. Every error is a fixed line.
 export function plainNames(res, dir, texts) {
   let hit = false;
   let files = 0;
-  const match = (line) => {
+  // counts, given for a line of a binary file, says whether one match in it counts: every match is asked, since
+  // one that does not count may stand before one that does.
+  const match = (line, counts) => {
+    const counted = (re) => {
+      for (const m of line.matchAll(new RegExp(re.source, `${re.flags}g`))) if (counts(m)) return true;
+      return false;
+    };
     try {
-      if (res.some((re) => re.test(line))) hit = true;
+      if (res.some((re) => re.test(line) && (!counts || counted(re)))) hit = true;
     } catch {
       throw new Error("the names list could not be matched, so nothing was checked");
     }
@@ -595,6 +635,16 @@ export function plainNames(res, dir, texts) {
       at = end + 1;
     }
   };
+  // A run of text crosses line ends, so a binary file is decoded whole and its lines are places in that text.
+  const readBinary = (text) => {
+    let at = 0;
+    while (at <= text.length) {
+      let end = text.indexOf("\n", at);
+      if (end < 0) end = text.length;
+      match(text.slice(at, end), (m) => inText(text, at + m.index, m[0]));
+      at = end + 1;
+    }
+  };
   let paths;
   try {
     paths = execFileSync("git", ["ls-files", "-z"], { cwd: dir, maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "ignore"] }).toString("utf8").split("\0").filter(Boolean);
@@ -604,17 +654,20 @@ export function plainNames(res, dir, texts) {
   for (const p of paths) {
     match(p);
     let body;
+    let binary; // a binary file's whole text
     try {
       const full = join(dir, p);
       const st = lstatSync(full);
       // A link is read as its target text, never followed out of the clone; a folder (a submodule) holds no file.
       if (st.isDirectory()) continue;
       body = st.isSymbolicLink() ? Buffer.from(readlinkSync(full), "utf8") : readFileSync(full);
+      if (st.isFile() && isBinary(body)) binary = body.toString("utf8");
     } catch {
       throw new Error("a tracked file of the head could not be read, so nothing was checked");
     }
     files++;
-    read(body);
+    if (binary === undefined) read(body);
+    else readBinary(binary);
   }
   for (const t of texts) if (t.trim()) read(Buffer.from(t, "utf8"));
   return { hit, files };
