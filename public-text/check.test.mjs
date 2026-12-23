@@ -1687,6 +1687,24 @@ test("names: another class's hit, its annotation, its place and the exception no
   noName(withEx.out);
 });
 
+test("names: a name right after a character that is escaped is taken out of an annotation, its place and the exception notice", () => {
+  const list = listFile(`^${fakeName}$\n`);
+  const text = `see ${j("/Use", "rs/fixture/x")}\n`;
+  for (const [c, prop, place] of [[",", "%2C", ","], [":", "%3A", ":"], ["%", "%25", "%25"], ["\n", "%0A", "%0A"]]) {
+    const { code, out } = withNames(repo({ [`dir/a${c}${fakeName}.txt`]: text }, "m"), {}, list);
+    assert.equal(code, 1, out);
+    assert.ok(out.includes(`::error file=dir/a${prop}<name>.txt,line=1,title=public-text home::dir/a${place}<name>.txt, line 1: `), `${prop}: ${out}`);
+    noName(out);
+  }
+  const path = `dir/a%${fakeName}.txt`;
+  const ex = join(mkdtempSync(join(tmpdir(), "public-text-ex-")), "exceptions.json");
+  const sha = createHash("sha256").update(text).digest("hex");
+  writeFileSync(ex, JSON.stringify({ version: 1, exceptions: [{ repo: "o/r", path, sha256: sha, reason: "a fixture" }] }));
+  const { out } = check(repo({ [path]: text }, "m"), { GITHUB_REPOSITORY: "o/r" }, ["--names-list", list, "--exceptions", ex]);
+  assert.match(out, /exception::dir\/a%25<name>\.txt is read as an exception/);
+  noName(out);
+});
+
 test("names: a tracked file that cannot be read is 2 with a fixed line, and the path's name is never printed", () => {
   const r = repo({ [`${fakeName}.txt`]: "x\n", "b.txt": "y\n" }, "m");
   rmSync(join(r.dir, `${fakeName}.txt`));

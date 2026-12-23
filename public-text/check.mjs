@@ -785,7 +785,11 @@ export function run(argv, env, out0 = console.log, revisions = undefined) {
   // the list first, so a name in a path never reaches the log by a route that is not the names class's.
   let secretRes = [];
   let namesRead = null;
-  const out = (s) => out0(secretRes.length ? redactNames(secretRes, s) : s);
+  const cut = (s) => (secretRes.length ? redactNames(secretRes, String(s)) : s);
+  const out = (s) => out0(cut(s));
+  // value is escape for a value that is printed: the names are taken out of it as it is, and then it is escaped,
+  // since an escaped character ends in a word character.
+  const value = (s, prop) => escape(cut(s), prop);
   const args = {};
   for (let i = 0; i < argv.length; i += 2) {
     if (!["--patterns", "--repo", "--gitleaks", "--exceptions", "--names-list", "--texts"].includes(argv[i]) || argv[i + 1] === undefined) {
@@ -820,14 +824,14 @@ export function run(argv, env, out0 = console.log, revisions = undefined) {
     return 2;
   }
   if (env.GITHUB_EVENT_NAME !== undefined && env.GITHUB_EVENT_NAME !== "pull_request") {
-    out(`::error title=public-text::public-text runs on pull_request only, and this run is ${escape(env.GITHUB_EVENT_NAME)}`);
+    out(`::error title=public-text::public-text runs on pull_request only, and this run is ${value(env.GITHUB_EVENT_NAME)}`);
     return 2;
   }
   let pr;
   try {
     pr = pullRequest(env);
   } catch (e) {
-    out(`::error title=public-text::the check could not run, so nothing was checked: ${escape(e.message.split("\n")[0])}`);
+    out(`::error title=public-text::the check could not run, so nothing was checked: ${value(e.message.split("\n")[0])}`);
     return 2;
   }
   if (env.GITHUB_ACTIONS === "true" && revisions === undefined) {
@@ -872,7 +876,7 @@ export function run(argv, env, out0 = console.log, revisions = undefined) {
       const e = mine.find((x) => x.sha256 === sums.get(k));
       if (e && !noted.has(k)) {
         noted.add(k);
-        out(`::notice title=public-text exception::${escape(path)} is read as an exception recorded for ${escape(e.repo)} at sha256 ${e.sha256}: ${escape(e.reason)}`);
+        out(`::notice title=public-text exception::${value(path)} is read as an exception recorded for ${value(e.repo)} at sha256 ${e.sha256}: ${value(e.reason)}`);
       }
       return Boolean(e);
     };
@@ -1011,13 +1015,13 @@ export function run(argv, env, out0 = console.log, revisions = undefined) {
       }
     }
   } catch (e) {
-    out(`::error title=public-text::the check could not run, so nothing was checked: ${escape(e.message.split("\n")[0])}`);
+    out(`::error title=public-text::the check could not run, so nothing was checked: ${value(e.message.split("\n")[0])}`);
     return 2;
   }
 
   for (const h of hits) {
-    const at = h.file ? ` file=${escape(h.file, true)},line=${h.line},` : " ";
-    out(`::error${at}title=public-text ${h.cls}::${escape(h.place)}: ${escape(h.what)}`);
+    const at = h.file ? ` file=${value(h.file, true)},line=${h.line},` : " ";
+    out(`::error${at}title=public-text ${h.cls}::${value(h.place)}: ${value(h.what)}`);
   }
   const revs = earlier.title.length + earlier.body.length;
   const scope = `${files.length} files, the branch name, the title, the body and ${commits.length} commits' messages, identities and patches, and ${revs} earlier revisions of the title and body${args.gitleaks ? ", with gitleaks" : ", without gitleaks"}${args["names-list"] ? ", with the names list" : ", without the names list"}`;
