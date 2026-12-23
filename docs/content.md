@@ -98,6 +98,7 @@ and the caller's `verdict` then needs `[ci, checkers]`, with `may-skip: '["check
 | Input | Type | Default | Meaning |
 |---|---|---|---|
 | `validate` | string | required | The repository's validate command, run with `bash -c` from its root. Empty is refused. |
+| `validate-minutes` | number | `30` | The minutes the job `validate` may take, and no other job: a whole number from 1 to 90. Anything else is refused in `changes`, and the gate is red. |
 | `prepare` | string | empty | A script in the repository, run with `bash` before `validate`, on the same runner. It must be a regular file git tracks, named from the root with `[A-Za-z0-9._/-]` alone and no `.` or `..` part. Empty runs none. |
 | `links` | boolean | `true` | Check the relative links and anchors of every tracked Markdown file. A repository that tracks none sets `false`. |
 | `secrets-range` | boolean | `true` | Scan the commits the run brings for secrets. |
@@ -128,7 +129,7 @@ and the caller's `verdict` then needs `[ci, checkers]`, with `may-skip: '["check
 | Job | When | What it does | Runner |
 |---|---|---|---|
 | `changes` | the pull request is not a draft | Reads the diff, and decides which checks run. | `ubuntu-latest` |
-| `validate` | `skip` is false | Checks the repository out at the commit under test, with its whole history; runs `prepare`, then `validate`. `CI_BASE` is the commit the change is read against (a pull request's base, a push's earlier commit, or empty) and `CI_FULL` whether `changes` ran everything. | `ubuntu-latest`, 30 minutes |
+| `validate` | `skip` is false | Checks the repository out at the commit under test, with its whole history; runs `prepare`, then `validate`. `CI_BASE` is the commit the change is read against (a pull request's base, a push's earlier commit, or empty) and `CI_FULL` whether `changes` ran everything. | `ubuntu-latest`, `validate-minutes` (30) |
 | `links` | `skip` is false and `links` is true | lychee 0.24.2, `--offline --include-fragments`, over every Markdown file git tracks, each given as `./<path>` after `--`. A web link is not followed; a relative link must name a file that exists, and an anchor a heading or id in it. | `ubuntu-latest`, 10 minutes |
 | `secrets` | `secrets-range` is true, on every change, whatever `changes` answered | hatch v0.22.1's `secrets --range` with gitleaks 8.30.1, over what a pull request's commits add to files and over each commit's own text (its message, author and other headers), from its base to its head, or a push's from the earlier commit to the pushed one (the pushed commit alone when no earlier one is named). The rules are the rules file (`secrets-config`, `.gitleaks.toml` by default) of the base the pull request goes into, or gitleaks's own less their allowances by path (`gitleaks-base.toml`, which `content/tools.sh` writes) when there is no `.gitleaks.toml`. | `ubuntu-latest`, 15 minutes |
 | `extra-check <task> ubuntu-latest` | `extra-checks` names a task, and `skip` is false (an entry with `paths`: a changed file matches one, `skip` or not) | The repository at the commit under test, the task runner from `tools.lock`, `prepare`, then the task; the job's minutes are the entry's `timeout` (at most 10, default 10). | `ubuntu-latest` |
@@ -397,6 +398,7 @@ go-lib.yml. With neither set a run is as before.
 |---|---|---|
 | `content: refused: js ...` (not a JSON object, a key it does not take, a value of the wrong type, no leg, no `node-version-file`, a `dir` or `node-test` entry that is not a path from the root, a directory twice, `storybook` without `paths`, a `timeout` outside 1 to 30) | `changes` | Fix the setting: read the message. |
 | `content: js <leg>: <dir> holds no package.json and package-lock.json ...` · `content: js <leg>: <dir>, is not a directory of the repository` | `js` | `npm ci` installs from a lockfile: commit it, or fix `dir`. |
+| `validate-minutes is '<value>', which is not a whole number from 1 to 90` | `changes` | Set a whole number from 1 to 90, or leave the input out for 30. |
 | `the workflow cannot name its own commit: job.workflow_repository is '<repo>' and job.workflow_sha is '<sha>'` | any | content.yml was loaded from somewhere other than birdtable/ci, or GitHub gave no commit. Call `birdtable/ci/.github/workflows/content.yml`. |
 | `content.yml runs on pull_request, push and workflow_dispatch, and this run is <event>` | `changes` | Call it from a `pull_request`, `push` or `workflow_dispatch` workflow. |
 | `content: refused: extra-checks ...` (the messages of go-lib.yml's setting, with `names a system that content.yml (ubuntu-latest alone) does not list`) | `changes` | Fix the setting: read the message. |

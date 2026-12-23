@@ -59,6 +59,10 @@ on:
         description: The repository's validate command, run with bash from its root.
         type: string
         required: true
+      validate-minutes:
+        description: The minutes the job validate may take, a whole number from 1 to 90.
+        type: number
+        default: 30
       prepare:
         description: A script in the repository, run with bash before validate; empty for none.
         type: string
@@ -233,6 +237,7 @@ jobs:
           LINKS: ${{ inputs.links }}
           SECRETS: ${{ inputs.secrets-range }}
           VALIDATE: ${{ inputs.validate }}
+          VALIDATE_MINUTES: ${{ inputs.validate-minutes }}
           EXTRA_CHECKS: ${{ inputs.extra-checks }}
           JS: ${{ inputs.js }}
           CHECKS: ${{ steps.changes.outputs.checks }}
@@ -246,7 +251,7 @@ jobs:
     needs: [changes]
     if: needs.changes.outputs.validate == 'true'
     runs-on: ${{ inputs.runner }}
-    timeout-minutes: 30
+    timeout-minutes: ${{ inputs.validate-minutes }}
     permissions:
       contents: read
     defaults:

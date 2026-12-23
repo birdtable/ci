@@ -8,7 +8,8 @@
 # "extra-check:<task>" on (a changed file matched, or the run is not narrowed), code or not.
 #
 # In (environment): SKIP (changes' skip), LINKS, SECRETS (the settings links and secrets-range),
-# VALIDATE (the validate setting), EXTRA_CHECKS (the setting, checked by extra.sh) and CHECKS (changes'
+# VALIDATE (the validate setting), VALIDATE_MINUTES (the validate-minutes setting, a whole number from 1
+# to 90, 30 when unset), EXTRA_CHECKS (the setting, checked by extra.sh) and CHECKS (changes'
 # checks, an object of check -> true/false). Out ($GITHUB_OUTPUT, stdout when unset): validate, links,
 # secrets, extra-check (true or false), extra (a JSON list of {task, runner, minutes}, and artifact and
 # artifact-name for an entry that names an artifact: content/artifact.sh) and skipped (a
@@ -22,6 +23,12 @@ set -euo pipefail
 
 if [ -z "${VALIDATE//[[:space:]]/}" ]; then
   echo "::error title=content::the validate setting is empty: name the command that validates the repository"
+  exit 1
+fi
+# Digits alone, then the range: a number input can arrive as 30.5 or 1e1.
+minutes=${VALIDATE_MINUTES-30}
+if ! { [[ $minutes =~ ^[0-9]+$ ]] && [ "$minutes" -ge 1 ] && [ "$minutes" -le 90 ]; }; then
+  echo "::error title=content::validate-minutes is '$minutes', which is not a whole number from 1 to 90"
   exit 1
 fi
 case ${SKIP:-} in true | false) ;; *) echo "::error title=content::changes gave skip '${SKIP:-}', not true or false"; exit 1 ;; esac
