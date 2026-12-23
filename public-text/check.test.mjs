@@ -11,7 +11,7 @@ import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
-import { binaryPaths, canaryRule, fetchRevisions, gitleaksCanary, gitleaksHead, gitleaksPiece, gosumPath, load, loadExceptions, namesLine, plainNames, readRevisions, run, scan, scanDiff, testdataPath, unquote } from "./check.mjs";
+import { binaryPaths, canaryRule, fetchRevisions, gitleaksCanary, gitleaksHead, gitleaksPiece, gosumPath, load, loadExceptions, namesLine, parsePlain, plainNames, readRevisions, run, scan, scanDiff, testdataPath, unquote } from "./check.mjs";
 import "./git-env.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -1626,6 +1626,8 @@ test("names: a list that is no plain list is 2 with one line, and the log holds 
     [hashed, /is a hashed list, not a plain one/],
     ["ok[a-z]+\n(broken\n", /names list line 2 is not a regular expression/],
     ["ok[a-z]+\n.*\n", /line 2 matches the empty text/],
+    ["ok[a-z]+\n^$\n", /line 2 matches the empty text/],
+    ["ok[a-z]+\nbroken(?!$)\n", /names list line 2 has an anchor this check cannot read/],
     ["# only a comment\n\n", /holds no entry/],
   ]) {
     const { code, out } = withNames(r, {}, listFile(text));
@@ -1635,6 +1637,53 @@ test("names: a list that is no plain list is 2 with one line, and the log holds 
     assert.ok(!/ok\[a-z\]|broken|a hashed entry/.test(out), "a line of the list is printed");
     noName(out);
   }
+});
+
+// testdata/names-rows.json is hatch's table, the same file byte for byte (internal/leak/testdata/names-rows.json):
+// an entry, and the texts it is found in and those it is not, or that its line is refused. Every name in it is made
+// up. notHere is the entries that are no expression in JavaScript, which this check refuses whatever the row says.
+const notHere = ["(?#[)^quill"];
+
+test("names: each row of the shared table is found, not found or refused as it says", () => {
+  const rows = JSON.parse(readFileSync(join(here, "testdata", "names-rows.json"), "utf8"));
+  assert.ok(rows.length > 0, "the table holds no row");
+  const empty = mkdtempSync(join(tmpdir(), "public-text-empty-")); // a clone that tracks no file
+  execFileSync("git", ["init", "-q", empty]);
+  for (const { entry, found = [], not = [], refused = false } of rows) {
+    const list = listFile(`# made up\n${entry}\n`);
+    if (refused || notHere.includes(entry)) {
+      assert.throws(() => parsePlain(list), (e) => /^names list line 2 /.test(e.message) && !e.message.includes(entry), `${entry}: not refused by its number alone`);
+      continue;
+    }
+    assert.ok(found.length > 0, `${entry}: the row holds no text it is found in`);
+    const res = parsePlain(list);
+    for (const [texts, want] of [[found, true], [not, false]]) {
+      for (const text of texts) assert.equal(plainNames(res, empty, [text]).hit, want, `${entry} in ${JSON.stringify(text)}`);
+    }
+  }
+});
+
+test("names: an entry with anchors that hits gives the one line and no other difference", () => {
+  const list = listFile(`^${fakeName}$\n`);
+  const plain = { PR_TITLE: "t", PR_BODY: "b" };
+  const rows = [
+    ["a file", repo({ "a.txt": `one\nsee "${fakeName}", here\n` }, "m"), plain],
+    ["a path", repo({ [`dir/a ${fakeName}.txt`]: "x\n" }, "m"), plain],
+    ["the branch name", repo({ "a.txt": "x\n" }, "m"), { ...plain, PR_BRANCH: `fix/${fakeName}` }],
+    ["the title", repo({ "a.txt": "x\n" }, "m"), { ...plain, PR_TITLE: `t: ${fakeName}` }],
+    ["the body", repo({ "a.txt": "x\n" }, "m"), { ...plain, PR_BODY: `fine\n(${fakeName})` }],
+    ["a message", repo({ "a.txt": "x\n" }, `subject\n\nhas ${fakeName} in it`), plain],
+  ];
+  for (const [what, r, env] of rows) {
+    const hit = withNames(r, env, list);
+    const quiet = withNames(r, env, quietList());
+    assert.equal(hit.code, 1, `${what}: ${hit.out}`);
+    assert.equal(quiet.code, 0, `${what}: ${quiet.out}`);
+    oneLine(hit.out);
+    assert.equal(besides(hit.out), quiet.out, what);
+  }
+  const beside = withNames(repo({ "a.txt": `x${fakeName} ${fakeName}s\n` }, "m"), {}, list);
+  assert.equal(beside.code, 0, beside.out);
 });
 
 test("names: the list's result is one line, beside another class's hit and the exception notice", () => {
@@ -1708,6 +1757,8 @@ for (const [row, want, content, entry] of [
   ["one that counts after one that does not, on one line", 1, `${before}${short}\x02\xff \xc3\xa9\x01${written}\x01`],
   ["a boundary, between two bytes", 0, `\0\x01${short}\xff\x02`, `\\b${short}\\b`],
   ["a boundary, in text", 1, `\0\x01${written}\x01`, `\\b${short}\\b`],
+  ["a ^ and a $, between two bytes", 0, `\0\x01${short}\xff\x02`, `^${short}$`],
+  ["a ^ and a $, in text", 1, `\0\x01${written}\x01`, `^${short}$`],
   ["a NUL in byte 8000", 0, `\x01${short}\x02${"\x01".repeat(7994)}\0`],
   ["a first NUL in byte 8001, so a text file", 1, `\x01${short}\x02${"\x01".repeat(7995)}\0`],
 ]) {
