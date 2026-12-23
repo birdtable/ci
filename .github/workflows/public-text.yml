@@ -39,7 +39,8 @@
 # caller grants nothing more. A run that cannot read them is red, never one read as clean. The title and body reach the check through
 # the event's file, never through an expression in a script and never through env, which the runner
 # prints. A hit names its place (a file and line, the branch name, the title, a line of the body, or a commit) and its
-# class, never the text it matched, so the log doesn't publish that text a second time. The public
+# class, never the text it matched, so the log doesn't publish that text a second time. The names list's
+# result is one line. The public
 # repository is cloned without a credential, so a private caller's run goes red.
 # Its page: docs/public-text.md.
 name: public-text
