@@ -40,10 +40,10 @@
 // `hatch leak` reads a push's patches and refuses (exit 2) a commit that adds a large binary, so this file
 // reads the list itself: every tracked file of the head whole, binaries included, from git's objects and never
 // from a checked-out tree, every path, the title, the body, every earlier revision and each commit's author,
-// committer and message. A line of text is read as it stands and with its codes decoded (decoded). A binary file is
-// read as it stands, and a match under 5 characters in it counts by what stands around it (inText). The
-// names list's result is one line, namesLine, and exit 1. A list that cannot be read, one that is no plain list,
-// or a file of the head that cannot be read, is exit 2: nothing was checked.
+// committer and message. A line of text is read as it stands and with its codes decoded, and once more when a mark in
+// them is repeated (decoded). A binary file is read as it stands, and a match under 5 characters in it counts by what
+// stands around it (inText). The names list's result is one line, namesLine, and exit 1. A list that cannot be read,
+// one that is no plain list, or a file of the head that cannot be read, is exit 2: nothing was checked.
 //
 // --exceptions names the recorded exceptions (exceptions.json beside this file, in birdtable/ci, never
 // a file of the pull request's repository): a file of one repository at one sha256 whose content
@@ -753,16 +753,19 @@ function inText(text, from, m) {
   return markers.some((marker) => run.includes(marker)) || (walled(text, from - 1, -1) && walled(text, to, 1));
 }
 
-// decoded is line with each code in it replaced by what it stands for, and line itself when it holds none. The names
-// list reads a line of text as it stands and as decoded has it. `hatch leak` decodes by the same rule, and
-// testdata/names-codes.json is hatch's own table.
+// decoded is line with each code in it replaced by what it stands for, and line itself when it holds none. With
+// through, a repeated mark is read as one (throughAt), and a line that holds none is line itself. The names list reads
+// a line of text as it stands and as decoded has it, without through and with it. `hatch leak` decodes by the same
+// rule, and testdata/names-codes.json is hatch's own table.
 //
 // Decoding is one pass from left to right, and what it writes is not read again. A code is what codeAt reads.
 // Adjacent byte codes are one run of UTF-8 (utf8At). Anything else stays as it stands. A decoded line end is one
 // space. In what the pass writes, every backslash directly before a slash is taken away. The time grows with the
 // line's length, and no faster: no digit, byte or backslash is read again for the next one.
-function decoded(line) {
-  if (!/[%\\]|&#|&sol;/.test(line)) return line;
+function decoded(line, through = false) {
+  // Every code holds one of the first, and every repeated mark one of the second.
+  if (!(through ? /\\\\|%25|&amp;/ : /[%\\]|&#|&sol;/).test(line)) return line;
+  let repeated = false;
   let out = "";
   let from = 0; // the first place of line not yet written
   let bytes = []; // the adjacent byte codes not yet written, which end at from
@@ -779,11 +782,12 @@ function decoded(line) {
     bytes = [];
   };
   for (let i = 0; i < line.length; ) {
-    const read = codeAt(line, i);
-    if (!read) {
-      i++;
+    const read = through ? throughAt(line, i) : codeAt(line, i);
+    if (read?.byte === undefined && read?.code === undefined) {
+      i += read?.length ?? 1;
       continue;
     }
+    if (read.repeated) repeated = true;
     if (read.byte === undefined || i > from) writeBytes();
     out += line.slice(from, i);
     if (read.byte === undefined) write(read.code);
@@ -792,7 +796,7 @@ function decoded(line) {
     from = i;
   }
   writeBytes();
-  return bareSlashes(out + line.slice(from));
+  return through && !repeated ? line : bareSlashes(out + line.slice(from));
 }
 
 // bareSlashes is text with every backslash directly before a slash taken away, however many there are.
@@ -808,21 +812,39 @@ function bareSlashes(text) {
   return out + text.slice(from);
 }
 
+// throughAt is codeAt with a repeated mark read as one, and repeated in what it gives says whether it read one. A
+// repeated mark is a run of backslashes before a code, % with 25 once or more before two hex digits, or & with amp;
+// once or more before a numbered entity or sol;. For a run of backslashes that starts no code it gives the run's length
+// alone: all of it stays, and it is not read again from its second backslash.
+function throughAt(line, i) {
+  const mark = line[i];
+  let at = i; // the last character of the mark
+  if (mark === "%") while (line.startsWith("25", at + 1) && hexAt(line, at + 3, 2) !== undefined) at += 2;
+  if (mark === "&") while (line.startsWith("amp;", at + 1)) at += 4;
+  if (mark === "\\") while (line[at + 1] === "\\") at++;
+  const read = codeAt(line, at, mark, true);
+  if (!read) return mark === "\\" ? { length: at + 1 - i } : undefined;
+  if (at > i) read.repeated = true;
+  read.length += at - i;
+  return read;
+}
+
 // codeAt is the code that starts at line[i], undefined when none does: its length, and the byte or the character's
 // number it stands for. A byte is %HH, \xHH, or \ and one to three octal digits up to 377. A character is \uHHHH, two
 // of them for a surrogate pair, \u{H...}, \UHHHHHHHH, &#D...;, &#xH...; or &sol;, a slash.
-function codeAt(line, i) {
+// throughAt gives mark, the character that starts the code, and through, which is unitAt's.
+function codeAt(line, i, mark = line[i], through = false) {
   const byte = (value, length) => (value === undefined ? undefined : { byte: value, length });
-  if (line[i] === "%") return byte(hexAt(line, i + 1, 2), 3);
-  if (line[i] === "&") {
-    if (line.startsWith("&sol;", i)) return { code: 0x2f, length: 5 };
+  if (mark === "%") return byte(hexAt(line, i + 1, 2), 3);
+  if (mark === "&") {
+    if (line.startsWith("sol;", i + 1)) return { code: 0x2f, length: 5 };
     if (line[i + 1] !== "#") return undefined;
     const hex = line[i + 2] === "x" || line[i + 2] === "X";
     return hex ? numberAt(line, i, 3, 16, ";") : numberAt(line, i, 2, 10, ";");
   }
-  if (line[i] !== "\\") return undefined;
+  if (mark !== "\\") return undefined;
   if (line[i + 1] === "x") return byte(hexAt(line, i + 2, 2), 4);
-  if (line[i + 1] === "u") return line[i + 2] === "{" ? numberAt(line, i, 3, 16, "}") : unitAt(line, i);
+  if (line[i + 1] === "u") return line[i + 2] === "{" ? numberAt(line, i, 3, 16, "}") : unitAt(line, i, through);
   if (line[i + 1] === "U") {
     const code = hexAt(line, i + 2, 8);
     return isCharacter(code) ? { code, length: 10 } : undefined;
@@ -839,13 +861,17 @@ function codeAt(line, i) {
   return byte(value, length);
 }
 
-// unitAt is the \uHHHH at line[i], or the two of a high and a low surrogate; a surrogate with no partner is none.
-function unitAt(line, i) {
+// unitAt is the \uHHHH at line[i], or the two of a high and a low surrogate; a surrogate with no partner is none. With
+// through, a run of backslashes before the low one is one.
+function unitAt(line, i, through) {
   const code = hexAt(line, i + 2, 4);
   if (isCharacter(code)) return { code, length: 6 };
-  if (code < 0xdc00 && line.startsWith("\\u", i + 6)) {
-    const low = hexAt(line, i + 8, 4);
-    if (low >= 0xdc00 && low <= 0xdfff) return { code: 0x10000 + (code - 0xd800) * 0x400 + (low - 0xdc00), length: 12 };
+  let next = i + 6;
+  while (through && line[next] === "\\" && line[next + 1] === "\\") next++;
+  if (code < 0xdc00 && line.startsWith("\\u", next)) {
+    const low = hexAt(line, next + 2, 4);
+    const pair = 0x10000 + (code - 0xd800) * 0x400 + (low - 0xdc00);
+    if (low >= 0xdc00 && low <= 0xdfff) return { code: pair, length: next + 6 - i, repeated: next > i + 6 };
   }
   return undefined;
 }
@@ -962,8 +988,9 @@ function* fileBytes(dir, files) {
 // and each of texts, line by line, against the expressions res, and returns {hit, files}: whether any matched, and
 // how many files it read. A link's bytes are its target, and a submodule holds no file. All of it is read, whatever
 // matched before. A match in a binary file that does not count (inText) is no match, and nothing says that there
-// was one. A line of text is read as it stands and, where that differs, decoded; a binary file is read as it stands.
-// Nothing says which reading matched. Every error is a fixed line.
+// was one. A line of text is read as it stands and, where that differs, decoded, and once more where a mark is
+// repeated: it matches when one of the readings does. A binary file is read as it stands. Nothing says which reading
+// matched. Every error is a fixed line.
 export function plainNames(res, dir, head, texts) {
   let hit = false;
   let files = 0;
@@ -974,10 +1001,10 @@ export function plainNames(res, dir, head, texts) {
       for (const m of line.matchAll(new RegExp(re.source, `${re.flags}g`))) if (counts(m)) return true;
       return false;
     };
-    const again = counts ? line : decoded(line);
+    const again = counts ? [] : [decoded(line), decoded(line, true)].filter((text) => text !== line);
     try {
       if (res.some((re) => re.test(line) && (!counts || counted(re)))) hit = true;
-      if (again !== line && res.some((re) => re.test(again))) hit = true;
+      for (const text of again) if (res.some((re) => re.test(text))) hit = true;
     } catch {
       throw new Error("the names list could not be matched, so nothing was checked");
     }
