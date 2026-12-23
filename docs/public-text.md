@@ -180,7 +180,9 @@ A bare one, one after any other prefix, and any other decision id after those tw
 
 A class has a `pattern`, its `flags`, and an optional `allow` pattern for the matches it lets by.
 `home` lets by the account names an example may use, each listed by name: `someone`, `me`, `test`,
-`x` and `<user>`, and `.` and `..`, which name no account. Any other name is a hit, a one-letter one too.
+`x` and `<user>`, and `.` and `..`, which name no account. It also lets by `runneradmin` and its short
+form `RUNNER~1`. Each is let by as a whole name. Any other name is a hit, a one-letter one too: write
+`<user>` for any other account, `runner` among them.
 A class may also have `allowLine`: whole lines, anchored by `^` and `$` and matched with case, on
 which the class finds nothing. `email` has one: Dependabot's sign-off trailer, as one whole
 line, `Signed-off-by: dependabot[bot] <...>` with GitHub's public support address between the
