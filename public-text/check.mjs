@@ -40,7 +40,8 @@
 // `hatch leak` reads a push's patches and refuses (exit 2) a commit that adds a large binary, so this file
 // reads the list itself: every tracked file of the head whole, binaries included, from git's objects and never
 // from a checked-out tree, every path, the title, the body, every earlier revision and each commit's author,
-// committer and message. In a binary file a match under 5 characters counts by what stands around it (inText). The
+// committer and message. A line of text is read as it stands and with its codes decoded (decoded). A binary file is
+// read as it stands, and a match under 5 characters in it counts by what stands around it (inText). The
 // names list's result is one line, namesLine, and exit 1. A list that cannot be read, one that is no plain list,
 // or a file of the head that cannot be read, is exit 2: nothing was checked.
 //
@@ -752,6 +753,154 @@ function inText(text, from, m) {
   return markers.some((marker) => run.includes(marker)) || (walled(text, from - 1, -1) && walled(text, to, 1));
 }
 
+// decoded is line with each code in it replaced by what it stands for, and line itself when it holds none. The names
+// list reads a line of text as it stands and as decoded has it. `hatch leak` decodes by the same rule, and
+// testdata/names-codes.json is hatch's own table.
+//
+// Decoding is one pass from left to right, and what it writes is not read again. A code is what codeAt reads.
+// Adjacent byte codes are one run of UTF-8 (utf8At). Anything else stays as it stands. A decoded line end is one
+// space. In what the pass writes, every backslash directly before a slash is taken away. The time grows with the
+// line's length, and no faster: no digit, byte or backslash is read again for the next one.
+function decoded(line) {
+  if (!/[%\\]|&#|&sol;/.test(line)) return line;
+  let out = "";
+  let from = 0; // the first place of line not yet written
+  let bytes = []; // the adjacent byte codes not yet written, which end at from
+  const write = (code) => {
+    const lineEnd = code === 0x0a || code === 0x0d || code === 0x2028 || code === 0x2029;
+    out += lineEnd ? " " : String.fromCodePoint(code);
+  };
+  const writeBytes = () => {
+    for (let i = 0; i < bytes.length; ) {
+      const { code, length } = utf8At(bytes, i);
+      write(code);
+      i += length;
+    }
+    bytes = [];
+  };
+  for (let i = 0; i < line.length; ) {
+    const read = codeAt(line, i);
+    if (!read) {
+      i++;
+      continue;
+    }
+    if (read.byte === undefined || i > from) writeBytes();
+    out += line.slice(from, i);
+    if (read.byte === undefined) write(read.code);
+    else bytes.push(read.byte);
+    i += read.length;
+    from = i;
+  }
+  writeBytes();
+  return bareSlashes(out + line.slice(from));
+}
+
+// bareSlashes is text with every backslash directly before a slash taken away, however many there are.
+function bareSlashes(text) {
+  let out = "";
+  let from = 0;
+  for (let at = text.indexOf("/"); at >= 0; at = text.indexOf("/", at + 1)) {
+    let end = at;
+    while (end > from && text[end - 1] === "\\") end--;
+    out += text.slice(from, end);
+    from = at;
+  }
+  return out + text.slice(from);
+}
+
+// codeAt is the code that starts at line[i], undefined when none does: its length, and the byte or the character's
+// number it stands for. A byte is %HH, \xHH, or \ and one to three octal digits up to 377. A character is \uHHHH, two
+// of them for a surrogate pair, \u{H...}, \UHHHHHHHH, &#D...;, &#xH...; or &sol;, a slash.
+function codeAt(line, i) {
+  const byte = (value, length) => (value === undefined ? undefined : { byte: value, length });
+  if (line[i] === "%") return byte(hexAt(line, i + 1, 2), 3);
+  if (line[i] === "&") {
+    if (line.startsWith("&sol;", i)) return { code: 0x2f, length: 5 };
+    if (line[i + 1] !== "#") return undefined;
+    const hex = line[i + 2] === "x" || line[i + 2] === "X";
+    return hex ? numberAt(line, i, 3, 16, ";") : numberAt(line, i, 2, 10, ";");
+  }
+  if (line[i] !== "\\") return undefined;
+  if (line[i + 1] === "x") return byte(hexAt(line, i + 2, 2), 4);
+  if (line[i + 1] === "u") return line[i + 2] === "{" ? numberAt(line, i, 3, 16, "}") : unitAt(line, i);
+  if (line[i + 1] === "U") {
+    const code = hexAt(line, i + 2, 8);
+    return isCharacter(code) ? { code, length: 10 } : undefined;
+  }
+  // The most octal digits, three at most, whose value is a byte's.
+  let value;
+  let length = 1;
+  while (length <= 3 && digitAt(line, i + length) < 8) {
+    const next = (value ?? 0) * 8 + digitAt(line, i + length);
+    if (next > 0xff) break;
+    value = next;
+    length++;
+  }
+  return byte(value, length);
+}
+
+// unitAt is the \uHHHH at line[i], or the two of a high and a low surrogate; a surrogate with no partner is none.
+function unitAt(line, i) {
+  const code = hexAt(line, i + 2, 4);
+  if (isCharacter(code)) return { code, length: 6 };
+  if (code < 0xdc00 && line.startsWith("\\u", i + 6)) {
+    const low = hexAt(line, i + 8, 4);
+    if (low >= 0xdc00 && low <= 0xdfff) return { code: 0x10000 + (code - 0xd800) * 0x400 + (low - 0xdc00), length: 12 };
+  }
+  return undefined;
+}
+
+// numberAt is the code at line[i] whose number, one digit of base or more, starts skip places on and ends at end. A
+// number past the last character stays one past it, so one of any length is held.
+function numberAt(line, i, skip, base, end) {
+  const start = i + skip;
+  let code = 0;
+  let at = start;
+  for (; digitAt(line, at) < base; at++) code = Math.min(code * base + digitAt(line, at), lastCharacter + 1);
+  return at > start && line[at] === end && isCharacter(code) ? { code, length: at + 1 - i } : undefined;
+}
+
+// hexAt is the number of the n hex digits at line[at], undefined when one of them is none.
+function hexAt(line, at, n) {
+  let value = 0;
+  for (let i = at; i < at + n; i++) {
+    const digit = digitAt(line, i);
+    if (digit === 16) return undefined;
+    value = value * 16 + digit;
+  }
+  return value;
+}
+
+// digitAt is the value of the hex digit at line[i], and 16 when none is there.
+function digitAt(line, i) {
+  const c = line.charCodeAt(i);
+  if (c >= 0x30 && c <= 0x39) return c - 0x30;
+  if (c >= 0x41 && c <= 0x46) return c - 0x41 + 10;
+  if (c >= 0x61 && c <= 0x66) return c - 0x61 + 10;
+  return 16;
+}
+
+// isCharacter says whether code is a character's number: no surrogate, and none past the last one.
+const lastCharacter = 0x10ffff;
+const isCharacter = (code) => code < 0xd800 || (code > 0xdfff && code <= lastCharacter);
+
+// utf8At is the character at bytes[i], as {code, length}, by the table of Go's utf8.DecodeRune: no overlong form, no
+// surrogate and none past the last character. A byte that is part of none is the character of its number.
+function utf8At(bytes, i) {
+  const first = bytes[i];
+  const more = first < 0xc2 || first > 0xf4 ? 0 : first < 0xe0 ? 1 : first < 0xf0 ? 2 : 3;
+  // The second byte's range is narrower after four of the first bytes.
+  const low = { 0xe0: 0xa0, 0xf0: 0x90 }[first] ?? 0x80;
+  const high = { 0xed: 0x9f, 0xf4: 0x8f }[first] ?? 0xbf;
+  let code = more === 0 ? first : first & (0x3f >> more);
+  for (let n = 1; n <= more; n++) {
+    const next = bytes[i + n];
+    if (!(next >= (n === 1 ? low : 0x80) && next <= (n === 1 ? high : 0xbf))) return { code: first, length: 1 };
+    code = code * 64 + (next & 0x3f);
+  }
+  return { code, length: more + 1 };
+}
+
 // treeEntries is every entry of the tree of head, a commit or a tree of the clone dir, in all its folders: {path,
 // link, id, size}, where a submodule's has no id.
 function treeEntries(dir, head) {
@@ -813,19 +962,22 @@ function* fileBytes(dir, files) {
 // and each of texts, line by line, against the expressions res, and returns {hit, files}: whether any matched, and
 // how many files it read. A link's bytes are its target, and a submodule holds no file. All of it is read, whatever
 // matched before. A match in a binary file that does not count (inText) is no match, and nothing says that there
-// was one. Every error is a fixed line.
+// was one. A line of text is read as it stands and, where that differs, decoded; a binary file is read as it stands.
+// Nothing says which reading matched. Every error is a fixed line.
 export function plainNames(res, dir, head, texts) {
   let hit = false;
   let files = 0;
   // counts, given for a line of a binary file, says whether one match in it counts: every match is asked, since
-  // one that does not count may stand before one that does.
+  // one that does not count may stand before one that does. A line without it is one of text.
   const match = (line, counts) => {
     const counted = (re) => {
       for (const m of line.matchAll(new RegExp(re.source, `${re.flags}g`))) if (counts(m)) return true;
       return false;
     };
+    const again = counts ? line : decoded(line);
     try {
       if (res.some((re) => re.test(line) && (!counts || counted(re)))) hit = true;
+      if (again !== line && res.some((re) => re.test(again))) hit = true;
     } catch {
       throw new Error("the names list could not be matched, so nothing was checked");
     }
