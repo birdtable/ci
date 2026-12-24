@@ -1205,6 +1205,11 @@ for t in npm npx node; do
   printf '#!/usr/bin/env bash\necho "%s $PWD $*" >>"$JS_CALLS"\n' "$t" >"$stubs/$t"
   chmod +x "$stubs/$t"
 done
+# The system packages' script runs as a Linux runner's user would: sudo keeps the stubs' environment.
+printf '#!/usr/bin/env bash\nexec "$@"\n' >"$stubs/sudo"
+printf '#!/usr/bin/env bash\necho Linux\n' >"$stubs/uname"
+printf '#!/usr/bin/env bash\necho 1000\n' >"$stubs/id"
+chmod +x "$stubs/sudo" "$stubs/uname" "$stubs/id"
 # leg_case <case> <want: a line of the calls, or red> <NAME=value...>
 leg_case() {
   local name=$1 want=$2 out status
@@ -1233,7 +1238,8 @@ leg_case leg-vitest-no-lockfile red LEG=vitest DIR=bare BASE= FULL=false
 # The ruled additions: vitest whole, Storybook with the Playwright shell, and the static legs.
 leg_case leg-vitest-whole "vitest run --passWithNoTests" LEG=vitest DIR=app COMMAND=whole BASE="$c" FULL=false
 if grep -qF -- "--changed" "$scratch/js-calls"; then fail content/leg-vitest-whole-not-changed "a whole run passed --changed"; else pass content/leg-vitest-whole-not-changed; fi
-leg_case leg-storybook-playwright "playwright install --with-deps --only-shell chromium" LEG=storybook DIR=app COMMAND='npx vitest run' PLAYWRIGHT=true BASE= FULL=false
+leg_case leg-storybook-playwright "playwright install --only-shell chromium" LEG=storybook DIR=app COMMAND='npx vitest run' PLAYWRIGHT=true BASE= FULL=false
+if grep -qF -- "npx $r/app --no-install playwright install-deps chromium" "$scratch/js-calls"; then pass content/leg-storybook-playwright-deps; else fail content/leg-storybook-playwright-deps "no install-deps call"; fi
 leg_case leg-storybook-no-playwright "npm $r/app ci --no-audit --no-fund" LEG=storybook DIR=app COMMAND='npx vitest run' PLAYWRIGHT=false BASE= FULL=false
 if grep -qF -- "playwright" "$scratch/js-calls"; then fail content/leg-storybook-no-playwright-none "playwright ran without the setting"; else pass content/leg-storybook-no-playwright-none; fi
 leg_case leg-static "npm $r/app ci --no-audit --no-fund" LEG=static DIR=app COMMAND='npx biome ci' BASE= FULL=false

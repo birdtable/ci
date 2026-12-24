@@ -1,0 +1,29 @@
+# playwright-system-packages: the system packages of Playwright's browsers, with a time limit on each of
+# two tries (install.sh). Run it after npm ci, with the Playwright of that install. It downloads no browser.
+#
+# Every value reaches the shell through env, never through an expression in a script.
+# Its page: docs/playwright-system-packages.md.
+name: playwright-system-packages
+description: Playwright's system packages, two tries, each cut by the clock.
+
+inputs:
+  directory:
+    description: The directory whose node_modules holds Playwright, from the workspace's root.
+    default: .
+  browsers:
+    description: Browser names separated by spaces (chromium webkit).
+    required: true
+  try-seconds:
+    description: The seconds of each try, 1 to 999.
+    default: '150'
+
+runs:
+  using: composite
+  steps:
+    - name: the system packages of Playwright's browsers
+      shell: bash
+      env:
+        DIR: ${{ inputs.directory }}
+        BROWSERS: ${{ inputs.browsers }}
+        TRY_SECONDS: ${{ inputs.try-seconds }}
+      run: bash "$GITHUB_ACTION_PATH/install.sh"
