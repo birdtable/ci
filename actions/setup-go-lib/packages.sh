@@ -13,7 +13,9 @@
 #
 # The worst case: first try 110 s (100 and 10 to kill it), dpkg 49, second try 110: 269 s, and up to 3 more,
 # since the clock counts whole seconds. That is inside the 5 minutes a test job has beside its test time
-# (job_minutes, go-lib/lib.sh). A good install of a small package takes about 20 s, and 55 at the slowest seen.
+# (job_minutes, go-lib/lib.sh). A good install of a small package takes about 20 s. On a slow mirror one took
+# about 255 s and was green: a try is now cut well before that, and the second goes
+# to another mirror where there is one.
 set -euo pipefail
 apt=${APT:-apt-get}
 sudo=${SUDO-sudo}
