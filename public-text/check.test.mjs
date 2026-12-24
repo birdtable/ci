@@ -12,7 +12,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
 import assert from "node:assert/strict";
-import { binaryPaths, canaryRule, fetchRevisions, gitleaksCanary, gitleaksHead, gitleaksPiece, gosumPath, load, loadExceptions, namesLine, namesRefused, parsePlain, plainNames, readRevisions, run, scan, scanDiff, testdataPath, unquote } from "./check.mjs";
+import { binaryPaths, canaryRule, fetchRevisions, gitleaksCanary, gitleaksHead, gitleaksOverlap, gitleaksPiece, gosumPath, load, loadExceptions, namesLine, namesRefused, parsePlain, pieces, plainNames, readRevisions, run, scan, scanDiff, testdataPath, unquote } from "./check.mjs";
 import "./git-env.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -584,30 +584,29 @@ const at = (f) => a[a.indexOf(f) + 1];
 const want = ["--config", "--gitleaks-ignore-path", "--ignore-gitleaks-allow", "--redact", "--exit-code", "--report-path"];
 for (const w of want) if (!a.includes(w)) { console.error("missing " + w); process.exit(4); }
 if (a.includes("--max-target-megabytes")) { console.error("a size limit"); process.exit(4); }
-const stdin = a[0] === "stdin";
-if (!stdin && !(a[0] === "dir" && a[1] === ".")) { console.error("neither stdin nor the folder"); process.exit(4); }
+if (!(a[0] === "dir" && a[1] === ".")) { console.error("not the folder"); process.exit(4); }
 const configs = { ${JSON.stringify(join(here, "secrets-rules.toml"))}: "fake-rule", ${JSON.stringify(join(here, "gitleaks-testdata.toml"))}: "fake-testdata-rule", ${JSON.stringify(join(here, "gitleaks-gosum.toml"))}: "fake-gosum-rule" };
 const rule = configs[at("--config")];
 if (!rule) { console.error("config"); process.exit(4); }
 const top = fs.realpathSync(at("--gitleaks-ignore-path"));
 if (fs.realpathSync(process.cwd()) !== top + "/inputs" || fs.readdirSync(top).join() !== "inputs") { console.error("cwd"); process.exit(4); }
 const names = fs.readdirSync(".");
-if (stdin ? names.length !== 0 : names.length === 0 || names.some((n) => !/^\\d+$/.test(n))) { console.error("inputs"); process.exit(4); }
+if (names.length === 0 || names.some((n) => !/^\\d+$/.test(n))) { console.error("inputs"); process.exit(4); }
 if (Object.keys(process.env).some((k) => k.startsWith("GITLEAKS"))) { console.error("env"); process.exit(4); }
 const found = [];
-for (const n of stdin ? [""] : names) {
-  const raw = fs.readFileSync(stdin ? 0 : n);
-  if (stdin !== raw.length > ${gitleaksPiece}) { console.error("size"); process.exit(4); }
+for (const n of names) {
+  const raw = fs.readFileSync(n);
+  if (raw.length > ${gitleaksPiece}) { console.error("size"); process.exit(4); }
   const input = raw.toString("utf8");
   if (input.includes("FAIL")) { console.error("it failed"); process.exit(3); }
   if (input.includes("SKIPPED")) continue;
   if (!input.startsWith(${JSON.stringify(gitleaksHead + "\n")})) { console.error("head"); process.exit(4); }
   input.split("\\n").forEach((l, i) => {
     if (l === ${JSON.stringify(gitleaksCanary)}) found.push({ RuleID: ${JSON.stringify(canaryRule)}, File: n, StartLine: i + 1, Secret: "REDACTED" });
-    if (l.includes("FAKE-SECRET")) found.push({ RuleID: rule, File: n, StartLine: i + 1, Secret: "REDACTED" });
+    if (l.includes("FAKE-SECRET")) found.push({ RuleID: rule, File: n, StartLine: i + 1, EndLine: i + 1, StartColumn: 2, EndColumn: l.length + 1, Secret: "REDACTED" });
   });
 }
-fs.appendFileSync(__dirname + "/starts", JSON.stringify([a[0], rule, stdin ? 1 : names.length]) + "\\n");
+fs.appendFileSync(__dirname + "/starts", JSON.stringify([rule, names.length]) + "\\n");
 fs.writeFileSync(at("--report-path"), JSON.stringify(found));
 `,
   );
@@ -2719,7 +2718,7 @@ test("run: the real gitleaks reads an input whatever it begins with, and the che
   const tar = check(repo({ [path]: `${pad}ustar\n${tok}\n` }, "m"), {}, ["--gitleaks", bin]);
   assert.equal(tar.code, 2, tar.out);
   assert.match(tar.out, /gitleaks did not read file 1 of the diff to its end, so it was not checked/);
-  // So does it over an input too large for the folder, given on stdin.
+  // So does it over the first piece of an input too long for one.
   const largeTar = check(repo({ "a.txt": "x\n", [path]: `${pad}ustar\n${tok}\n${"x\n".repeat(gitleaksPiece / 2)}` }, "m"), {}, ["--gitleaks", bin]);
   assert.equal(largeTar.code, 2, largeTar.out);
   assert.match(largeTar.out, /gitleaks did not read file 2 of the diff to its end, so it was not checked/);
@@ -2738,10 +2737,10 @@ test("run: the real gitleaks reads an input whatever it begins with, and the che
   assert.equal(rebuilt.code, 0, rebuilt.out);
 });
 
-// starts is what the fake gitleaks bin was started for: [stdin or dir, its config's rule, the inputs].
+// starts is what the fake gitleaks bin was started for: [its config's rule, the files it was given].
 const starts = (bin) => readFileSync(join(dirname(bin), "starts"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
 
-test("run: gitleaks starts once for each config whatever the number of files and commits, and once more for each input over a piece", () => {
+test("run: gitleaks starts once for each config whatever the number of files and commits, and however long one is", () => {
   const bin = fake();
   const files = (n) => Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`f${i}.txt`, `${n} ${i}\n${i % 5 === 0 ? "FAKE-SECRET\n" : ""}`]));
   const td = "plugins/golangci-lint/9.9.9/testdata/a.json";
@@ -2750,24 +2749,24 @@ test("run: gitleaks starts once for each config whatever the number of files and
   assert.equal(code, 1, out);
   // The head diff's 12 files and the paths of 2 more, 12 in each of two patches, 3 messages, and the
   // branch name, the title and the body.
-  assert.deepEqual(starts(bin), [["dir", "fake-rule", 14 + 24 + 3 + 3], ["dir", "fake-testdata-rule", 1], ["dir", "fake-gosum-rule", 1]]);
+  assert.deepEqual(starts(bin), [["fake-rule", 14 + 24 + 3 + 3], ["fake-testdata-rule", 1], ["fake-gosum-rule", 1]]);
   // Each finding is told at its own input's place: the first file, a middle one, the last.
   const told = out.split("\n").filter((l) => l.includes("public-text secret::")).map((l) => l.replace(/^.*?public-text secret::/, "").replace(/: a secret.*rule (.*)\)$/, " $1"));
   const diffHits = ["f0.txt", "f10.txt", "f5.txt"].map((f) => `${f}, line 2 fake-rule`);
   assert.deepEqual(told, [...diffHits, `${td}, line 1 fake-testdata-rule`, "go.sum, line 2 fake-gosum-rule"]);
-  // An input over a piece goes alone, on stdin, and the rest still go together.
+  // An input over a piece is two files, beside the rest.
   const large = fake();
   const two = check(repo({ "a.txt": "FAKE-SECRET\n", "b.txt": `${"x\n".repeat(gitleaksPiece / 2)}FAKE-SECRET\n`, "c.txt": "c\n" }, "m"), {}, ["--gitleaks", large]);
   assert.equal(two.code, 1, two.out);
   assert.match(two.out, /a\.txt, line 1: a secret/);
   assert.match(two.out, new RegExp(`b\\.txt, line ${gitleaksPiece / 2 + 1}: a secret`));
-  assert.deepEqual(starts(large), [["dir", "fake-rule", 6], ["stdin", "fake-rule", 1]]);
+  assert.deepEqual(starts(large), [["fake-rule", 8]]);
   // The size is in bytes: a text of fewer characters than a piece has bytes is over it all the same.
   const wide = fake();
   const three = check(repo({ "a.txt": `${"\u00e9".repeat(gitleaksPiece / 2)}\nFAKE-SECRET\n` }, "m"), {}, ["--gitleaks", wide]);
   assert.equal(three.code, 1, three.out);
   assert.match(three.out, /a\.txt, line 2: a secret/);
-  assert.deepEqual(starts(wide), [["dir", "fake-rule", 4], ["stdin", "fake-rule", 1]]);
+  assert.deepEqual(starts(wide), [["fake-rule", 6]]);
 });
 
 test("run: one input passed over among many is 2 and named, wherever it is, and the inputs' folder is gone after every end", () => {
@@ -2800,33 +2799,33 @@ test("run: one input passed over among many is 2 and named, wherever it is, and 
   }
 });
 
-// besideStdin is a gitleaks that runs bin as it is told to and, for a folder, runs bin once more for each
-// file in it on stdin with the same flags, as this check once did. It writes a line for each start: how
-// it was started, the sizes it was given, both ways' findings and their milliseconds.
+// besideStdin is a gitleaks that runs bin as it is told to and then once more for each file in the folder,
+// as stdin with the same flags. It writes a line for each start: the sizes it was given, both ways' findings
+// and their milliseconds.
 function besideStdin(bin) {
   const dir = mkdtempSync(join(tmpdir(), "public-text-beside-"));
   const self = join(dir, "gitleaks");
   writeFileSync(self, `#!/usr/bin/env node
 const fs = require("node:fs");
 const { spawnSync } = require("node:child_process");
-const a = process.argv.slice(2), at = a.indexOf("--report-path") + 1, stdin = a[0] === "stdin";
-const start = (args, input) => {
+const a = process.argv.slice(2), at = a.indexOf("--report-path") + 1;
+const start = (args, stdin) => {
   const t = process.hrtime.bigint();
-  const r = spawnSync(${JSON.stringify(bin)}, args, { input, encoding: "utf8", maxBuffer: 1 << 28 });
+  const r = spawnSync(${JSON.stringify(bin)}, args, { stdio: [stdin, "pipe", "pipe"], encoding: "utf8", maxBuffer: 1 << 28 });
   if (r.error || r.status !== 0) { console.error(r.error ? r.error.code : r.stderr); process.exit(5); }
   return Number(process.hrtime.bigint() - t) / 1e6;
 };
 const read = (p, name) => JSON.parse(fs.readFileSync(p, "utf8")).map((f) => [name ?? f.File, f.RuleID, f.StartLine, f.StartColumn, f.EndLine, f.EndColumn].join(" "));
-const input = stdin ? fs.readFileSync(0) : undefined;
-const row = { way: a[0], sizes: stdin ? [input.length] : fs.readdirSync(".").map((n) => fs.statSync(n).size), ms: start(a, input), oldMs: 0, old: [] };
+const row = { sizes: fs.readdirSync(".").map((n) => fs.statSync(n).size), ms: start(a, "ignore"), oldMs: 0, old: [] };
 row.found = read(a[at]);
-if (!stdin) {
-  for (const n of fs.readdirSync(".")) {
-    const b = ["stdin", ...a.slice(2)];
-    b[b.indexOf("--report-path") + 1] = a[at] + ".old";
-    row.oldMs += start(b, fs.readFileSync(n));
-    row.old.push(...read(a[at] + ".old", n));
-  }
+for (const n of fs.readdirSync(".")) {
+  const b = ["stdin", ...a.slice(2)];
+  b[b.indexOf("--report-path") + 1] = a[at] + ".old";
+  // The file itself, not a pipe: a read of it gives a whole piece at once.
+  const file = fs.openSync(n);
+  row.oldMs += start(b, file);
+  fs.closeSync(file);
+  row.old.push(...read(a[at] + ".old", n));
 }
 fs.appendFileSync(__dirname + "/rows", JSON.stringify(row) + "\\n");
 `, { mode: 0o755 });
@@ -2857,11 +2856,11 @@ const exactly = (path, size, head, tail, gap = "\n") => {
   return head + line.repeat(n) + "x".repeat(left - 1) + "\n" + tail;
 };
 
-test("run: the real gitleaks reads a file of a whole piece uncut, and each size around it goes the way that finds its secrets", (t) => {
+test("run: the real gitleaks reads a file of a whole piece uncut, and finds the secrets of each size around it", (t) => {
   const real = realGitleaks(t);
   if (!real) return;
   const path = "a.txt";
-  for (const [size, way] of [[gitleaksPiece - 1, "dir"], [gitleaksPiece, "dir"], [gitleaksPiece + 1, "stdin"]]) {
+  for (const [size, files] of [[gitleaksPiece - 1, 1], [gitleaksPiece, 1], [gitleaksPiece + 1, 2]]) {
     const { bin, rows } = besideStdin(real);
     // No empty line anywhere, and a token on the first line, in the middle and on the last line.
     const list = exactly(path, size, `${madePat(1)}\n`, `${madePat(3)}\n`).split("\n");
@@ -2872,7 +2871,10 @@ test("run: the real gitleaks reads a file of a whole piece uncut, and each size 
     assert.equal(code, 1, out);
     const lines = [...out.matchAll(/a\.txt, line (\d+): a secret \(gitleaks rule github-pat\)/g)].map((m) => Number(m[1]));
     assert.deepEqual(lines, [1, mid + 1, text.split("\n").length - 1], `${size} bytes: ${out}`);
-    assert.ok(rows().some((r) => r.way === way && r.sizes.includes(size)), `${size} bytes did not go by ${way}`);
+    // The branch name, the title, the body and the message are four more.
+    const [{ sizes }] = rows();
+    assert.equal(sizes.length, files + 4, `${size} bytes`);
+    assert.equal(sizes.includes(size), files === 1, `${size} bytes`);
   }
   // One key block from the file's first line to its last is found only if no cut falls inside it. An
   // empty line after every line lets gitleaks cut at once wherever its piece ends, so this goes red when
@@ -2885,7 +2887,219 @@ test("run: the real gitleaks reads a file of a whole piece uncut, and each size 
   }
 });
 
-test("run: the real gitleaks finds in one start all that a start for each input finds", (t) => {
+// The shapes of a long text: what its lines are, and its bytes are never the same at two cuts.
+const longTexts = {
+  "short lines": (n) => `${"plain words and nothing else ".repeat(2)}here\n`.repeat(n / 63),
+  "short lines, an empty one after each": (n) => `${"plain words and nothing else ".repeat(2)}her\n\n`.repeat(n / 63),
+  "one long line": (n) => `${"x ".repeat(n / 2)}\n`,
+  "one long line of characters of 2 bytes": (n) => `${"\u00e9".repeat(n / 2)}\n`,
+  "one long line of characters of 3 bytes": (n) => `${"\u20ac".repeat(n / 3)}\n`,
+  "one long line of characters of 4 bytes": (n) => `${"\u{1f600}".repeat(n / 4)}\n`,
+  "a long line between short ones": (n) => `${"short\n".repeat(n / 24)}${"x ".repeat(n / 4)}\n${"short\n".repeat(n / 24)}`,
+};
+// placed is each piece of text with where its bytes are in text: from start to end.
+const placed = (text) => {
+  const bytes = Buffer.from(text);
+  return pieces(text).map((p) => {
+    let start = 0;
+    for (let i = 0; i < p.line; i++) start = bytes.indexOf(10, start) + 1;
+    start += p.column;
+    const lines = p.whole.toString("utf8").split("\n");
+    assert.equal(lines[0], gitleaksHead);
+    assert.equal(lines[p.last - 1], gitleaksCanary);
+    assert.equal(lines.length, p.last + 1);
+    const body = p.whole.subarray(gitleaksHead.length + 1, p.whole.length - gitleaksCanary.length - 1);
+    let end = start + body.length;
+    if (!bytes.subarray(start, end).equals(body)) end--;
+    assert.ok(bytes.subarray(start, end).equals(body.subarray(0, end - start)), "a piece is not the text's own bytes");
+    return { ...p, start, end };
+  });
+};
+
+test("pieces: a long text is read in overlapping pieces, each of gitleaksPiece bytes or less, cut at a line's start where one is near", () => {
+  for (const [name, make] of Object.entries(longTexts)) {
+    const text = make(400_000);
+    const bytes = Buffer.from(text);
+    const all = placed(text);
+    assert.ok(all.length > 3, name);
+    assert.equal(all[0].start, 0, name);
+    assert.equal(all[all.length - 1].end, bytes.length, name);
+    all.forEach((p, i) => {
+      assert.ok(p.whole.length <= gitleaksPiece, `${name}: piece ${i + 1} is ${p.whole.length} bytes`);
+      // A character cut in two is no UTF-8, and this throws on it.
+      new TextDecoder("utf-8", { fatal: true }).decode(p.whole);
+      if (i > 0) assert.ok(all[i - 1].end - p.start >= gitleaksOverlap, `${name}: pieces ${i} and ${i + 1} share ${all[i - 1].end - p.start} bytes`);
+      for (const at of [p.start, p.end]) {
+        const near = bytes.subarray(Math.max(0, at - gitleaksOverlap + 4), at).includes(10);
+        if (at > 0 && near) assert.equal(bytes[at - 1], 10, `${name}: piece ${i + 1} is cut inside a line at ${at}, and a line starts near`);
+      }
+    });
+  }
+  // A text that just fits is one piece, and one byte more makes it two.
+  const room = gitleaksPiece - gitleaksHead.length - gitleaksCanary.length - 2;
+  for (const line of ["x\n", "x"]) {
+    const fits = `${line.repeat(room).slice(0, room - 1)}\n`;
+    assert.deepEqual(pieces(fits).map((p) => p.whole.length), [gitleaksPiece]);
+    assert.equal(pieces(`x${fits}`).length, 2);
+  }
+  assert.deepEqual(pieces("").map((p) => p.last), [2]);
+});
+
+test("run: a long input's findings are told once, at its own lines, and each piece must be read to its end", () => {
+  const n = 40_000;
+  const lines = Array.from({ length: n }, (_, i) => `l${i}`);
+  // The input is the path, then the lines. One finding is in the first piece alone, one is in what the
+  // first two share, one is in the last alone.
+  const [first, second] = placed(`a.txt\n${lines.join("\n")}\n`);
+  const inBoth = second.line + 100;
+  assert.ok(inBoth < first.last - 2);
+  for (const l of [5, inBoth, n]) lines[l - 1] = lines[l - 1].length < 11 ? "FAKE-SECRET" : lines[l - 1];
+  const bin = fake();
+  const { code, out } = check(repo({ "a.txt": `${lines.join("\n")}\n` }, "m"), {}, ["--gitleaks", bin]);
+  assert.equal(code, 1, out);
+  assert.deepEqual([...out.matchAll(/::a\.txt, line (\d+): a secret/g)].map((m) => Number(m[1])), [5, inBoth, n]);
+  const read = placed(`a.txt\n${lines.join("\n")}\n`).length;
+  assert.match(out, new RegExp(`^public-text: file 1 of the diff is long, so gitleaks read it in ${read} overlapping pieces$`, "m"));
+  // A piece passed over is 2, whichever it is: the text that makes it so is on a line of one piece alone.
+  const clean = Array.from({ length: n }, (_, i) => `l${i}`);
+  for (const at of [2, first.last + 1000, n]) {
+    const list = clean.with(at - 1, "SKIPPED");
+    const skipped = check(repo({ "a.txt": `${list.join("\n")}\n` }, "m"), {}, ["--gitleaks", fake()]);
+    assert.equal(skipped.code, 2, `line ${at}: ${skipped.out}`);
+    assert.match(skipped.out, /gitleaks did not read file 1 of the diff to its end, so it was not checked/);
+  }
+  // The same for a body, and no such line for an input of one piece.
+  const body = check(repo({ "a.txt": "x\n" }, "m"), { PR_BODY: `${clean.join("\n")}\nFAKE-SECRET` }, ["--gitleaks", fake()]);
+  assert.equal(body.code, 1, body.out);
+  assert.match(body.out, new RegExp(`the pull request's body, line ${n + 1}: a secret`));
+  assert.match(body.out, /^public-text: the pull request's body is long, so gitleaks read it in \d+ overlapping pieces$/m);
+  assert.ok(!body.out.includes("file 1 of the diff is long"), body.out);
+});
+
+test("run: the real gitleaks finds a secret across each cut of a long input, once and at its line", (t) => {
+  const real = realGitleaks(t);
+  if (!real) return;
+  const files = {};
+  const want = [];
+  for (const [i, [name, make]] of Object.entries(longTexts).entries()) {
+    const path = `f${i}.txt`;
+    const text = make(400_000);
+    const bytes = Buffer.from(`${path}\n${text}`);
+    const all = placed(bytes.toString("utf8"));
+    // The path is the input's first line, so a line of the file is one less.
+    const lineAt = (at) => bytes.subarray(0, at).filter((b) => b === 10).length;
+    const put = (at, s) => bytes.write(s, at);
+    for (const [k, p] of all.slice(0, -1).entries()) {
+      if (bytes[p.end - 1] === 10) {
+        // The cut is between two lines, so what lies across it is a key's block: each of its lines is
+        // written over the start of one of the text's, the cut in its middle.
+        const [open, , close] = keyBlock("\n").split("\n");
+        const starts = [p.end];
+        for (let at = p.end - 1; starts.length < 7; at--) if (bytes[at - 1] === 10 && bytes[at] !== 10) starts.unshift(at);
+        for (let at = p.end; starts.length < 13; at++) if (bytes[at] === 10 && bytes[at + 1] !== 10 && at + 1 !== p.end) starts.push(at + 1);
+        const room = bytes.indexOf(10, starts[0]) - starts[0];
+        if (room < open.length) continue;
+        starts.forEach((at, j) => put(at, j === 0 ? open : j === 12 ? close : letters(`${name} ${k} ${j}`, 40)));
+        want.push(`${path}, line ${lineAt(starts[0])} private-key`);
+      } else {
+        // Inside a line: a token with the cut in its middle, and another that both pieces hold whole.
+        for (const [j, near] of [p.end - 20, p.end - 5000].entries()) {
+          let at = near;
+          while ((bytes[at] & 0xc0) === 0x80 || (i === 2 && bytes[at] === 32)) at--;
+          let to = at + 42;
+          while ((bytes[to] & 0xc0) === 0x80) to++;
+          put(at, ` ${madePat(i * 1000 + k * 10 + j)}${" ".repeat(to - at - 41)}`);
+          assert.ok(j === 1 || (at + 1 < p.end && p.end < at + 41));
+          want.push(`${path}, line ${lineAt(at)} github-pat`);
+        }
+      }
+    }
+    files[path] = bytes.subarray(path.length + 1);
+  }
+  const { code, out } = check(repo(files, "m"), {}, ["--gitleaks", real]);
+  assert.equal(code, 1, out);
+  const told = [...out.matchAll(/::(f\d\.txt, line \d+): a secret \(gitleaks rule (.*)\)$/gm)].map((m) => `${m[1]} ${m[2]}`);
+  assert.ok(want.filter((w) => w.endsWith("private-key")).length > 6 && want.filter((w) => w.endsWith("github-pat")).length > 24, want.join("\n"));
+  assert.deepEqual(told.sort(), want.sort());
+});
+
+test("run: the real gitleaks's finding that a piece holds in part and the next one whole is one", (t) => {
+  const real = realGitleaks(t);
+  if (!real) return;
+  const text = Buffer.from(`a.txt\n${"x ".repeat(100_000)}\n`);
+  const [first] = placed(text.toString("utf8"));
+  // A token of three parts, whose last part has no fixed length: 60 bytes of it are after the cut.
+  const token = [j("ey", "J", letters("part 1", 30)), j("ey", "J", letters("part 2", 60)), letters("part 3", 80)].join(".");
+  text.write(` ${token} `, first.end + 60 - token.length);
+  const { code, out } = check(repo({ "a.txt": text.subarray(6) }, "m"), {}, ["--gitleaks", real]);
+  assert.equal(code, 1, out);
+  assert.equal(out.split("\n").filter((l) => l.includes("a.txt, line 1: a secret (gitleaks rule jwt)")).length, 1, out);
+});
+
+test("run: the real gitleaks reads a long input of any size to its end", (t) => {
+  const real = realGitleaks(t);
+  if (!real) return;
+  // Sixty sizes in a row, so the last line starts at each byte from 119,155 to 119,214, in one long line
+  // and in lines of 80 bytes.
+  const files = {};
+  for (let i = 0; i < 60; i++) {
+    for (const [k, unit] of [["a", "x ".repeat(40)], ["b", `${"x ".repeat(39)}x\n`]]) {
+      const path = `${k}${String(i).padStart(2, "0")}.txt`;
+      const size = 119_155 + i - (gitleaksHead.length + 1) - (path.length + 1);
+      files[path] = `${unit.repeat(1500).slice(0, size - 2)}x\n`;
+    }
+  }
+  const { code, out } = check(repo(files, "m"), {}, ["--gitleaks", real]);
+  assert.equal(code, 0, out);
+  assert.equal(out.split("\n").filter((l) => /^public-text: file \d+ of the diff is long, so gitleaks read it in 2 overlapping pieces$/.test(l)).length, 120, out);
+});
+
+test("run: the real gitleaks reads a long input with its own config, and a recorded exception holds for a long file", (t) => {
+  const real = realGitleaks(t);
+  if (!real) return;
+  const k = j("ke", "y");
+  const sum = (i) => createHash("sha256").update(`public-text long ${i}`).digest("base64");
+  const mixed = sum("mixed").replace(/[^A-Za-z0-9]/g, "").slice(0, 32);
+  const td = "plugins/golangci-lint/v2.6.0/testdata/cases/long";
+  const sums = Array.from({ length: 2500 }, (_, i) => `example.com/x/oauth${i} v0.1.${i} h1:${sum(i)}`);
+  const linters = Array.from({ length: 5000 }, () => JSON.stringify({ [k]: "exhaustruct_v5", on: false }));
+  const text = (lines) => `${lines.join("\n")}\n`;
+  // The line of the text that is in the middle of what its first two pieces share: a path of one line is
+  // before it.
+  const shared = (path, lines) => {
+    const [a, b] = placed(`${path}\n${text(lines)}`);
+    return Math.floor((b.line + b.line + (a.last - 2 - b.line)) / 2);
+  };
+  const key = `${j("api_", k)} = "${mixed}"`;
+  const atSum = shared("go.sum", sums);
+  const atList = shared(`${td}/b.json`, linters);
+  const files = {
+    // What each config allows passes in a long file too, on lines of its own and on one line whose second
+    // piece starts among it.
+    "a/go.sum": text(sums),
+    [`${td}/a.json`]: text(linters),
+    [`${td}/one-line.json`]: `["${"x ".repeat(35_000)}",${linters.slice(0, 600).join(",")},"${"x ".repeat(20_000)}"]\n`,
+    // A secret among them is told once, at its line.
+    "go.sum": text(sums.with(atSum - 1, key)),
+    [`${td}/b.json`]: text(linters.with(atList - 1, JSON.stringify({ [k]: mixed }))),
+  };
+  const r = repo(files, "m");
+  const { code, out } = check(r, {}, ["--gitleaks", real]);
+  assert.equal(code, 1, out);
+  assert.equal([...out.matchAll(/^public-text: file \d of the diff is long, so gitleaks read it in \d overlapping pieces$/gm)].length, 5, out);
+  const told = (o) => [...o.matchAll(/::(\S+), line (\d+): a secret \(gitleaks rule (.*)\)$/gm)].map((m) => [m[1], Number(m[2]), m[3]]);
+  const want = [["go.sum", atSum, "generic-api-key"], [`${td}/b.json`, atList, "generic-api-key"]];
+  assert.deepEqual(told(out).sort(), want.sort());
+  // An exception for the one long file at its content leaves the other's finding, and a changed byte ends it.
+  const entry = { repo: "o/r", path: "go.sum", sha256: createHash("sha256").update(files["go.sum"]).digest("hex"), reason: "a fixture" };
+  const env = { GITHUB_REPOSITORY: "o/r" };
+  const excepted = check(r, env, ["--gitleaks", real, "--exceptions", exceptionFile([entry])]);
+  assert.deepEqual(told(excepted.out), want.filter(([p]) => p !== "go.sum"), excepted.out);
+  const changed = check(repo({ ...files, "go.sum": `${files["go.sum"]}\n` }, "m"), env, ["--gitleaks", real, "--exceptions", exceptionFile([entry])]);
+  assert.deepEqual(told(changed.out).sort(), want.sort(), changed.out);
+});
+
+test("run: the real gitleaks finds in one start all that a start for each file finds", (t) => {
   const real = realGitleaks(t);
   if (!real) return;
   const { bin, rows } = besideStdin(real);
@@ -2911,12 +3125,10 @@ test("run: the real gitleaks finds in one start all that a start for each input 
   const { code, out } = check(stacked([commit(1), commit(2), commit(3)]), {}, ["--gitleaks", bin]);
   assert.equal(code, 1, out);
   const all = rows();
-  const folders = all.filter((r) => r.way === "dir");
-  const alone = all.filter((r) => r.way === "stdin");
-  assert.equal(folders.length, 1);
-  assert.equal(alone.length, 9);
-  const [{ found, old, sizes, ms, oldMs }] = folders;
-  t.diagnostic(`${sizes.length} inputs of ${Math.min(...sizes)} to ${Math.max(...sizes)} bytes: ${Math.round(oldMs)} ms and ${old.length} findings in ${sizes.length} starts, ${Math.round(ms)} ms and ${found.length} findings in one; ${alone.length} more over ${gitleaksPiece} bytes, a start each as before`);
+  assert.equal(all.length, 1);
+  assert.equal([...out.matchAll(/ is long, so gitleaks read it in 2 overlapping pieces$/gm)].length, 9, out);
+  const [{ found, old, sizes, ms, oldMs }] = all;
+  t.diagnostic(`${sizes.length} inputs of ${Math.min(...sizes)} to ${Math.max(...sizes)} bytes: ${Math.round(oldMs)} ms and ${old.length} findings in ${sizes.length} starts, ${Math.round(ms)} ms and ${found.length} findings in one`);
   assert.deepEqual(old.filter((f) => !found.includes(f)), [], "one start lost a finding");
   assert.deepEqual(found.filter((f) => !old.includes(f)), [], "one start found what a start for each did not");
   assert.equal(old.filter((f) => f.includes(canaryRule)).length, sizes.length);

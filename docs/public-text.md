@@ -182,17 +182,18 @@ that line. A pin with any other ref, and 40 hex digits anywhere else, are read a
 gitleaks is started once for each of its three configs, not once for each text: a start costs far more
 than the reading, and a pull request of many commits has thousands of texts (a file's added lines, in
 the diff and in each commit's patch, and each message). Each text is a file named by a number, in a new
-folder outside the clone that is removed when the step ends and is never uploaded. gitleaks reads a
-file 100,000 bytes at a time, and a secret across a cut is not found, so only a text of 100,000 bytes or
-less, with the two lines below, goes in the folder, where it is read uncut. A longer one is given
-alone, on a start's stdin. A pull request of many such texts is slow for that reason. In a text that
-long, a secret across one of gitleaks's own cuts can still be missed, on stdin too.
+folder outside the clone that is removed when the step ends and is never uploaded. A text of 100,000
+bytes or less, with the two lines below, is one file, which gitleaks reads uncut. A longer one is
+several files of that size or less, each with the two lines, and each repeats at least the last 16 KiB
+of the one before it. A piece starts and ends where a line does when a line starts near enough, and
+otherwise inside a line, never inside a character. What two pieces both find is one hit, at the text's
+own line, and the output says `<text> is long, so gitleaks read it in <n> overlapping pieces`.
 
 gitleaks is given every text between two fixed lines of the check's own: a first line, `public-text: the
 input begins on the next line`, and a last one, `public-text canary, the last line of every input`.
 Each of the three configs holds the rule `public-text-canary`, which finds that last line. Its finding
-on the last line is the proof that gitleaks read the text to its end, so a text without it is never
-read as clean: the check fails closed, naming it. Line numbers are the text's own, and the canary's
+on the last line is the proof that gitleaks read the text to its end, and each piece of a long text has
+to show its own, so a text without it is never read as clean: the check fails closed, naming it. Line numbers are the text's own, and the canary's
 findings are never hits, wherever its line is.
 
 `decision` lets by a `CMD` id with `GM-` or `OC-` right before it: those are a public linter's rule ids.
@@ -288,7 +289,7 @@ printed, so the log does not publish it a second time.
 | `public-text runs on pull_request only, and this run is <event>` | the caller's file runs it on another event | Run it on `pull_request` alone. |
 | `the check could not run, so nothing was checked: <reason>` | git, gitleaks or GitHub's API failed | Re-run the job; if it stays red, read the reason. Nothing was checked, so it is never passed. |
 | `the check could not run, so nothing was checked: the pull request's earlier revisions were not read` | the GraphQL read failed | Re-run the job. |
-| `the check could not run, so nothing was checked: gitleaks did not read <text> to its end, so it was not checked` | gitleaks gave no canary finding on that text's last line: a file by its number in the diff or a commit's patch, the title, the body, the branch name or a message | Nothing was checked, so it is never passed. Tell the owners of birdtable/ci, with the run's url. |
+| `the check could not run, so nothing was checked: gitleaks did not read <text> to its end, so it was not checked` | gitleaks gave no canary finding on the last line of that text, or of a piece of it: a file by its number in the diff or a commit's patch, the title, the body, the branch name or a message | Nothing was checked, so it is never passed. Tell the owners of birdtable/ci, with the run's url. |
 | `the pull request's <base or head> is not a full commit sha` | the event's file is not a pull request's | Run it on `pull_request` alone. |
 
 ## Tests
