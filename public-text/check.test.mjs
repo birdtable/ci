@@ -3036,6 +3036,20 @@ test("run: the real gitleaks's finding that a piece holds in part and the next o
   assert.equal(out.split("\n").filter((l) => l.includes("a.txt, line 1: a secret (gitleaks rule jwt)")).length, 1, out);
 });
 
+test("run: the real gitleaks's finding that a piece holds whole and the next one in part is one", (t) => {
+  const real = realGitleaks(t);
+  if (!real) return;
+  const text = Buffer.from(`a.txt\n${"x ".repeat(100_000)}\n`);
+  const second = placed(text.toString("utf8"))[1];
+  // The second piece starts inside the name, and what it holds of the name is a finding too.
+  const value = createHash("sha256").update("public-text whole and part").digest("base64").replace(/[^A-Za-z0-9]/g, "").slice(0, 32);
+  text.write(` ${"a".repeat(30)}_${j("api_", "key")} = "${value}" `, second.start - 15);
+  assert.equal(placed(text.toString("utf8"))[1].start, second.start);
+  const { code, out } = check(repo({ "a.txt": text.subarray(6) }, "m"), {}, ["--gitleaks", real]);
+  assert.equal(code, 1, out);
+  assert.equal(out.split("\n").filter((l) => l.includes("a.txt, line 1: a secret (gitleaks rule generic-api-key)")).length, 1, out);
+});
+
 test("run: the real gitleaks reads a long input of any size to its end", (t) => {
   const real = realGitleaks(t);
   if (!real) return;

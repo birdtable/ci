@@ -184,10 +184,10 @@ than the reading, and a pull request of many commits has thousands of texts (a f
 the diff and in each commit's patch, and each message). Each text is a file named by a number, in a new
 folder outside the clone that is removed when the step ends and is never uploaded. A text of 100,000
 bytes or less, with the two lines below, is one file, which gitleaks reads uncut. A longer one is
-several files of that size or less, each with the two lines, and each repeats at least the last 16 KiB
-of the one before it. A piece starts and ends where a line does when a line starts near enough, and
-otherwise inside a line, never inside a character. What two pieces both find is one hit, at the text's
-own line, and the output says `<text> is long, so gitleaks read it in <n> overlapping pieces`.
+several overlapping files of that size or less, each with the two lines. A piece starts and ends where a
+line does when a line starts near enough, and otherwise inside a line, never inside a character. What two
+pieces both find is one hit, at the text's own line, and the output says `<text> is long, so gitleaks
+read it in <n> overlapping pieces`.
 
 gitleaks is given every text between two fixed lines of the check's own: a first line, `public-text: the
 input begins on the next line`, and a last one, `public-text canary, the last line of every input`.

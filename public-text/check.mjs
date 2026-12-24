@@ -423,7 +423,7 @@ const escape = (s, prop) => {
 // request adds to a file whose path is testdataPath: a golangci-lint plugin's recorded JSON.
 // gitleaks-gosum.toml is the same rules and one allowlist entry, for the lines a pull request adds to
 // a file whose path is gosumPath: a Go checksum file, go.sum or go.work.sum in any folder, or a tool's
-// .sum file in tools/. gitleaks is given text under a number or on its stdin and sees no path, so the
+// .sum file in tools/. gitleaks is given text under a number and sees no path, so the
 // path is decided here, from git's diff; gitleaks's own paths allowlist for go.sum never matches.
 const gitleaksConfig = join(dirname(fileURLToPath(import.meta.url)), "secrets-rules.toml");
 const gitleaksTestdataConfig = join(dirname(fileURLToPath(import.meta.url)), "gitleaks-testdata.toml");
