@@ -311,6 +311,15 @@ job red and no package comes from it; the update leaves that list's files as the
 A package that only a third-party source has is not installed: install it in a step of your own.
 A system with none of those sources is red before apt runs.
 
+A slow package mirror gives apt no error to move on from, so the update and the install are one try,
+cut after 100 s, and a cut try is followed by a second. Between the two, `dpkg --configure -a` mends what
+was left half set up, and on a GitHub-hosted runner whose sources use the image's mirror list that list
+becomes Ubuntu's main mirror (`archive.ubuntu.com` and `security.ubuntu.com`, over https); anywhere
+else the second try goes to the same mirror. apt's signature check is not touched. When the clock cuts
+both, the job is red with `the package mirrors were too slow`. A try that fails by itself is red at once,
+with the call that failed. The worst case is 272 s, inside the 5 minutes a test job has beside its test
+time.
+
 ### Node before prepare
 
 A library whose tests read what npm builds, such as a Wails library whose `go:embed` reads its
