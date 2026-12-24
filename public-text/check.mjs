@@ -436,17 +436,68 @@ export const gosumPath = /(?:^|\/)go\.(?:work\.)?sum$|^tools\/[^/]+\.sum$/;
 const pinSha = /^([ \t]*(?:-[ \t]*)?uses:[ \t]*[\w.-]+\/[\w.-]+(?:\/[\w./-]+)?@)[0-9a-f]{40}\b/gm;
 
 // gitleaksPiece is the most bytes gitleaks reads of a file at once: defaultBufferSize in the pinned
-// version's sources/file.go. A longer file is cut there, or up to 25,000 bytes on, at an empty line if
-// there is one, and a secret across a cut is not found. The number is gitleaks's, not this check's: a
-// test goes red when the pinned gitleaks cuts a file of this size.
+// version's sources/file.go. It scans what it read at once alone, so no file it is given is longer: pieces
+// cuts a longer input into files of this size or less. The number is gitleaks's, not this check's: a test
+// goes red when the pinned gitleaks cuts a file of this size.
 export const gitleaksPiece = 100_000;
+
+// gitleaksOverlap is the fewest bytes a piece of an input repeats of the piece before it.
+export const gitleaksOverlap = 16_384;
+
+// pieces is text, which is empty or ends in a newline, as the files gitleaks is given for it: one, or
+// overlapping ones when it is too long for one. Each is {whole, last, line, column}: whole is the file's
+// bytes, this check's two lines with them and gitleaksPiece at most; last is the line of it that is the
+// canary; line is how many lines of text end before the piece; and column is how many bytes of its first
+// line are before it, 0 for a piece that starts where a line does.
+//
+// A piece ends and starts where a line starts when there is such a place in the gitleaksOverlap bytes
+// before the furthest it could, and only otherwise inside a line, never inside a character. An end inside a
+// line is given a newline of its own, so the canary is always a line.
+export function pieces(text) {
+  const bytes = Buffer.from(text);
+  const room = gitleaksPiece - gitleaksHead.length - gitleaksCanary.length - 2;
+  // cut is the last place at or before at, and after at - gitleaksOverlap, where a line starts, or else
+  // where a character does.
+  const cut = (at) => {
+    const newline = bytes.subarray(at - gitleaksOverlap, at).lastIndexOf(10);
+    if (newline !== -1) return at - gitleaksOverlap + newline + 1;
+    while ((bytes[at] & 0xc0) === 0x80) at--;
+    return at;
+  };
+  const out = [];
+  let start = 0;
+  let line = 0;
+  let lineStart = 0;
+  for (;;) {
+    let end = bytes.length;
+    if (end - start > room) {
+      end = cut(start + room);
+      // Inside a line, the newline the piece is given takes one byte of the room.
+      if (bytes[end - 1] !== 10) end = cut(start + room - 1);
+    }
+    const body = bytes.subarray(start, end);
+    const inside = end > start && bytes[end - 1] !== 10;
+    const whole = Buffer.concat([Buffer.from(`${gitleaksHead}\n`), body, Buffer.from(`${inside ? "\n" : ""}${gitleaksCanary}\n`)]);
+    let last = inside ? 3 : 2;
+    for (const c of body) if (c === 10) last++;
+    out.push({ whole, last, line, column: start - lineStart });
+    if (end === bytes.length) return out;
+    const next = cut(end - gitleaksOverlap);
+    for (; start < next; start++) {
+      if (bytes[start] !== 10) continue;
+      line++;
+      lineStart = start + 1;
+    }
+  }
+}
 
 // gitleaks has the gitleaks binary scan every one of inputs, {text, config, name}, its pinned commits
 // masked, and sets each one's found to the findings of its JSON report, by line. It is started once for
-// each config, over a folder that holds each input as a file named by its number: a start costs far more
-// than the text it reads, and a pull request of many commits has thousands of inputs. An input longer
-// than gitleaksPiece is given alone on a start's stdin, so a file in the folder is always read in one
-// piece: nothing in it lies across a cut, and one file's keyword never arms a rule on another's lines.
+// each config, over a folder that holds each input as a file named by a number, or as several when it is
+// too long for one: a start costs far more than the text it reads, and a pull request of many commits has
+// thousands of inputs. A file is always read in one piece, and one input's keyword never arms a rule on
+// another's lines. The result is a line of output for each input that was cut, saying in how many pieces it
+// was read.
 //
 // The text is never given as a clone to scan, because gitleaks honours a .gitleaksignore inside a
 // folder it scans, which the pull request could add; here a file's name is only ever a number. Each
@@ -455,44 +506,55 @@ export const gitleaksPiece = 100_000;
 // look away. Any failure of gitleaks itself throws, so a scan that did not run is never read as a clean
 // one.
 //
-// gitleaks may pass over an input unread and still exit 0 with no findings, so every input is given
+// gitleaks may pass over a file unread and still exit 0 with no findings, so every file is given
 // between two lines of this check's own. gitleaksHead goes first, so what the input begins with is
 // never the first thing gitleaks reads. gitleaksCanary goes last, on a line of its own, and every
-// config holds the rule canaryRule, which finds that line and nothing else. Its finding on an input's
-// last line is the proof that gitleaks read that input to its end: without it the call throws, naming
-// the input (name), so an input gitleaks skipped is never read as clean. The two lines are taken off what
-// is found: the canary's findings are dropped, wherever they are, and each line is the input's own.
-// Neither line holds a keyword of gitleaks's own rules, so neither arms a rule on the input's lines.
+// config holds the rule canaryRule, which finds that line and nothing else. Its finding on a file's
+// last line is the proof that gitleaks read that file to its end: without it, in any piece of an input,
+// the call throws, naming the input (name), so an input gitleaks skipped is never read as clean. The two
+// lines are taken off what is found: the canary's findings are dropped, wherever they are, and each line is
+// the input's own. Neither line holds a keyword of gitleaks's own rules, so neither arms a rule on the
+// input's lines.
 function gitleaks(bin, inputs) {
-  const alone = [];
-  const together = new Map();
-  inputs.forEach((input, i) => {
+  const starts = new Map();
+  const cuts = [];
+  for (const input of inputs) {
     let text = (input.text ?? "").replace(pinSha, "$1PIN");
     if (text !== "" && !text.endsWith("\n")) text += "\n";
-    // last is the canary's line: the head, the input's lines, then it. whole is the very bytes that are
-    // written, the two lines with them, so its length is the file's size and is never read from a disk.
-    const one = { input, file: String(i), last: text.split("\n").length + 1, whole: Buffer.from(`${gitleaksHead}\n${text}${gitleaksCanary}\n`) };
-    if (one.whole.length > gitleaksPiece) alone.push(one);
-    else if (together.has(input.config)) together.get(input.config).push(one);
-    else together.set(input.config, [one]);
-  });
-  for (const [config, list] of together) gitleaksStart(bin, config, list, false);
-  for (const one of alone) gitleaksStart(bin, one.input.config, [one], true);
+    const read = pieces(text);
+    if (read.length > 1) cuts.push(`public-text: ${input.name} is long, so gitleaks read it in ${read.length} overlapping pieces`);
+    if (!starts.has(input.config)) starts.set(input.config, []);
+    starts.get(input.config).push({ input, read });
+  }
+  for (const [config, list] of starts) gitleaksStart(bin, config, list);
+  return cuts;
 }
 
-// gitleaksStart is one start of gitleaks, over the inputs of list: the one it holds on stdin, or all of
-// them as files.
-function gitleaksStart(bin, config, list, stdin) {
+// within is whether the finding a lies within b, of the same rule.
+function within(a, b) {
+  const order = (l, c, m, d) => l - m || c - d;
+  return a.RuleID === b.RuleID && order(b.StartLine, b.StartColumn, a.StartLine, a.StartColumn) <= 0 && order(a.EndLine, a.EndColumn, b.EndLine, b.EndColumn) <= 0;
+}
+
+// gitleaksStart is one start of gitleaks, over the pieces of every input of list, {input, read}.
+function gitleaksStart(bin, config, list) {
   const dir = mkdtempSync(join(tmpdir(), "public-text-"));
   try {
     const cwd = join(dir, "inputs");
     mkdirSync(cwd, { mode: 0o700 });
-    if (!stdin) for (const one of list) writeFileSync(join(cwd, one.file), one.whole, { flag: "wx", mode: 0o600 });
+    const by = new Map();
+    for (const { read } of list) {
+      for (const piece of read) {
+        piece.file = String(by.size);
+        by.set(piece.file, []);
+        writeFileSync(join(cwd, piece.file), piece.whole, { flag: "wx", mode: 0o600 });
+      }
+    }
     const report = join(dir, "report.json");
     const r = spawnSync(
       bin,
       [
-        ...(stdin ? ["stdin"] : ["dir", "."]),
+        "dir", ".",
         "--config", config,
         "--gitleaks-ignore-path", dir,
         "--ignore-gitleaks-allow",
@@ -504,7 +566,7 @@ function gitleaksStart(bin, config, list, stdin) {
         "--report-format", "json",
         "--report-path", report,
       ],
-      { cwd, env: { PATH: process.env.PATH ?? "" }, input: stdin ? list[0].whole : "", encoding: "utf8", maxBuffer: 1 << 28 },
+      { cwd, env: { PATH: process.env.PATH ?? "" }, input: "", encoding: "utf8", maxBuffer: 1 << 28 },
     );
     if (r.error || r.status !== 0) {
       const what = list.length === 1 ? list[0].input.name : `the ${list.length} texts it was given together`;
@@ -512,24 +574,39 @@ function gitleaksStart(bin, config, list, stdin) {
     }
     const all = JSON.parse(readFileSync(report, "utf8"));
     if (!Array.isArray(all)) throw new Error("gitleaks wrote a report that is not a list");
-    const by = new Map(list.map((one) => [stdin ? "" : one.file, []]));
     for (const f of all) {
       if (!by.has(f.File ?? "")) throw new Error("gitleaks reported a file it was not given");
       by.get(f.File ?? "").push(f);
     }
-    for (const { input, file, last } of list) {
-      const found = by.get(stdin ? "" : file);
-      if (!found.some((f) => f.RuleID === canaryRule && f.StartLine === last)) {
-        throw new Error(`gitleaks did not read ${input.name} to its end, so it was not checked`);
-      }
-      input.found = [];
-      for (const f of found) {
-        if (f.RuleID === canaryRule) continue;
-        if (!(f.StartLine > 1 && f.StartLine < last)) throw new Error(`gitleaks reported a line outside ${input.name}`);
-        input.found.push({ ...f, StartLine: f.StartLine - 1, ...(typeof f.EndLine === "number" ? { EndLine: f.EndLine - 1 } : {}) });
+    for (const { input, read } of list) {
+      let found = [];
+      let before = [];
+      for (const { file, last, line, column } of read) {
+        if (!by.get(file).some((f) => f.RuleID === canaryRule && f.StartLine === last)) {
+          throw new Error(`gitleaks did not read ${input.name} to its end, so it was not checked`);
+        }
+        // at is a finding's line and column in the input. gitleaks counts a column in bytes, from the newline
+        // before the line, so only a piece's first line, the file's second, needs what is before the piece.
+        const at = (l, c) => [line + l - 1, l === 2 ? c + column : c];
+        const here = [];
+        for (const f of by.get(file)) {
+          if (f.RuleID === canaryRule) continue;
+          if (!(f.StartLine > 1 && f.StartLine < last)) throw new Error(`gitleaks reported a line outside ${input.name}`);
+          const [StartLine, StartColumn] = at(f.StartLine, f.StartColumn ?? 0);
+          const [EndLine, EndColumn] = at(f.EndLine ?? f.StartLine, f.EndColumn ?? 0);
+          here.push({ ...f, StartLine, StartColumn, EndLine, EndColumn });
+        }
+        // What this piece and the one before it both hold is found in both, and in one of them perhaps cut
+        // short: a finding that lies within one of the same rule in the other piece is that one. What one
+        // piece finds twice stays two. No two others share a byte.
+        const shared = before.filter((f) => f.EndLine > line + 1 || (f.EndLine === line + 1 && f.EndColumn >= column));
+        const again = new Set(here.filter((f) => shared.some((g) => within(f, g))));
+        const part = new Set(shared.filter((g) => here.some((f) => !again.has(f) && within(g, f))));
+        found = [...found.filter((f) => !part.has(f)), ...here.filter((f) => !again.has(f))];
+        before = here;
       }
       // gitleaks reports in no fixed order, so the order is made here.
-      input.found.sort((a, b) => a.StartLine - b.StartLine || (a.StartColumn ?? 0) - (b.StartColumn ?? 0) || (a.RuleID < b.RuleID ? -1 : a.RuleID > b.RuleID ? 1 : 0));
+      input.found = found.sort((a, b) => a.StartLine - b.StartLine || a.StartColumn - b.StartColumn || (a.RuleID < b.RuleID ? -1 : a.RuleID > b.RuleID ? 1 : 0));
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -1273,7 +1350,7 @@ export function run(argv, env, out = console.log, revisions = undefined) {
           ...commits.map((c) => plain(`commit ${c.sha}, its message`, c.msg, (n) => `commit ${c.sha}, message line ${n}`)),
         ]
       : [];
-    if (args.gitleaks) gitleaks(args.gitleaks, [diffInputs, ...patches.map((p) => p.inputs), textInputs].flat());
+    if (args.gitleaks) for (const l of gitleaks(args.gitleaks, [diffInputs, ...patches.map((p) => p.inputs), textInputs].flat())) out(l);
 
     // The diff's hits are gathered first, gitleaks's with the rest, so that a file whose path either
     // one hits is named by its number in the diff in every line about it, never by its path.
