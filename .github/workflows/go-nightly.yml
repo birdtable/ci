@@ -2585,6 +2585,10 @@ jobs:
           MOVED: ${{ needs.changes.outputs.moved }}
           TARGET_REPOSITORY: ${{ inputs.target-repository }}
           EVENT: ${{ github.event_name }}
+          # This preset has no macos input: os-pr and os-extra are the whole list, so a night with no
+          # macOS runner in it proves no tree.
+          MACOS: always
+          OS: ${{ needs.changes.outputs.os }}
         run: |
           TREE=$(git rev-parse 'HEAD^{tree}') bash "$RUNNER_TEMP/birdtable-ci/go-lib/proof.sh"
       - name: report API calls
