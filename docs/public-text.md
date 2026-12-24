@@ -95,12 +95,20 @@ A pull request from a fork or from Dependabot gets no secrets: with `names-requi
 
 **The names read.** With the list, the check reads every tracked file of the pull request's head whole and to its end, binaries included (no size cap, no skipped type, no chunks), every path, the branch name, the title, the body, each earlier revision, and each commit's message, author and committer, against every entry. Main's check read a pull request's added lines (`git diff --text`, `check.mjs` `diffFlags`), which has no list; and a patch of a binary is `Binary files differ` unless it is forced to text, so the names read does not rely on a patch: it reads the files at the head, which is also where a name must not be. It takes each file's bytes from git's objects and nothing is checked out, so no `.gitattributes` and no filter changes what is read. A link is read as its target, and a submodule holds no file. A name that an earlier commit added and a later one removed in a file is therefore not read (a squash merge publishes the same); the commit messages and identities are.
 
-**The codes read.** A line of a text file, a path, a link's target, and a line of the branch name, the title, the body, a revision, and a commit's message and identities are read as they stand, and once more with their codes decoded. A binary file is read as it stands. `hatch leak` decodes by the same rule: both tests hold one table of rows, `public-text/testdata/names-codes.json`. The codes are:
+**The codes read.** A line of a text file, a path, a link's target, and a line of the branch name, the title, the body, a revision, and a commit's message and identities are read as they stand, and once more with their codes decoded. A line that holds a repeated mark is read a third time. A binary file is read as it stands. `hatch leak` decodes by the same rule: both tests hold one table of rows, `public-text/testdata/names-codes.json`. The codes are:
 
 - a byte: `%HH`, `\xHH`, or `\` and one to three octal digits up to `\377`. Bytes side by side, in any of the three, are read together as UTF-8, and a byte that is part of no character there is the character of its number.
 - a character: `\uHHHH`, two of them for a surrogate pair, `\u{H...}`, `\UHHHHHHHH`, `&#D...;`, `&#xH...;` or `&#XH...;`, up to 10FFFF, and `&sol;`, a slash.
 
-A line is decoded once, from left to right: `%2578` is read as `%78`. A decoded line end is read as a space. Then every backslash directly before a slash is taken away, so `\/` is read as `/`. The classes of `patterns.json` read each line as it stands.
+A line is decoded once, from left to right: `%2578` is read as `%78`. A decoded line end is read as a space. Then every backslash directly before a slash is taken away, so `\/` is read as `/`.
+
+The third reading is the same pass with each repeated mark read as one, however often it is repeated: `%2578` is read as `x`. A repeated mark is:
+
+- a run of two backslashes or more before a code, the second half of a surrogate pair among them: `\\u0078`, `\\x78`;
+- `%` with `25` once or more before two hex digits: `%2578`, `%252578`;
+- `&` with `amp;` once or more before a numbered entity or `sol;`: `&amp;#120;`, `&amp;sol;`.
+
+A name found in any of the readings is found. The classes of `patterns.json` read each line as it stands.
 
 **A short match in a binary file.** In the content of a binary file, one with a NUL in its first 8000 bytes, a match of 5 characters or more counts wherever it stands. A shorter one counts when one of these holds: it stands in a run of text of 12 characters or more, its own among them; its run holds `tEXt` or `ustar` before it, whatever the run's length; or it fills a field, with two NULs or an end of the file on each side of it, where one NUL that is the file's first or last byte is enough. A run is printable ASCII, tabs and line ends, so it goes on over the end of a line; the match's own characters belong to it whatever they are. One NUL between two characters of a run joins them and is not counted, and two end the run. The check reads the first 8000 bytes itself, so no `.gitattributes` changes which files this is for. A match that does not count is no match, and the log says nothing of it. In a text file, a path, a link's target, the branch name, the title, the body, a revision, and a commit's message and identities, every match counts.
 

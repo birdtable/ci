@@ -1714,42 +1714,76 @@ test("names: an octal code has three digits at most, and a number in a code has 
   assert.deepEqual(wrong.map(([entry, text, found]) => `${entry} in ${text}: want ${found ? "found" : "not found"}`), []);
 });
 
-// codedName is the fake name with one letter written as a code.
-const codedName = fakeName.replace("f", "%66");
-
-test("names: a name in codes is found in a text file, a path, a link's target and each text, and gives the one line", () => {
-  const plain = { PR_TITLE: "t", PR_BODY: "b" };
-  const at = "2026-01-02T03:04:05Z";
-  const link = repo({ "a.txt": "x\n" }, "m");
-  const g = (...a) => execFileSync("git", ["-C", link.dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a], { encoding: "utf8" }).trim();
-  symlinkSync(codedName, join(link.dir, "l"));
-  g("add", "l");
-  g("commit", "-q", "-m", "m");
-  const rows = [
-    ["a text file", repo({ "a.txt": `x\nsee ${codedName} here\n` }, "m"), plain],
-    ["a path", repo({ [`dir/${codedName}.txt`]: "x\n" }, "m"), plain],
-    ["a link's target", { ...link, head: g("rev-parse", "HEAD") }, plain],
-    ["the branch name", repo({ "a.txt": "x\n" }, "m"), { ...plain, PR_BRANCH: `b/${codedName}` }],
-    ["the title", repo({ "a.txt": "x\n" }, "m"), { ...plain, PR_TITLE: `t ${codedName}` }],
-    ["the body", repo({ "a.txt": "x\n" }, "m"), { ...plain, PR_BODY: `fine\n${codedName}` }],
-    ["an earlier body", repo({ "a.txt": "x\n" }, "m"), plain, { title: [], body: [{ at, text: `fine\n${codedName}` }] }],
-    ["a commit message", repo({ "a.txt": "x\n" }, `subject\n\nhas ${codedName} in it`), plain],
-    ["an author", repo({}, "m", { GIT_AUTHOR_NAME: codedName }), plain],
-  ];
-  for (const [what, r, env, revisions] of rows) {
-    const hit = check(r, env, ["--names-list", namesList()], revisions);
-    const quiet = check(r, env, ["--names-list", quietList()], revisions);
-    assert.equal(hit.code, 1, `${what}: ${hit.out}`);
-    assert.equal(quiet.code, 0, `${what}: ${quiet.out}`);
-    oneLine(hit.out);
-    assert.equal(besides(hit.out), quiet.out, what);
-  }
+test("names: a repeated mark is one mark at any depth, what is decoded stays, and a run of backslashes that starts no code stays whole", () => {
+  const read = textRead();
+  const wrong = [
+    ["quuxmarrow", "quu%2525252578marrow", true],
+    ["quuxmarrow", "quu&amp;amp;amp;amp;#X78;marrow", true],
+    ["quill/zork", "quill&amp;amp;sol;zork", true],
+    ["quuxmarrow", "quu\\\\\\\\\\x78marrow", true],
+    ["quuxmarrow", "quu\\\\U00000078marrow", true],
+    ["quuxmarrow", "quu\\\\u{78}marrow", true],
+    ["quu😀zork", "quu\\\\\\ud83d\\ude00zork", true],
+    ["quu😀zork", "quu\\ud83d\\\\\\\\ude00zork", true],
+    ["quillé", "quill%25C3\\\\xA9", true],
+    ["zork%zz", "zork%2525zz", true],
+    ["zork\\\\u0078marrow", "zork%255Cu0078marrow", true],
+    ["zorkx\\\\\\\\\\\\marrow", "zork%2578\\\\\\marrow", true],
+    ["zorkx\\\\marrow", "zork%2578\\\\\\marrow", false],
+  ].filter(([entry, text, found]) => read(entry, text) !== found);
+  assert.deepEqual(wrong.map(([entry, text, found]) => `${entry} in ${text}: want ${found ? "found" : "not found"}`), []);
 });
+
+test("names: a line is found by any of its readings, the one between the others too", () => {
+  const read = textRead();
+  const line = "quu%2578marrow and quu%2578marrow";
+  assert.equal(read("quu%2578marrow", line), true, "as it stands");
+  assert.equal(read("quu%78marrow", line), true, "decoded");
+  assert.equal(read("quuxmarrow", line), true, "with the repeated mark read as one");
+  assert.equal(read("quu78marrow", line), false, "none of them");
+});
+
+// codedName is the fake name with one letter written as a code, and repeatedName with that code's mark repeated.
+const codedName = fakeName.replace("f", "%66");
+const repeatedName = fakeName.replace("f", "%2566");
+
+for (const [kind, name] of [["a name in codes", codedName], ["a name in codes with a repeated mark", repeatedName]]) {
+  test(`names: ${kind} is found in a text file, a path, a link's target and each text, and gives the one line`, () => {
+    const plain = { PR_TITLE: "t", PR_BODY: "b" };
+    const at = "2026-01-02T03:04:05Z";
+    const link = repo({ "a.txt": "x\n" }, "m");
+    const g = (...a) => execFileSync("git", ["-C", link.dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a], { encoding: "utf8" }).trim();
+    symlinkSync(name, join(link.dir, "l"));
+    g("add", "l");
+    g("commit", "-q", "-m", "m");
+    const rows = [
+      ["a text file", repo({ "a.txt": `x\nsee ${name} here\n` }, "m"), plain],
+      ["a path", repo({ [`dir/${name}.txt`]: "x\n" }, "m"), plain],
+      ["a link's target", { ...link, head: g("rev-parse", "HEAD") }, plain],
+      ["the branch name", repo({ "a.txt": "x\n" }, "m"), { ...plain, PR_BRANCH: `b/${name}` }],
+      ["the title", repo({ "a.txt": "x\n" }, "m"), { ...plain, PR_TITLE: `t ${name}` }],
+      ["the body", repo({ "a.txt": "x\n" }, "m"), { ...plain, PR_BODY: `fine\n${name}` }],
+      ["an earlier body", repo({ "a.txt": "x\n" }, "m"), plain, { title: [], body: [{ at, text: `fine\n${name}` }] }],
+      ["a commit message", repo({ "a.txt": "x\n" }, `subject\n\nhas ${name} in it`), plain],
+      ["an author", repo({}, "m", { GIT_AUTHOR_NAME: name }), plain],
+    ];
+    for (const [what, r, env, revisions] of rows) {
+      const hit = check(r, env, ["--names-list", namesList()], revisions);
+      const quiet = check(r, env, ["--names-list", quietList()], revisions);
+      assert.equal(hit.code, 1, `${what}: ${hit.out}`);
+      assert.equal(quiet.code, 0, `${what}: ${quiet.out}`);
+      oneLine(hit.out);
+      assert.equal(besides(hit.out), quiet.out, what);
+    }
+  });
+}
 
 test("names: a binary file is read as it stands", () => {
   const holding = (name) => withNames(repo({ "a.bin": `\0say ${name} here\n` }, "m"));
   const coded = holding(codedName);
   assert.equal(coded.code, 0, coded.out);
+  const repeated = holding(repeatedName);
+  assert.equal(repeated.code, 0, repeated.out);
   assert.equal(holding(fakeName).code, 1);
 });
 
@@ -1769,8 +1803,10 @@ test("names: the classes of patterns.json read a line as it stands", () => {
   const home = j("/Use", "rs/fixture/x");
   const text = (line) => withNames(repo({ "a.txt": `${line}\n` }, "m"), {}, quietList());
   assert.equal(text(home).code, 1);
-  const coded = text(home.replace("s/", "%73/"));
-  assert.equal(coded.code, 0, coded.out);
+  for (const code of ["%73/", "%2573/"]) {
+    const coded = text(home.replace("s/", code));
+    assert.equal(coded.code, 0, coded.out);
+  }
 });
 
 test("names: the time to decode a line grows with its length, and no faster", () => {
@@ -1781,6 +1817,11 @@ test("names: the time to decode a line grows with its length, and no faster", ()
     ["digits in one code", `&#${"0".repeat(n)}65;`],
     ["digits in one code past the last character", `\\u{${"1".repeat(n)}}`],
     ["digits with no end", `&#${"1".repeat(n)}`],
+    ["two backslashes and a slash", "\\\\/".repeat(n)],
+    ["%25", "%25".repeat(n)],
+    ["&amp;", "&amp;".repeat(n)],
+    ["one % with 25 to the end", `%${"25".repeat(n)}`],
+    ["one & with amp; to the end", `&${"amp;".repeat(n)}`],
   ]) {
     const t0 = performance.now();
     assert.equal(read("quill", `${long} qui%6Cl`), true, what);
