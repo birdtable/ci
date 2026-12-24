@@ -93,8 +93,10 @@ json_lines() {
   [ -z "$s" ] || printf '%s\n' "${s//$'\r'/}"
 }
 
-# extra_checks prints extra-checks' jobs as a JSON list of {task, runner, minutes, paths}, minutes 10
-# when the entry names no timeout, paths [] when it names none (settings.sh checks both values). An
+# extra_checks prints extra-checks' jobs as a JSON list of {task, runner, minutes, job-minutes, paths},
+# minutes 10 when the entry names no timeout, paths [] when it names none (settings.sh checks both values).
+# minutes is the limit of the step that runs the check, job-minutes its job's: the 10 more are for the
+# set-up before it and the cleanup after it, and are added here alone, since a workflow cannot add. An
 # entry is a task's name, or an object with task and, as it likes, timeout, systems, paths, and
 # go-version-file and node-version-file (content.yml's alone: rows carry them as go and node, "" for
 # none; extra_checks_refusal's fourth argument allows them). A name,
@@ -107,7 +109,7 @@ extra_checks() {
         | if type == "object" and (keys - ["go-version-file", "node-version-file", "paths", "repeat", "run", "systems", "task", "timeout"]) == [] and (has("task") != has("run")) and ((.task // .run) | str)
             and (if has("systems") then (.systems | type == "array" and length > 0 and all(.[]; str)) else true end)
             and ((.["go-version-file"] // "") | str) and ((.["node-version-file"] // "") | str)
-          then . as $e | (.systems // ["ubuntu-latest"])[] as $r | (if (($e.repeat // 0) | type) == "number" and ($e.repeat // 0) >= 1 then range(1; ($e.repeat | floor) + 1) else 0 end) as $k | {task: ($e.task // $e.run), run: ($e.run // ""), runner: $r, rep: $k, repeat: ($e.repeat // 0), minutes: ($e.timeout // 10 | if type == "number" then floor else . end), paths: ($e.paths // []), go: ($e["go-version-file"] // ""), node: ($e["node-version-file"] // "")}
+          then . as $e | (.systems // ["ubuntu-latest"])[] as $r | (if (($e.repeat // 0) | type) == "number" and ($e.repeat // 0) >= 1 then range(1; ($e.repeat | floor) + 1) else 0 end) as $k | ($e.timeout // 10 | if type == "number" then floor else . end) as $m | {task: ($e.task // $e.run), run: ($e.run // ""), runner: $r, rep: $k, repeat: ($e.repeat // 0), minutes: $m, "job-minutes": ($m | if type == "number" then . + 10 else . end), paths: ($e.paths // []), go: ($e["go-version-file"] // ""), node: ($e["node-version-file"] // "")}
           else error("shape") end)' <<<"$1" 2>/dev/null
 }
 

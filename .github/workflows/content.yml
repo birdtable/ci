@@ -399,7 +399,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.extra) }}
     runs-on: ${{ matrix.runner == 'ubuntu-latest' && inputs.runner || matrix.runner }}
-    timeout-minutes: ${{ matrix.minutes }}
+    timeout-minutes: ${{ matrix.job-minutes }}
     permissions:
       contents: read
     defaults:
@@ -416,7 +416,6 @@ jobs:
             exit 1
           fi
           echo "birdtable/ci at $WORKFLOW_SHA"
-          echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -470,6 +469,7 @@ jobs:
           PREPARE: ${{ inputs.prepare }}
         run: bash "$RUNNER_TEMP/birdtable-ci/content/prepare.sh" "$PREPARE"
       - name: the check
+        timeout-minutes: ${{ matrix.minutes }}
         env:
           JOB: extra-check ${{ matrix.task }} ${{ matrix.runner }}
           TASK: ${{ matrix.task }}

@@ -12,7 +12,7 @@
 # Out: run={"modules": <private-modules names any>, "build-matrix": <any target>, "api": <api>, "extra-check": <any entry>}, targets=[{"target": ...}],
 # depth (0 when EXTRA_CHECKS_HISTORY is true, else 1: the extra-check jobs' fetch-depth), version (TAG,
 # which is empty or vX.Y.Z or vX.Y.Z-rc.N: the VERSION the extra-check tasks get)
-# and extra=[{task, runner, minutes}] to
+# and extra=[{task, runner, minutes, job-minutes}] to
 # $GITHUB_OUTPUT, one line saying what runs, and exit 1 on a setting it refuses.
 set -uo pipefail
 # shellcheck source=go-lib/lib.sh
@@ -51,7 +51,7 @@ node_why=$(node_refusal "${NODE_VERSION:-}" "${NODE_VERSION_FILE:-}") || refuse 
 
 why=$(extra_checks_refusal "${EXTRA_CHECKS:-[]}" "$OS" os "" 60) || refuse "$why"
 # A tag is the whole tree, so an entry's paths do not narrow it.
-extra=$(extra_checks "${EXTRA_CHECKS:-[]}" | jq -c '[.[] | {task, runner, minutes}]')
+extra=$(extra_checks "${EXTRA_CHECKS:-[]}" | jq -c '[.[] | {task, runner, minutes, "job-minutes"}]')
 
 targets=$(jq -c '[unique[] | {target: .}]' <<<"$BUILD_TARGETS")
 # private-modules: each name judged here, in the plan, before job modules mints a token for them.

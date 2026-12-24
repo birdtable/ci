@@ -16,7 +16,7 @@ check() {
   want_jq extra 'length == 0' 'no entry on an unmoved main'
   run go-lib/settings.sh NIGHTLY=true 'OS_PR=["ubuntu-latest"]' 'OS_EXTRA=["windows-latest"]' "EXTRA_CHECKS=$list"
   want_exit 0
-  # The night's budget: a timeout is up to 60 minutes here, and the job takes it; go-lib.yml's stays 10.
+  # The night's budget: a timeout is up to 60 minutes here, and the check takes it; go-lib.yml's stays 10.
   for t in 1 60; do
     run go-lib/settings.sh NIGHTLY=true 'OS_PR=["ubuntu-latest"]' OS_EXTRA=[] "EXTRA_CHECKS=[{\"task\":\"heavy\",\"timeout\":$t}]"
     want_exit 0
@@ -27,7 +27,7 @@ check() {
     want_says 'go-lib: refused: extra-checks holds a timeout that is not a whole number of minutes from 1 to 60'
   done
   run go-lib/plan.sh NIGHTLY=true MOVED=true TEST=true FULL=true 'DOMAINS=["core"]' 'RACE_PARTS=["core"]' 'OS=["ubuntu-latest"]' FUZZTIME=off DEPS=false 'EXTRA_CHECKS=[{"task":"heavy","timeout":60}]'
-  want_jq extra 'map("\(.task) \(.minutes)") == ["heavy 60"]' 'the 60 minutes reach the job'
+  want_jq extra 'map("\(.task) \(.minutes)") == ["heavy 60"]' 'the 60 minutes reach the check'
 }
 break_file=go-lib/plan.sh
 break_from='IN("unit", "os-leg", "race", "parts", "live", "extra-check", "fuzz"'

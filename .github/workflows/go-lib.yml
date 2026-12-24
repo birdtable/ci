@@ -2354,7 +2354,8 @@ jobs:
           if-no-files-found: ignore
           retention-days: 1
 
-  # The repository's own checks, extra-checks: each task on each of its systems, after prepare.
+  # The repository's own checks, extra-checks: each task on each of its systems, after prepare. The entry's
+  # timeout is the limit of the step `the check`; the job has more, for the steps around it.
   extra-check:
     name: extra-check ${{ matrix.task }} ${{ matrix.runner }}
     needs: changes
@@ -2365,7 +2366,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.extra-job) }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: ${{ matrix.minutes }}
+    timeout-minutes: ${{ matrix.job-minutes }}
     steps:
       - name: name go-lib's own commit
         env:
@@ -2456,6 +2457,7 @@ jobs:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/userns.sh"
       - name: the check
+        timeout-minutes: ${{ matrix.minutes }}
         env:
           JOB: extra-check ${{ matrix.task }} ${{ matrix.runner }}
           TASK: ${{ matrix.task }}

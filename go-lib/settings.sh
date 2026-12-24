@@ -115,7 +115,7 @@ if [ -n "${LINT_TASK:-}" ]; then
 fi
 
 # extra-checks: the repository's own tasks, each its own job. A name is one task's, never a flag or a
-# variable of the task runner; a timeout is the job's minutes, at most 10 (60 in go-nightly, the night's budget).
+# variable of the task runner; a timeout is the check's minutes, at most 10 (60 in go-nightly, the night's budget).
 # A system an entry names is a label GitHub hosts (hosted-runners.txt), or one the call's own settings name:
 # checks-os or runner, in go-nightly os-pr or os-extra. Any other is refused by its name: no runner has it,
 # so its job would wait and never be red.

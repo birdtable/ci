@@ -46,8 +46,10 @@
 #   the deadline            a job that runs test.sh takes its timeout from matrix.minutes. In
 #                           go-flake-hunt.yml, every job's timeout-minutes is matrix.minutes or 10 at
 #                           most.
-#                           An extra-check job (and extra-check-macos) takes it from matrix.minutes
-#                           too: the settings cap an entry's timeout, 10 in go-lib.yml, 60 in go-nightly.yml.
+#                           In a job that runs extra-check.sh, the step that runs it takes matrix.minutes,
+#                           as its timeout-minutes and its env MINUTES: the entry's timeout, which the
+#                           settings cap, 10 in go-lib.yml, 60 in go-nightly.yml. The job takes
+#                           matrix.job-minutes, which leaves its set-up time of its own.
 #   the counts              a job that runs test.sh runs go-lib's own actions/test-counts too.
 #   the package line        in go-lib.yml, such a job, but hunt, gives test-counts
 #                           package-line: inputs.package-line and runner: matrix.runner.
@@ -243,6 +245,9 @@ function endstep(  nt, ak) {
   if (usstep && nt == "" && uslabel != "" && uslabel == runson[job] && usos && usenv) { if (!userns[job]) userns[job] = usstep }
   else if (usstep) bad(usstep, "job " job ": the user namespace step has an if:, a LABEL other than the job\047s runs-on (" runson[job] "), or no env RUNNER_OS: \044{{ runner.os }} and RUNNER_ENVIRONMENT: \044{{ runner.environment }}")
   usstep = 0; uslabel = ""; usos = 0; usenv = 0
+  # The step that runs extra-check.sh: its own limit is the entry\047s, and the deadline it hands on is counted from it.
+  if (xcstep && !(steptmo == "${{ matrix.minutes }}" && xcmin)) bad(xcstep, "job " job ": the step that runs extra-check.sh does not take matrix.minutes, the entry\047s timeout, as its timeout-minutes and its env MINUTES")
+  xcstep = 0; steptmo = ""; xcmin = 0
   nodeid = 0; stepuses = ""; nodev = 0; nodef = 0; prepstep = 0
   npmend()
   if (gd && costep && !copath && !coref) bad(costep, "job " job ": checks the caller out at another commit than steps.head.outputs.sha")
@@ -435,6 +440,9 @@ injobs && job != "" {
   if (code ~ /^    if:/) { v = code; sub(/^    if:[ \t]*/, "", v); ifs[job] = v; ifline[job] = NR; if (v ~ /^[>|][-+]?$/) { ifs[job] = ""; ifcont = 1; ifblank = 0 } }
   if (code ~ /^    needs:/) { v = code; sub(/^    needs:[ \t]*/, "", v); needs[job] = v }
   if (code ~ /^    timeout-minutes:/) { v = code; sub(/^    timeout-minutes:[ \t]*/, "", v); tmo[job] = v }
+  if (index(code, "go-lib/extra-check.sh")) { xcstep = NR; checks[job] = 1 }
+  if (code ~ /^        timeout-minutes:/) { steptmo = code; sub(/^        timeout-minutes:[ \t]*/, "", steptmo); sub(/[ \t]+$/, "", steptmo) }
+  if (code ~ /^          MINUTES: \$\{\{ matrix\.minutes \}\}[ \t]*$/) xcmin = 1
   if (steps == 1 && code ~ /echo "birdtable\/ci at \$WORKFLOW_SHA"/) first[job] = 1
   if (steps == 1 && index(code, "if [ \"$WORKFLOW_REPOSITORY\" != birdtable/ci ] || ! [[ \"$WORKFLOW_SHA\" =~ ^[0-9a-f]{40}$ ]]; then")) refuses[job] = 1
   if (steps == 1 && refuses[job] && code ~ /^[ \t]+exit 1$/) exits[job] = 1
@@ -579,7 +587,7 @@ END {
     if (!first[j]) bad(jobline[j], "job " j ": its first step does not print birdtable/ci at its commit")
     if (!refuses[j] || !exits[j]) bad(jobline[j], "job " j ": its first step does not refuse a commit it cannot name")
     if (tests[j] && tmo[j] != "${{ matrix.minutes }}") bad(jobline[j], "job " j ": runs test.sh, and its timeout is not matrix.minutes")
-    if ((j == "extra-check" || j == "extra-check-macos") && tmo[j] != "${{ matrix.minutes }}") bad(jobline[j], "job " j ": its timeout is not matrix.minutes, which the settings hold to the entry timeout")
+    if ((j == "extra-check" || j == "extra-check-macos" || checks[j]) && tmo[j] != "${{ matrix.job-minutes }}") bad(jobline[j], "job " j ": its timeout is not matrix.job-minutes, the minutes of its check and those of its set-up")
     if (tests[j] && !counts[j]) bad(jobline[j], "job " j ": runs test.sh, and not actions/test-counts")
     if (gotests[j] && !(userns[j] && userns[j] < gotests[j])) bad(gotests[j], "job " j ": runs the caller\047s tests with no user namespace step before them: bash go-lib/userns.sh, no if:, LABEL its runs-on")
     if (gosetup[j] && j != planner && !prepared[j]) bad(gosetup[j], "job " j ": sets up Go and loads the caller\047s packages, but runs no prepare after it, if: " prepif ": a module that go:embeds what prepare writes does not load")

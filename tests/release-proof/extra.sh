@@ -10,7 +10,7 @@ check() {
   plan 'EXTRA_CHECKS=["lint",{"task":"cross","systems":["windows-latest"],"timeout":4,"paths":["x/**"]}]'
   want_exit 0
   want_jq run '."extra-check" == true' 'extra-check on in run'
-  want_jq extra '. == [{task:"lint",runner:"ubuntu-latest",minutes:10},{task:"cross",runner:"windows-latest",minutes:4}]' \
+  want_jq extra '. == [{task:"lint",runner:"ubuntu-latest",minutes:10,"job-minutes":20},{task:"cross",runner:"windows-latest",minutes:4,"job-minutes":14}]' \
     'each task on each system, paths ignored'
   want_says 'extra-check lint on ubuntu-latest, cross on windows-latest'
   plan
