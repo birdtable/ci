@@ -1,7 +1,7 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2154
 # The helpers of this suite's cases: a repository whose base holds the copy's own table, and a change on it.
 
-all_canary='go-run go-lib go-lib-lint-task go-lib-private node-prepare make-lib-workflow cgo cgo-nightly engine-darwin'
+all_canary='go-run go-lib go-lib-lint-task go-lib-private node-prepare make-lib-workflow cgo cgo-nightly engine-darwin artifacts'
 
 base_with() { # $@ files the base holds beside the table; sets base
   local f

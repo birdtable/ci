@@ -21,8 +21,8 @@ check() {
   settings
   want_exit 0
   want_out run '{"modules":false,"engine":true,"install":true,"os":true,"digest":false}'
-  want_out engine '[{"pass":"build","target":"linux_amd64","os":"ubuntu-latest","cgo":false,"container":"buildpack-deps:jammy@sha256:7b731556cb32e12f5fb5b1a312c7c7b98f5adeb869a37800d7a89623164f6a18"},{"pass":"rebuild","target":"linux_amd64","os":"ubuntu-latest","cgo":false,"container":"buildpack-deps:jammy@sha256:7b731556cb32e12f5fb5b1a312c7c7b98f5adeb869a37800d7a89623164f6a18"},{"pass":"build","target":"darwin_arm64","os":"macos-15","cgo":false,"container":""},{"pass":"rebuild","target":"darwin_arm64","os":"macos-15","cgo":false,"container":""}]'
-  want_out install '[{"os":"ubuntu-latest","archive":"skein_linux_amd64.tar.gz","digest":false},{"os":"macos-latest","archive":"skein_darwin_arm64.tar.gz","digest":false}]'
+  want_out engine '[{"pass":"build","target":"linux_amd64","os":"ubuntu-latest","cgo":false,"container":"buildpack-deps:jammy@sha256:7b731556cb32e12f5fb5b1a312c7c7b98f5adeb869a37800d7a89623164f6a18","slot":1},{"pass":"rebuild","target":"linux_amd64","os":"ubuntu-latest","cgo":false,"container":"buildpack-deps:jammy@sha256:7b731556cb32e12f5fb5b1a312c7c7b98f5adeb869a37800d7a89623164f6a18","slot":2},{"pass":"build","target":"darwin_arm64","os":"macos-15","cgo":false,"container":"","slot":3},{"pass":"rebuild","target":"darwin_arm64","os":"macos-15","cgo":false,"container":"","slot":4}]'
+  want_out install '[{"os":"ubuntu-latest","archive":"skein_linux_amd64.tar.gz","digest":false,"slot":0},{"os":"macos-latest","archive":"skein_darwin_arm64.tar.gz","digest":false,"slot":0}]'
   want_out os '[{"os":"macos-latest"}]'
   want_says 'release-settings: v1.4.0; private modules none; engine linux_amd64 darwin_arm64; install ubuntu-latest macos-latest; install digest off; os macos-latest; assets *.tar.gz *.deb *.rpm and checksums.txt in dist'
   [ "$(sed -n '/^upload<</,/^RELEASE_UPLOAD_EOF$/p' "$out_dir/output" | tr '\n' '|')" = 'upload<<RELEASE_UPLOAD_EOF|dist/*.tar.gz|dist/*.deb|dist/*.rpm|dist/checksums.txt|RELEASE_UPLOAD_EOF|' ] ||
@@ -40,7 +40,7 @@ check() {
   settings TAG= DRY_RUN=true REF_TYPE=branch REF_NAME=main GIT_SHA=$sha \
     'INSTALL=[{"os":"ubuntu-latest","archive":"skein_{version}_linux_amd64.tar.gz"}]'
   want_exit 0
-  want_out install '[{"os":"ubuntu-latest","archive":"skein_0.0.0-dry.6b3f0e2_linux_amd64.tar.gz","digest":false}]'
+  want_out install '[{"os":"ubuntu-latest","archive":"skein_0.0.0-dry.6b3f0e2_linux_amd64.tar.gz","digest":false,"slot":0}]'
   want_says 'release-settings: a dry run; private modules none;'
   settings TAG=v1.4.0 DRY_RUN=true REF_TYPE=branch REF_NAME=main GIT_SHA=$sha
   want_exit 1
@@ -67,7 +67,7 @@ check() {
     'INSTALL_DIGEST=["ubuntu-latest","macos-latest"]'
   want_exit 0
   want_jq run '.digest == true' 'digest: true'
-  want_out install '[{"os":"ubuntu-latest","archive":"skein_1.4.0-rc.2-ci-test.3_linux_amd64.tar.gz","digest":true},{"os":"macos-latest","archive":"skein_1.4.0-rc.2-ci-test.3_darwin_arm64.tar.gz","digest":true},{"os":"windows-latest","archive":"skein_1.4.0-rc.2-ci-test.3_windows_amd64.zip","digest":false}]'
+  want_out install '[{"os":"ubuntu-latest","archive":"skein_1.4.0-rc.2-ci-test.3_linux_amd64.tar.gz","digest":true,"slot":1},{"os":"macos-latest","archive":"skein_1.4.0-rc.2-ci-test.3_darwin_arm64.tar.gz","digest":true,"slot":2},{"os":"windows-latest","archive":"skein_1.4.0-rc.2-ci-test.3_windows_amd64.zip","digest":false,"slot":0}]'
   want_says 'install ubuntu-latest macos-latest windows-latest; install digest ubuntu-latest macos-latest;'
   for bad in '[{"os":"ubuntu-latest","archive":"skein_{Version}.tar.gz"}]' '[{"os":"ubuntu-latest","archive":"skein_{version.tar.gz"}]' '[{"os":"ubuntu-latest","archive":"../skein.tar.gz"}]'; do
     settings "INSTALL=$bad"
@@ -88,6 +88,25 @@ check() {
   settings 'INSTALL=[{"os":"ubuntu-latest","archive":"a.tar.gz"},{"os":"ubuntu-latest","archive":"b.tar.gz"},{"os":"macos-latest","archive":"c.tar.gz"}]' 'INSTALL_DIGEST=["ubuntu-latest","macos-latest"]'
   want_exit 1
   want_says 'refused: install-digest names ubuntu-latest, which is not the os of exactly one row of install'
+
+  # The digests have an output for 8 targets, two passes each, and for 8 runners: a ninth of either is refused. A
+  # slot counts the runners install-digest names alone, so a ninth row it does not name is let by.
+  local targets runners archives
+  targets=$(jq -nc '[range(1; 10) | {target: "linux_amd6\(.)", os: "ubuntu-latest"}]')
+  settings "ENGINE_TARGETS=$targets"
+  want_exit 1
+  want_says 'refused: engine-targets names 9 targets: 8 at most, the digests go-release.yml has an output for'
+  settings "ENGINE_TARGETS=$(jq -c '.[:8]' <<<"$targets")"
+  want_exit 0
+  want_jq engine 'map(.slot) == [range(1; 17)]' 'slots 1 to 16'
+  runners=$(jq -nc '[range(1; 10) | "runner-\(.)"]')
+  archives=$(jq -c 'map({os: ., archive: "\(.).tar.gz"})' <<<"$runners")
+  settings "INSTALL=$archives" "INSTALL_DIGEST=$runners"
+  want_exit 1
+  want_says 'refused: install-digest names 9 runners: 8 at most, the digests go-release.yml has an output for'
+  settings "INSTALL=$archives" "INSTALL_DIGEST=$(jq -c '.[1:]' <<<"$runners")"
+  want_exit 0
+  want_jq install 'map(.slot) == [range(0; 9)]' 'slots 0 to 8'
 
   # The private modules: a list of repository names, each once, turns on job modules.
   settings 'PRIVATE_MODULES=["corelib", "Nest.ui_2"]'
@@ -172,12 +191,12 @@ check() {
   # A cgo row: the windows_amd64 row first, each row's cgo carried into its two passes; cgo is a boolean.
   settings 'ENGINE_TARGETS=[{"target":"windows_amd64","os":"windows-latest","cgo":true},{"target":"linux_amd64","os":"ubuntu-22.04"}]'
   want_exit 0
-  want_out engine '[{"pass":"build","target":"windows_amd64","os":"windows-latest","cgo":true,"container":""},{"pass":"rebuild","target":"windows_amd64","os":"windows-latest","cgo":true,"container":""},{"pass":"build","target":"linux_amd64","os":"ubuntu-22.04","cgo":false,"container":"buildpack-deps:jammy@sha256:7b731556cb32e12f5fb5b1a312c7c7b98f5adeb869a37800d7a89623164f6a18"},{"pass":"rebuild","target":"linux_amd64","os":"ubuntu-22.04","cgo":false,"container":"buildpack-deps:jammy@sha256:7b731556cb32e12f5fb5b1a312c7c7b98f5adeb869a37800d7a89623164f6a18"}]'
+  want_out engine '[{"pass":"build","target":"windows_amd64","os":"windows-latest","cgo":true,"container":"","slot":1},{"pass":"rebuild","target":"windows_amd64","os":"windows-latest","cgo":true,"container":"","slot":2},{"pass":"build","target":"linux_amd64","os":"ubuntu-22.04","cgo":false,"container":"buildpack-deps:jammy@sha256:7b731556cb32e12f5fb5b1a312c7c7b98f5adeb869a37800d7a89623164f6a18","slot":3},{"pass":"rebuild","target":"linux_amd64","os":"ubuntu-22.04","cgo":false,"container":"buildpack-deps:jammy@sha256:7b731556cb32e12f5fb5b1a312c7c7b98f5adeb869a37800d7a89623164f6a18","slot":4}]'
   # engine-image: a linux_* row builds in it and no other row does; empty builds every row on its
   # runner; a tag with no digest, or a digest that is not 64 hex, is refused.
   settings ENGINE_IMAGE= 'ENGINE_TARGETS=[{"target":"linux_arm64","os":"ubuntu-24.04-arm"}]'
   want_exit 0
-  want_out engine '[{"pass":"build","target":"linux_arm64","os":"ubuntu-24.04-arm","cgo":false,"container":""},{"pass":"rebuild","target":"linux_arm64","os":"ubuntu-24.04-arm","cgo":false,"container":""}]'
+  want_out engine '[{"pass":"build","target":"linux_arm64","os":"ubuntu-24.04-arm","cgo":false,"container":"","slot":1},{"pass":"rebuild","target":"linux_arm64","os":"ubuntu-24.04-arm","cgo":false,"container":"","slot":2}]'
   want_says 'engine image off'
   settings ENGINE_IMAGE=ghcr.io/birdtable/build:1@sha256:0000000000000000000000000000000000000000000000000000000000000000
   want_exit 0

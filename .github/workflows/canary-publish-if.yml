@@ -1,12 +1,14 @@
-# canary-publish-if: go-release.yml's job graph cut to its shape, with publish's needs: and if: word for
-# word (go-lib/rules.sh holds them to go-release.yml's), so canary.yml can prove that if: as GitHub reads
-# it, on a pull request and with no tag. publish needs a run on a real tag in go-release.yml itself, and
-# no pull_request run holds the contents: write its call asks for. Its page: docs/canary.md, "The
-# publish fixture".
+# canary-publish-if: go-release.yml's job graph cut to its shape, with the needs: and if: of install,
+# check and publish word for word (go-lib/rules.sh holds them to go-release.yml's), so canary.yml can
+# prove those if:s as GitHub reads them, on a pull request and with no tag. publish needs a run on a real
+# tag in go-release.yml itself, and no pull_request run holds the contents: write its call asks for. Its
+# page: docs/canary.md, "The publish fixture".
 #
-# guard says publish=true, verdict is green, modules is skipped as a call with no private-modules
-# skips it, os follows modules as go-release's does, and check follows os, red when check-red is set.
-# publish says it ran. Nothing is checked out and nothing runs but echo: the token has no permission.
+# guard says publish=true and a run with install and os, verdict is green, and modules and engine are
+# skipped, as a call with no private-modules and no engine-targets skips them. build, rebuild and os
+# follow as go-release's do. install must run after the skipped modules, and check after the skipped
+# engine, red when check-red is set. publish says it ran, which it does only when both did. Nothing is
+# checked out and nothing runs but echo: the token has no permission.
 name: canary-publish-if
 
 on:
@@ -14,6 +16,10 @@ on:
     inputs:
       # check-red makes check red: publish must then be skipped.
       check-red:
+        type: boolean
+        default: false
+      # dry-run is go-release's, which check's if: reads: false, as on a tag.
+      dry-run:
         type: boolean
         default: false
     outputs:
@@ -29,9 +35,12 @@ jobs:
     timeout-minutes: 5
     outputs:
       publish: ${{ steps.guard.outputs.publish }}
+      run: ${{ steps.guard.outputs.run }}
     steps:
       - id: guard
-        run: echo "publish=true" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+          echo 'run={"modules":false,"engine":false,"install":true,"os":true}' >> "$GITHUB_OUTPUT"
 
   verdict:
     needs: guard
@@ -49,6 +58,31 @@ jobs:
     steps:
       - run: exit 1
 
+  # Skipped, as go-release's engine is in a call with no engine-targets.
+  engine:
+    needs: [guard, verdict, modules]
+    if: ${{ !cancelled() && false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: exit 1
+
+  build:
+    needs: [guard, verdict, modules, engine]
+    if: ${{ !cancelled() && needs.guard.result == 'success' && needs.verdict.result == 'success' && needs.modules.result == 'skipped' && needs.engine.result == 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "canary-publish-if - build green, after a skipped modules and a skipped engine"
+
+  rebuild:
+    needs: [guard, verdict, modules, engine]
+    if: ${{ !cancelled() && needs.guard.result == 'success' && needs.verdict.result == 'success' && needs.modules.result == 'skipped' && needs.engine.result == 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "canary-publish-if - rebuild green, after a skipped modules and a skipped engine"
+
   os:
     needs: [guard, verdict, modules]
     if: ${{ !cancelled() && needs.guard.result == 'success' && needs.verdict.result == 'success' && needs.modules.result == 'skipped' }}
@@ -57,16 +91,28 @@ jobs:
     steps:
       - run: echo "canary-publish-if - os green, after a skipped modules"
 
+  install:
+    needs: [guard, build, modules]
+    if: >-
+      !cancelled() && needs.build.result == 'success' && fromJSON(needs.guard.outputs.run).install
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "canary-publish-if - install ran, after a skipped modules"
+
   check:
-    needs: [guard, os]
-    if: ${{ !cancelled() && needs.os.result == 'success' }}
+    needs: [guard, engine, build, rebuild, install, os]
+    if: >-
+      !cancelled() && needs.build.result == 'success' && needs.rebuild.result == 'success'
+      && (inputs.dry-run || ((needs.install.result == 'success' || (needs.install.result == 'skipped' && !fromJSON(needs.guard.outputs.run).install))
+      && (needs.os.result == 'success' || (needs.os.result == 'skipped' && !fromJSON(needs.guard.outputs.run).os))))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - env:
           CHECK_RED: ${{ inputs.check-red }}
         run: |
-          echo "canary-publish-if: check, red: $CHECK_RED"
+          echo "canary-publish-if: check ran, after a skipped engine; red: $CHECK_RED"
           [ "$CHECK_RED" != true ]
 
   publish:

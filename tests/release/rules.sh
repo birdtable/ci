@@ -91,10 +91,19 @@ check() {
   want_exit 1
   want_says "a write permission besides publish's contents: write; publish alone writes"
 
-  mutate '    needs: [guard, build, rebuild, install, os]' '    needs: [guard, build, rebuild]' needs.yml
+  mutate '    needs: [guard, engine, build, rebuild, install, os]' '    needs: [guard, engine, build, rebuild]' needs.yml
   rules needs.yml
   want_exit 1
-  want_says 'job check: needs is not [guard, build, rebuild, install, os]'
+  want_says 'job check: needs is not [guard, engine, build, rebuild, install, os]'
+  # With no need of the job that made an artifact, its digest is empty.
+  mutate '    needs: [guard, engine, build, rebuild, install, os]' '    needs: [guard, build, rebuild, install, os]' needs-engine.yml
+  rules needs-engine.yml
+  want_exit 1
+  want_says 'job check: needs is not [guard, engine, build, rebuild, install, os]'
+  mutate '    needs: [guard, build, modules]' '    needs: [guard, build]' needs-modules.yml
+  rules needs-modules.yml
+  want_exit 1
+  want_says 'job install: needs is not [guard, build, modules]'
 
   mutate "      - name: the caller's os-command" "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -135,6 +144,19 @@ check() {
   want_exit 1
   want_says "job publish: its if: does not start with !cancelled() or always(), so a skipped verdict before it would skip it"
   want_says "canary-publish-if.yml:1: job publish: its needs: and if: are not go-release.yml's, word for word"
+
+  # The same for install, after a modules that was skipped, and for check, after an engine that was: each
+  # still runs, and the fixture that shows it live keeps the text of both.
+  mutate_job install "      !cancelled() && needs.build.result" "      needs.build.result" install-cancelled.yml
+  rules install-cancelled.yml
+  want_exit 1
+  want_says "job install: its if: does not start with !cancelled() or always()"
+  want_says "canary-publish-if.yml:1: job install: its needs: and if: are not go-release.yml's, word for word"
+  mutate_job check "      !cancelled() && needs.build.result" "      needs.build.result" check-cancelled.yml
+  rules check-cancelled.yml
+  want_exit 1
+  want_says "job check: its if: does not start with !cancelled() or always()"
+  want_says "canary-publish-if.yml:1: job check: its needs: and if: are not go-release.yml's, word for word"
 
   # A folded if: is read whole: publish's text folded onto a second line is still publish's, and with a
   # line added it is not, though canary-publish-if.yml is folded the same way.
@@ -389,7 +411,8 @@ check() {
   want_exit 1
   want_says 'job engine: no step runs release-container.sh with id: container'
 
-  mutate '      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+  mutate '      - id: image-upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: runner-image-${{ matrix.pass }}-${{ matrix.target }}
           path: ${{ runner.temp }}/runner-image
@@ -450,7 +473,7 @@ check() {
   # not on the engine's upload, the image record's, a step that takes the count's name or its artifact, or the job.
   local coe='job engine: continue-on-error; a red engine publishes nothing'
   local count='the step that keeps the API call count is not if: always(), continue-on-error: true and the upload'
-  local upload='      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+  local upload='        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
 ' name job
   for name in engine runner-image; do
     mutate "${upload}        with:
@@ -463,11 +486,12 @@ check() {
     want_not_says "$count"
   done
 
-  mutate "${upload}        with:
+  mutate "      - id: engine-upload
+${upload}        with:
           name: engine-" "      - name: keep the API call count
         if: always()
         continue-on-error: true
-${upload/- uses/  uses}        with:
+${upload}        with:
           name: engine-" engine-count-name.yml
   rules engine-count-name.yml
   want_exit 1
@@ -574,7 +598,76 @@ ${upload/- uses/  uses}        with:
   want_exit 1
   want_says "$order"
 
-  # Each of the four keeps its own if: and keys: an upload that runs past a red comparison, a second one, a
+  # The artifacts. Each download keeps its zip, in a folder of its own, and the next step holds it: for each kind,
+  # with that step gone, on another if:, given another job's digest, or going on past its red, it is red.
+  local what hold gone other
+  for what in 'engine|release-modules' 'build|engine-build-*' 'rebuild|engine-rebuild-*' 'install|release-build' \
+    'check|release-build' 'check|release-rebuild' 'check|engine-*' 'check|runner-image-*' 'check|release-notes' \
+    'check|install-digest-*' 'publish|${{ needs.check.outputs.artifact }}'; do
+    job=${what%%|*} name=${what#*|}
+    hold=$(JOB=$job NAME=$name perl -0777 -ne '($j) = /^  \Q$ENV{JOB}\E:\n(.*?)(?=^  [a-z]+:\n|\z)/ms;
+      print $1 if $j =~ /          (?:name|pattern): \Q$ENV{NAME}\E\n          path: [^\n]+\n          skip-decompress: true\n(.*?release-artifacts\.sh" [a-z-]+\n)/s' "$CI/$wf"; echo .)
+    hold=${hold%.}
+    [ -n "$hold" ] || fail "no hold of $name in job $job"
+    gone="job $job: the download of $name is not followed at once by the step that holds it, on the same if:"
+    for other in '' "${hold/        env:/        if: always()
+        env:}" "${hold/outputs/outputs.other}" "${hold%?} || true
+" "${hold/        run:/        working-directory: other
+        run:}"; do
+      i=$((i + 1))
+      mutate_job "$job" "$hold" "$other" "hold-$i.yml"
+      rules "hold-$i.yml"
+      want_exit 1
+      want_says "$gone"
+    done
+  done
+  for at in '|          skip-decompress: true
+' '${{ runner.temp }}/built|${{ runner.temp }}/artifacts/build'; do
+    i=$((i + 1))
+    mutate_job check "${at#*|}" "${at%%|*}" "zip-$i.yml"
+    rules "zip-$i.yml"
+    want_exit 1
+    want_says 'job check: the download of release-build does not keep its zip: skip-decompress: true, and a path: of its own'
+  done
+  mutate_job check '          name: release-rebuild
+' '          name: release-other
+' download-other.yml
+  rules download-other.yml
+  want_exit 1
+  want_says "job check: downloads 'release-other', an artifact whose digest no job gives"
+
+  # Each upload's digest is an output of its job, a matrix job's in the slot of its row and in no other.
+  for at in 'guard|notes-upload' 'modules|modules-upload' 'engine|engine-upload' 'engine|image-upload' 'build|build-upload' \
+    'rebuild|rebuild-upload' 'check|upload'; do
+    job=${at%%|*} name=${at#*|}
+    mutate_job "$job" "steps.$name.outputs.artifact-digest" "steps.$name.outputs.artifact-id" "$name-output.yml"
+    rules "$name-output.yml"
+    want_exit 1
+    want_says "job $job: its outputs do not hold the digest of each artifact it uploads, word for word"
+  done
+  for at in 'engine|matrix.slot == 16 &&|matrix.slot == 15 &&' 'install|matrix.slot == 2 &&|matrix.slot == 1 &&'; do
+    job=${at%%|*} at=${at#*|}
+    mutate_job "$job" "${at%%|*}" "${at#*|}" "$job-slot.yml"
+    rules "$job-slot.yml"
+    want_exit 1
+    want_says "job $job: its outputs do not hold the digest of each artifact it uploads, word for word"
+  done
+  mutate_job build '      - id: build-upload
+        uses: ' '      - uses: ' upload-id.yml
+  rules upload-id.yml
+  want_exit 1
+  want_says 'job build: uploads an artifact whose digest is no output of the job'
+
+  # Nothing else is downloaded once release-check.sh has compared the builds.
+  hold=$(perl -0777 -ne '($j) = /^  check:\n(.*?)(?=^  publish:\n)/ms; print $1 if $j =~ /(      - uses: actions\/download-artifact.*?release-artifacts\.sh" one\n)/s' "$CI/$wf"; echo .)
+  hold=${hold%.}
+  mutate_job check "$hold" '' download-late.yml
+  mutate_again download-late.yml "$fetched" "$hold$fetched"
+  rules download-late.yml
+  want_exit 1
+  want_says "$order"
+
+  # Each of the five keeps its own if: and keys: an upload that runs past a red comparison, a second one, a
   # comparison that is skipped, on another if:, in another shell, or whose script goes on on the next line.
   local held
   for held in "$uploaded|$uploaded        if: always()
