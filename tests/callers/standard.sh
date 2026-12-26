@@ -16,6 +16,8 @@
 # name, as a fork's, in its own), the merge queue
 # runs in a group of its own, a tag, a schedule and a dispatch run nothing, a private repository
 # nothing at all.
+# A test caller does not listen to labeled, so a label starts no run of it: the rows with a labeled event
+# are a caller that still has the old on: (on-old).
 check() {
   local std=$CI/actions/verdict/concurrency.yml shape=$CI/actions/verdict/test-caller.yml group cancel ciif vif
   local row want_ci want_verdict want_group want_cancel event ref head action draft labels private lbl chg ctx got
