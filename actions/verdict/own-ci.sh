@@ -15,7 +15,8 @@
 # call's secrets: may pass, each held to its value. A test caller (a call of go-lib.yml or
 # content.yml) has the on: and if:s of test-caller.yml, but in a private repository (PRIVATE=true) and in
 # a file of content.yml calls run by dispatch alone, and a long run starts on a schedule or by dispatch
-# alone. Red too on anything it cannot read.
+# alone. An on: that still has labeled is taken too, and a verdict step's other-label: is red on every
+# caller. Red too on anything it cannot read.
 # A call that turns the secrets scan off or names it another rules file is not red: a warning and the
 # job's summary name the file, the job, the setting and its value. A second file that reports a required
 # check is red, and so are a job whose name: is an expression, which could be one, and a job verdict that a
