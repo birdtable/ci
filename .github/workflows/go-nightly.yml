@@ -1533,7 +1533,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.extra-by-os).other }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: ${{ matrix.minutes }}
+    timeout-minutes: ${{ matrix.job-minutes }}
     steps:
       - name: name go-lib's own commit
         env:
@@ -1614,6 +1614,7 @@ jobs:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/userns.sh"
       - name: the check
+        timeout-minutes: ${{ matrix.minutes }}
         env:
           JOB: extra-check ${{ matrix.task }}${{ matrix.rep > 0 && format(' {0}{1}', '#', matrix.rep) || '' }} ${{ matrix.runner }}
           TASK: ${{ matrix.task }}
@@ -1654,7 +1655,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.extra-by-os).macos }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: ${{ matrix.minutes }}
+    timeout-minutes: ${{ matrix.job-minutes }}
     steps:
       - name: name go-lib's own commit
         env:
@@ -1735,6 +1736,7 @@ jobs:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/userns.sh"
       - name: the check
+        timeout-minutes: ${{ matrix.minutes }}
         env:
           JOB: extra-check ${{ matrix.task }}${{ matrix.rep > 0 && format(' {0}{1}', '#', matrix.rep) || '' }} ${{ matrix.runner }}
           TASK: ${{ matrix.task }}

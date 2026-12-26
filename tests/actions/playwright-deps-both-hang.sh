@@ -3,9 +3,9 @@
 # nothing is left running.
 # shellcheck source=tests/actions/playwright-deps-common.sh
 . "$suite_dir/playwright-deps-common.sh"
-break_file=actions/playwright-system-packages/install.sh
-break_from='timeout --kill-after="$kill_after" "$limit"'
-break_to='timeout "$limit"'
+break_file=go-lib/apt-tries.sh
+break_from='timeout --kill-after="$kill_after" "$seconds"'
+break_to='timeout "$seconds"'
 check() {
   deps_stubs
   local start=$SECONDS p

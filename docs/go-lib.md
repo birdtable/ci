@@ -172,7 +172,7 @@ as the first row says. The rest are go-lib.yml's own:
 | `secrets-config` | a slash path below the repository's top | `.gitleaks.toml` | As content.yml's ([content.md](content.md#secrets-config)): the rules file [the leak scan](#leaks) reads at the base alone, for a repository that keeps its rules elsewhere than a root `.gitleaks.toml`. A range that changes it is red, but for one that changes it alone, which [only review holds](content.md#rules-change), and a named file the base lacks is red. | `secrets-config: gate/leaks-plugins.toml` |
 | `api` | boolean | `true` | `false` only before a library's first tag. | `api: false` |
 | `api-next` | a tag: `v0.8.0`, or `<folder>/v0.8.0` for a module in a folder | empty | The tag the next release will carry, for a change that breaks the API on purpose. The `api` job then passes a module whose `api-next` is a new major version after its newest tag, or, for a v0 module, a new minor version, and says so; it is red for any other `api-next` as before. [`go-release-proof.yml`](go-release-proof.md) refuses a release of that module under any other tag, so take `api-next` out once the tag is out. | `api-next: v0.8.0` |
-| `extra-checks` | JSON list: a task's name, or `{"task", "timeout"?, "systems"?, "paths"?}` | `[]` | A repository's own checks, which are neither a test job nor a lint: each runs as its own job, [`extra-check`](#extra-checks). A name, or an object with no `systems`, runs on `ubuntu-latest`; each of `systems` is a label GitHub hosts, in `checks-os` or not, or a runner that `checks-os` or `runner` names ([its systems](#extra-checks)). `timeout` is the job's `timeout-minutes`: a whole number from 1 to 10, and 10 when absent. go-nightly.yml takes up to 60, the night's budget. `paths` is a list of [globs](selection.md#inputs): a pull request runs the entry only when it changes a file that matches one. | `extra-checks: '["gate-lists", {"task": "databases", "timeout": 5}]'` |
+| `extra-checks` | JSON list: a task's name, or `{"task", "timeout"?, "systems"?, "paths"?}` | `[]` | A repository's own checks, which are neither a test job nor a lint: each runs as its own job, [`extra-check`](#extra-checks). A name, or an object with no `systems`, runs on `ubuntu-latest`; each of `systems` is a label GitHub hosts, in `checks-os` or not, or a runner that `checks-os` or `runner` names ([its systems](#extra-checks)). `timeout` is the check's own limit in minutes, its job's set-up apart: a whole number from 1 to 10, and 10 when absent. go-nightly.yml takes up to 60, the night's budget. `paths` is a list of [globs](selection.md#inputs): a pull request runs the entry only when it changes a file that matches one. | `extra-checks: '["gate-lists", {"task": "databases", "timeout": 5}]'` |
 | `task` | string: a Taskfile target, or empty | empty | Empty: each test job runs `go test -json` itself. A library whose tests need its own steps names its target; the target tests `CI_PKGS` and appends its `go test -json` events to `CI_TEST_JSON`. | `task: ci` |
 | `checks-os` | JSON list of runners | `["ubuntu-latest"]` | A library whose static checks must also run on Windows. | `checks-os: '["ubuntu-latest", "windows-latest"]'` |
 | `fetch-depth` | number of commits, `0` for all | `1` | A library whose tests read history: tags, a merge base, commits past main. It applies to every checkout of the caller that does not already take the whole history (`changes`, `static`, `docs` and `api` always do). At `0`, a job that checks that checkout refuses a shallow one. | `fetch-depth: 0` |
@@ -310,6 +310,15 @@ Both read the system's own apt sources alone: `/etc/apt/sources.list`, and
 job red and no package comes from it; the update leaves that list's files as they were, for a later step.
 A package that only a third-party source has is not installed: install it in a step of your own.
 A system with none of those sources is red before apt runs.
+
+A slow package mirror gives apt no error to move on from, so the update and the install are one try,
+cut after 100 s, and a cut try is followed by a second. Between the two, `dpkg --configure -a` mends what
+was left half set up, and on a GitHub-hosted runner whose sources use the image's mirror list that list
+becomes Ubuntu's main mirror (`archive.ubuntu.com` and `security.ubuntu.com`, over https); anywhere
+else the second try goes to the same mirror. apt's signature check is not touched. When the clock cuts
+both, the job is red with `the package mirrors were too slow`. A try that fails by itself is red at once,
+with the call that failed. The worst case is 272 s, inside the 5 minutes a test job has beside its test
+time.
 
 ### Node before prepare
 
@@ -449,8 +458,11 @@ belong in the `unit`, `race` and `live` jobs.
 
 Before the task, a job fetches the commit that the repository's `.golangci.yml` (or `.golangci.yaml`) names as `new-from-rev` (40 hex), at depth 1, when the checkout lacks it: a shallow checkout, as the release proof takes, has no such commit, and golangci-lint then drops its diff and reports every finding from before it. Where origin cannot give it, the job is red and says so. In a repository that is not public, a step before any of the caller's code fetches it with the job's token (`go-lib/lint-base.sh`), since origin refuses an anonymous fetch there.
 
-Each job has at most 10 minutes: its `timeout-minutes` is the entry's `timeout`, else 10, and neither
-`test-timeout` nor `deadline-scale` moves it. A check that does not fit is split into more tasks.
+A check has at most the entry's `timeout` in minutes, else 10: the `timeout-minutes` of the step `the check`.
+Its job has 10 minutes more, for the set-up before the check (the checkout, Go and the tools, the caches,
+`system-packages`, `prepare`) and `cleanup` after it, so a slow download takes nothing from the check's time.
+Neither `test-timeout` nor `deadline-scale` moves either limit. A check that does not fit is split into more
+tasks.
 
 An entry's `systems` may name any label GitHub hosts, whatever `checks-os` lists, and it brings that one
 job alone: `checks-os` keeps its own meaning, a `static` job for each domain on each of its systems, and
@@ -459,8 +471,8 @@ names it (in go-nightly.yml, `os-pr` or `os-extra`): no runner has a mistyped la
 and never be red. The labels are in `go-lib/hosted-runners.txt`, one list for go-lib.yml and go-nightly.yml,
 taken from [GitHub's page](https://docs.github.com/en/actions/reference/runners/github-hosted-runners); a
 new one gets in by a line there. Larger runners are not on that page, so `checks-os` or `runner` names one.
-GitHub ends a job on `ubuntu-slim` at 15 minutes, so a longer `timeout` there, which go-nightly.yml takes, is
-cut, and red.
+On `ubuntu-slim` GitHub ends the job at 15 minutes whatever is set, its set-up included, so a check that is
+still running then is cut, and red.
 content.yml allows `ubuntu-latest` alone, and go-release-proof.yml the runners of its `os`.
 
 A job on any label but `ubuntu-latest` reads the os leg's cache entry of its own system and architecture.
@@ -623,7 +635,7 @@ repository's.
 | `CI_TARGET` | `GOOS/GOARCH`, or empty | The target of a build-matrix job. |
 | `CI_TEST_TIMEOUT` | Go duration | `test-timeout`, scaled by `deadline-scale` on macOS. |
 | `CI_TEST_JSON` | a file path | Where the job reads the `go test -json` events from. A `task` target appends its events there. |
-| `CI_JOB_DEADLINE` | RFC 3339 time | When the job's time runs out: two minutes short of `timeout-minutes` from the job's start. go-lib.yml stops `go test` at it; a task that runs other long steps may read it too. |
+| `CI_JOB_DEADLINE` | RFC 3339 time | When the job's time runs out: two minutes short of `timeout-minutes` from the job's start; in an `extra-check` job, two minutes short of the entry's `timeout` from the start of the check's step. go-lib.yml stops `go test` at it; a task that runs other long steps may read it too. |
 | `CI_LINT_NEW_FROM_REV` | 40 hex, or empty | A static job's `lint-task` alone: report only findings newer than this commit, as the `golangci-lint` step would have (the base with `lint-scope: changed`, else `lint-new-from-rev`). Empty means every finding. |
 
 ## Failure messages, and what to do about each

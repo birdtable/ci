@@ -5,9 +5,8 @@
 . "$suite_dir/playwright-deps-common.sh"
 break_file=actions/playwright-system-packages/install.sh
 break_from='>"$log" 2>&1
-  status=$?'
-break_to='2>&1 | tee "$log"
-  status=${PIPESTATUS[0]}'
+  cat "$log"'
+break_to='2>&1 | tee "$log"'
 check() {
   deps_stubs
   local start=$SECONDS took p

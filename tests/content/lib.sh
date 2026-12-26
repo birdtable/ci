@@ -911,13 +911,24 @@ extra_case() {
   if [ "$got" = "$want" ]; then pass "content/$name"; else fail "content/$name" "want '$want', got '$got'"; fi
 }
 xs='["lint",{"task":"cross","paths":["tools/**"],"timeout":4}]'
-extra_case plan-extra-code 'true [{"task":"lint","run":"","runner":"ubuntu-latest","minutes":10,"go":"","node":""}]' SKIP=false LINKS=true SECRETS=true VALIDATE=v EXTRA_CHECKS="$xs" CHECKS='{"extra-check:cross":false}'
-extra_case plan-extra-paths 'true [{"task":"lint","run":"","runner":"ubuntu-latest","minutes":10,"go":"","node":""},{"task":"cross","run":"","runner":"ubuntu-latest","minutes":4,"go":"","node":""}]' SKIP=false LINKS=true SECRETS=true VALIDATE=v EXTRA_CHECKS="$xs" CHECKS='{"extra-check:cross":true}'
-extra_case plan-extra-docs-only 'true [{"task":"cross","run":"","runner":"ubuntu-latest","minutes":4,"go":"","node":""}]' SKIP=true LINKS=true SECRETS=true VALIDATE=v EXTRA_CHECKS="$xs" CHECKS='{"extra-check:cross":true}'
+extra_case plan-extra-code 'true [{"task":"lint","run":"","runner":"ubuntu-latest","minutes":10,"job-minutes":20,"go":"","node":""}]' SKIP=false LINKS=true SECRETS=true VALIDATE=v EXTRA_CHECKS="$xs" CHECKS='{"extra-check:cross":false}'
+extra_case plan-extra-paths 'true [{"task":"lint","run":"","runner":"ubuntu-latest","minutes":10,"job-minutes":20,"go":"","node":""},{"task":"cross","run":"","runner":"ubuntu-latest","minutes":4,"job-minutes":14,"go":"","node":""}]' SKIP=false LINKS=true SECRETS=true VALIDATE=v EXTRA_CHECKS="$xs" CHECKS='{"extra-check:cross":true}'
+extra_case plan-extra-docs-only 'true [{"task":"cross","run":"","runner":"ubuntu-latest","minutes":4,"job-minutes":14,"go":"","node":""}]' SKIP=true LINKS=true SECRETS=true VALIDATE=v EXTRA_CHECKS="$xs" CHECKS='{"extra-check:cross":true}'
+# content.yml: the step that runs the check has the entry's minutes and counts its deadline from them, the job the
+# plan's job-minutes.
+extra_wiring() { # $1 the workflow
+  awk '/^  [a-z-]+:$/ { job = $1 } job == "extra-check:" && /^      - / { step = $0 }
+    job == "extra-check:" && /^    timeout-minutes:/ { print "job " $2 $3 $4 }
+    job == "extra-check:" && step ~ /name: the check$/ && /^ +(timeout-minutes|MINUTES):/ { print $1 " " $2 $3 $4 }' "$1"
+}
+want='job ${{matrix.job-minutes}}
+timeout-minutes: ${{matrix.minutes}}
+MINUTES: ${{matrix.minutes}}'
+if [ "$(extra_wiring "$here/.github/workflows/content.yml")" = "$want" ]; then pass content/wf-extra-minutes; else fail content/wf-extra-minutes "the extra-check job's limits are not wired as they should be: $(extra_wiring "$here/.github/workflows/content.yml" | tr '\n' ' ')"; fi
 extra_case plan-extra-none 'false []' SKIP=false LINKS=true SECRETS=true VALIDATE=v
 # An entry's toolchain files ride in its matrix row, as go and node, and "" when it names none.
 tc='[{"task":"checkers","go-version-file":"m/go.mod"},{"task":"nodes","node-version-file":".node-version"},{"task":"both","go-version-file":"m/go.mod","node-version-file":".node-version"}]'
-extra_case plan-extra-toolchain 'true [{"task":"checkers","run":"","runner":"ubuntu-latest","minutes":10,"go":"m/go.mod","node":""},{"task":"nodes","run":"","runner":"ubuntu-latest","minutes":10,"go":"","node":".node-version"},{"task":"both","run":"","runner":"ubuntu-latest","minutes":10,"go":"m/go.mod","node":".node-version"}]' SKIP=false LINKS=true SECRETS=true VALIDATE=v EXTRA_CHECKS="$tc" CHECKS='{}'
+extra_case plan-extra-toolchain 'true [{"task":"checkers","run":"","runner":"ubuntu-latest","minutes":10,"job-minutes":20,"go":"m/go.mod","node":""},{"task":"nodes","run":"","runner":"ubuntu-latest","minutes":10,"job-minutes":20,"go":"","node":".node-version"},{"task":"both","run":"","runner":"ubuntu-latest","minutes":10,"job-minutes":20,"go":"m/go.mod","node":".node-version"}]' SKIP=false LINKS=true SECRETS=true VALIDATE=v EXTRA_CHECKS="$tc" CHECKS='{}'
 
 # extra.sh: the extra-checks setting, refused before a job runs; each path a line of whole-tree checks.
 extra="$here/content/extra.sh"
@@ -939,7 +950,7 @@ done
 expect extra-toolchain-type red "content: refused: extra-checks is not a JSON list" -- env EXTRA_CHECKS='[{"task":"a","go-version-file":7}]' bash "$extra"
 
 # run: a script of the repository in place of a task, exclusive with task; tools-file: not with an entry's toolchain files.
-extra_case plan-extra-run 'true [{"task":"bin/lint.sh","run":"bin/lint.sh","runner":"ubuntu-latest","minutes":10,"go":"","node":""}]' SKIP=false LINKS=true SECRETS=true VALIDATE=v EXTRA_CHECKS='[{"run":"bin/lint.sh"}]' CHECKS='{}'
+extra_case plan-extra-run 'true [{"task":"bin/lint.sh","run":"bin/lint.sh","runner":"ubuntu-latest","minutes":10,"job-minutes":20,"go":"","node":""}]' SKIP=false LINKS=true SECRETS=true VALIDATE=v EXTRA_CHECKS='[{"run":"bin/lint.sh"}]' CHECKS='{}'
 expect extra-run-ok 0 "" -- env -u GITHUB_OUTPUT EXTRA_CHECKS='[{"run":"bin/lint.sh","paths":["bin/**"]}]' bash "$extra"
 expect extra-run-and-task red "content: refused: extra-checks holds an entry with both task and run" -- env EXTRA_CHECKS='[{"task":"a","run":"b.sh"}]' bash "$extra"
 for bad in '/etc/x.sh' '../x.sh' 'a/../x.sh' './x.sh' 'a//x.sh' 'a b.sh' '-x.sh'; do
@@ -962,7 +973,7 @@ expect extra-toolchain-go-lib red "extra-checks holds go-version-file or node-ve
 
 # artifact: the folder an entry's job uploads. Its row carries the folder and the artifact's name; a row
 # without one is as it was. The path is refused as text before a job runs, and so are two of one name.
-extra_case plan-extra-artifact 'true [{"task":"bin/a.sh","run":"bin/a.sh","runner":"ubuntu-latest","minutes":10,"go":"","node":"","artifact":"dist/out","artifact-name":"extra-bin-a.sh-ubuntu-latest"},{"task":"a:b","run":"","runner":"ubuntu-latest","minutes":10,"go":"","node":""}]' SKIP=false LINKS=true SECRETS=true VALIDATE=v EXTRA_CHECKS='[{"run":"bin/a.sh","artifact":"dist/out"},"a:b"]' CHECKS='{}'
+extra_case plan-extra-artifact 'true [{"task":"bin/a.sh","run":"bin/a.sh","runner":"ubuntu-latest","minutes":10,"job-minutes":20,"go":"","node":"","artifact":"dist/out","artifact-name":"extra-bin-a.sh-ubuntu-latest"},{"task":"a:b","run":"","runner":"ubuntu-latest","minutes":10,"job-minutes":20,"go":"","node":""}]' SKIP=false LINKS=true SECRETS=true VALIDATE=v EXTRA_CHECKS='[{"run":"bin/a.sh","artifact":"dist/out"},"a:b"]' CHECKS='{}'
 expect extra-artifact-ok 0 "" -- env -u GITHUB_OUTPUT EXTRA_CHECKS='[{"task":"a","artifact":"dist/.out"},{"run":"b.sh","artifact":"dist/.out"}]' bash "$extra"
 for bad in '""' '"."' '"./a"' '".."' '"../a"' '"a/../b"' '"/a"' '"-a"' '"a/"' '"a//b"' '"a b"' '"a*"' '"a\nb"' '".git"' '".git/a"' '"a/.GIT"' 7 false null '["a"]'; do
   expect "extra-artifact-path ($bad)" red "content: refused: extra-checks holds an artifact, " -- env EXTRA_CHECKS="[{\"task\":\"a\",\"artifact\":$bad}]" bash "$extra"

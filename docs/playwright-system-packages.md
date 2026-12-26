@@ -4,7 +4,8 @@
 caller's own Playwright (`npx --no-install playwright install-deps`), so it runs after `npm ci`. A
 slow package mirror gives apt no error to move on from, so each of two tries is cut by the clock. It
 downloads no browser. content.yml's storybook leg runs the same script (`install.sh`), then installs
-the browser in a call of its own ([content.md](content.md)).
+the browser in a call of its own ([content.md](content.md)). The clock, the mend of dpkg and the change of
+mirror are `go-lib/apt-tries.sh`'s, which setup-go-lib's `system-packages` uses too.
 
 ```
   try 1: sudo timeout ── install-deps ── ok ──► done

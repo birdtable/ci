@@ -177,24 +177,24 @@ for t in $targets; do tgt="$tgt$(jq -n -c --arg target "$t" '{target: $target}')
 # code, whatever domains it reaches: the task is the repository's own, and go-lib does not know what
 # it reads. An entry with paths runs when the changes action switched its check on: a changed file
 # matched, or the run is not narrowed (every push, tag and schedule). A check that changes does not
-# name runs too. Its timeout-minutes is the entry's timeout, else 10, whatever test-timeout and
-# deadline-scale are. ubuntu-latest is the runner input, so a task on both is one job, planned once:
+# name runs too. Its minutes, the limit of the check's own step, are the entry's timeout, else 10, whatever test-timeout and
+# deadline-scale are; its job-minutes, the job's timeout-minutes, are extra_checks' to set. ubuntu-latest is the runner input, so a task on both is one job, planned once:
 # settings.sh refuses the two when their timeouts differ.
 checks=${CHECKS:-}
 [ -n "$checks" ] || checks='{}'
 test_said=false planned=$nl
 [ "${TEST:-false}" = true ] && test_said=true
-while IFS=$'\t' read -r task r minutes rep; do
+while IFS=$'\t' read -r task r minutes job_minutes rep; do
   [ -n "$task" ] || continue
   [ "$r" = ubuntu-latest ] && r=$linux
   case $planned in *"$nl$task $r ${rep:-0}$nl"*) continue ;; esac
   planned="$planned$task $r ${rep:-0}$nl"
   extra="$extra$(entry "$r" extra-check |
-    jq -c --arg task "$task" --argjson minutes "$minutes" --argjson rep "${rep:-0}" '. + {task: $task, minutes: $minutes, rep: $rep}')$nl"
+    jq -c --arg task "$task" --argjson minutes "$minutes" --argjson job "$job_minutes" --argjson rep "${rep:-0}" '. + {task: $task, minutes: $minutes, "job-minutes": $job, rep: $rep}')$nl"
 done < <(extra_checks "${EXTRA_CHECKS:-[]}" |
   jq -r --argjson test "$test_said" --argjson checks "$checks" '.[]
     | select(if .paths == [] then $test else $checks["extra-check:" + .task] != false end)
-    | "\(.task)\t\(.runner)\t\(.minutes)\t\(.rep)"' | tr -d '\r')
+    | "\(.task)\t\(.runner)\t\(.minutes)\t\(.["job-minutes"])\t\(.rep)"' | tr -d '\r')
 
 nonempty() { [ -n "$1" ] && echo true || echo false; }
 on() { [ "${1:-false}" = true ] && echo true || echo false; }

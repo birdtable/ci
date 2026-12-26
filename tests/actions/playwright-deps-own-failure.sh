@@ -5,9 +5,9 @@
 break_file=actions/playwright-system-packages/install.sh
 break_from='[ "$cut" = 1 ] || red "playwright install-deps failed with exit $status" "$status"
 
-start'
+mend_dpkg'
 break_to='
-start'
+mend_dpkg'
 check() {
   deps_stubs
   deps_run "NPX_PLAN=fail fail"
