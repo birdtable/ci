@@ -114,8 +114,8 @@ concurrency:
 | a push (main or any branch), a schedule, the merge queue, a dispatch on a branch (a dry run among them) | `<file>-<run id>` | never cancelled, and a run waiting behind it is never dropped |
 
 A re-run keeps its run's id, so the re-run of a run that is never cancelled is never cancelled either.
-`tests/callers/standard.sh` evaluates the group, `cancel-in-progress` and the test caller's two `if:`s,
-its verdict job's `name:` and its `other-label:` for each row, and is red under a planted break of the drain rule.
+`tests/callers/standard.sh` evaluates the group, `cancel-in-progress` and the test caller's two `if:`s
+for each row, and is red under a planted break of the drain rule.
 
 The block is the caller's only one: own-ci is red on a job of the caller that sets its own
 `concurrency:`, since a job group cancels a call whatever the top-level group says, a run on main,
@@ -125,28 +125,17 @@ own but `public-text.yml`, whose group names `public-text` and so is never the c
 ## The test caller
 
 The file whose job calls `go-lib.yml` or `content.yml` is skein's `test.yml` in shape:
-`actions/verdict/test-caller.yml` holds its `on:`, the call's `if:` (`ci-if`), the verdict job's `if:`
-(`verdict-if`) and `name:` (`verdict-name`), and the verdict step's `other-label:`
-(`verdict-other-label`). `tools/callers` writes them, and own-ci is red on a test caller of a public
+`actions/verdict/test-caller.yml` holds its `on:`, the call's `if:` (`ci-if`) and the verdict job's
+`if:` (`verdict-if`). `tools/callers` writes them, and own-ci is red on a test caller of a public
 repository with any other:
 
 - `on:` is a pull request labelled, marked ready or pushed to, the merge queue and a push to main;
   a caller with a job named `tag` also runs on a push of a `v*` tag (`on-tags`). Any other trigger the
   file had is not carried, and the notes name it.
 - The call runs on the merge queue, on a pull request labelled `ci:full`, and on a `drain-*` pull
-  request once it is marked ready or labelled `ci:full`, `ci:os` or `ci:race-all`; never on a push, so a
-  push to main runs nothing, and never on a `labeled` event for any other label.
+  request once it is marked ready; never on a push, so a push to main runs nothing.
 - The verdict job runs on every run but a push's. A green verdict on a pull request means the suite ran
   at that head: a pull request whose call is skipped is red ([verdict.md](verdict.md#inputs)).
-- On a `labeled` event for any other label, the verdict job is named `verdict-label` and is green. So the run
-  writes no check named `verdict`, and the head keeps the one it had. The job is not skipped there, since a
-  skipped job counts as passed.
-
-The shape before this one is taken too: the call's `if:` is `ci-if-old`, and the verdict job has neither a
-`name:` of the shape nor an `other-label:`. In it any label on a ready drain, or on a pull request labelled
-`ci:full`, runs the call again. A caller has one shape or the other, whole: own-ci is red on a mix, since the
-new `if:` with a job still named `verdict` would put a red `verdict` on a head that has a green one. It is red
-too on an `other-label:` anywhere but in a test caller's verdict job.
 
 A private repository's test caller runs by `workflow_dispatch` alone, where the `if:` would run
 nothing, so it has none, and own-ci does not read its shape: the verdict action passes the
@@ -200,8 +189,7 @@ reports `verdict` at that head beside the pull request's own. So own-ci is red o
 
 A job reports its `name:`, or its id when it has none, read in lower case and without the spaces around it. A
 `name:` that is empty counts as the id. A call reports its name alone when it is skipped. A `name:` that is an
-expression is red, in any job of any file, since it cannot be read, but for one: `verdict-name` of
-`test-caller.yml`, in a test caller's verdict job, which is read as `verdict`. A file that runs on
+expression is red, in any job of any file, since it cannot be read. A file that runs on
 `workflow_call` alone is left out: its jobs report under the caller's job. A deferred workflow is read here
 too. Give the second file's job a name of its own: `nightly-verdict` in a nightly.
 
@@ -282,8 +270,6 @@ REPO=<owner>/<name> REF= bash actions/verdict/own-ci.sh
 | `<file>: has no top-level permissions:, …` | the token would have the repository's default | State them, `contents: read` first. |
 | `<file>: has no concurrency:, …` · `<file>: its concurrency: is not birdtable/ci's standard block … with @FILE@ read as <name>` | a superseded run would never be cancelled, or a run that must finish could be, or two files share a group | Write the block of "The concurrency block", or run `tools/callers/generate.mjs` again. |
 | `<file>: its on: is not birdtable/ci's test caller's …` · `<file>: <job>: its if: is not the test caller's ci-if …` · `… verdict-if …` | the test caller runs where skein's does not, or not where it does | Write the shape of "The test caller", or run `tools/callers/generate.mjs` again. |
-| `<file>: mixes the test caller's shape with the one before it: …` | the call's `if:` is of one shape and the verdict job's `name:` or `other-label:` of the other, so a label that runs nothing could write a `verdict` | Take all three of "The test caller", or run `tools/callers/generate.mjs` again. |
-| `<file>: <job>: passes other-label:, …` | the input makes a verdict green with every need skipped, and this job is not a test caller's verdict job under the shape's `name:` | Take `other-label:` out. |
 | `<file>: calls a long run and runs on <events>: …` | a nightly or flake hunt would start on a pull request, a label or a push | Run it on `schedule` and `workflow_dispatch` alone. |
 | `cannot read the test caller's shape, …` · `the test caller's shape, …, lacks …` · `PRIVATE is …` | `test-caller.yml` is missing beside `own-ci.sh`, or broken | Run the verdict action at `@main`. |
 | `<file>: <job>: sets a job-level concurrency:, …` | a run on main, a `drain-*` batch or a tag could be cancelled | Delete the job's `concurrency:`; the file's top-level block is its only one. |
@@ -302,7 +288,7 @@ REPO=<owner>/<name> REF= bash actions/verdict/own-ci.sh
 
 `tests/own-ci/<case>/` holds one case per rule (`concurrency-missing`, `concurrency-other`,
 `concurrency-other-file`, `concurrency-one-line` and `concurrency-on-call` for the concurrency block, `merge-key-*` for a merge key,
-`shape-*` and `other-label-*` for the test caller, `by-hand-*` for the file run by hand, `secret-*` for a secret read in an expression, `release-secrets-*` for the
+`shape-*` for the test caller, `by-hand-*` for the file run by hand, `secret-*` for a secret read in an expression, `release-secrets-*` for the
 module secrets, `settings-*` for the secrets scan's settings, `checks-*` for the required checks, `long-run-on-pr` for a long run, and `*-at-main` with a red neighbour at a
 branch or a tag for the ref), each a folder of workflow files, most with a planted
 break of `own-ci.sh`. `bash tests/run.sh own-ci` runs them, and with a case's name that one; it needs `yq`.

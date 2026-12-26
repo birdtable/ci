@@ -7,15 +7,8 @@
 # a v* tag: on-tags is its on:.
 # ci-if: the call runs on the merge queue, on a pull request labelled ci:full, and on a drain-* pull
 # request marked ready or labelled; never in a private repository, never on a push (main's tree is
-# the drain's, and the nightly writes the caches), and never on a labeled event whose label is not
-# ci:full, ci:os or ci:race-all, the test of concurrency.yml's <file>-label-<run id> group.
+# the drain's, and the nightly writes the caches).
 # verdict-if: verdict reads every run but a push's.
-# verdict-name: the verdict job's name:, verdict on every event but that one and verdict-label on it. The
-# job runs there too, since a job its if: skips counts as passed. So that event writes no check named
-# verdict, and the head keeps the one it had, red, running or green, or none.
-# verdict-other-label: the same test, the verdict step's other-label: (docs/verdict.md).
-# ci-if-old: the call's if: in the shape before this one, whose verdict job has no name: and no
-# other-label:. own-ci takes a caller of either shape, whole, and is red on a mix of the two.
 on:
   pull_request:
     types: [labeled, ready_for_review, synchronize]
@@ -29,8 +22,5 @@ on-tags:
   push:
     branches: [main]
     tags: ['v*']
-ci-if: ${{ !github.event.repository.private && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && !(github.event.action == 'labeled' && !contains(fromJSON('["ci:full","ci:os","ci:race-all"]'), github.event.label.name)) && (contains(github.event.pull_request.labels.*.name, 'ci:full') || startsWith(github.head_ref, 'drain-') && github.event.pull_request.draft != true && github.event.action != 'synchronize')) }}
+ci-if: ${{ !github.event.repository.private && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && (contains(github.event.pull_request.labels.*.name, 'ci:full') || startsWith(github.head_ref, 'drain-') && github.event.pull_request.draft != true && github.event.action != 'synchronize')) }}
 verdict-if: ${{ !github.event.repository.private && always() && github.event_name != 'push' }}
-verdict-name: ${{ github.event_name == 'pull_request' && github.event.action == 'labeled' && !contains(fromJSON('["ci:full","ci:os","ci:race-all"]'), github.event.label.name) && 'verdict-label' || 'verdict' }}
-verdict-other-label: ${{ github.event_name == 'pull_request' && github.event.action == 'labeled' && !contains(fromJSON('["ci:full","ci:os","ci:race-all"]'), github.event.label.name) }}
-ci-if-old: ${{ !github.event.repository.private && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && (contains(github.event.pull_request.labels.*.name, 'ci:full') || startsWith(github.head_ref, 'drain-') && github.event.pull_request.draft != true && github.event.action != 'synchronize')) }}

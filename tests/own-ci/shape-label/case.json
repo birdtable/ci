@@ -1,8 +1,0 @@
-{
-  "exit": 0,
-  "says": "own-ci: green",
-  "break": {
-    "from": "(.value | verdict_job and .name == $tc[\"verdict-name\"])",
-    "to": "false"
-  }
-}
