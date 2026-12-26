@@ -11,7 +11,7 @@ workflow is wrong. What is not built yet is listed [at the end](#not-built-yet).
 ```
  caller's test.yml                         go-lib.yml (this repository, at main)
  ─────────────────                         ───────────────────────────────────────────────
- on: pull_request, labeled …               changes ─┬─▶ unit <domain> ──▶ os-leg <runner> <domain>
+ on: pull_request, merge_group, push …     changes ─┬─▶ unit <domain> ──▶ os-leg <runner> <domain>
  concurrency: (the caller's)                        ├─▶ race <domain>
  jobs:                                              ├─▶ static <domain>
    ci:  uses: …/go-lib.yml@main ──────────▶         ├─▶ workflow-lint · leaks · deps · docs · api
@@ -46,7 +46,7 @@ A library with two modules and nothing else particular:
 name: test
 on:
   pull_request:
-    types: [labeled, ready_for_review, synchronize]
+    types: [ready_for_review, synchronize]
   merge_group:
   push:
     branches: [main]
@@ -117,7 +117,9 @@ jobs:
   The caller sets birdtable/ci's standard block (`docs/own-ci.md`, "The concurrency block"), so a newer
   push to a pull request, or a newer dispatch on a branch, cancels the older run, and a run on main, a
   `drain-*` batch or a tag is never cancelled.
-- **`labeled` among the pull request types,** so adding `ci:full` or `ci:os` starts a run.
+- **No `labeled` among the pull request types,** so a label alone starts no run: `ci:full` or `ci:os`
+  is read by the next push, or when the pull request goes to draft and ready again
+  ([own-ci.md](own-ci.md#the-test-caller)).
 - **`permissions: contents: read`.** Nothing more. `go-lib.yml` declares the same, asks for no secret, and
   takes no `contents: write`, `id-token: write` or `packages: write`. Labels are read from the event, not the
   API.

@@ -23,7 +23,9 @@ Its first caller is skein's budget run, label `ci:budget`.
 skein's budget run: the label `ci:budget` runs it at a pull request's head against its base, and a
 dispatch runs it for any ref against the default branch. The `comment` job is the one that may write
 the pull request, and it holds `pull-requests: write` alone, through its call of `sticky-comment.yml`
-([own-ci.md](own-ci.md) allows that grant to that call, and reads the called file).
+([own-ci.md](own-ci.md) allows that grant to that call, and reads the called file). It listens to
+`labeled` because nothing requires its check: a workflow with a required check must not
+([own-ci.md](own-ci.md#the-test-caller)).
 
 ```yaml caller=tests/docs/callers/ref-against-base.yml
 # .github/workflows/budget-run.yml: the budget test at a pull request's head and at its base, with

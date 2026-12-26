@@ -129,9 +129,19 @@ The file whose job calls `go-lib.yml` or `content.yml` is skein's `test.yml` in 
 `if:` (`verdict-if`). `tools/callers` writes them, and own-ci is red on a test caller of a public
 repository with any other:
 
-- `on:` is a pull request labelled, marked ready or pushed to, the merge queue and a push to main;
-  a caller with a job named `tag` also runs on a push of a `v*` tag (`on-tags`). Any other trigger the
-  file had is not carried, and the notes name it.
+- `on:` is a pull request marked ready or pushed to, the merge queue and a push to main; a caller
+  with a job named `tag` also runs on a push of a `v*` tag (`on-tags`). Any other trigger the file had
+  is not carried, and the notes name it.
+- `on:` has no `labeled`, so a label alone starts no run. GitHub takes a required check from the newest
+  run of the workflow at a head, so a label's run that writes no verdict blocks the merge of a pull
+  request that was green. The next run reads the labels: a drain is opened as a draft, gets its labels
+  and is then marked ready; a builder puts `ci:full` on before the last push. A label added after that
+  is read once the pull request goes to draft and ready again, or gets another push. While `ci:full` is
+  on, each push is a whole run.
+- A caller that still has `labeled` in its `on:` (`on-old`, `on-tags-old`) is green too, under the same
+  `if:`s; `tools/callers` writes it without.
+- A verdict step passes no `other-label:`, which the verdict action does not take: red on every caller,
+  a private repository's too.
 - The call runs on the merge queue, on a pull request labelled `ci:full`, and on a `drain-*` pull
   request once it is marked ready; never on a push, so a push to main runs nothing.
 - The verdict job runs on every run but a push's. A green verdict on a pull request means the suite ran
@@ -270,6 +280,7 @@ REPO=<owner>/<name> REF= bash actions/verdict/own-ci.sh
 | `<file>: has no top-level permissions:, …` | the token would have the repository's default | State them, `contents: read` first. |
 | `<file>: has no concurrency:, …` · `<file>: its concurrency: is not birdtable/ci's standard block … with @FILE@ read as <name>` | a superseded run would never be cancelled, or a run that must finish could be, or two files share a group | Write the block of "The concurrency block", or run `tools/callers/generate.mjs` again. |
 | `<file>: its on: is not birdtable/ci's test caller's …` · `<file>: <job>: its if: is not the test caller's ci-if …` · `… verdict-if …` | the test caller runs where skein's does not, or not where it does | Write the shape of "The test caller", or run `tools/callers/generate.mjs` again. |
+| `<file>: <job>: passes other-label:, which the verdict action does not take: …` | the input does nothing, and the form it belonged to left a harmless label's run with no verdict, which blocks the merge | Delete the line, and `labeled` from `on:`. |
 | `<file>: calls a long run and runs on <events>: …` | a nightly or flake hunt would start on a pull request, a label or a push | Run it on `schedule` and `workflow_dispatch` alone. |
 | `cannot read the test caller's shape, …` · `the test caller's shape, …, lacks …` · `PRIVATE is …` | `test-caller.yml` is missing beside `own-ci.sh`, or broken | Run the verdict action at `@main`. |
 | `<file>: <job>: sets a job-level concurrency:, …` | a run on main, a `drain-*` batch or a tag could be cancelled | Delete the job's `concurrency:`; the file's top-level block is its only one. |

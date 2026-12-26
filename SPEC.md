@@ -110,8 +110,9 @@ an `if:` on its `ci` job, and passes the verdict action the same condition, nega
 When `call-skipped` is true and the required job needs at least one job, every one of them skipped, the skip
 counts as ordered:
 the required job is green and prints `verdict: the caller skipped the whole call`, except on a
-`pull_request` event, where it is red (`no suite ran on this pull request: label it ci:full, or land it
-through a drain or the merge queue`), so a green verdict on a pull request means the suite ran at that
+`pull_request` event, where it is red (`no suite ran on this pull request: label it ci:full, then push or mark it
+ready again, or land it through a drain or the merge queue`; a test caller does not listen to
+`labeled`, so a label alone starts no run), so a green verdict on a pull request means the suite ran at that
 head. When any need ran, the ordinary rules apply, so the input never turns a red or a cancelled job
 green. Fixtures: `tests/verdict/event/merge-group-skip` and `push-skip`: every need skipped with
 `call-skipped: true`, green; `event/pull-request-skip`, the same on a pull request, red; the same with

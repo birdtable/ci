@@ -79,8 +79,10 @@ required check counts as passed. `needs` names every other job of the workflow.
   condition, negated, so a run that skips the whole call is green, except on a pull request. It is
   green only when at least one need exists and every need was skipped; when any need ran, the rules
   above apply, so it never turns a red or a cancelled job green. **On a `pull_request` event it is
-  red:** `verdict: no suite ran on this pull request: label it ci:full, or land it through a drain or
-  the merge queue`, so a green verdict on a pull request means the suite ran at that head. A
+  red:** `verdict: no suite ran on this pull request: label it ci:full, then push or mark it ready
+  again, or land it through a drain or the merge queue`, so a green verdict on a pull request means the
+  suite ran at that head. A label alone starts no run of a test caller
+  ([own-ci.md](own-ci.md#the-test-caller)). A
   `merge_group` run never skips, and a skip on another event (a push) is judged as above. A drain
   that is not yet ready is a pull request, so it is red too: it is not landable until it is ready and
   has run. A private repository's verdict does not run, so nothing changes there.

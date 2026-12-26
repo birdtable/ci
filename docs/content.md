@@ -39,7 +39,7 @@ because a draft runs nothing here:
 name: test
 on:
   pull_request:
-    types: [labeled, ready_for_review, synchronize]
+    types: [ready_for_review, synchronize]
   merge_group:
   push:
     branches: [main]
