@@ -3,14 +3,16 @@
 # nightly-vuln names the caller's go-nightly caller. A job's output cannot be read from another run, so
 # this reads what GitHub keeps of the run. Its page: docs/go-release.md, "nightly-vuln".
 #
-# The run read is the newest completed run of NIGHTLY on main that a schedule or a dispatch started,
-# never a pull request's: one query for each event, and the newer by created_at. It must have begun
-# within two days of NOW. go-nightly has no commit input, so a run on main reads its head_sha. Every
-# file govulncheck reads, each go.mod, go.sum, go.work and go.work.sum and each .go file but a test's,
-# of that commit's tree must be the tag's, path and blob: govulncheck ./... reports a vulnerable
-# symbol only where the code reaches it, so its result is the module graph's and the code's. Then
-# the run's job "nightly / deps", go-nightly's deps job (govulncheck) as the caller's job nightly
-# calls it, must have succeeded.
+# The run read is the newest run of NIGHTLY on main that a schedule or a dispatch started, never a pull
+# request's, whose job "nightly / deps" (go-nightly's deps job, govulncheck, as the caller's job nightly
+# calls it) has ended, whether or not the run has: the scan is that job's alone. One query for each
+# event, ordered by created_at, the newest first. A run still going whose job has not ended, or is not
+# there yet, is passed over; a completed run without the job is red, and so is an ended job that did
+# not succeed, with no older run read in its place. The run must have begun within two days of NOW.
+# go-nightly has no commit input, so a run on main reads its head_sha. Every file govulncheck reads,
+# each go.mod, go.sum, go.work and go.work.sum and each .go file but a test's, of that commit's tree must
+# be the tag's, path and blob: govulncheck ./... reports a vulnerable symbol only where the code
+# reaches it, so its result is the module graph's and the code's.
 #
 # In (environment): GH_TOKEN (actions: read and contents: read), REPO (owner/name), SHA (the tag's
 # commit), NIGHTLY (the workflow's file name), NOW (epoch seconds; the clock when unset).
@@ -28,19 +30,52 @@ refuse() {
 [[ $NIGHTLY =~ ^[A-Za-z0-9._-]+\.ya?ml$ ]] || refuse "nightly-vuln '$NIGHTLY' is not a workflow file's name, such as long-runs.yml"
 now=${NOW:-$(date -u +%s)}
 
-cands=''
+# The newest PAGE runs of each event. A full page hides older runs, so no run older than a full page's
+# oldest is read: the hidden ones may be newer.
+PAGE=10
+cands='' floor=''
 for ev in schedule workflow_dispatch; do
-  one=$(gh api "repos/$REPO/actions/workflows/$NIGHTLY/runs?event=$ev&branch=main&status=completed&per_page=1" \
-    --jq '.workflow_runs[] | "\(.id) \(.created_at) \(.event)"' 2>&1) ||
+  one=$(gh api "repos/$REPO/actions/workflows/$NIGHTLY/runs?event=$ev&branch=main&per_page=$PAGE" \
+    --jq '.workflow_runs[] | "\(.id) \(.created_at) \(.event) \(.status)"' 2>&1) ||
     refuse "asking GitHub for the $ev runs of $NIGHTLY on main: $one"
-  [ -z "$one" ] || cands+="$one"$'\n'
+  [ -n "$one" ] || continue
+  cands+="$one"$'\n'
+  if [ "$(grep -c . <<<"$one")" -ge "$PAGE" ]; then
+    oldest=$(awk '{ print $2 }' <<<"$one" | sort | head -n 1)
+    [[ $oldest < $floor ]] || floor=$oldest
+  fi
 done
-last=$(printf '%s' "$cands" | sort -k2 | tail -n 1)
-[ -n "$last" ] || refuse "no scheduled or dispatched run of $NIGHTLY on main has completed, so no scan was read"
-read -r id at ev <<<"$last"
-began=$(jq -n -r --arg at "$at" '$at | fromdateiso8601') || refuse "run $id of $NIGHTLY began at '$at', which is not a time"
-[ $((now - began)) -le 172800 ] ||
-  refuse "the last run of $NIGHTLY on main, run $id ($ev), began $at, more than two days ago"
+
+# A night holds a job for each part, leg and fuzz target, more than a page: the jobs are paged through, 30
+# a page, since GitHub answers 502 to 100 of a large run. gh fails when any page does, whatever it had
+# printed, so a page that fails is red. Each page prints "page <GitHub's count of the jobs> <how many it
+# holds>", so a page that could not be read is red too, and never "no such job".
+read_deps() { # $1 a run id; sets listed
+  listed=$(gh api "repos/$REPO/actions/runs/$1/jobs?filter=latest&per_page=30" --paginate \
+    --jq '"page \(.total_count) \(.jobs | length)", (.jobs[] | select(.name == "nightly / deps") | "deps \(.status) \(.conclusion)")' 2>&1) ||
+    refuse "reading the jobs of run $1 of $NIGHTLY: $listed"
+  whole=$(awk '$1 == "page" { if (pages++ && $2 != total) moved = 1; total = $2; read += $3 }
+    END { print (pages && !moved && total ~ /^[0-9]+$/ && read == total) ? "yes" : "no" }' <<<"$listed")
+  [ "$whole" = yes ] || refuse "the jobs of run $1 of $NIGHTLY could not all be read: GitHub's pages do not hold the number of jobs it counts"
+}
+
+found=''
+while read -r id at ev status; do
+  [ -n "$id" ] || continue
+  [[ -z $floor || ! $at < $floor ]] || break
+  began=$(jq -n -r --arg at "$at" '$at | fromdateiso8601') || refuse "run $id of $NIGHTLY began at '$at', which is not a time"
+  [ $((now - began)) -le 172800 ] ||
+    refuse "the newest run of $NIGHTLY on main left to read, run $id ($ev), began $at, more than two days ago"
+  read_deps "$id"
+  jobs=$(awk '$1 == "deps"' <<<"$listed")
+  if [ "$status" != completed ]; then
+    [ -n "$jobs" ] || continue
+    awk '$2 != "completed" { going = 1 } END { exit !going }' <<<"$jobs" && continue
+  fi
+  found=yes
+  break
+done <<<"$(sort -r -k2 <<<"$cands")"
+[ -n "$found" ] || refuse "no scheduled or dispatched run of $NIGHTLY on main that could be read has a nightly / deps job that ended, so no scan was read"
 
 night=$(gh api "repos/$REPO/actions/runs/$id" --jq .head_sha 2>&1) || refuse "reading run $id of $NIGHTLY: $night"
 [[ $night =~ ^[0-9a-f]{40}$ ]] || refuse "run $id of $NIGHTLY names no commit: '$night'"
@@ -61,17 +96,7 @@ if [ "$mine" != "$theirs" ]; then
   refuse "run $id of $NIGHTLY read $night, whose scanned files are not the tag's ($diffs), so its scan says nothing of the tag's code"
 fi
 
-# A night holds a job for each part, leg and fuzz target, more than a page: the jobs are paged through, 30
-# a page, since GitHub answers 502 to 100 of a large run. gh fails when any page does, whatever it had
-# printed, so a page that fails is red. Each page prints "page <GitHub's count of the jobs> <how many it
-# holds>", so a page that could not be read is red too, and never "no such job".
-listed=$(gh api "repos/$REPO/actions/runs/$id/jobs?filter=latest&per_page=30" --paginate \
-  --jq '"page \(.total_count) \(.jobs | length)", (.jobs[] | select(.name == "nightly / deps") | "deps \(.conclusion)")' 2>&1) ||
-  refuse "reading the jobs of run $id of $NIGHTLY: $listed"
-whole=$(awk '$1 == "page" { if (pages++ && $2 != total) moved = 1; total = $2; read += $3 }
-  END { print (pages && !moved && total ~ /^[0-9]+$/ && read == total) ? "yes" : "no" }' <<<"$listed")
-[ "$whole" = yes ] || refuse "the jobs of run $id of $NIGHTLY could not all be read: GitHub's pages do not hold the number of jobs it counts"
-vuln=$(awk '$1 == "deps" { print $2 }' <<<"$listed" | paste -sd, -)
+vuln=$(awk '$1 == "deps" { print $3 }' <<<"$listed" | paste -sd, -)
 case "$vuln" in
   success) ;;
   '') refuse "run $id ($ev) of $NIGHTLY has no job named nightly / deps: the caller's job that calls go-nightly is named nightly" ;;

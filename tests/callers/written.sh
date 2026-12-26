@@ -9,7 +9,7 @@ check() {
     'name: test'
     "on:"
     "  pull_request:"
-    "    types: [labeled, ready_for_review, synchronize]"
+    "    types: [ready_for_review, synchronize]"
     "  merge_group:"
     "  push:"
     "    branches: [main]"
@@ -30,7 +30,7 @@ check() {
     '  contents: read'
     'jobs:'
     '  ci:'
-    "    if: \${{ !github.event.repository.private && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && !(github.event.action == 'labeled' && !contains(fromJSON('[\"ci:full\",\"ci:os\",\"ci:race-all\"]'), github.event.label.name)) && (contains(github.event.pull_request.labels.*.name, 'ci:full') || startsWith(github.head_ref, 'drain-') && github.event.pull_request.draft != true && github.event.action != 'synchronize')) }}"
+    "    if: \${{ !github.event.repository.private && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && (contains(github.event.pull_request.labels.*.name, 'ci:full') || startsWith(github.head_ref, 'drain-') && github.event.pull_request.draft != true && github.event.action != 'synchronize')) }}"
     '    uses: birdtable/ci/.github/workflows/go-lib.yml@main'
     '    with:'
     '      select: "off"'
@@ -40,7 +40,6 @@ check() {
     "      build-targets: '[\"darwin/arm64\", \"windows/amd64\"]'"
     '      proof-from-label: true'
     '  verdict:'
-    "    name: \${{ github.event_name == 'pull_request' && github.event.action == 'labeled' && !contains(fromJSON('[\"ci:full\",\"ci:os\",\"ci:race-all\"]'), github.event.label.name) && 'verdict-label' || 'verdict' }}"
     "    if: \${{ !github.event.repository.private && always() && github.event_name != 'push' }}"
     '    needs: [ci]'
     '    runs-on: ubuntu-latest'
@@ -49,7 +48,6 @@ check() {
     "      - uses: birdtable/ci/actions/verdict@main"
     '        with:'
     '          needs: ${{ toJSON(needs) }}'
-    "          other-label: \${{ github.event_name == 'pull_request' && github.event.action == 'labeled' && !contains(fromJSON('[\"ci:full\",\"ci:os\",\"ci:race-all\"]'), github.event.label.name) }}"
   )
   put again/go.mod 'module example.com/again'
   put again/.github/workflows/test.yml "${wf[@]}"

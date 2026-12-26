@@ -1,2 +1,2 @@
 {"exit": 1, "says": "test.yml: its on: is not birdtable/ci's test caller's (actions/verdict/test-caller.yml, on)",
- "break": {"from": "(select(.on != $on)", "to": "(select(false)"}}
+ "break": {"from": "(select(.on != $tc[$which]", "to": "(select(false and .on != $tc[$which]"}}

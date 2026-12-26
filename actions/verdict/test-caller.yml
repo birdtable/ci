@@ -2,35 +2,42 @@
 # or content.yml. tools/callers writes it, and own-ci is red on a test caller of a public repository
 # that has another. Its page: docs/own-ci.md, "The test caller".
 #
-# on: a pull request runs when it is labelled, marked ready or pushed to; the merge queue; a push to
-# main. A caller with a job named tag (a release check of its own, as skein's) also runs on a push of
-# a v* tag: on-tags is its on:.
+# on: a pull request runs when it is marked ready or pushed to; the merge queue; a push to main. A
+# caller with a job named tag (a release check of its own, as skein's) also runs on a push of a v* tag:
+# on-tags is its on:.
+# There is no labeled: GitHub takes a required check from the newest run of the workflow at a head, so
+# a label's run that writes no verdict blocks the merge of a pull request that was green. A label is
+# read by the next run: ci:full goes on before the push, or the pull request goes to draft and ready.
+# on-old, on-tags-old: the lists with labeled, still taken; tools/callers writes the ones above.
 # ci-if: the call runs on the merge queue, on a pull request labelled ci:full, and on a drain-* pull
-# request marked ready or labelled; never in a private repository, never on a push (main's tree is
-# the drain's, and the nightly writes the caches), and never on a labeled event whose label is not
-# ci:full, ci:os or ci:race-all, the test of concurrency.yml's <file>-label-<run id> group.
+# request marked ready; never in a private repository, never on a push (main's tree is the drain's, and
+# the nightly writes the caches).
 # verdict-if: verdict reads every run but a push's.
-# verdict-name: the verdict job's name:, verdict on every event but that one and verdict-label on it. The
-# job runs there too, since a job its if: skips counts as passed. So that event writes no check named
-# verdict, and the head keeps the one it had, red, running or green, or none.
-# verdict-other-label: the same test, the verdict step's other-label: (docs/verdict.md).
-# ci-if-old: the call's if: in the shape before this one, whose verdict job has no name: and no
-# other-label:. own-ci takes a caller of either shape, whole, and is red on a mix of the two.
 on:
+  pull_request:
+    types: [ready_for_review, synchronize]
+  merge_group:
+  push:
+    branches: [main]
+on-tags:
+  pull_request:
+    types: [ready_for_review, synchronize]
+  merge_group:
+  push:
+    branches: [main]
+    tags: ['v*']
+on-old:
   pull_request:
     types: [labeled, ready_for_review, synchronize]
   merge_group:
   push:
     branches: [main]
-on-tags:
+on-tags-old:
   pull_request:
     types: [labeled, ready_for_review, synchronize]
   merge_group:
   push:
     branches: [main]
     tags: ['v*']
-ci-if: ${{ !github.event.repository.private && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && !(github.event.action == 'labeled' && !contains(fromJSON('["ci:full","ci:os","ci:race-all"]'), github.event.label.name)) && (contains(github.event.pull_request.labels.*.name, 'ci:full') || startsWith(github.head_ref, 'drain-') && github.event.pull_request.draft != true && github.event.action != 'synchronize')) }}
+ci-if: ${{ !github.event.repository.private && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && (contains(github.event.pull_request.labels.*.name, 'ci:full') || startsWith(github.head_ref, 'drain-') && github.event.pull_request.draft != true && github.event.action != 'synchronize')) }}
 verdict-if: ${{ !github.event.repository.private && always() && github.event_name != 'push' }}
-verdict-name: ${{ github.event_name == 'pull_request' && github.event.action == 'labeled' && !contains(fromJSON('["ci:full","ci:os","ci:race-all"]'), github.event.label.name) && 'verdict-label' || 'verdict' }}
-verdict-other-label: ${{ github.event_name == 'pull_request' && github.event.action == 'labeled' && !contains(fromJSON('["ci:full","ci:os","ci:race-all"]'), github.event.label.name) }}
-ci-if-old: ${{ !github.event.repository.private && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && (contains(github.event.pull_request.labels.*.name, 'ci:full') || startsWith(github.head_ref, 'drain-') && github.event.pull_request.draft != true && github.event.action != 'synchronize')) }}
