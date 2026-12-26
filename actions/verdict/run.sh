@@ -83,7 +83,7 @@ fi
 # skips, and a skip on any other event (a push) is judged below as before. EVENT_NAME is the run's own
 # event, never printed.
 if [ "${CALL_SKIPPED:-false}" = true ] && [ "${EVENT_NAME:-}" = pull_request ]; then
-  red "no suite ran on this pull request: label it ci:full, or land it through a drain or the merge queue"
+  red "no suite ran on this pull request: label it ci:full, then push or mark it ready again, or land it through a drain or the merge queue"
 fi
 
 # A caller that skips its whole call (an if: on its ci job) passes the same condition, negated, as

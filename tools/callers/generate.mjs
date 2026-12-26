@@ -479,6 +479,7 @@ function triggersFor(file, kind, wf, priv) {
     // The test caller's on:, skein's, whatever the file had (actions/verdict/test-caller.yml): its ci
     // job's if: decides what runs, so a trigger the file had beyond these would run nothing.
     out.text = TEST_ON;
+    out.lines.push(`\`${file}\`: a label alone starts no run. ci:full goes on before the last push, or the pull request goes to draft and ready again; a drain is opened as a draft, gets its labels, and is then marked ready.`);
     const filters = Object.keys(t.pull_request ?? {}).filter((k) => k !== 'types');
     if (filters.length) out.lines.push(`\`${file}\`: pull_request's ${list(filters)} ${filters.length === 1 ? 'filter is' : 'filters are'} not carried: the caller runs on every pull request, and ${kind}'s select picks what a change reaches.`);
     const gone = Object.keys(t).filter((k) => !['pull_request', 'merge_group', 'push'].includes(k));

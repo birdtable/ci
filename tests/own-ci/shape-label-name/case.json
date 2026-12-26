@@ -1,0 +1,1 @@
+{"exit":1,"says":"test.yml: verdict: its name: is an expression, so whether it reports a required check cannot be read here","break":{"from":"select(.job.name | strings | contains(\"${{\"))","to":"select(false)"}}
