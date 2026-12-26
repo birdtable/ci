@@ -7,12 +7,12 @@ first='{"total_count":2,"jobs":[{"name":"nightly / fuzz","conclusion":"success"}
 check() {
   good
   page 7 1 "$first"
-  page 7 2 '{"total_count":2,"jobs":[{"name":"nightly / deps","conclusion":"success"}]}'
+  page 7 2 '{"total_count":2,"jobs":[{"name":"nightly / deps","status":"completed","conclusion":"success"}]}'
   read_it
   want_exit 0
   want_summary 'nightly-vuln: passed in run 7'
 
-  page 7 2 '{"total_count":2,"jobs":[{"name":"nightly / deps","conclusion":"failure"}]}'
+  page 7 2 '{"total_count":2,"jobs":[{"name":"nightly / deps","status":"completed","conclusion":"failure"}]}'
   red_for 'the nightly / deps job of run 7 (workflow_dispatch) of long-runs.yml ended failure'
 }
 # The first page alone is read.

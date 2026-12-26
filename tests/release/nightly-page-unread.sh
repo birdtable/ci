@@ -3,7 +3,7 @@
 # count, no list, a page short of a job, a count that moves. Each is red, and never "no job named".
 # shellcheck source=tests/release/nightly-common.sh
 . "$suite_dir/nightly-common.sh"
-deps_job='{"name":"nightly / deps","conclusion":"success"}'
+deps_job='{"name":"nightly / deps","status":"completed","conclusion":"success"}'
 not_whole() { # $1 what the refusal says, $2 page 1, $3 page 2, "" for none
   good
   page 7 1 "$2"
