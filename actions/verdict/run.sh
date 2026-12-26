@@ -61,8 +61,8 @@ done
 
 # A push to a ready drain (a drain-* branch, not a draft) runs the call only when the pull request
 # has drain-needs-label: without it the call is skipped, and call-skipped would pass that as green
-# though nothing proved the new head. So it is red. Marking the drain ready, or labelling it, is no
-# push and runs the call. Neither the branch name nor the labels are printed: they are the event's.
+# though nothing proved the new head. So it is red. Marking the drain ready is no push and runs the
+# call. Neither the branch name nor the labels are printed: they are the event's.
 drain_label=${DRAIN_NEEDS_LABEL:-}
 if [ -n "$drain_label" ]; then
   [[ $drain_label =~ ^[[:print:]]+$ ]] || red "drain-needs-label is not one line of printable text"
@@ -74,7 +74,7 @@ if [ -n "$drain_label" ]; then
   head_ref=$(printf '%s' "${HEAD_REF:-}" | tr '[:upper:]' '[:lower:]')
   if [ "${EVENT_ACTION:-}" = synchronize ] && [[ $head_ref == drain-* ]] && [ "${DRAFT:-}" != true ] &&
     ! jq -e --arg l "$drain_label" 'any(.[]; ascii_downcase == ($l | ascii_downcase))' >/dev/null <<<"$labels"; then
-    red "a push to a ready drain without $drain_label runs no proof of its head: set it to draft and ready again, or give it a label"
+    red "a push to a ready drain without $drain_label runs no proof of its head: set it to draft and ready again"
   fi
 fi
 

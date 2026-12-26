@@ -149,7 +149,7 @@ from a branch builds, checks and proves the release, and `publish` is skipped. A
 | `notes-dir` | folder | `.changes` | Holds `<version>.md`, the version's notes under a `## ` heading. |
 | `notes-command` | command | empty | Writes `<notes-dir>/<version>.md` at the tag's commit, before the notes are read, for a repository whose notes are made by a tool of its own. It may write that file alone. |
 | `guard-command` | command | empty | More checks of the tag, at its commit, before anything is built. |
-| `nightly-vuln` | file name | empty | The caller's go-nightly caller, such as `long-runs.yml`: `verdict` is red unless its newest run on main passed `nightly / deps` at the tag's Go files and module files ([nightly-vuln](#nightly-vuln)). Empty reads none. |
+| `nightly-vuln` | file name | empty | The caller's go-nightly caller, such as `long-runs.yml`: `verdict` is red unless the newest run on main whose `nightly / deps` job has ended passed it, at the tag's Go files and module files ([nightly-vuln](#nightly-vuln)). Empty reads none. |
 | `go-version-file` | file | `go.mod` | setup-go's. |
 | `node-version` | string | empty | Sets up Node for `build` and `rebuild`, with no cache; empty sets up none. |
 | `engine-targets` | JSON list | `[]` | `{"target": "<os>_<arch>", "os": "<runner>"}` for each part built on its own system, with `"cgo": true` for a [cgo row](#cgo-rows); 8 at most ([artifacts and their digests](#artifacts-and-their-digests)); `[]` runs no `engine`. |
@@ -445,9 +445,11 @@ A release is a Go program's module graph as well as its code, and govulncheck ru
 go-nightly's `deps` job, not in the release. `nightly-vuln` holds the tag to that scan: `verdict`
 runs `go-lib/release-nightly.sh`, which reads, through the API, with the run's `actions: read`:
 
-1. the newest completed run of the named file on main that a schedule or a dispatch started, never a
-   pull request's, begun within two days. go-nightly has no commit input, so the run read its
-   `head_sha`;
+1. the newest run of the named file on main that a schedule or a dispatch started, never a
+   pull request's, whose job `nightly / deps` has ended, whether or not the run has. A run still
+   going without that job's end is passed over for an older one; a completed run without the job is
+   red. The run read must have begun within two days. go-nightly has no commit input, so the run
+   read its `head_sha`;
 2. every file govulncheck reads, of that commit's tree and of the tag's: each `go.mod`, `go.sum`,
    `go.work` and `go.work.sum`, a nested module's included, and each `.go` file but a test's. The
    two lists must be the same, path and blob. `govulncheck ./...` reports a vulnerable symbol only
@@ -621,7 +623,7 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 | `go-lib: modules: private-modules names <repo>, but go.mod requires no module of <path>` | a repository listed that the build does not need | Take it out of `private-modules`: the token reads no more than the build needs. |
 | `go-lib: modules: the copy of the modules holds the app token: nothing is uploaded` | a downloaded file holds the token | Report it; nothing was uploaded. |
 | `go-lib: modules: the copy of the modules lacks <repo>` | `release-modules` is not what `modules` uploaded | Run again; report it if it repeats. |
-| `go-release: nightly-vuln: refused: no scheduled or dispatched run of <file> on main has completed` · `the last run of <file> on main, run <id> (<event>), began <time>, more than two days ago` | the nightly has not run on main, or not lately | Dispatch the nightly on main, and run the release again once it is green. |
+| `go-release: nightly-vuln: refused: no scheduled or dispatched run of <file> on main that could be read has a nightly / deps job that ended` · `the newest run of <file> on main left to read, run <id> (<event>), began <time>, more than two days ago` | the nightly has not run on main, or not lately, or its deps job has not ended | Dispatch the nightly on main, and run the release again once `nightly / deps` is green. |
 | `go-release: nightly-vuln: refused: run <id> of <file> read <sha>, whose scanned files are not the tag's (<files>)` | the code or the module graph changed after the nightly's run, or the tag is not main's head | Dispatch the nightly on main at the tag's commit, then run the release again. |
 | `go-release: nightly-vuln: refused: the nightly / deps job of run <id> (<event>) of <file> ended <conclusion>` | govulncheck found a vulnerability, or the job did not run | Read the deps job; fix the finding, land it, and tag again. |
 | `go-release: nightly-vuln: refused: run <id> (<event>) of <file> has no job named nightly / deps` | the caller's job that calls go-nightly is not named `nightly`, or `nightly-vuln` names another file | Name the job `nightly`, or name the go-nightly caller. |

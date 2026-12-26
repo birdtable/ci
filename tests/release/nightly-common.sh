@@ -33,9 +33,9 @@ answer() { # $1 an API path, $2 its JSON
   printf '%s\n' "$2" >"$stub/fx/$(printf '%s' "$1" | tr '/?&=' '____')"
 }
 listing() { # $1 event, $2 the runs, "" for none
-  answer "$runs?event=$1&branch=main&status=completed&per_page=1" "{\"workflow_runs\":[${2}]}"
+  answer "$runs?event=$1&branch=main&per_page=10" "{\"workflow_runs\":[${2}]}"
 }
-a_run() { echo "{\"id\":$1,\"created_at\":\"$2\",\"event\":\"$3\"}"; }
+a_run() { echo "{\"id\":$1,\"created_at\":\"$2\",\"event\":\"$3\",\"status\":\"${4:-completed}\"}"; }
 tree() { # $1 commit, $2... "<path> <blob>"
   local items='' p
   for p in "${@:2}"; do items+="${items:+,}{\"path\":\"${p% *}\",\"type\":\"blob\",\"sha\":\"${p#* }\"}"; done
@@ -43,7 +43,7 @@ tree() { # $1 commit, $2... "<path> <blob>"
 }
 deps() { # $1 run id, $2 the deps job's conclusion, "" for no such job
   local jobs='{"name":"nightly / fuzz","conclusion":"success"}' n=1
-  [ -z "$2" ] || { n=2; jobs+=",{\"name\":\"nightly / deps\",\"conclusion\":\"$2\"}"; }
+  [ -z "$2" ] || { n=2; jobs+=",{\"name\":\"nightly / deps\",\"status\":\"completed\",\"conclusion\":\"$2\"}"; }
   page "$1" 1 "{\"total_count\":$n,\"jobs\":[$jobs]}"
 }
 page() { # $1 run id, $2 the page, $3 its JSON, or 502 for a page that fails

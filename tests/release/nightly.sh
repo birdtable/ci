@@ -3,7 +3,7 @@
 # --jq with jq, as gh does. Green: a dispatch or a schedule on main, under two days old, whose scanned
 # files (go.mod, go.sum, a nested module's, and each .go file but a test's) are the tag's, path and
 # blob, and whose job nightly / deps succeeded; a test's .go file and a file that is not Go may differ.
-# Red, each for its reason: no completed run, a run over two days old, a module file or a .go file
+# Red, each for its reason: no run, a run over two days old, a module file or a .go file
 # that differs, or a module file missing, a truncated tree, a tag with no
 # go.mod, a deps job that failed, was skipped or is absent, an API error, and a name that is not a
 # workflow file, which asks GitHub nothing.
@@ -30,12 +30,12 @@ check() {
   good
   listing schedule ''
   listing workflow_dispatch ''
-  red_for 'no scheduled or dispatched run of long-runs.yml on main has completed'
+  red_for 'no scheduled or dispatched run of long-runs.yml on main that could be read has a nightly / deps job that ended'
 
   good
   listing schedule ''
   listing workflow_dispatch "$(a_run 7 2026-12-08T09:00:00Z workflow_dispatch)"
-  red_for 'the last run of long-runs.yml on main, run 7 (workflow_dispatch), began 2026-12-08T09:00:00Z, more than two days ago'
+  red_for 'the newest run of long-runs.yml on main left to read, run 7 (workflow_dispatch), began 2026-12-08T09:00:00Z, more than two days ago'
 
   good
   tree $night 'go.mod m1' 'go.sum OLD' 'tools/go.mod m2' 'tools/go.sum s2' 'main.go g1' 'cmd/x/x.go g2' 'tools/gen.go g3'
