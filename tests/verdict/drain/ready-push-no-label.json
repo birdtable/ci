@@ -19,7 +19,7 @@
   "expect": "red",
   "rules": {
     "exit": 1,
-    "says": "a push to a ready drain without ci:full runs no proof of its head: set it to draft and ready again, or label it ci:full, ci:os or ci:race-all"
+    "says": "a push to a ready drain without ci:full runs no proof of its head: set it to draft and ready again, or give it a label"
   },
   "break": {
     "from": "if [ -n \"$drain_label\" ]; then",

@@ -13,14 +13,14 @@
 # action's shell), a file has no env: or defaults:, states its permissions, and has the standard
 # concurrency block of concurrency.yml, named for the file. No expression reads a secret, but those a
 # call's secrets: may pass, each held to its value. A test caller (a call of go-lib.yml or
-# content.yml) has the shape of test-caller.yml, or the one before it, each whole, but in a private
-# repository (PRIVATE=true) and in a file of content.yml calls run by dispatch alone, and a long run
-# starts on a schedule or by dispatch alone. Red too on anything it cannot read.
+# content.yml) has the on: and if:s of test-caller.yml, but in a private repository (PRIVATE=true) and in
+# a file of content.yml calls run by dispatch alone, and a long run starts on a schedule or by dispatch
+# alone. An on: that still has labeled is taken too, and a verdict step's other-label: is red on every
+# caller. Red too on anything it cannot read.
 # A call that turns the secrets scan off or names it another rules file is not red: a warning and the
 # job's summary name the file, the job, the setting and its value. A second file that reports a required
-# check is red. So is a job whose name: is an expression, which could be one, but for the test caller's
-# verdict job under the shape's own, read as verdict. So is a job verdict that a workflow_dispatch can
-# start, but in a private repository's file that no pull request and no merge queue starts.
+# check is red, and so are a job whose name: is an expression, which could be one, and a job verdict that a
+# workflow_dispatch can start, but in a private repository's file that no pull request and no merge queue starts.
 # In (environment): WORKFLOWS_DIR, a folder of workflow files to read; when unset they are read from
 # the REPO (GITHUB_REPOSITORY) at REF (GITHUB_SHA; empty: its default branch) with gh api, which
 # needs GH_TOKEN with contents: read. NONE_OK=true (the sweep) makes a repository with no workflow
@@ -94,15 +94,15 @@ jq -e 'type == "object" and (.group | type == "string" and contains("@FILE@"))' 
   red "the standard concurrency block, $stdfile, has no group named for its file"
 
 # The test caller's shape: test-caller.yml, beside this script. A file that calls go-lib.yml or
-# content.yml has its on: (on-tags: when it has a job named tag), its call's if:, and its verdict job's
-# if:, name: and other-label:. The shape before it (ci-if-old, and neither a verdict-name nor an
-# other-label) is taken too, whole; a mix of the two is red. A private repository's test caller runs by
-# workflow_dispatch alone (tools/callers), and the if: would run nothing there, so PRIVATE=true (the
-# verdict action passes the repository's own visibility) leaves its shape unread.
+# content.yml has its on: (on-tags: when it has a job named tag), its call's if: and its verdict job's
+# if:. The on: with labeled (on-old, on-tags-old) is taken too, under the same if:. A private
+# repository's test caller runs by workflow_dispatch alone (tools/callers), and the
+# if: would run nothing there, so PRIVATE=true (the verdict action passes the repository's own
+# visibility) leaves its shape unread.
 tcfile=${TEST_CALLER_FILE:-${BASH_SOURCE[0]%/*}/test-caller.yml}
 tc=$(yq -o=json -I=0 '.' "$tcfile" 2>/dev/null) || red "cannot read the test caller's shape, $tcfile"
-jq -e 'type == "object" and (.on | type == "object") and (.["on-tags"] | type == "object")
-    and all(.["ci-if", "ci-if-old", "verdict-if", "verdict-name", "verdict-other-label"]; type == "string")' >/dev/null 2>&1 <<<"$tc" ||
+jq -e 'type == "object" and all(.["on", "on-tags", "on-old", "on-tags-old"]; type == "object")
+    and all(.["ci-if", "verdict-if"]; type == "string")' >/dev/null 2>&1 <<<"$tc" ||
   red "the test caller's shape, $tcfile, lacks one of its keys"
 case ${PRIVATE:-false} in
 true | false) ;;
@@ -250,35 +250,19 @@ report=$(jq -r --argjson exc "$excepted" --argjson std "$std" --argjson tc "$tc"
     and all(.jobs[]; uses | test("^birdtable/ci/\\.github/workflows/content\\.yml" + at))
     and all(.jobs[]; has("if") or has("name") | not)
     and all(.jobs | keys[]; ascii_downcase != "verdict");
-  # What each verdict step of a job passes as other-label:, [] for a step that passes none. GitHub reads an
-  # input'\''s name in any case.
-  def other_labels: .steps[]? | select(uses | startswith("birdtable/ci/actions/verdict@"))
-    | [(.with // {}) | objects | to_entries[] | select(.key | ascii_downcase == "other-label") | .value];
-  # A verdict job of the shape, and one of the shape before it.
-  def labelled: .name == $tc["verdict-name"] and all(other_labels; . == [$tc["verdict-other-label"]]);
-  def unlabelled: .name != $tc["verdict-name"] and all(other_labels; . == []);
   # The test caller'\''s shape, read only where a job calls go-lib.yml or content.yml.
-  def shaped: $private != "true" and any(.jobs[]; test_call) and (by_hand | not);
-  # other-label: makes the verdict green with every need skipped, so where the shape is not read it stands
-  # only in a test caller'\''s verdict job, under the name that is not verdict on that event.
-  def stray_label:
-    select(shaped | not) | .file as $f | any(.jobs[]; test_call) as $test
-    | .jobs | to_entries[] | .key as $id | .value
-    | select(verdict_job and any(other_labels; . != []) and (($test and labelled) | not))
-    | "\($f): \($id): passes other-label:, which only the test caller'\''s verdict job does, with its name: (actions/verdict/test-caller.yml)";
   def shape:
-    select(shaped)
-    | (if .jobs | has("tag") then ["on-tags", $tc["on-tags"]] else ["on", $tc.on] end) as [$which, $on]
-    | (select(.on != $on) | "\(.file): its on: is not birdtable/ci'\''s test caller'\''s (actions/verdict/test-caller.yml, \($which)): write that block in its place"),
+    select($private != "true" and any(.jobs[]; test_call) and (by_hand | not))
+    | (if .jobs | has("tag") then "on-tags" else "on" end) as $which
+    | (select(.on != $tc[$which] and .on != $tc[$which + "-old"]) |"\(.file): its on: is not birdtable/ci'\''s test caller'\''s (actions/verdict/test-caller.yml, \($which)): write that block in its place"),
       (.file as $f | .jobs | to_entries[] | .key as $id
-        | (.value | select(test_call and .if != $tc["ci-if"] and .if != $tc["ci-if-old"]) | "\($f): \($id): its if: is not the test caller'\''s ci-if (actions/verdict/test-caller.yml), so it would run where skein'\''s does not, or not run where it does"),
-          (.value | select(verdict_job and .if != $tc["verdict-if"]) | "\($f): \($id): its if: is not the test caller'\''s verdict-if (actions/verdict/test-caller.yml)")),
-      # The new if: under a verdict job of the old shape would report verdict on a label that ran nothing.
-      ([.jobs[] | select(test_call) | .if] as $ifs | [.jobs[] | select(verdict_job)] as $verdicts
-        | select(all($ifs[]; . == $tc["ci-if"] or . == $tc["ci-if-old"]))
-        | select((all($ifs[]; . == $tc["ci-if"]) and all($verdicts[]; labelled)
-            or all($ifs[]; . == $tc["ci-if-old"]) and all($verdicts[]; unlabelled)) | not)
-        | "\(.file): mixes the test caller'\''s shape with the one before it: its call'\''s if:, its verdict job'\''s name: and that step'\''s other-label: are ci-if, verdict-name and verdict-other-label (actions/verdict/test-caller.yml), all three, or ci-if-old with neither of the others");
+        | (.value | select(test_call and .if != $tc["ci-if"]) | "\($f): \($id): its if: is not the test caller'\''s ci-if (actions/verdict/test-caller.yml), so it would run where skein'\''s does not, or not run where it does"),
+          (.value | select(verdict_job and .if != $tc["verdict-if"]) | "\($f): \($id): its if: is not the test caller'\''s verdict-if (actions/verdict/test-caller.yml)"));
+  # The verdict action has no input other-label: a verdict step that passes it was written to let a label
+  # pass with nothing run. Read in every file, a private repository'\''s too, and in any case of letters,
+  # as GitHub reads an input'\''s name.
+  def other_label: any(.steps[]? | select(uses | startswith("birdtable/ci/actions/verdict@"))
+      | (.with // {}) | objects | keys[]; ascii_downcase == "other-label");
   # A long run (go-nightly.yml, go-flake-hunt.yml) starts on its schedule or by hand, never on a pull
   # request, a label or a push.
   def long_call: uses | test("^birdtable/ci/\\.github/workflows/(go-nightly|go-flake-hunt)\\.yml@");
@@ -304,14 +288,15 @@ report=$(jq -r --argjson exc "$excepted" --argjson std "$std" --argjson tc "$tc"
     (select(.concurrency == null) | "\($file): has no concurrency:, so a superseded run is never cancelled: write birdtable/ci'\''s standard block (actions/verdict/concurrency.yml)"),
     (select(.concurrency != null and .concurrency != $want) | "\($file): its concurrency: is not birdtable/ci'\''s standard block (actions/verdict/concurrency.yml) with @FILE@ read as \($stem): write that block in its place"),
     shape,
-    stray_label,
     long_runs,
     tag_runs,
     (select(events | any(. == "pull_request_target" or . == "workflow_run")) |
       "\($file): runs on pull_request_target or workflow_run, which would run a fork'\''s change with the repository'\''s token"),
     ([secret_reads, secret_keys] | unique[] | "\($file): \(place): an expression reads a secret, and a caller reads one only in the secrets: of a call that takes it"),
     (select(writes != []) | "\($file): the top-level permissions ask to write: \(writes | join(", "))"),
-    (.jobs | to_entries[] | .key as $id | .value | (why, write_why) | "\($file): \($id): \(.)")
+    (.jobs | to_entries[] | .key as $id | .value | select(other_label)
+      | "\($file): \($id): passes other-label:, which the verdict action does not take: remove it, and labeled from on: (actions/verdict/test-caller.yml)"),
+    (.jobs | to_entries[] | .key as $id | .value | (why, write_why) |"\($file): \($id): \(.)")
     end' "$tmp/all") ||
   red "a workflow could not be judged"
 
@@ -421,9 +406,7 @@ fi
 # could stand for the pull request's own with nothing tested. The file meant is the one that runs on
 # pull_request; where none does, or more than one, none can be told apart and each is named. A file run by
 # workflow_call alone reports under its caller's job, so it is left out. A call reports its own name, bare,
-# when it is skipped. Names are compared in lower case, and one that is an expression cannot be read, but for
-# verdict-name of test-caller.yml in the verdict job of a file that calls go-lib.yml or content.yml: it reports
-# verdict, or on a label that changes nothing verdict-label, and is read as verdict. Which
+# when it is skipped. Names are compared in lower case, and one that is an expression cannot be read. Which
 # name GitHub gives a job whose name: is empty or has spaces around it is not known here, so the first counts
 # as the job's id and the second as the name without them: the forms that could be a required check's. A
 # deferred workflow reports its checks too, so it is read here.
@@ -431,20 +414,14 @@ fi
 # run by hand at a pull request's head reports verdict there, beside the pull request's own. In a private
 # repository (PRIVATE=true) a file that runs on none of pull_request, pull_request_target and merge_group is left
 # out: its run by hand is its test run (tools/callers), and stands for no other.
-checks=$(jq -rs --arg private "${PRIVATE:-false}" --argjson tc "$tc" '
-  def called: (.uses // "") | tostring | ascii_downcase;
-  def test_call: called | test("^birdtable/ci/\\.github/workflows/(go-lib|content)\\.yml@");
-  def verdict_job: (has("uses") | not) and any(.steps[]?; called | startswith("birdtable/ci/actions/verdict@"));
+checks=$(jq -rs --arg private "${PRIVATE:-false}" '
   def events: (.on // empty) | if type == "string" then [.] elif type == "array" then . elif type == "object" then keys else [] end;
   def names: ((.name // "" | tostring | gsub("^\\s+|\\s+$"; "")) as $own | (if $own == "" then .id else $own end) | ascii_downcase) as $n
     | $n, (select((.uses // "") | tostring | ascii_downcase | startswith("birdtable/ci/.github/workflows/public-text.yml@")) | $n + " / public-text");
   [.[] | select(events != ["workflow_call"]) | .file as $file | (events | any(. == "pull_request")) as $pr
     | (events | any(. == "workflow_dispatch")) as $hand
     | (events | any(IN("pull_request", "pull_request_target", "merge_group"))) as $merge
-    | any(.jobs[]; test_call) as $test
-    | .jobs | to_entries[]
-    | (if $test and (.value | verdict_job and .name == $tc["verdict-name"]) then .value.name = "verdict" else . end)
-    | {file: $file, pr: $pr, hand: $hand, merge: $merge, id: .key, job: (.value + {id: .key})}] as $jobs
+    | .jobs | to_entries[] | {file: $file, pr: $pr, hand: $hand, merge: $merge, id: .key, job: (.value + {id: .key})}] as $jobs
   | ($jobs[] | select(.job.name | strings | contains("${{"))
       | "\(.file): \(.id): its name: is an expression, so whether it reports a required check cannot be read here"),
     (("verdict", "public-text / public-text") as $check

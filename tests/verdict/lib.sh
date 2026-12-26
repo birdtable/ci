@@ -52,13 +52,11 @@ judge() {
     SKIP=$(jq -c 'if has("skip") then .skip else empty end' "$f") \
     HUNT=$(jq -r '.hunt // ""' "$f") \
     CALL_SKIPPED=$(jq -r '.["call-skipped"] // false' "$f") \
-    OTHER_LABEL=$(jq -r '.["other-label"] // false' "$f") \
     PROOF=$(jq -r '.proof // false' "$f") \
     DRAIN_NEEDS_LABEL=$(jq -r '.["drain-needs-label"] // ""' "$f") \
     API_BUDGET=$(jq -r '.["api-budget"] // ""' "$f") \
     EVENT_NAME=$(jq -r '.event.name // ""' "$f") \
     EVENT_ACTION=$(jq -r '.event.action // ""' "$f") \
-    EVENT_LABEL=$(jq -r '.event.label // ""' "$f") \
     HEAD_REF=$(jq -r '.event.head_ref // ""' "$f") \
     DRAFT=$(jq -r '.event.draft // ""' "$f") \
     LABELS=$(jq -c '.event.labels' "$f") \

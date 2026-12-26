@@ -39,7 +39,7 @@ because a draft runs nothing here:
 name: test
 on:
   pull_request:
-    types: [labeled, ready_for_review, synchronize]
+    types: [ready_for_review, synchronize]
   merge_group:
   push:
     branches: [main]
@@ -60,13 +60,12 @@ permissions:
   contents: read
 jobs:
   ci:
-    if: ${{ !github.event.repository.private && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && !(github.event.action == 'labeled' && !contains(fromJSON('["ci:full","ci:os","ci:race-all"]'), github.event.label.name)) && (contains(github.event.pull_request.labels.*.name, 'ci:full') || startsWith(github.head_ref, 'drain-') && github.event.pull_request.draft != true && github.event.action != 'synchronize')) }}
+    if: ${{ !github.event.repository.private && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && (contains(github.event.pull_request.labels.*.name, 'ci:full') || startsWith(github.head_ref, 'drain-') && github.event.pull_request.draft != true && github.event.action != 'synchronize')) }}
     uses: birdtable/ci/.github/workflows/content.yml@main
     with:
       validate: gragas validate && gragas check
       prepare: .github/ci/prepare.sh
   verdict:
-    name: ${{ github.event_name == 'pull_request' && github.event.action == 'labeled' && !contains(fromJSON('["ci:full","ci:os","ci:race-all"]'), github.event.label.name) && 'verdict-label' || 'verdict' }}
     if: ${{ !github.event.repository.private && always() && github.event_name != 'push' }}
     needs: [ci]
     runs-on: ubuntu-latest
@@ -75,7 +74,6 @@ jobs:
       - uses: birdtable/ci/actions/verdict@main
         with:
           needs: ${{ toJSON(needs) }}
-          other-label: ${{ github.event_name == 'pull_request' && github.event.action == 'labeled' && !contains(fromJSON('["ci:full","ci:os","ci:race-all"]'), github.event.label.name) }}
 ```
 
 `.github/ci/prepare.sh` installs the checker `validate` runs: a pinned release, checked against its

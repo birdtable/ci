@@ -17,7 +17,7 @@
   "expect": "red",
   "rules": {
     "exit": 1,
-    "says": "no suite ran on this pull request: label it ci:full, or land it through a drain or the merge queue"
+    "says": "no suite ran on this pull request: label it ci:full, then push or mark it ready again, or land it through a drain or the merge queue"
   },
   "break": {
     "from": "[ \"${EVENT_NAME:-}\" = pull_request ]",
