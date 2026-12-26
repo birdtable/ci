@@ -258,15 +258,11 @@ check() {
   want_exit 1
   want_says 'job publish: permissions is not contents: write'
 
-  mutate '    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    outputs:
-      artifact:' '    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
+  mutate_job check '    outputs:
+' '    permissions:
       contents: write
     outputs:
-      artifact:' check-write.yml
+' check-write.yml
   rules check-write.yml
   want_exit 1
   want_says 'a job sets its own permissions; publish alone does'

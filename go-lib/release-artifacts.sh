@@ -20,7 +20,8 @@
 # Out: one line for each artifact held; exit 1 on the first fault, naming the artifact: no digest from
 # its job, one that is not a digest, an artifact that is not there, one more than the rows name, a zip
 # with another digest, and a zip that does not unpack. The files come out as download-artifact unpacks
-# them: no mode kept, and the time they were unpacked.
+# them: no mode kept, and the time they were unpacked. RUNNER_OS, which the runner sets: on Windows, whose
+# Git Bash has no unzip, the system's own tar unpacks the zip.
 set -uo pipefail
 # shellcheck source=go-lib/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -49,6 +50,16 @@ only_file() {
   zip=${found[0]}
 }
 
+# unpack unpacks the zip $1 into folder $2, which is not there yet.
+unpack() {
+  if [ "${RUNNER_OS:-}" = Windows ]; then
+    # By its path: the tar on Git Bash's PATH is GNU's, which reads no zip.
+    mkdir "$2" && "$(cygpath -S)/tar.exe" -xf "$(cygpath -w "$1")" -C "$(cygpath -w "$2")"
+  else
+    unzip -q -o "$1" -d "$2"
+  fi
+}
+
 # hold compares the zip $2 of artifact $1 with the digest $3, then unpacks it into folder $4.
 hold() {
   local got tmp said
@@ -56,7 +67,7 @@ hold() {
   # The file that is hashed is the file that is unpacked.
   if ! mv "$2" "$tmp/artifact.zip" || ! got=$(sha256_of "$tmp/artifact.zip"); then refuse "$1: its zip cannot be read"; fi
   [ "$got" = "$3" ] || refuse "$1: the zip downloaded has the digest $got, not $3, which its job gave; $again"
-  said=$(unzip -q -o "$tmp/artifact.zip" -d "$tmp/files" 2>&1 </dev/null) ||
+  said=$(unpack "$tmp/artifact.zip" "$tmp/files" 2>&1 </dev/null) ||
     refuse "$1: its zip does not unpack: $(printf '%s' "$said" | tr '\r\n' '  ' | cut -c1-200)"
   if ! find "$tmp/files" -type d -exec chmod 777 {} + || ! find "$tmp/files" -type f -exec chmod 666 {} + ||
     ! mkdir -p "$4" || ! cp -R "$tmp/files/." "$4/"; then
