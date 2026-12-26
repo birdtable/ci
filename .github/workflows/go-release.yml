@@ -231,6 +231,7 @@ jobs:
       install: ${{ steps.plan.outputs.install }}
       os: ${{ steps.plan.outputs.os }}
       upload: ${{ steps.plan.outputs.upload }}
+      notes-digest: ${{ steps.notes-upload.outputs.artifact-digest }}
       sha: ${{ steps.tag.outputs.sha }}
       version: ${{ steps.tag.outputs.version }}
       mode: ${{ steps.tag.outputs.mode }}
@@ -331,6 +332,7 @@ jobs:
           NOTES_DIR: ${{ inputs.notes-dir }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-guard.sh" notes
       - name: notes-command's notes, for check and publish
+        id: notes-upload
         if: inputs.notes-command != '' && !inputs.dry-run
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -447,6 +449,8 @@ jobs:
       && fromJSON(needs.guard.outputs.run).modules
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      digest: ${{ steps.modules-upload.outputs.artifact-digest }}
     steps:
       - name: name go-lib's own commit
         env:
@@ -507,7 +511,8 @@ jobs:
           MODCACHE: ${{ runner.temp }}/modcache
           OUT: ${{ runner.temp }}/private-modules
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-modules.sh"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - id: modules-upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-modules
           path: ${{ runner.temp }}/private-modules
@@ -543,6 +548,24 @@ jobs:
         include: ${{ fromJSON(needs.guard.outputs.engine) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    # One output a row, by its slot: the digests of its engine and its runner image.
+    outputs:
+      slot-1: ${{ matrix.slot == 1 && format('{0} {1}', steps.engine-upload.outputs.artifact-digest, steps.image-upload.outputs.artifact-digest) || '' }}
+      slot-2: ${{ matrix.slot == 2 && format('{0} {1}', steps.engine-upload.outputs.artifact-digest, steps.image-upload.outputs.artifact-digest) || '' }}
+      slot-3: ${{ matrix.slot == 3 && format('{0} {1}', steps.engine-upload.outputs.artifact-digest, steps.image-upload.outputs.artifact-digest) || '' }}
+      slot-4: ${{ matrix.slot == 4 && format('{0} {1}', steps.engine-upload.outputs.artifact-digest, steps.image-upload.outputs.artifact-digest) || '' }}
+      slot-5: ${{ matrix.slot == 5 && format('{0} {1}', steps.engine-upload.outputs.artifact-digest, steps.image-upload.outputs.artifact-digest) || '' }}
+      slot-6: ${{ matrix.slot == 6 && format('{0} {1}', steps.engine-upload.outputs.artifact-digest, steps.image-upload.outputs.artifact-digest) || '' }}
+      slot-7: ${{ matrix.slot == 7 && format('{0} {1}', steps.engine-upload.outputs.artifact-digest, steps.image-upload.outputs.artifact-digest) || '' }}
+      slot-8: ${{ matrix.slot == 8 && format('{0} {1}', steps.engine-upload.outputs.artifact-digest, steps.image-upload.outputs.artifact-digest) || '' }}
+      slot-9: ${{ matrix.slot == 9 && format('{0} {1}', steps.engine-upload.outputs.artifact-digest, steps.image-upload.outputs.artifact-digest) || '' }}
+      slot-10: ${{ matrix.slot == 10 && format('{0} {1}', steps.engine-upload.outputs.artifact-digest, steps.image-upload.outputs.artifact-digest) || '' }}
+      slot-11: ${{ matrix.slot == 11 && format('{0} {1}', steps.engine-upload.outputs.artifact-digest, steps.image-upload.outputs.artifact-digest) || '' }}
+      slot-12: ${{ matrix.slot == 12 && format('{0} {1}', steps.engine-upload.outputs.artifact-digest, steps.image-upload.outputs.artifact-digest) || '' }}
+      slot-13: ${{ matrix.slot == 13 && format('{0} {1}', steps.engine-upload.outputs.artifact-digest, steps.image-upload.outputs.artifact-digest) || '' }}
+      slot-14: ${{ matrix.slot == 14 && format('{0} {1}', steps.engine-upload.outputs.artifact-digest, steps.image-upload.outputs.artifact-digest) || '' }}
+      slot-15: ${{ matrix.slot == 15 && format('{0} {1}', steps.engine-upload.outputs.artifact-digest, steps.image-upload.outputs.artifact-digest) || '' }}
+      slot-16: ${{ matrix.slot == 16 && format('{0} {1}', steps.engine-upload.outputs.artifact-digest, steps.image-upload.outputs.artifact-digest) || '' }}
     steps:
       - name: name go-lib's own commit
         env:
@@ -581,7 +604,16 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-modules
-          path: ${{ runner.temp }}/private-modules
+          path: ${{ runner.temp }}/artifacts/modules
+          skip-decompress: true
+      - name: the private modules, held to the digest the modules job gave
+        if: fromJSON(needs.guard.outputs.run).modules
+        env:
+          NAME: release-modules
+          DIGEST: ${{ needs.modules.outputs.digest }}
+          FROM: ${{ runner.temp }}/artifacts/modules
+          TO: ${{ runner.temp }}/private-modules
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-artifacts.sh" one
       - name: the private modules, in the module cache
         if: fromJSON(needs.guard.outputs.run).modules
         env:
@@ -631,7 +663,8 @@ jobs:
           SYSTEM_PACKAGES: ${{ inputs.system-packages }}
           WORKSPACE: ${{ github.workspace }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-container.sh"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - id: engine-upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: engine-${{ matrix.pass }}-${{ matrix.target }}
           path: ${{ inputs.engine-path }}
@@ -649,7 +682,8 @@ jobs:
           mkdir -p "$RECORD"
           printf 'os=%s\nversion=%s\ncontainer=%s\ncontainer-id=%s\n' "${ImageOS:-}" "${ImageVersion:-}" "$CONTAINER" "$CONTAINER_ID" >"$RECORD/image"
           cat "$RECORD/image"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - id: image-upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: runner-image-${{ matrix.pass }}-${{ matrix.target }}
           path: ${{ runner.temp }}/runner-image
@@ -691,6 +725,8 @@ jobs:
       && (needs.modules.result == 'success' || (needs.modules.result == 'skipped' && !fromJSON(needs.guard.outputs.run).modules))
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      digest: ${{ steps.build-upload.outputs.artifact-digest }}
     steps:
       - name: name go-lib's own commit
         env:
@@ -729,7 +765,16 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-modules
-          path: ${{ runner.temp }}/private-modules
+          path: ${{ runner.temp }}/artifacts/modules
+          skip-decompress: true
+      - name: the private modules, held to the digest the modules job gave
+        if: fromJSON(needs.guard.outputs.run).modules
+        env:
+          NAME: release-modules
+          DIGEST: ${{ needs.modules.outputs.digest }}
+          FROM: ${{ runner.temp }}/artifacts/modules
+          TO: ${{ runner.temp }}/private-modules
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-artifacts.sh" one
       - name: the private modules, in the module cache
         if: fromJSON(needs.guard.outputs.run).modules
         env:
@@ -749,8 +794,17 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: engine-build-*
-          path: ${{ inputs.engine-path }}
-          merge-multiple: true
+          path: ${{ runner.temp }}/artifacts/engines
+          skip-decompress: true
+      - name: this pass's engines, each held to the digest its engine job gave
+        if: fromJSON(needs.guard.outputs.run).engine
+        env:
+          ROWS: ${{ needs.guard.outputs.engine }}
+          OUTPUTS: ${{ toJSON(needs.engine.outputs) }}
+          PASS: build
+          FROM: ${{ runner.temp }}/artifacts/engines
+          TO: ${{ inputs.engine-path }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-artifacts.sh" engine
       - name: the caller's prebuild-command
         if: inputs.prebuild-command != ''
         env:
@@ -775,7 +829,8 @@ jobs:
           DRY_RUN: ${{ inputs.dry-run && '1' || '' }}
           CHECK_COMMAND: ${{ inputs.check-command }}
         run: bash -euo pipefail -c "$CHECK_COMMAND"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - id: build-upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-build
           path: ${{ needs.guard.outputs.upload }}
@@ -807,6 +862,8 @@ jobs:
       && (needs.modules.result == 'success' || (needs.modules.result == 'skipped' && !fromJSON(needs.guard.outputs.run).modules))
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      digest: ${{ steps.rebuild-upload.outputs.artifact-digest }}
     steps:
       - name: name go-lib's own commit
         env:
@@ -845,7 +902,16 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-modules
-          path: ${{ runner.temp }}/private-modules
+          path: ${{ runner.temp }}/artifacts/modules
+          skip-decompress: true
+      - name: the private modules, held to the digest the modules job gave
+        if: fromJSON(needs.guard.outputs.run).modules
+        env:
+          NAME: release-modules
+          DIGEST: ${{ needs.modules.outputs.digest }}
+          FROM: ${{ runner.temp }}/artifacts/modules
+          TO: ${{ runner.temp }}/private-modules
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-artifacts.sh" one
       - name: the private modules, in the module cache
         if: fromJSON(needs.guard.outputs.run).modules
         env:
@@ -865,8 +931,17 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: engine-rebuild-*
-          path: ${{ inputs.engine-path }}
-          merge-multiple: true
+          path: ${{ runner.temp }}/artifacts/engines
+          skip-decompress: true
+      - name: this pass's engines, each held to the digest its engine job gave
+        if: fromJSON(needs.guard.outputs.run).engine
+        env:
+          ROWS: ${{ needs.guard.outputs.engine }}
+          OUTPUTS: ${{ toJSON(needs.engine.outputs) }}
+          PASS: rebuild
+          FROM: ${{ runner.temp }}/artifacts/engines
+          TO: ${{ inputs.engine-path }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-artifacts.sh" engine
       - name: the caller's prebuild-command
         if: inputs.prebuild-command != ''
         env:
@@ -881,7 +956,8 @@ jobs:
           DRY_RUN: ${{ inputs.dry-run && '1' || '' }}
           BUILD_COMMAND: ${{ inputs.build-command }}
         run: bash -euo pipefail -c "$BUILD_COMMAND"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - id: rebuild-upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-rebuild
           path: ${{ inputs.dist }}/${{ inputs.checksums }}
@@ -904,10 +980,11 @@ jobs:
           retention-days: 1
 
   # install-command on each runner of install, with build's files in DIST and the matrix's archive
-  # in ARCHIVE, at the tag's commit.
+  # in ARCHIVE, at the tag's commit. It needs modules for the digest of release-modules, and runs when
+  # modules was skipped.
   install:
     name: install ${{ matrix.os }}
-    needs: [guard, build]
+    needs: [guard, build, modules]
     if: >-
       !cancelled() && needs.build.result == 'success' && fromJSON(needs.guard.outputs.run).install
     strategy:
@@ -916,6 +993,16 @@ jobs:
         include: ${{ fromJSON(needs.guard.outputs.install) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
+    # As engine's: the digest of each install digest's artifact, by the row's slot.
+    outputs:
+      slot-1: ${{ matrix.slot == 1 && steps.digest-upload.outputs.artifact-digest || '' }}
+      slot-2: ${{ matrix.slot == 2 && steps.digest-upload.outputs.artifact-digest || '' }}
+      slot-3: ${{ matrix.slot == 3 && steps.digest-upload.outputs.artifact-digest || '' }}
+      slot-4: ${{ matrix.slot == 4 && steps.digest-upload.outputs.artifact-digest || '' }}
+      slot-5: ${{ matrix.slot == 5 && steps.digest-upload.outputs.artifact-digest || '' }}
+      slot-6: ${{ matrix.slot == 6 && steps.digest-upload.outputs.artifact-digest || '' }}
+      slot-7: ${{ matrix.slot == 7 && steps.digest-upload.outputs.artifact-digest || '' }}
+      slot-8: ${{ matrix.slot == 8 && steps.digest-upload.outputs.artifact-digest || '' }}
     steps:
       - name: name go-lib's own commit
         env:
@@ -954,7 +1041,16 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-modules
-          path: ${{ runner.temp }}/private-modules
+          path: ${{ runner.temp }}/artifacts/modules
+          skip-decompress: true
+      - name: the private modules, held to the digest the modules job gave
+        if: fromJSON(needs.guard.outputs.run).modules
+        env:
+          NAME: release-modules
+          DIGEST: ${{ needs.modules.outputs.digest }}
+          FROM: ${{ runner.temp }}/artifacts/modules
+          TO: ${{ runner.temp }}/private-modules
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-artifacts.sh" one
       - name: the private modules, in the module cache
         if: fromJSON(needs.guard.outputs.run).modules
         env:
@@ -966,7 +1062,15 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-build
-          path: ${{ inputs.dist }}
+          path: ${{ runner.temp }}/artifacts/build
+          skip-decompress: true
+      - name: build's files, held to the digest build gave
+        env:
+          NAME: release-build
+          DIGEST: ${{ needs.build.outputs.digest }}
+          FROM: ${{ runner.temp }}/artifacts/build
+          TO: ${{ inputs.dist }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-artifacts.sh" one
       - name: the caller's install-command
         env:
           VERSION: ${{ needs.guard.outputs.version }}
@@ -985,6 +1089,7 @@ jobs:
           DIGEST_FILE: ${{ runner.temp }}/install-digest.txt
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-digest.sh" record
       - if: matrix.digest
+        id: digest-upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: install-digest-${{ matrix.os }}
@@ -1059,7 +1164,16 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-modules
-          path: ${{ runner.temp }}/private-modules
+          path: ${{ runner.temp }}/artifacts/modules
+          skip-decompress: true
+      - name: the private modules, held to the digest the modules job gave
+        if: fromJSON(needs.guard.outputs.run).modules
+        env:
+          NAME: release-modules
+          DIGEST: ${{ needs.modules.outputs.digest }}
+          FROM: ${{ runner.temp }}/artifacts/modules
+          TO: ${{ runner.temp }}/private-modules
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-artifacts.sh" one
       - name: the private modules, in the module cache
         if: fromJSON(needs.guard.outputs.run).modules
         env:
@@ -1113,9 +1227,10 @@ jobs:
   # takes. On a release it runs only when build, rebuild, install and os each passed, or install and
   # os were not asked for: publish needs no more of install and os than check's green. A dry run, which
   # publishes nothing, needs build and rebuild alone, so a red install or os does not hide whether the
-  # two builds are the same.
+  # two builds are the same. It needs engine for the digests of the engines and the runner images, and
+  # runs when engine was skipped. Each artifact it reads is held to the digest its own job gave.
   check:
-    needs: [guard, build, rebuild, install, os]
+    needs: [guard, engine, build, rebuild, install, os]
     if: >-
       !cancelled() && needs.build.result == 'success' && needs.rebuild.result == 'success'
       && (inputs.dry-run || ((needs.install.result == 'success' || (needs.install.result == 'skipped' && !fromJSON(needs.guard.outputs.run).install))
@@ -1123,6 +1238,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
+      digest: ${{ steps.upload.outputs.artifact-digest }}
       artifact: ${{ steps.upload.outcome == 'success' && format('release-{0}', inputs.tag || 'dry-run') || '' }}
       asset-count: ${{ steps.check.outputs.asset-count }}
       assets: ${{ steps.check.outputs.assets }}
@@ -1157,29 +1273,73 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-build
-          path: ${{ runner.temp }}/built
+          path: ${{ runner.temp }}/artifacts/build
+          skip-decompress: true
+      - name: build's files, held to the digest build gave
+        env:
+          NAME: release-build
+          DIGEST: ${{ needs.build.outputs.digest }}
+          FROM: ${{ runner.temp }}/artifacts/build
+          TO: ${{ runner.temp }}/built
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-artifacts.sh" one
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-rebuild
-          path: ${{ runner.temp }}/rebuilt
+          path: ${{ runner.temp }}/artifacts/rebuild
+          skip-decompress: true
+      - name: rebuild's checksums, held to the digest rebuild gave
+        env:
+          NAME: release-rebuild
+          DIGEST: ${{ needs.rebuild.outputs.digest }}
+          FROM: ${{ runner.temp }}/artifacts/rebuild
+          TO: ${{ runner.temp }}/rebuilt
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-artifacts.sh" one
       - name: each engine's two passes, to compare target by target
         if: fromJSON(needs.guard.outputs.run).engine
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: engine-*
-          path: ${{ runner.temp }}/engines
+          path: ${{ runner.temp }}/artifacts/engines
+          skip-decompress: true
+      - name: each engine, held to the digest its engine job gave
+        if: fromJSON(needs.guard.outputs.run).engine
+        env:
+          ROWS: ${{ needs.guard.outputs.engine }}
+          OUTPUTS: ${{ toJSON(needs.engine.outputs) }}
+          PASS: both
+          FROM: ${{ runner.temp }}/artifacts/engines
+          TO: ${{ runner.temp }}/engines
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-artifacts.sh" engine
       - name: each engine pass's runner image, to name when two passes differ
         if: fromJSON(needs.guard.outputs.run).engine
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: runner-image-*
-          path: ${{ runner.temp }}/runner-images
+          path: ${{ runner.temp }}/artifacts/runner-images
+          skip-decompress: true
+      - name: each runner image, held to the digest its engine job gave
+        if: fromJSON(needs.guard.outputs.run).engine
+        env:
+          ROWS: ${{ needs.guard.outputs.engine }}
+          OUTPUTS: ${{ toJSON(needs.engine.outputs) }}
+          FROM: ${{ runner.temp }}/artifacts/runner-images
+          TO: ${{ runner.temp }}/runner-images
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-artifacts.sh" runner-image
       - name: notes-command's notes, as guard wrote and checked them
         if: inputs.notes-command != '' && !inputs.dry-run
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-notes
-          path: ${{ inputs.notes-dir }}
+          path: ${{ runner.temp }}/artifacts/notes
+          skip-decompress: true
+      - name: the notes, held to the digest guard gave
+        if: inputs.notes-command != '' && !inputs.dry-run
+        env:
+          NAME: release-notes
+          DIGEST: ${{ needs.guard.outputs.notes-digest }}
+          FROM: ${{ runner.temp }}/artifacts/notes
+          TO: ${{ inputs.notes-dir }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-artifacts.sh" one
       - name: the two builds are the same, and the release staged
         id: check
         env:
@@ -1200,7 +1360,16 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: install-digest-*
-          path: ${{ runner.temp }}/install-digests
+          path: ${{ runner.temp }}/artifacts/install-digests
+          skip-decompress: true
+      - name: each install digest, held to the digest its install job gave
+        if: fromJSON(needs.guard.outputs.run).digest
+        env:
+          ROWS: ${{ needs.guard.outputs.install }}
+          OUTPUTS: ${{ toJSON(needs.install.outputs) }}
+          FROM: ${{ runner.temp }}/artifacts/install-digests
+          TO: ${{ runner.temp }}/install-digests
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-artifacts.sh" install-digest
       - name: the runners install-digest names installed the same digest
         if: fromJSON(needs.guard.outputs.run).digest
         env:
@@ -1235,7 +1404,7 @@ jobs:
   # success(), which asks every job before it to have passed, so a skipped modules (no
   # private-modules) would skip it. canary.yml proves the if: through canary-publish-if.yml, which
   # rules.sh holds to it word for word. It checks out nothing of the caller's and builds nothing. It takes check's
-  # artifact, holds the commit verdict proved to main (validate-sha's check, again) and to its
+  # artifact, held to the digest check gave, holds the commit verdict proved to main (validate-sha's check, again) and to its
   # <notes-dir>/<version>.md, the tag to that commit and each asset to the checksums file, then
   # creates the release with the notes as a draft (a pre-release for vX.Y.Z-rc.N), reads it back,
   # and only then makes a release tag's draft public and reads it back again: a wrong release is
@@ -1285,7 +1454,15 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.check.outputs.artifact }}
-          path: ${{ runner.temp }}/release
+          path: ${{ runner.temp }}/artifacts/release
+          skip-decompress: true
+      - name: check's release, held to the digest check gave
+        env:
+          NAME: ${{ needs.check.outputs.artifact }}
+          DIGEST: ${{ needs.check.outputs.digest }}
+          FROM: ${{ runner.temp }}/artifacts/release
+          TO: ${{ runner.temp }}/release
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-artifacts.sh" one
       - name: the tag, the assets and the notes, as verdict and check proved them
         env:
           STAGE: ${{ runner.temp }}/release

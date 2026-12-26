@@ -17,6 +17,7 @@ canary.yml make-lib-workflow make-lib/** go-lib/** actions/changes/** .github/wo
 canary.yml cgo go-lib/** actions/setup-go-lib/** tests/cgo-fixture/**
 canary.yml cgo-nightly go-lib/** actions/setup-go-lib/** actions/setup-node-npm/** actions/test-counts/** actions/changes/** .github/workflows/go-nightly.yml tests/cgo-only-fixture/**
 canary.yml engine-darwin go-lib/** actions/setup-go-lib/** tests/cgo-fixture/** tests/actions/canary/cgo-defaults.sh .github/workflows/go-release.yml
+canary.yml artifacts go-lib/release-artifacts.sh go-lib/lib.sh tests/actions/canary/artifacts.sh .github/workflows/canary-artifacts.yml
 standard-test.yml go-proc go-lib/** actions/setup-go-lib/**
 
 # Text, and the units that run on Linux alone.

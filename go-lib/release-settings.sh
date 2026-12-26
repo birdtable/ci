@@ -10,8 +10,8 @@
 # OS (JSON list of runner labels), OS_COMMAND, OS_TIMEOUT_MINUTES; PRIVATE_MODULES (JSON list of
 # repository names), VISIBILITY (the repository's: private-modules needs private).
 # Out: run={"modules", "engine", "install", "os", "digest"}, engine, install (each row with archive filled
-# and digest true for a runner install-digest names) and os (each a matrix's include list), and
-# upload (the paths build uploads, one a line) to $GITHUB_OUTPUT; one line saying what runs; exit 1
+# and digest true for a runner install-digest names; both with the row's slot) and os (each a matrix's
+# include list), and upload (the paths build uploads, one a line) to $GITHUB_OUTPUT; one line saying what runs; exit 1
 # on a setting it refuses.
 set -uo pipefail
 # shellcheck source=go-lib/lib.sh
@@ -53,6 +53,8 @@ jq -e --arg l "$label" 'type == "array" and all(.[]; type == "object" and ((keys
   and ([.[].target] | length == (unique | length))' >/dev/null 2>&1 <<<"${ENGINE_TARGETS:-}" ||
   refuse "engine-targets is not a JSON list of {\"target\": \"<os>_<arch>\", \"os\": \"<runner>\", \"cgo\": <true or false, optional>}, each target once"
 engines=$(jq length <<<"$ENGINE_TARGETS")
+# Each engine leg gives its artifacts' digests in a slot of its own, and go-release.yml declares 16, two a target.
+[ "$engines" -le 8 ] || refuse "engine-targets names $engines targets: 8 at most, the digests go-release.yml has an output for"
 if [ "$engines" -gt 0 ]; then
   [ -n "${ENGINE_COMMAND//[[:space:]]/}" ] || refuse "engine-targets names targets but engine-command is empty"
   inside "${ENGINE_PATH:-}" || refuse "engine-path is not a folder inside the repository"
@@ -102,6 +104,7 @@ jq -e --arg l "$label" 'type == "array" and all(.[]; type == "string" and test($
 digests=$(jq length <<<"$INSTALL_DIGEST")
 if [ "$digests" -gt 0 ]; then
   [ "$digests" -ge 2 ] || refuse "install-digest names one runner: name two or more, whose install digests check compares"
+  [ "$digests" -le 8 ] || refuse "install-digest names $digests runners: 8 at most, the digests go-release.yml has an output for"
   while IFS= read -r r; do
     [ "$(jq --arg r "$r" '[.[] | select(.os == $r)] | length' <<<"$INSTALL")" = 1 ] ||
       refuse "install-digest names $r, which is not the os of exactly one row of install"
@@ -120,12 +123,15 @@ modules=$(jq length <<<"$PRIVATE_MODULES")
 [ "$modules" -eq 0 ] || [ "${VISIBILITY:-}" = private ] ||
   refuse "private-modules is set, but the repository is '${VISIBILITY:-}', not private: the modules' copy is a run artifact, and a public repository's run serves its artifacts to anyone"
 
-# container: engine-image for a linux_* row, empty for any other row or with engine-image empty.
+# container: engine-image for a linux_* row, empty for any other row or with engine-image empty. slot: the
+# job output slot-<n> in which the row gives its artifacts' digests, one a row; in install a runner
+# install-digest names has one, and any other row 0.
 engine=$(jq -c --arg image "${ENGINE_IMAGE:-}" '[.[] as $t | ("build", "rebuild") | {pass: ., target: $t.target, os: $t.os, cgo: ($t.cgo // false),
-  container: (if ($t.target | startswith("linux_")) then $image else "" end)}]' <<<"$ENGINE_TARGETS")
+  container: (if ($t.target | startswith("linux_")) then $image else "" end)}] | to_entries | map(.value + {slot: (.key + 1)})' <<<"$ENGINE_TARGETS")
 # {version} is the tag without its v, as GoReleaser's .Version names it in an archive's name.
 install=$(jq -c --arg v "$version" --argjson d "$INSTALL_DIGEST" \
-  '[.[] | {os, archive: (.archive | gsub("\\{version\\}"; $v)), digest: (.os as $o | $d | index($o) != null)}]' <<<"$INSTALL")
+  '[.[] | {os, archive: (.archive | gsub("\\{version\\}"; $v)), digest: (.os as $o | $d | index($o) != null)}]
+  | [foreach .[] as $r (0; if $r.digest then . + 1 else . end; $r + {slot: (if $r.digest then . else 0 end)})]' <<<"$INSTALL")
 os=$(jq -c '[.[] | {os: .}]' <<<"$OS")
 run=$(jq -n -c --argjson m "$modules" --argjson e "$engines" --argjson i "$installs" --argjson o "$oses" --argjson g "$digests" \
   '{modules: ($m > 0), engine: ($e > 0), install: ($i > 0), os: ($o > 0), digest: ($g > 0)}')

@@ -42,8 +42,11 @@
 #                 repository's commits: main's (validate-sha passes, tree-proof finds no proof) and
 #                 this pull request's head (validate-sha refuses it before tree-proof)
 #   release-proof each of the two red, and for its own reason
-#   publish-if-modules-skipped, publish-if-check-red  canary-publish-if.yml, which has go-release.yml's
-#                 publish needs: and if: word for word: after a skipped modules publish runs, and
+#   artifacts     canary-artifacts.yml: a matrix that gives each upload's digest in its leg's slot, and
+#                 this head's go-lib/release-artifacts.sh over the downloads, on Linux, Windows and macOS
+#   publish-if-modules-skipped, publish-if-check-red  canary-publish-if.yml, which has the needs: and if:
+#                 of go-release.yml's install, check and publish word for word: after a skipped modules
+#                 and a skipped engine install and check run and so does publish, and
 #                 after a red check it is skipped
 #   publish-if    each call as it should be
 #   golden-update-refused, golden-update  this head's go-golden-update.yml called with a branch it
@@ -481,9 +484,19 @@ jobs:
           fi
           exit "$red"
 
-  # go-release.yml's publish if:, word for word in canary-publish-if.yml (rules.sh holds the text), as
-  # GitHub reads it: after a skipped modules publish runs, and after a red check it does not. The red
-  # call is not a need of canary; the publish-if job below is.
+  # How go-release.yml's jobs hand an artifact on, cut to its shape in canary-artifacts.yml: each leg of a
+  # matrix gives its uploads' digests in a slot of its own, and this head's go-lib/release-artifacts.sh
+  # holds the downloads to them on each system, beside download-artifact's own unpacking.
+  artifacts:
+    needs: mac-units
+    uses: ./.github/workflows/canary-artifacts.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+    with:
+      os: ${{ fromJSON(needs.mac-units.outputs.units).artifacts != 'no' && '["ubuntu-latest", "windows-latest", "macos-latest"]' || '["ubuntu-latest", "windows-latest"]' }}
+
+  # go-release.yml's install, check and publish if:s, word for word in canary-publish-if.yml (rules.sh
+  # holds the text), as GitHub reads them: after a skipped modules and a skipped engine install and check
+  # run, and publish after them; after a red check publish does not. The red call is not a need of canary;
+  # the publish-if job below is.
   publish-if-modules-skipped:
     permissions: {}
     uses: ./.github/workflows/canary-publish-if.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
@@ -930,7 +943,7 @@ jobs:
   # empty one leaves may-skip to decide alone.
   canary:
     if: ${{ always() }}
-    needs: [mac-units, public-text-workflow, public-text-go-run, go-lib-private, cgo, cgo-nightly, cgo-vuln, engine-image, engine-darwin, apt-sources, go-run, go-lib, go-lib-lint-task, node-prepare, userns, go-nightly, go-flake-hunt, go-flake-hunt-task, release-proof, publish-if, golden-update, content-workflow, content-artifact, make-lib-workflow, table]
+    needs: [mac-units, public-text-workflow, public-text-go-run, go-lib-private, cgo, cgo-nightly, cgo-vuln, engine-image, engine-darwin, apt-sources, go-run, go-lib, go-lib-lint-task, node-prepare, userns, go-nightly, go-flake-hunt, go-flake-hunt-task, release-proof, artifacts, publish-if, golden-update, content-workflow, content-artifact, make-lib-workflow, table]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

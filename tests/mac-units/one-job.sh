@@ -13,7 +13,7 @@ check() {
   base_with docs/a.md
   put actions/setup-go-lib/action.yml new
   judge canary.yml
-  want_left 'node-prepare make-lib-workflow'
+  want_left 'node-prepare make-lib-workflow artifacts'
   judge_range "$base" "$head" standard-test.yml
   want_left ''
   want_out line 'macOS: every job runs: each reads a changed file'
