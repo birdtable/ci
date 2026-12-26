@@ -37,9 +37,9 @@ Written by birdtable/ci `tools/callers/generate.mjs` from the workflows on main.
 
 ### Notes
 
+- `test.yml`: a label alone starts no run. ci:full goes on before the last push, or the pull request goes to draft and ready again; a drain is opened as a draft, gets its labels, and is then marked ready.
 - `test.yml`: `workflow_dispatch` is not carried: a test caller runs on skein's triggers alone, and its ci job runs only on the merge queue, a drain's ready pull request or one labelled ci:full (birdtable/ci docs/own-ci.md).
 - build-targets: 5 GOOS/GOARCH pairs, read from the vet and build loops of Taskfile.yml's vet, now go-lib's build-matrix; once this lands, those loops may go.
-- test.yml's verdict step keeps its pin at `abee660d`: its own-ci is that commit's, and is red on this shape where the commit has no `other-label` input. Pin it at one that has, or at main.
 
 ### Owed inputs
 
