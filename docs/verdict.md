@@ -86,7 +86,7 @@ required check counts as passed. `needs` names every other job of the workflow.
   `merge_group` run never skips, and a skip on another event (a push) is judged as above. A drain
   that is not yet ready is a pull request, so it is red too: it is not landable until it is ready and
   has run. A private repository's verdict does not run, so nothing changes there.
-- `drain-needs-label`: for a caller whose call runs on a drain when it is marked ready or labelled,
+- `drain-needs-label`: for a caller whose call runs on a drain when it is marked ready,
   and on a later push only when the pull request has this label. A push to a ready drain without it
   skips the call, which `call-skipped` would pass as green, though nothing proved the new head. With
   the input set, the verdict is red on exactly that run: a pull request event whose action is
@@ -155,7 +155,7 @@ run's own.
 | `own-ci is not true or false` | the input holds something else, or an expression that came out empty | Leave `own-ci` out, or write `own-ci: false` to turn the check off. |
 | `own-ci: off, by own-ci: false on this step: …` | Not a failure: the step turns the check off. | Take `own-ci: false` out once every workflow is a call of birdtable/ci. |
 | `::error title=own-ci::…` | a workflow of the repository is more than a call of birdtable/ci, or the job lacks `contents: read` | [own-ci.md](own-ci.md#failure-messages) has each message. |
-| `a push to a ready drain without <label> runs no proof of its head: set it to draft and ready again, or give it a label` | `drain-needs-label` is set, and this run is a push to a ready drain that lacks the label, so its call was skipped | Set the drain to draft and mark it ready again, or give it a label (any label event runs the call); to prove each later push too, give it `<label>`. |
+| `a push to a ready drain without <label> runs no proof of its head: set it to draft and ready again` | `drain-needs-label` is set, and this run is a push to a ready drain that lacks the label, so its call was skipped | Set the drain to draft and mark it ready again; to prove each later push too, give it `<label>`. |
 | `drain-needs-label is not one line of printable text` | the input holds a newline or a control character | Pass the label's name alone. |
 | `the pull request's labels are not a JSON list of names` | the event's labels could not be read | Report it: the action reads them from the event itself. |
 | `proof: the needs' proof-tree outputs are not one 40-hex tree id` | two needs name different trees, or a value is not a tree id | Only the go-lib call sets `proof-tree`; a job of the caller's own must not output one. |
