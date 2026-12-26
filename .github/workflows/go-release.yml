@@ -412,7 +412,8 @@ jobs:
           batch-branch: ${{ inputs.batch-branch }}
           pages: ${{ inputs.pages }}
       # nightly-vuln names the caller's go-nightly caller: its newest run on main, a schedule's or a
-      # dispatch's, read govulncheck over the tag's module files and passed, within two days.
+      # dispatch's, whose nightly / deps job has ended ran govulncheck over the tag's Go files and module
+      # files and passed, within two days.
       - name: the nightly's vulnerability scan passed at the tag's module graph
         if: inputs.nightly-vuln != ''
         env:

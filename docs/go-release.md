@@ -448,8 +448,9 @@ runs `go-lib/release-nightly.sh`, which reads, through the API, with the run's `
 1. the newest run of the named file on main that a schedule or a dispatch started, never a
    pull request's, whose job `nightly / deps` has ended, whether or not the run has. A run still
    going without that job's end is passed over for an older one; a completed run without the job is
-   red. The run read must have begun within two days. go-nightly has no commit input, so the run
-   read its `head_sha`;
+   red. The newest 10 runs of each event are listed, and nothing older than a full list of 10 is read, so
+   ten newer runs still going without that job's end are red even when an older run passed. The run read
+   must have begun within two days. go-nightly has no commit input, so the run read its `head_sha`;
 2. every file govulncheck reads, of that commit's tree and of the tag's: each `go.mod`, `go.sum`,
    `go.work` and `go.work.sum`, a nested module's included, and each `.go` file but a test's. The
    two lists must be the same, path and blob. `govulncheck ./...` reports a vulnerable symbol only
@@ -512,8 +513,8 @@ numbers the rows, and the leg of row `n` fills `slot-<n>`. A workflow declares i
 at most (16 slots, two passes each) and `install-digest` 8 runners. `guard` refuses more.
 
 It is red when a job gave no digest or something that is not one, when an artifact is not there, when there
-is one more than the rows name, and when the zip has another digest. Each message names the artifact:
-[failure messages](#failure-messages). When one job was run again by itself, run the whole release again.
+is one more than the rows name, and when the zip has another digest. An entry that is neither a file nor a
+folder is refused. Each message names the artifact: [failure messages](#failure-messages). When one job was run again by itself, run the whole release again.
 
 The files come out as download-artifact unpacks them: no mode is kept, so a program is made executable by
 the script that runs it. The canary shows all of this live on Linux, Windows and macOS
@@ -623,11 +624,11 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 | `go-lib: modules: private-modules names <repo>, but go.mod requires no module of <path>` | a repository listed that the build does not need | Take it out of `private-modules`: the token reads no more than the build needs. |
 | `go-lib: modules: the copy of the modules holds the app token: nothing is uploaded` | a downloaded file holds the token | Report it; nothing was uploaded. |
 | `go-lib: modules: the copy of the modules lacks <repo>` | `release-modules` is not what `modules` uploaded | Run again; report it if it repeats. |
-| `go-release: nightly-vuln: refused: no scheduled or dispatched run of <file> on main that could be read has a nightly / deps job that ended` · `the newest run of <file> on main left to read, run <id> (<event>), began <time>, more than two days ago` | the nightly has not run on main, or not lately, or its deps job has not ended | Dispatch the nightly on main, and run the release again once `nightly / deps` is green. |
+| `go-release: nightly-vuln: refused: no scheduled or dispatched run of <file> on main that could be read has a nightly / deps job that ended` · `the newest run of <file> on main left to read, run <id> (<event>), began <time>, more than two days ago` | the nightly has not run on main, or not lately, or its deps job has not ended, or 10 newer runs hide the one whose job has | Dispatch the nightly on main, and run the release again once `nightly / deps` is green. |
 | `go-release: nightly-vuln: refused: run <id> of <file> read <sha>, whose scanned files are not the tag's (<files>)` | the code or the module graph changed after the nightly's run, or the tag is not main's head | Dispatch the nightly on main at the tag's commit, then run the release again. |
 | `go-release: nightly-vuln: refused: the nightly / deps job of run <id> (<event>) of <file> ended <conclusion>` | govulncheck found a vulnerability, or the job did not run | Read the deps job; fix the finding, land it, and tag again. |
 | `go-release: nightly-vuln: refused: run <id> (<event>) of <file> has no job named nightly / deps` | the caller's job that calls go-nightly is not named `nightly`, or `nightly-vuln` names another file | Name the job `nightly`, or name the go-nightly caller. |
-| `go-release: nightly-vuln: refused: GitHub truncated the tree of <sha>` · `reading ...: <GitHub's error>` · `the jobs of run <id> of <file> could not all be read: ...` | the tree is too large to list at once, or GitHub refused, or left a job out | Run again; report it if it repeats. |
+| `go-release: nightly-vuln: refused: GitHub truncated the tree of <sha>` · `reading ...: <GitHub's error>` · `the jobs of run <id> of <file> could not all be read: ...` | the tree is too large to list at once, or GitHub refused, or left a job out, or a run still going gained a job while its pages were read | Run again; report it if it repeats. |
 | `go-release: engine <target>: <file> has no LC_UUID load command, ...` | the program was linked with `-Wl,-no_uuid`, so macOS will not start it | Take `-Wl,-no_uuid` out of the caller's `cgo-ldflags-darwin` or `cgo-ldflags`, and out of `engine-command`'s own linker flags. |
 | `go-release: engine <target>: <file> does not start: run with --version, it was killed by signal <n>` · `ended with exit code <n>` · `was still running after 30s` | the program built, and does not run on the row's own runner | Read what it printed, above the message. With `missing LC_UUID load command`, as the row above. A program that waits when it is given `--version` must answer it, or exit. |
 | `go-release: engine <target>: <folder> holds no Mach-O executable, ...` (a warning) | `engine-path` holds no program, so none was checked | Nothing, when the engine is an archive or a library. |
@@ -653,7 +654,8 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 | `go-release: artifacts: <artifact>: its job gave no digest; ...` · `what its job gave is not a digest, ...` · `what its job gave is not two digests` | the job that uploads it left its output empty, or put something else there | As above. |
 | `go-release: artifacts: <artifact>: not there: the run has no such artifact` | the artifact was deleted, or has expired | Run the whole release again. |
 | `go-release: artifacts: <artifact>: one more than the <kind> artifacts of this run` | an artifact has a name the rows of the run do not give | Take the upload of that name out of the caller's workflow. |
-| `go-release: artifacts: <artifact>: its download holds <n> files, not one zip` · `its download is not one zip` · `its zip cannot be read` · `its zip does not unpack: ...` · `no folder to unpack in` · `its files cannot be put in <folder>` | the download is not whole, or the runner has no room | Run again; report it if it repeats. |
+| `go-release: artifacts: <artifact>: its download holds <n> files, not one zip` · `its download is not one zip` · `its zip cannot be read` · `its zip does not unpack: ...` · `its files cannot be read` · `no folder to unpack in` · `its files cannot be put in <folder>` | the download is not whole, or the runner has no room | Run again; report it if it repeats. |
+| `go-release: artifacts: <artifact>: its zip holds an entry that is neither a file nor a folder` | an entry that is neither a file nor a folder is refused | Report it. |
 | `go-release: artifacts: FROM and TO each name a folder` · `NAME names no artifact` · `PASS is build, rebuild or both, ...` · `ROWS ...` · `OUTPUTS ...` · `<artifact>: slot <n> cannot be read` · `release-artifacts.sh takes one, ...` | go-release.yml gave the script something it does not take | Report it. |
 
 ## The workflow's own rules
@@ -739,7 +741,7 @@ runner or one not in `install` among them), `digest` (`record` holds a leg to on
 names its runner when it is not; `compare` passes the same digests, and is red on two that differ,
 naming both, and on a runner that left none), `artifacts` (`release-artifacts.sh` over zips: each artifact read by its name is
 unpacked when it has the digest its own job gave, and red with another), `artifacts-missing` (no digest, one that is not a digest, no artifact, and a download
-that is not one zip), `artifacts-engine`, `artifacts-runner-image` and `artifacts-install-digest` (the rows of a
+that is not one zip), `artifacts-entries` (an entry that is neither a file nor a folder is refused), `artifacts-engine`, `artifacts-runner-image` and `artifacts-install-digest` (the rows of a
 matrix, each held to the digest in its slot), `private` (`private-modules` is refused unless the repository is private), `modules` (with `go` and `curl` stubbed: `fetch` refuses a repository that is not private, gives `go mod download`
 the token in git's extraheader alone, in `GIT_CONFIG_*` and never in an argument, and `GOPRIVATE` the listed repositories alone, revokes the token
 with its header on curl's stdin whether the download passed or not, on a refusal and on a TERM, copies only the listed repositories and never `cache/vcs`, writes
@@ -747,7 +749,7 @@ no output, and is red on an unrevoked token, a failed download, a copy holding t
 repository not required and an empty token; `use` puts the copy into the module cache, with `GOPRIVATE`, `GONOPROXY` and `GONOSUMDB` and no `GOPROXY`), `offline` (a real `go`, offline: the copy's version builds from the module cache, and a version the copy lacks fails on git and never asks the proxy or the checksum database), `guard` (GitHub's answers recorded: an annotated
 tag, a test tag and a candidate pass; a lightweight tag, a missing tag and a bad name are refused;
 the latest notes pass, by version order; `notes-command` passes writing or keeping the version's notes, and is refused for another file made, changed, removed or ignored, a failed exit, a moved HEAD, a change to go-lib's checkout, a linked notes file and an unclean checkout; a run on the tag says `publish` runs, a run on a branch,
-another tag or no ref says it is skipped), `nightly` (a fake `gh` answering from fixtures: the newer of a schedule and a dispatch is read, and passes with its scanned files the tag's, a test's `.go` file and a file that is not Go aside; refused: no completed run, one over two days old, a module file or a `.go` file that differs, a module file missing, a truncated tree, a tag with no `go.mod`, a deps job failed, skipped or absent, an API error, and a name that is not a workflow file, which asks GitHub nothing), `nightly-pages`, `nightly-page-fails` and `nightly-page-unread` (the deps job on the second page passes or is refused as on the first; a page that fails is red whatever the first had printed; pages short of a job are red), `check` (two same builds stage their assets and notes;
+another tag or no ref says it is skipped), `nightly` (a fake `gh` answering from fixtures: the newer of a schedule and a dispatch is read, and passes with its scanned files the tag's, a test's `.go` file and a file that is not Go aside; refused: no run, one over two days old, a module file or a `.go` file that differs, a module file missing, a truncated tree, a tag with no `go.mod`, a deps job failed, skipped or absent, an API error, and a name that is not a workflow file, which asks GitHub nothing), `nightly-ended` (a run still going is read once its deps job has ended, and passed over for an older one until then), `nightly-ended-red` (that job ended failed, cancelled or skipped is red, though an older run passed), `nightly-full-page` (nothing older than a full list of 10 runs is read), `nightly-pages`, `nightly-page-fails` and `nightly-page-unread` (the deps job on the second page passes or is refused as on the first; a page that fails is red whatever the first had printed; pages short of a job are red), `check` (two same builds stage their assets and notes;
 builds that differ, a changed file and an unnamed asset are red), `publish` (GitHub's answers
 recorded: `hold` passes the commit on main with its notes file, the tag at it, no release and the
 assets held to the checksums file, and refuses a commit off main (ahead or diverged), no notes file

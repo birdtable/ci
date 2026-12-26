@@ -187,7 +187,8 @@ and runs `tests/actions/canary/artifacts.sh`, which is red unless:
 - this head's `go-lib/release-artifacts.sh` finds each zip to have the digest its leg gave;
 - the files it unpacks have the names, bytes and modes of the action's own unpacking, among them a name
   with spaces, one with a leading dot, one with a letter past ASCII, and files that were 755 and 400;
-- with two slots changed over, or one empty, the script is red and unpacks nothing.
+- with two slots changed over, or one empty, the script is red and unpacks nothing;
+- a zip with an entry that is neither a file nor a folder is refused.
 
 Each of its messages starts with `canary::artifacts: ` and says what differs. The job's log has the
 difference above it.

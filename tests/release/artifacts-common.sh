@@ -3,12 +3,12 @@
 # skip-decompress: true leaves it, and its digest is the zip's SHA-256, as upload-artifact gives it.
 sum_of() { if command -v sha256sum >/dev/null 2>&1; then sha256sum <"$1"; else shasum -a 256 <"$1"; fi | cut -c1-64; }
 
-# zipped makes the zip $1 (in work) from the folder $2, and sets digest.
+# zipped makes the zip $1 (in work) from the folder $2, each entry as what it is, and sets digest.
 zipped() {
   command -v zip >/dev/null || { fail "zip is not on PATH"; return; }
   mkdir -p "$(dirname "$work/$1")"
   rm -f "$work/$1"
-  (cd "$work/$2" && zip -qrD "$work/$1" .)
+  (cd "$work/$2" && zip -qryD "$work/$1" .)
   digest=$(sum_of "$work/$1")
 }
 
