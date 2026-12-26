@@ -63,6 +63,17 @@ good() {
   deps 7 success
   deps 6 failure
 }
+going() { # run 7 goes on, over run 6, which passed. $1 its deps job's status, "" for no such job yet, $2 its conclusion as JSON
+  good
+  listing workflow_dispatch "$(a_run 7 2026-12-10T03:00:00Z workflow_dispatch in_progress)"
+  answer repos/o/r/actions/runs/6 "{\"head_sha\":\"$night\"}"
+  deps 6 success
+  if [ -z "$1" ]; then
+    deps 7 ''
+  else
+    page 7 1 "{\"total_count\":1,\"jobs\":[{\"name\":\"nightly / deps\",\"status\":\"$1\",\"conclusion\":$2}]}"
+  fi
+}
 read_it() { run go-lib/release-nightly.sh FX="$stub/fx" REPO=o/r SHA=$tag NIGHTLY="${1-long-runs.yml}" NOW=$now GH_TOKEN=t; }
 red_for() { # $1 what the refusal says
   read_it
