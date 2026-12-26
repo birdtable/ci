@@ -1,8 +1,1 @@
-{
-  "exit": 0,
-  "says": "own-ci: green",
-  "break": {
-    "from": "(.value | verdict_job and .name == $tc[\"verdict-name\"])",
-    "to": "false"
-  }
-}
+{"exit":1,"says":"test.yml: ci: its if: is not the test caller's ci-if (actions/verdict/test-caller.yml), so it would run where skein's does not, or not run where it does","checks":["test.yml: ci: its if: is not the test caller's ci-if (actions/verdict/test-caller.yml), so it would run where skein's does not, or not run where it does","test.yml: verdict: passes other-label:, which the verdict action does not take: remove it, and labeled from on: (actions/verdict/test-caller.yml)","test.yml: verdict: its name: is an expression, so whether it reports a required check cannot be read here"],"break":{"from":".value | select(other_label)","to":".value | select(false)"}}

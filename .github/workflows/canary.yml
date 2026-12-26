@@ -23,8 +23,8 @@
 #                 which holds LC_UUID and starts; and one linked with -Wl,-no_uuid, which
 #                 release-start.sh refuses
 #   apt-sources   this head's setup-go-lib/packages.sh with real apt and a broken source planted (no
-#                 Release file: a plain update is red), on ubuntu-24.04, ubuntu-22.04 and in the default
-#                 engine-image: it installs, and a missing package is red
+#                 Release file: a plain update is red), on ubuntu-24.04, ubuntu-22.04, ubuntu-latest and in
+#                 the default engine-image: it installs, and a missing package is red
 #   go-lib        this head's go-lib.yml, called on go-run's main, the whole tree, both modules
 #   go-lib-lint-task  the same, with lint-task and extra-checks naming go-run's own lint task
 #   node-prepare  this head's setup-node-npm, as go-lib's prepare jobs run it, on this pull request, on
@@ -42,8 +42,11 @@
 #                 repository's commits: main's (validate-sha passes, tree-proof finds no proof) and
 #                 this pull request's head (validate-sha refuses it before tree-proof)
 #   release-proof each of the two red, and for its own reason
-#   publish-if-modules-skipped, publish-if-check-red  canary-publish-if.yml, which has go-release.yml's
-#                 publish needs: and if: word for word: after a skipped modules publish runs, and
+#   artifacts     canary-artifacts.yml: a matrix that gives each upload's digest in its leg's slot, and
+#                 this head's go-lib/release-artifacts.sh over the downloads, on Linux, Windows and macOS
+#   publish-if-modules-skipped, publish-if-check-red  canary-publish-if.yml, which has the needs: and if:
+#                 of go-release.yml's install, check and publish word for word: after a skipped modules
+#                 and a skipped engine install and check run and so does publish, and
 #                 after a red check it is skipped
 #   publish-if    each call as it should be
 #   golden-update-refused, golden-update  this head's go-golden-update.yml called with a branch it
@@ -481,9 +484,19 @@ jobs:
           fi
           exit "$red"
 
-  # go-release.yml's publish if:, word for word in canary-publish-if.yml (rules.sh holds the text), as
-  # GitHub reads it: after a skipped modules publish runs, and after a red check it does not. The red
-  # call is not a need of canary; the publish-if job below is.
+  # How go-release.yml's jobs hand an artifact on, cut to its shape in canary-artifacts.yml: each leg of a
+  # matrix gives its uploads' digests in a slot of its own, and this head's go-lib/release-artifacts.sh
+  # holds the downloads to them on each system, beside download-artifact's own unpacking.
+  artifacts:
+    needs: mac-units
+    uses: ./.github/workflows/canary-artifacts.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+    with:
+      os: ${{ fromJSON(needs.mac-units.outputs.units).artifacts != 'no' && '["ubuntu-latest", "windows-latest", "macos-latest"]' || '["ubuntu-latest", "windows-latest"]' }}
+
+  # go-release.yml's install, check and publish if:s, word for word in canary-publish-if.yml (rules.sh
+  # holds the text), as GitHub reads them: after a skipped modules and a skipped engine install and check
+  # run, and publish after them; after a red check publish does not. The red call is not a need of canary;
+  # the publish-if job below is.
   publish-if-modules-skipped:
     permissions: {}
     uses: ./.github/workflows/canary-publish-if.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
@@ -785,8 +798,9 @@ jobs:
   # This head's setup-go-lib/packages.sh with real apt, with a broken source planted in
   # sources.list.d, a file: folder with no Release file, which a plain apt-get update counts as an
   # error, as it counted a runner's 403 (tests/actions/canary/apt-sources.sh): on each hosted Ubuntu's layout (24.04's
-  # ubuntu.sources, 22.04's sources.list) through sudo, and in go-release's default engine-image as
-  # root, as release-container.sh runs it. It installs a package all the same, and a missing one is red.
+  # ubuntu.sources, 22.04's sources.list) and on ubuntu-latest, which most callers run on, through sudo,
+  # and in go-release's default engine-image as root, as release-container.sh runs it. It installs a
+  # package all the same, and a missing one is red.
   apt-sources:
     strategy:
       fail-fast: false
@@ -795,6 +809,8 @@ jobs:
           - os: ubuntu-24.04
             in: runner
           - os: ubuntu-22.04
+            in: runner
+          - os: ubuntu-latest
             in: runner
           - os: ubuntu-latest
             in: engine-image
@@ -927,7 +943,7 @@ jobs:
   # empty one leaves may-skip to decide alone.
   canary:
     if: ${{ always() }}
-    needs: [mac-units, public-text-workflow, public-text-go-run, go-lib-private, cgo, cgo-nightly, cgo-vuln, engine-image, engine-darwin, apt-sources, go-run, go-lib, go-lib-lint-task, node-prepare, userns, go-nightly, go-flake-hunt, go-flake-hunt-task, release-proof, publish-if, golden-update, content-workflow, content-artifact, make-lib-workflow, table]
+    needs: [mac-units, public-text-workflow, public-text-go-run, go-lib-private, cgo, cgo-nightly, cgo-vuln, engine-image, engine-darwin, apt-sources, go-run, go-lib, go-lib-lint-task, node-prepare, userns, go-nightly, go-flake-hunt, go-flake-hunt-task, release-proof, artifacts, publish-if, golden-update, content-workflow, content-artifact, make-lib-workflow, table]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

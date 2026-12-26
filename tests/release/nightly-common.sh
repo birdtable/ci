@@ -33,9 +33,9 @@ answer() { # $1 an API path, $2 its JSON
   printf '%s\n' "$2" >"$stub/fx/$(printf '%s' "$1" | tr '/?&=' '____')"
 }
 listing() { # $1 event, $2 the runs, "" for none
-  answer "$runs?event=$1&branch=main&status=completed&per_page=1" "{\"workflow_runs\":[${2}]}"
+  answer "$runs?event=$1&branch=main&per_page=10" "{\"workflow_runs\":[${2}]}"
 }
-a_run() { echo "{\"id\":$1,\"created_at\":\"$2\",\"event\":\"$3\"}"; }
+a_run() { echo "{\"id\":$1,\"created_at\":\"$2\",\"event\":\"$3\",\"status\":\"${4:-completed}\"}"; }
 tree() { # $1 commit, $2... "<path> <blob>"
   local items='' p
   for p in "${@:2}"; do items+="${items:+,}{\"path\":\"${p% *}\",\"type\":\"blob\",\"sha\":\"${p#* }\"}"; done
@@ -43,7 +43,7 @@ tree() { # $1 commit, $2... "<path> <blob>"
 }
 deps() { # $1 run id, $2 the deps job's conclusion, "" for no such job
   local jobs='{"name":"nightly / fuzz","conclusion":"success"}' n=1
-  [ -z "$2" ] || { n=2; jobs+=",{\"name\":\"nightly / deps\",\"conclusion\":\"$2\"}"; }
+  [ -z "$2" ] || { n=2; jobs+=",{\"name\":\"nightly / deps\",\"status\":\"completed\",\"conclusion\":\"$2\"}"; }
   page "$1" 1 "{\"total_count\":$n,\"jobs\":[$jobs]}"
 }
 page() { # $1 run id, $2 the page, $3 its JSON, or 502 for a page that fails
@@ -62,6 +62,17 @@ good() {
   tree $night 'go.mod m1' 'go.sum s1' 'tools/go.mod m2' 'tools/go.sum s2' 'main.go g1' 'cmd/x/x.go g2' 'tools/gen.go g3' 'main_test.go t0' 'README.md r0'
   deps 7 success
   deps 6 failure
+}
+going() { # run 7 goes on, over run 6, which passed. $1 its deps job's status, "" for no such job yet, $2 its conclusion as JSON
+  good
+  listing workflow_dispatch "$(a_run 7 2026-12-10T03:00:00Z workflow_dispatch in_progress)"
+  answer repos/o/r/actions/runs/6 "{\"head_sha\":\"$night\"}"
+  deps 6 success
+  if [ -z "$1" ]; then
+    deps 7 ''
+  else
+    page 7 1 "{\"total_count\":1,\"jobs\":[{\"name\":\"nightly / deps\",\"status\":\"$1\",\"conclusion\":$2}]}"
+  fi
 }
 read_it() { run go-lib/release-nightly.sh FX="$stub/fx" REPO=o/r SHA=$tag NIGHTLY="${1-long-runs.yml}" NOW=$now GH_TOKEN=t; }
 red_for() { # $1 what the refusal says

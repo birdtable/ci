@@ -3,8 +3,8 @@
 # one install of the caller's list with no recommended extras, through sudo; on another runner nothing is
 # installed and the log says so; a failed install is red.
 break_file=actions/setup-go-lib/packages.sh
-break_from='apt "${sources[@]}" install -y -q --no-install-recommends -- "${pkgs[@]}" || {'
-break_to='true || {'
+break_from='clocked "$left" env DEBIAN_FRONTEND=noninteractive "$apt"'
+break_to='clocked "$left" true'
 check() {
   mkdir -p "$out_dir/etc/sources.list.d"
   printf 'Types: deb\nURIs: http://archive.ubuntu.com/ubuntu\nSuites: noble\nComponents: main\n' >"$out_dir/etc/sources.list.d/ubuntu.sources"
@@ -23,7 +23,7 @@ libwebkit2gtk-4.1-dev=2.48.1-0ubuntu0.24.04.1 pkg-config" RUNNER_OS_NAME=Linux "
   grep -q '^apt-get .* update -q$' "$out_dir/apt" || fail "no apt-get update: $(cat "$out_dir/apt")"
   grep -q '^apt-get .* install -y -q --no-install-recommends -- libgtk-3-dev libwebkit2gtk-4.1-dev=2.48.1-0ubuntu0.24.04.1 pkg-config$' "$out_dir/apt" ||
     fail "the list was not installed as given: $(cat "$out_dir/apt")"
-  grep -q '^sudo env DEBIAN_FRONTEND=noninteractive apt-get .* install ' "$out_dir/apt" || fail "the install did not go through sudo, non-interactive: $(cat "$out_dir/apt")"
+  grep -q '^sudo timeout --kill-after=10 [0-9]* env DEBIAN_FRONTEND=noninteractive apt-get .* install ' "$out_dir/apt" || fail "the install did not go through sudo, non-interactive: $(cat "$out_dir/apt")"
   want_says 'system packages installed'
 
   : >"$out_dir/apt"

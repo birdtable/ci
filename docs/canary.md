@@ -20,7 +20,7 @@ first, before any caller picks it up at `@main`.
                        │                          engine-image: a static cgo engine twice
                        ├─► engine-darwin          head's go-lib/release-cgo.sh and release-start.sh on
                        │                          macOS: a cgo engine twice, and one refused
-                       ├─► apt-sources (3 legs)   head's setup-go-lib/packages.sh with real apt and a
+                       ├─► apt-sources (4 legs)   head's setup-go-lib/packages.sh with real apt and a
                        │                          broken source planted: installs, a missing one red
                        ├─► userns                 head's go-lib/userns.sh on ubuntu-latest, then a
                        │                          test under go-testkit's NoNetwork
@@ -31,6 +31,8 @@ first, before any caller picks it up at `@main`.
                        │                          root Taskfile.yml, on Windows
                        ├─► release-proof          head's go-release-proof.yml on main's commit
                        │                          and on this head, each red for its reason
+                       ├─► artifacts (3 systems)  head's go-lib/release-artifacts.sh over the uploads
+                       │                          of a matrix, each held to its leg's digest
                        ├─► golden-update          head's go-golden-update.yml called with a
                        │                          refs/ branch: red at its inputs step
                        ├─► table                  head's ref-against-base.yml at this head
@@ -65,7 +67,7 @@ taken only when the pull request changes a file the job reads: [macOS jobs](#mac
 | `cgo` | Ubuntu, Windows, macOS | this head's setup-go-lib with `cgo: true` sets `CGO_ENABLED=1` and, on Windows, a MinGW gcc, and `tests/cgo-fixture`, one C function called through cgo, builds and passes its test there. |
 | `engine-image` | `ubuntu-latest`, `ubuntu-24.04-arm` | this head's `go-lib/engine-check.sh`, the script a caller's extra-check runs ([an engine check before the tag](go-release.md#an-engine-check-before-the-tag)), runs `go-lib/release-cgo.sh` and `go-lib/release-container.sh` as go-release's engine job does, in one step, in go-release.yml's default `engine-image` (read from the file, and red unless it is by digest), with its default flags and `system-packages: jq`: `tests/cgo-fixture/cmd/engine`, one call into the C library, linked statically, twice, each pass's engine moved out of the checkout before the next, as each pass of go-release has a checkout of its own. Both builds are the same bytes, statically linked, owned by the runner's user, and run. |
 | `engine-darwin` | `macos-latest` | this head's `go-lib/release-cgo.sh`, with the `cgo-*` defaults read from go-release.yml (`tests/actions/canary/cgo-defaults.sh`), builds `tests/cgo-fixture/cmd/engine` twice with `go build -a`, in temporary folders whose paths have two lengths: both builds are the same bytes, and `go-lib/release-start.sh`, the check go-release's engine job ends with, finds the `LC_UUID` and starts the program. Two controls: the same two builds with an empty `-buildid` must differ ([a darwin engine's build id](go-release.md#a-darwin-engines-build-id)), and the engine linked with `-Wl,-no_uuid` must be refused by `release-start.sh`, for the missing `LC_UUID` and for the program killed by signal 6. Both builds are on one runner; that two runners agree is what go-release's `check` compares, on a release or a dry run. |
-| `apt-sources` | `ubuntu-24.04`, `ubuntu-22.04`, and `ubuntu-latest` in the default `engine-image` | `tests/actions/canary/apt-sources.sh` plants a broken source in `sources.list.d`, a `file:` folder with no Release file, and a plain `apt-get update` is red with it, as it was with a runner's `packages.microsoft.com` answering 403 (red otherwise, as the job would prove nothing; a source that refuses the connection is only an apt warning, so it would not do). This head's `actions/setup-go-lib/packages.sh` then installs `hello` all the same, from the system's own sources alone: 24.04's `ubuntu.sources`, 22.04's and the image's `sources.list`. A package that does not exist is still red, at its install, and the planted list is still there. On the runner it runs through sudo; in the image as root, as `go-lib/release-container.sh` runs it. |
+| `apt-sources` | `ubuntu-24.04`, `ubuntu-22.04`, `ubuntu-latest`, and `ubuntu-latest` in the default `engine-image` | `tests/actions/canary/apt-sources.sh` plants a broken source in `sources.list.d`, a `file:` folder with no Release file, and a plain `apt-get update` is red with it, as it was with a runner's `packages.microsoft.com` answering 403 (red otherwise, as the job would prove nothing; a source that refuses the connection is only an apt warning, so it would not do). This head's `actions/setup-go-lib/packages.sh` then installs `hello` all the same, from the system's own sources alone: 24.04's and `ubuntu-latest`'s `ubuntu.sources`, 22.04's and the image's `sources.list`. A package that does not exist is still red, at its install, and the planted list is still there. On the runner it runs through sudo; in the image as root, as `go-lib/release-container.sh` runs it. |
 | `go-lib` | as go-lib.yml places each job | this head's `go-lib.yml`, called with `target-repository: birdtable/go-run`, `target-ref: main`, `modules: [".", "tools/gate"]`, `os-pr: ["ubuntu-latest", "windows-latest", "windows-11-arm"]` and `lint-modules: ["."]` (go-run lints its root module alone; `tools/gate`, its tool module, is vetted and tidied), is green on go-run's main. The call reads go-run's tree as a dispatch does: changes answers everything, so every job the plan has runs, on every system of `os-pr`. It names no proof tree: proof refuses another repository's tree. Its jobs check go-lib out at this head's commit, as a caller's call would at main's. |
 | `go-lib-lint-task` | as go-lib.yml places each job | the same `go-lib.yml` on go-run's main with `lint-task: lint`: each static job runs go-run's own `lint` task, with the task runner and the linter pinned in `tools/`, in place of its `golangci-lint` step, and `extra-checks` runs the same task as one `extra-check` job. One `os-pr` runner and no race. |
 | `node-prepare` | `ubuntu-latest`, `windows-latest`, `macos-latest` | this head's `actions/setup-node-npm`, one leg with `node-version: 24` and one with `node-version-file: tests/node-fixture/.nvmrc`, then go-lib's `prepare` step as it is, running `tests/node-fixture/prepare.sh`: red unless `node` on PATH is the major `.nvmrc` names, from setup-node's tool cache. go-lib.yml takes a target with a root `go.mod`, which this repository lacks, so this job runs go-lib's two steps itself; the go-lib calls above set no node input and skip the Node step. |
@@ -77,7 +79,8 @@ taken only when the pull request changes a file the job reads: [macOS jobs](#mac
 | `go-flake-hunt` | as go-flake-hunt.yml places each job | this head's `go-flake-hunt.yml`, called with `target-repository: birdtable/go-run`, `target-ref: main`, a `test` pattern naming two of the `exit` package's tests, `packages: ./exit`, `count: 3`, `shards: 2`, `systems: ["ubuntu-latest", "windows-11-arm"]`, `race: true` and `minutes: 5`, is green on go-run's main: the plan names four hunt jobs, race on Linux and off on `windows-11-arm`, each runs the two tests 3 times, and the gate joins them. The empty plan, of no job, is the `find` case of `tests/flake-hunt`. The token reads contents alone. |
 | `go-flake-hunt-task` | `windows-latest`; its plan and gate as go-flake-hunt.yml places them | this head's `go-flake-hunt.yml`, called on this repository at this head with `task: hunt-fixture`, `every-package: true` and `minutes: 5`: the task runner the root `tools.lock` pins runs the root `Taskfile.yml`'s task once, its events reach test-counts, and both packages of `tests/hunt-task-fixture` have a passing test. The refused settings are the `task-*` cases of `tests/flake-hunt`. |
 | `release-proof` | `ubuntu-latest` | this head's `go-release-proof.yml` is called twice on this repository, as `release-proof-on-main` and `release-proof-off-main`, and each must be red for its own reason. At main's head, read by a `main-sha` job whatever the pull request's base is, validate-sha passes and tree-proof finds no proof, since nothing here uploads one: `proved=false` with the tree named. At the pull request's head, validate-sha refuses it: `proved=false` with no tree. The two calls are not needs of `canary`; this job is. |
-| `publish-if` | `ubuntu-latest` | go-release.yml's `publish` `if:` as GitHub reads it, through [the publish fixture](#the-publish-fixture), called twice: as `publish-if-modules-skipped`, where `modules` is skipped and `publish` must run (`success`, `published` `true`), and as `publish-if-check-red`, where `check` is red and `publish` must be skipped (`failure`, `published` empty). The red call is not a need of `canary`; this job is. |
+| `artifacts` | `ubuntu-latest`, `windows-latest`, `macos-latest` | how go-release.yml's jobs hand an artifact on, through [the artifacts fixture](#the-artifacts-fixture): each leg of a matrix gives the digests of its uploads in a slot of its own, and on each system this head's `go-lib/release-artifacts.sh` holds the downloads to them and unpacks them as download-artifact does. |
+| `publish-if` | `ubuntu-latest` | the `if:` of go-release.yml's `install`, `check` and `publish` as GitHub reads them, through [the publish fixture](#the-publish-fixture), called twice: as `publish-if-modules-skipped`, where `modules` and `engine` are skipped and `install`, `check` and `publish` must run (`success`, `published` `true`), and as `publish-if-check-red`, where `check` is red and `publish` must be skipped (`failure`, `published` empty). The red call is not a need of `canary`; this job is. |
 | `golden-update` | `ubuntu-latest` | this head's `go-golden-update.yml` is called as `golden-update-refused` with `branch: refs/heads/x`, a ref's full name that its inputs step refuses before any of the caller's code is fetched, so the call must be red with an empty `artifact` and an empty `sha`. The call is not a need of `canary`; this job is. |
 | `table` | `ubuntu-latest` | this head's `ref-against-base.yml` is called twice on this repository. As `table-head-main` it runs a command that prints a table of this tree's file counts at this head and at main, each on its own runner, and must be green: `ref-sha` is this head, `base-sha` another commit, `changed` is `true`, `ref-saved` is `true`, and the comment it uploads holds the table and a `diff` block and stops at `end`. As `table-red-command` its command prints a table with a run of four backticks, saves its fixtures and exits 3, and the call must be red: `ref-status` 3, `ref-saved` `true` (the cache kept what a red run built), and the table in a five-backtick fence. `tests/ref-against-base/canary/check.sh` reads both. The red call is not a need of `canary`; this job is. |
 | `canary` | `ubuntu-latest` | `actions/verdict` over every job above but the two release-proof calls, the red publish-if call, the golden-update call and the two table calls: the one check a ruleset requires, by this name. |
@@ -123,15 +126,18 @@ runs: add that by hand.
 ## Inputs
 
 canary.yml has none. It is not called: it runs on this repository's pull requests. go-run is always its main.
-canary-publish-if.yml, the [publish fixture](#the-publish-fixture) canary.yml calls, has one:
+canary-publish-if.yml, the [publish fixture](#the-publish-fixture) canary.yml calls, has two, and
+canary-artifacts.yml, the [artifacts fixture](#the-artifacts-fixture), has one, `os`:
 
 | Input | Type | Default | Notes |
 |---|---|---|---|
-| `check-red` | boolean | `false` | Turns the fixture's `check` red, so its `publish` must be skipped. |
+| `check-red` | boolean | `false` | Turns the publish fixture's `check` red, so its `publish` must be skipped. |
+| `dry-run` | boolean | `false` | go-release.yml's input of that name, which `check`'s `if:` reads. No call sets it. |
+| `os` | string | required | The runners of the artifacts fixture's `read` job, a JSON list. |
 
 ## Outputs
 
-canary.yml has none. canary-publish-if.yml has one:
+canary.yml and canary-artifacts.yml have none. canary-publish-if.yml has one:
 
 | Output | Notes |
 |---|---|
@@ -152,18 +158,40 @@ from any repository but birdtable/ci.
 ## The publish fixture
 
 `.github/workflows/canary-publish-if.yml` is go-release.yml's job graph cut to its shape: `guard` says
-`publish=true`, `verdict` is green, `modules` is skipped as a call with no `private-modules` skips it,
-`os` follows `modules` and `check` follows `os`, red when the call sets `check-red`. Its `publish` job
-has go-release.yml's `needs:` and `if:` word for word, which `go-lib/rules.sh` holds, so a change to
-that `if:` is proved here on a pull request, with no tag and no write: the fixture checks nothing out,
-runs nothing but `echo`, and its token has no permission. With no status function in the `if:`, GitHub
-adds `success()`, which asks every job before `publish` to have passed, so the skipped `modules` would
-skip it: the `if:` starts with `!cancelled()` and keeps its own result checks, which a red `check` fails.
+`publish=true`, `verdict` is green, and `modules` and `engine` are skipped, as a call with no
+`private-modules` and no `engine-targets` skips them. `build`, `rebuild` and `os` follow, `install` needs
+`modules`, and `check` needs `engine` and is red when the call sets `check-red`. Its `install`, `check` and
+`publish` jobs have go-release.yml's `needs:` and `if:` word for word, which `go-lib/rules.sh` holds, so a
+change to one of those is proved here on a pull request, with no tag and no write: the fixture checks
+nothing out, runs nothing but `echo`, and its token has no permission. With no status function in an `if:`,
+GitHub adds `success()`, which asks every job before it to have passed, so a skipped `modules` or `engine`
+would skip the job: each `if:` starts with `!cancelled()` and keeps its own result checks, which a red
+`check` fails. `publish` runs only when `check` did, and `check` only when `install` did, so a `publish`
+that ran shows all three.
 
 | Message | Job | What to do |
 |---|---|---|
-| `canary::go-release's publish if: after a skipped modules: want publish run (success, published 'true')` | `publish-if` | `publish` was skipped after a skipped `modules`: its `if:` has no `!cancelled()`, or a job between asks for `modules`' success. Read `publish-if-modules-skipped`'s log. |
+| `canary::go-release's publish if: after a skipped modules: want publish run (success, published 'true')` | `publish-if` | `install`, `check` or `publish` was skipped after a skipped `modules` or `engine`: its `if:` has no `!cancelled()`, or asks for the success of a job that was skipped. Read `publish-if-modules-skipped`'s log. |
 | `canary::go-release's publish if: after a red check: want publish skipped (failure, published '')` | `publish-if` | `publish` ran past a red `check`: its `if:` no longer asks for `check`'s success. |
+
+## The artifacts fixture
+
+`.github/workflows/canary-artifacts.yml` is how go-release.yml's jobs hand an artifact on, cut to its
+shape ([artifacts and their digests](go-release.md#artifacts-and-their-digests)). Its `engine` job is a
+matrix of four legs. Each uploads two artifacts and gives their digests in the output of its own slot, 1 to
+4. The job declares a fifth slot, which no leg has, and the leg of slot 2 ends last on purpose. Its `read`
+job runs on Linux, Windows and macOS, downloads the same artifacts as zips and as the action unpacks them,
+and runs `tests/actions/canary/artifacts.sh`, which is red unless:
+
+- the four slots are all there, and the fifth is empty;
+- this head's `go-lib/release-artifacts.sh` finds each zip to have the digest its leg gave;
+- the files it unpacks have the names, bytes and modes of the action's own unpacking, among them a name
+  with spaces, one with a leading dot, one with a letter past ASCII, and files that were 755 and 400;
+- with two slots changed over, or one empty, the script is red and unpacks nothing;
+- a zip with an entry that is neither a file nor a folder is refused.
+
+Each of its messages starts with `canary::artifacts: ` and says what differs. The job's log has the
+difference above it.
 
 ## canary-release
 

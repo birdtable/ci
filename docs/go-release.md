@@ -64,6 +64,7 @@ grants `contents: write` (and `actions: read`) on its one calling job.
 - [Private modules](#private-modules)
 - [nightly-vuln](#nightly-vuln)
 - [Install digests](#install-digests)
+- [Artifacts and their digests](#artifacts-and-their-digests)
 - [The commands](#the-commands)
 - [Outputs](#outputs)
 - [Jobs](#jobs)
@@ -148,10 +149,10 @@ from a branch builds, checks and proves the release, and `publish` is skipped. A
 | `notes-dir` | folder | `.changes` | Holds `<version>.md`, the version's notes under a `## ` heading. |
 | `notes-command` | command | empty | Writes `<notes-dir>/<version>.md` at the tag's commit, before the notes are read, for a repository whose notes are made by a tool of its own. It may write that file alone. |
 | `guard-command` | command | empty | More checks of the tag, at its commit, before anything is built. |
-| `nightly-vuln` | file name | empty | The caller's go-nightly caller, such as `long-runs.yml`: `verdict` is red unless its newest run on main passed `nightly / deps` at the tag's Go files and module files ([nightly-vuln](#nightly-vuln)). Empty reads none. |
+| `nightly-vuln` | file name | empty | The caller's go-nightly caller, such as `long-runs.yml`: `verdict` is red unless the newest run on main whose `nightly / deps` job has ended passed it, at the tag's Go files and module files ([nightly-vuln](#nightly-vuln)). Empty reads none. |
 | `go-version-file` | file | `go.mod` | setup-go's. |
 | `node-version` | string | empty | Sets up Node for `build` and `rebuild`, with no cache; empty sets up none. |
-| `engine-targets` | JSON list | `[]` | `{"target": "<os>_<arch>", "os": "<runner>"}` for each part built on its own system, with `"cgo": true` for a [cgo row](#cgo-rows); `[]` runs no `engine`. |
+| `engine-targets` | JSON list | `[]` | `{"target": "<os>_<arch>", "os": "<runner>"}` for each part built on its own system, with `"cgo": true` for a [cgo row](#cgo-rows); 8 at most ([artifacts and their digests](#artifacts-and-their-digests)); `[]` runs no `engine`. |
 | `engine-command` | command | empty | Builds one target into `engine-path`. |
 | `engine-path` | folder | `.tools/engine` | What `engine` uploads, and where `build` and `rebuild` put their pass's engines. |
 | `engine-image` | image by digest | `buildpack-deps:jammy@sha256:7b73…6a18` | The container every `linux_*` row of `engine-targets` builds in, so both passes link the same toolchain and libc: [engine-image](#engine-image). `''` builds on the runner. |
@@ -170,7 +171,7 @@ from a branch builds, checks and proves the release, and `publish` is skipped. A
 | `checksums` | file name | `checksums.txt` | The checksums file in `dist`, `<sha256>  <file>` a line; released with the assets. |
 | `install` | JSON list | `[]` | `{"os": "<runner>", "archive": "<file>"}` for each system the archive is run on; `[]` runs no `install`. The name is `[A-Za-z0-9_.-]`, and `{version}` in it is the tag without its `v` (`skein_{version}_linux_amd64.tar.gz`), as GoReleaser's `.Version`. |
 | `install-command` | command | empty | Runs the archive. |
-| `install-digest` | JSON list | `[]` | Two runners or more of `install`, each the `os` of one row: each one's `install-command` writes a digest of what it installed to `DIGEST_FILE`, and `check` is red unless they are all the same ([install digests](#install-digests)). `[]` compares nothing. |
+| `install-digest` | JSON list | `[]` | Two to 8 runners of `install`, each the `os` of one row: each one's `install-command` writes a digest of what it installed to `DIGEST_FILE`, and `check` is red unless they are all the same ([install digests](#install-digests)). `[]` compares nothing. |
 | `os` | JSON list | `[]` | Runners `os-command` runs on; `[]` runs no `os`. |
 | `os-command` | command | `go test -count=1 -timeout 45m ./...` | The tests for each runner of `os`. |
 | `os-timeout-minutes` | number | `60` | The `os` job's timeout. |
@@ -444,9 +445,12 @@ A release is a Go program's module graph as well as its code, and govulncheck ru
 go-nightly's `deps` job, not in the release. `nightly-vuln` holds the tag to that scan: `verdict`
 runs `go-lib/release-nightly.sh`, which reads, through the API, with the run's `actions: read`:
 
-1. the newest completed run of the named file on main that a schedule or a dispatch started, never a
-   pull request's, begun within two days. go-nightly has no commit input, so the run read its
-   `head_sha`;
+1. the newest run of the named file on main that a schedule or a dispatch started, never a
+   pull request's, whose job `nightly / deps` has ended, whether or not the run has. A run still
+   going without that job's end is passed over for an older one; a completed run without the job is
+   red. The newest 10 runs of each event are listed, and nothing older than a full list of 10 is read, so
+   ten newer runs still going without that job's end are red even when an older run passed. The run read
+   must have begun within two days. go-nightly has no commit input, so the run read its `head_sha`;
 2. every file govulncheck reads, of that commit's tree and of the tag's: each `go.mod`, `go.sum`,
    `go.work` and `go.work.sum`, a nested module's included, and each `.go` file but a test's. The
    two lists must be the same, path and blob. `govulncheck ./...` reports a vulnerable symbol only
@@ -484,6 +488,37 @@ needs `check`, so a release whose runners install different things is never publ
 
 A runner of `install` that `install-digest` does not name runs as before, and its `DIGEST_FILE`
 is not read. With `install-digest` `[]`, nothing is recorded or compared.
+
+## Artifacts and their digests
+
+Each artifact one job of the release hands to another is held to the digest its own job gave. The job that
+uploads it gives the upload's `artifact-digest`, the SHA-256 of the artifact's zip, as a job output. The
+job that reads it needs that job, downloads the zip as it is (`skip-decompress: true`) into a folder of its
+own, and its next step, `go-lib/release-artifacts.sh`, hashes the zip, compares, and only then unpacks it.
+A dry run does the same.
+
+| Artifact | Uploaded by | The digest is in | Read by |
+|---|---|---|---|
+| `release-notes` | `guard`, with `notes-command` | `notes-digest` | `check` |
+| `release-modules` | `modules` | `digest` | `engine`, `build`, `rebuild`, `install`, `os` |
+| `engine-<pass>-<target>` | `engine` | `slot-<n>`, first | `build` or `rebuild`, and `check` |
+| `runner-image-<pass>-<target>` | `engine` | `slot-<n>`, second | `check` |
+| `release-build` | `build` | `digest` | `install`, `check` |
+| `release-rebuild` | `rebuild` | `digest` | `check` |
+| `install-digest-<os>` | `install` | `slot-<n>` | `check` |
+| `release-<tag>` | `check` | `digest` | `publish` |
+
+`engine` and `install` are matrices, and each leg gives its digests in an output of its own: `guard`
+numbers the rows, and the leg of row `n` fills `slot-<n>`. A workflow declares its outputs by name, so their number is a limit: `engine-targets` names 8 targets
+at most (16 slots, two passes each) and `install-digest` 8 runners. `guard` refuses more.
+
+It is red when a job gave no digest or something that is not one, when an artifact is not there, when there
+is one more than the rows name, and when the zip has another digest. An entry that is neither a file nor a
+folder is refused. Each message names the artifact: [failure messages](#failure-messages). When one job was run again by itself, run the whole release again.
+
+The files come out as download-artifact unpacks them: no mode is kept, so a program is made executable by
+the script that runs it. The canary shows all of this live on Linux, Windows and macOS
+([the artifacts fixture](canary.md#the-artifacts-fixture)).
 
 ## The commands
 
@@ -558,7 +593,8 @@ caller's code only through validate-sha at the tag's commit, with `on-main: true
 
 `engine`, `build`, `rebuild`, `install` and `os` each need `modules` green, or skipped with
 `private-modules` empty, and after setup-go take `release-modules` through
-`go-lib/release-modules.sh use`.
+`go-lib/release-modules.sh use`. Each job that downloads an artifact holds it to the digest the job before
+gave, before anything reads it: [artifacts and their digests](#artifacts-and-their-digests).
 
 There is no gate: a red job is red on its own, and `publish` needs `guard`, `verdict` and `check`.
 
@@ -588,11 +624,11 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 | `go-lib: modules: private-modules names <repo>, but go.mod requires no module of <path>` | a repository listed that the build does not need | Take it out of `private-modules`: the token reads no more than the build needs. |
 | `go-lib: modules: the copy of the modules holds the app token: nothing is uploaded` | a downloaded file holds the token | Report it; nothing was uploaded. |
 | `go-lib: modules: the copy of the modules lacks <repo>` | `release-modules` is not what `modules` uploaded | Run again; report it if it repeats. |
-| `go-release: nightly-vuln: refused: no scheduled or dispatched run of <file> on main has completed` · `the last run of <file> on main, run <id> (<event>), began <time>, more than two days ago` | the nightly has not run on main, or not lately | Dispatch the nightly on main, and run the release again once it is green. |
+| `go-release: nightly-vuln: refused: no scheduled or dispatched run of <file> on main that could be read has a nightly / deps job that ended` · `the newest run of <file> on main left to read, run <id> (<event>), began <time>, more than two days ago` | the nightly has not run on main, or not lately, or its deps job has not ended, or 10 newer runs hide the one whose job has | Dispatch the nightly on main, and run the release again once `nightly / deps` is green. |
 | `go-release: nightly-vuln: refused: run <id> of <file> read <sha>, whose scanned files are not the tag's (<files>)` | the code or the module graph changed after the nightly's run, or the tag is not main's head | Dispatch the nightly on main at the tag's commit, then run the release again. |
 | `go-release: nightly-vuln: refused: the nightly / deps job of run <id> (<event>) of <file> ended <conclusion>` | govulncheck found a vulnerability, or the job did not run | Read the deps job; fix the finding, land it, and tag again. |
 | `go-release: nightly-vuln: refused: run <id> (<event>) of <file> has no job named nightly / deps` | the caller's job that calls go-nightly is not named `nightly`, or `nightly-vuln` names another file | Name the job `nightly`, or name the go-nightly caller. |
-| `go-release: nightly-vuln: refused: GitHub truncated the tree of <sha>` · `reading ...: <GitHub's error>` · `the jobs of run <id> of <file> could not all be read: ...` | the tree is too large to list at once, or GitHub refused, or left a job out | Run again; report it if it repeats. |
+| `go-release: nightly-vuln: refused: GitHub truncated the tree of <sha>` · `reading ...: <GitHub's error>` · `the jobs of run <id> of <file> could not all be read: ...` | the tree is too large to list at once, or GitHub refused, or left a job out, or a run still going gained a job while its pages were read | Run again; report it if it repeats. |
 | `go-release: engine <target>: <file> has no LC_UUID load command, ...` | the program was linked with `-Wl,-no_uuid`, so macOS will not start it | Take `-Wl,-no_uuid` out of the caller's `cgo-ldflags-darwin` or `cgo-ldflags`, and out of `engine-command`'s own linker flags. |
 | `go-release: engine <target>: <file> does not start: run with --version, it was killed by signal <n>` · `ended with exit code <n>` · `was still running after 30s` | the program built, and does not run on the row's own runner | Read what it printed, above the message. With `missing LC_UUID load command`, as the row above. A program that waits when it is given `--version` must answer it, or exit. |
 | `go-release: engine <target>: <folder> holds no Mach-O executable, ...` (a warning) | `engine-path` holds no program, so none was checked | Nothing, when the engine is an archive or a library. |
@@ -613,6 +649,14 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 | `go-release: install digest: <os>: install-command wrote no digest file to $DIGEST_FILE` · `wrote <n> lines, not one` · `wrote '<line>', not 1 to 200 characters ...` | the runner is in `install-digest`, and its `install-command` wrote no digest, or not one line in form | Have `install-command` write one line to `$DIGEST_FILE`. |
 | `go-release: install digest: <os> installed <digest>, and <os> installed <digest>: the runners do not install the same release` | two runners of `install-digest` installed different things | Read each `install` leg's summary; nothing is published. Find why the archives install different binaries, and tag again. |
 | `go-release: install digest: <os>: the leg wrote no digest file` | `check` found no `install-digest-<os>` | Read that `install` leg's log. |
+| `go-release: refused: engine-targets names <n> targets: 8 at most, ...` · `install-digest names <n> runners: 8 at most, ...` | more than go-release.yml has an output for ([artifacts and their digests](#artifacts-and-their-digests)) | Name 8 at most. |
+| `go-release: artifacts: <artifact>: the zip downloaded has the digest <digest>, not <digest>, which its job gave; ...` | the artifact is not the one its own job uploaded | If one job was run again by itself, run the whole release again. Otherwise report it. |
+| `go-release: artifacts: <artifact>: its job gave no digest; ...` · `what its job gave is not a digest, ...` · `what its job gave is not two digests` | the job that uploads it left its output empty, or put something else there | As above. |
+| `go-release: artifacts: <artifact>: not there: the run has no such artifact` | the artifact was deleted, or has expired | Run the whole release again. |
+| `go-release: artifacts: <artifact>: one more than the <kind> artifacts of this run` | an artifact has a name the rows of the run do not give | Take the upload of that name out of the caller's workflow. |
+| `go-release: artifacts: <artifact>: its download holds <n> files, not one zip` · `its download is not one zip` · `its zip cannot be read` · `its zip does not unpack: ...` · `its files cannot be read` · `no folder to unpack in` · `its files cannot be put in <folder>` | the download is not whole, or the runner has no room | Run again; report it if it repeats. |
+| `go-release: artifacts: <artifact>: its zip holds an entry that is neither a file nor a folder` | an entry that is neither a file nor a folder is refused | Report it. |
+| `go-release: artifacts: FROM and TO each name a folder` · `NAME names no artifact` · `PASS is build, rebuild or both, ...` · `ROWS ...` · `OUTPUTS ...` · `<artifact>: slot <n> cannot be read` · `release-artifacts.sh takes one, ...` | go-release.yml gave the script something it does not take | Report it. |
 
 ## The workflow's own rules
 
@@ -627,7 +671,8 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 - `publish` needs `[guard, verdict, check]`, and its `if:` is exactly
   `${{ !cancelled() && needs.guard.outputs.publish == 'true' && needs.guard.result == 'success' && needs.verdict.result == 'success' && needs.check.result == 'success' }}`:
   off the tag it is skipped, and after a red `verdict` it is skipped. canary.yml proves it on a pull
-  request through [the publish fixture](canary.md#the-publish-fixture), which has it word for word;
+  request through [the publish fixture](canary.md#the-publish-fixture), which has it word for word, and
+  the `needs:` and `if:` of `install` and `check` too;
 - a job with an `if:` whose needs, however far back, hold a job with an `if:` (one that can be
   skipped) starts its own `if:` with `!cancelled()` or `always()`: with no status function GitHub adds
   `success()`, which skips the job whenever any job before it was skipped. A job with no `if:` is not
@@ -656,16 +701,23 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 - the ten jobs are `guard`, `verdict`, `modules`, `engine`, `build`, `rebuild`, `install`, `os`,
   `check` and `publish`, and their needs are: `verdict` needs `guard`; `modules` `[guard, verdict]`;
   `engine` `[guard, verdict, modules]`; `build` and `rebuild` `[guard, verdict, engine, modules]`;
-  `install` `[guard, build]`; `os` `[guard, verdict, modules]`; `check`
-  `[guard, build, rebuild, install, os]`; `publish` `[guard, verdict, check]`;
+  `install` `[guard, build, modules]`; `os` `[guard, verdict, modules]`; `check`
+  `[guard, engine, build, rebuild, install, os]`; `publish` `[guard, verdict, check]`;
+- each download keeps its zip (`skip-decompress: true`, and a `path:` of its own under
+  `${{ runner.temp }}/artifacts/`), and the next step, on the same `if:` and with `env:` and `run:` alone,
+  is the one that holds it: `go-lib/release-artifacts.sh`, given the output of the job that made it. An
+  artifact no job gives a digest for is not downloaded;
+- each job that uploads an artifact gives its digest as an output, word for word, and in `engine` and
+  `install` each slot is filled by the leg of that number alone. The API call count is no artifact of the
+  release: no job reads it;
 - `check` keeps its `if:` word for word: on a release `install` and `os` green, or skipped when not asked
   for, since `publish` asks nothing of them itself; on a dry run `build` and `rebuild` alone;
 - `check` runs, once each and in this order, `go-lib/release-check.sh`, the download of `install-digest-*`,
-  `go-lib/release-digest.sh compare` and the upload of the release. The first and the last have no `if:`, the two
-  between them only `if: fromJSON(needs.guard.outputs.run).digest`, and none has a key besides those it needs, so no
+  the step that holds them, `go-lib/release-digest.sh compare` and the upload of the release. Every other
+  download is before the first. The first and the last have no `if:`, the three between them only `if: fromJSON(needs.guard.outputs.run).digest`, and none has a key besides those it needs, so no
   `shell:` or `working-directory:`. Nothing else is uploaded there but the API call count. Of the values in
   a step's `env:` and `with:`, only the artifact's name or pattern and `if-no-files-found: error` are checked,
-  and another step between these four is not refused;
+  and another step between these five is not refused, but for one between a download and the step that holds it;
 - in every job, nothing has `continue-on-error` but the one step that keeps the API call count
   ([api-calls.md](api-calls.md)): not the job, and not a step that takes that one's name or artifact;
 - `defaults:` is there, `run: shell: bash`, at the top, and nothing else: another shell or folder there would
@@ -687,14 +739,17 @@ the program sees none of the job's environment), `settings` (skein's settings gi
 and os matrices; `{version}` is filled in; each bad setting is refused, `install-digest` naming one
 runner or one not in `install` among them), `digest` (`record` holds a leg to one line in form and
 names its runner when it is not; `compare` passes the same digests, and is red on two that differ,
-naming both, and on a runner that left none), `private` (`private-modules` is refused unless the repository is private), `modules` (with `go` and `curl` stubbed: `fetch` refuses a repository that is not private, gives `go mod download`
+naming both, and on a runner that left none), `artifacts` (`release-artifacts.sh` over zips: each artifact read by its name is
+unpacked when it has the digest its own job gave, and red with another), `artifacts-missing` (no digest, one that is not a digest, no artifact, and a download
+that is not one zip), `artifacts-entries` (an entry that is neither a file nor a folder is refused), `artifacts-engine`, `artifacts-runner-image` and `artifacts-install-digest` (the rows of a
+matrix, each held to the digest in its slot), `private` (`private-modules` is refused unless the repository is private), `modules` (with `go` and `curl` stubbed: `fetch` refuses a repository that is not private, gives `go mod download`
 the token in git's extraheader alone, in `GIT_CONFIG_*` and never in an argument, and `GOPRIVATE` the listed repositories alone, revokes the token
 with its header on curl's stdin whether the download passed or not, on a refusal and on a TERM, copies only the listed repositories and never `cache/vcs`, writes
 no output, and is red on an unrevoked token, a failed download, a copy holding the token, a listed
 repository not required and an empty token; `use` puts the copy into the module cache, with `GOPRIVATE`, `GONOPROXY` and `GONOSUMDB` and no `GOPROXY`), `offline` (a real `go`, offline: the copy's version builds from the module cache, and a version the copy lacks fails on git and never asks the proxy or the checksum database), `guard` (GitHub's answers recorded: an annotated
 tag, a test tag and a candidate pass; a lightweight tag, a missing tag and a bad name are refused;
 the latest notes pass, by version order; `notes-command` passes writing or keeping the version's notes, and is refused for another file made, changed, removed or ignored, a failed exit, a moved HEAD, a change to go-lib's checkout, a linked notes file and an unclean checkout; a run on the tag says `publish` runs, a run on a branch,
-another tag or no ref says it is skipped), `nightly` (a fake `gh` answering from fixtures: the newer of a schedule and a dispatch is read, and passes with its scanned files the tag's, a test's `.go` file and a file that is not Go aside; refused: no completed run, one over two days old, a module file or a `.go` file that differs, a module file missing, a truncated tree, a tag with no `go.mod`, a deps job failed, skipped or absent, an API error, and a name that is not a workflow file, which asks GitHub nothing), `nightly-pages`, `nightly-page-fails` and `nightly-page-unread` (the deps job on the second page passes or is refused as on the first; a page that fails is red whatever the first had printed; pages short of a job are red), `check` (two same builds stage their assets and notes;
+another tag or no ref says it is skipped), `nightly` (a fake `gh` answering from fixtures: the newer of a schedule and a dispatch is read, and passes with its scanned files the tag's, a test's `.go` file and a file that is not Go aside; refused: no run, one over two days old, a module file or a `.go` file that differs, a module file missing, a truncated tree, a tag with no `go.mod`, a deps job failed, skipped or absent, an API error, and a name that is not a workflow file, which asks GitHub nothing), `nightly-ended` (a run still going is read once its deps job has ended, and passed over for an older one until then), `nightly-ended-red` (that job ended failed, cancelled or skipped is red, though an older run passed), `nightly-full-page` (nothing older than a full list of 10 runs is read), `nightly-pages`, `nightly-page-fails` and `nightly-page-unread` (the deps job on the second page passes or is refused as on the first; a page that fails is red whatever the first had printed; pages short of a job are red), `check` (two same builds stage their assets and notes;
 builds that differ, a changed file and an unnamed asset are red), `publish` (GitHub's answers
 recorded: `hold` passes the commit on main with its notes file, the tag at it, no release and the
 assets held to the checksums file, and refuses a commit off main (ahead or diverged), no notes file
@@ -714,7 +769,8 @@ gone, on another `if:`, before the uploads, under `continue-on-error`, or given 
 `working-directory:` or another `env:`, any job with `continue-on-error` anywhere but on the step that keeps the
 API call count, a `check` job with its comparison, its digest steps
 and its upload out of order, missing, twice, or given another `if:` or key, another `defaults:` or none, a step with a `shell:`
-of its own, a key that is not written plain, a job whose step for that count lacks it, and a `build` or a `rebuild` without the
+of its own, a download that does not keep its zip or that the next step does not hold, an upload whose digest is no
+output of its job, a key that is not written plain, a job whose step for that count lacks it, and a `build` or a `rebuild` without the
 `engine` condition), each green on the repository and red under
 its planted break: `bash tests/run.sh release`. The canary calls the workflow on a tag this
 repository never has, so GitHub reads the whole file and guard refuses the tag; `publish` never

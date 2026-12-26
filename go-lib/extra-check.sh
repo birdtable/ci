@@ -3,8 +3,9 @@
 # docs/go-lib.md, "extra-checks".
 #
 # In (environment): JOB (the job's name, for the messages), TASK (the task, which settings.sh checked
-# is a name), RUN_FILE (a script of the repository, content.yml's run, in its place), MINUTES (the job's timeout-minutes), JOB_START (the epoch second the job started),
-# CI_FULL and CI_TEST_TIMEOUT, which the task reads. CI_JOB_DEADLINE is exported for it. VERSION is
+# is a name), RUN_FILE (a script of the repository, content.yml's run, in its place), MINUTES (the timeout-minutes of the step that runs this),
+# CI_FULL and CI_TEST_TIMEOUT, which the task reads. CI_JOB_DEADLINE is exported for it: two minutes short of
+# MINUTES from now, the step's start, so a slow set-up before it takes nothing from the check. VERSION is
 # the release proof's tag; the task sees it when it is set and not empty, and unset otherwise.
 set -uo pipefail
 [ -n "${VERSION:-}" ] || unset VERSION
@@ -12,7 +13,7 @@ set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 : "${JOB:=extra-check}" "${MINUTES:=15}"
-CI_JOB_DEADLINE=$(rfc3339 $((${JOB_START:-$(date +%s)} + MINUTES * 60 - 120)))
+CI_JOB_DEADLINE=$(rfc3339 $(($(date +%s) + MINUTES * 60 - 120)))
 export CI_JOB_DEADLINE
 # A lint that reports only what a change adds (golangci-lint's new-from-rev, a commit) diffs against that commit.
 # A shallow checkout, which the release proof takes, lacks it, and the lint then drops the diff and reports

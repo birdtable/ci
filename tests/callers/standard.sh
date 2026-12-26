@@ -11,22 +11,20 @@
 #   tag share a group, so the second waits, and two tags have two groups;
 # - a push to main runs nothing, verdict included, and takes a group of its own run;
 # - a label that is not ci:full, ci:os or ci:race-all, added to any pull request, drain or builder, takes
-#   the group test-label-<run id>, so it cancels no running proof, runs no ci, and its verdict job is named
-#   verdict-label with other-label true; those three labels fall through, and on every other event the job is
-#   named verdict and other-label is false;
+#   the group test-label-<run id>, so it cancels no running proof; those three labels fall through;
 # and the rest of skein's table: a labelled builder runs in test-ci-full-<ref> (another pull request of the same branch
 # name, as a fork's, in its own), the merge queue
 # runs in a group of its own, a tag, a schedule and a dispatch run nothing, a private repository
 # nothing at all.
+# A test caller does not listen to labeled, so a label starts no run of it: the rows with a labeled event
+# are a caller that still has the old on: (on-old).
 check() {
-  local std=$CI/actions/verdict/concurrency.yml shape=$CI/actions/verdict/test-caller.yml group cancel ciif vif vname vother want_name want_other
+  local std=$CI/actions/verdict/concurrency.yml shape=$CI/actions/verdict/test-caller.yml group cancel ciif vif
   local row want_ci want_verdict want_group want_cancel event ref head action draft labels private lbl chg ctx got
   group=$("${YQ:-yq}" '.concurrency.group | sub("@FILE@"; "test")' "$std") || { fail "concurrency.yml: no group"; return; }
   cancel=$("${YQ:-yq}" '.concurrency["cancel-in-progress"]' "$std")
   ciif=$("${YQ:-yq}" '.["ci-if"]' "$shape") || { fail "test-caller.yml: no ci-if"; return; }
   vif=$("${YQ:-yq}" '.["verdict-if"]' "$shape")
-  vname=$("${YQ:-yq}" '.["verdict-name"]' "$shape")
-  vother=$("${YQ:-yq}" '.["verdict-other-label"]' "$shape")
   # ci|verdict|group|cancel|event_name|ref|head_ref|action|draft|labels (comma-separated)|private|label (the event's)|changes (title, body or base)
   # group: run is the run's own id, ref is test-<ref>, full is test-ci-full-<ref>, label is test-label-<run id>, unread is test-unread-<run id>. A drain's
   # cancel-in-progress is true even in a group of its own run, where there is nothing to cancel.
@@ -34,7 +32,7 @@ check() {
     'false|true|run|false|pull_request|refs/pull/7/merge|fix-1|synchronize|false||false' \
     'false|true|run|false|pull_request|refs/pull/7/merge|fix-1|ready_for_review|false||false' \
     'false|true|label|false|pull_request|refs/pull/7/merge|fix-1|labeled|false|wip|false|wip' \
-    'false|true|label|true|pull_request|refs/pull/7/merge|fix-1|labeled|false|ci:full,wip|false|wip' \
+    'true|true|label|true|pull_request|refs/pull/7/merge|fix-1|labeled|false|ci:full,wip|false|wip' \
     'false|true|run|false|pull_request|refs/pull/7/merge|fix-1|labeled|false|ci:os|false|ci:os' \
     'false|true|unread|false|pull_request|refs/pull/7/merge|fix-1|edited|false||false||' \
     'true|true|unread|true|pull_request|refs/pull/7/merge|fix-1|edited|false|ci:full|false||' \
@@ -44,9 +42,7 @@ check() {
     'true|true|ref|true|pull_request|refs/pull/8/merge|drain-0412|edited|false|ci:full|false||body' \
     'true|true|unread|true|pull_request|refs/pull/8/merge|drain-0412|edited|false|ci:full|false||base' \
     'false|true|run|false|pull_request|refs/pull/7/merge|fix-1|labeled|false|ci:race-all|false|ci:race-all' \
-    'false|true|label|true|pull_request|refs/pull/8/merge|drain-0412|labeled|false|ci:full,wip|false|wip' \
-    'false|true|label|true|pull_request|refs/pull/8/merge|drain-0412|labeled|false|wip|false|wip' \
-    'true|true|ref|true|pull_request|refs/pull/8/merge|drain-0412|labeled|false|ci:race-all|false|ci:race-all' \
+    'true|true|label|true|pull_request|refs/pull/8/merge|drain-0412|labeled|false|ci:full,wip|false|wip' \
     'true|true|ref|true|pull_request|refs/pull/8/merge|drain-0412|labeled|false|ci:full,ci:os|false|ci:os' \
     'true|true|full|true|pull_request|refs/pull/7/merge|fix-1|labeled|false|ci:full|false|ci:full' \
     'true|true|full|true|pull_request|refs/pull/7/merge|fix-1|synchronize|true|ci:full|false' \
@@ -78,9 +74,6 @@ check() {
         + (if $c == "" then {} elif $c == "base" then {changes: {base: {ref: {from: "x"}}}} else {changes: {($c): {from: "x"}}} end)
         + (if $d == "" then {} else {pull_request: {draft: ($d == "true"),
             labels: [$l | split(",")[] | select(. != "") | {name: .}]}} end))}')
-    # The label group's rows are the events the verdict job has its other name on.
-    want_name='"verdict"' want_other=false
-    [ "$want_group" != label ] || want_name='"verdict-label"' want_other=true
     case $want_group in
     run) want_group='"test-9001"' ;;
     ref) want_group="\"test-$ref\"" ;;
@@ -97,10 +90,6 @@ check() {
     [ "$got" = "$want_ci" ] || fail "$event on $ref ($head $action draft=$draft labels=$labels private=$private): want ci to run: $want_ci, got $got"
     got=$(node "$root/tests/callers/expr.mjs" "$vif" "$ctx" 2>&1) || { fail "$row: $got"; continue; }
     [ "$got" = "$want_verdict" ] || fail "$event on $ref ($head $action draft=$draft private=$private): want verdict to run: $want_verdict, got $got"
-    got=$(node "$root/tests/callers/expr.mjs" "$vname" "$ctx" 2>&1) || { fail "$row: $got"; continue; }
-    [ "$got" = "$want_name" ] || fail "$event on $ref ($head $action label=$lbl labels=$labels): want the verdict job's name $want_name, got $got"
-    got=$(node "$root/tests/callers/expr.mjs" "$vother" "$ctx" 2>&1) || { fail "$row: $got"; continue; }
-    [ "$got" = "$want_other" ] || fail "$event on $ref ($head $action label=$lbl labels=$labels): want other-label $want_other, got $got"
   done
 }
 # A drain's pushes to a ready pull request each run alone: the drain group is never taken, so the second

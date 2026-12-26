@@ -5,7 +5,7 @@
 . "$suite_dir/nightly-common.sh"
 check() {
   good
-  page 7 1 '{"total_count":2,"jobs":[{"name":"nightly / deps","conclusion":"success"}]}'
+  page 7 1 '{"total_count":2,"jobs":[{"name":"nightly / deps","status":"completed","conclusion":"success"}]}'
   page 7 2 502
   red_for 'reading the jobs of run 7 of long-runs.yml: '
   want_says 'gh: Server Error (HTTP 502)'
@@ -18,5 +18,5 @@ check() {
 }
 # gh's failure is passed over, and what it had printed is judged as if each page had been read.
 break_file=go-lib/release-nightly.sh
-break_from='  refuse "reading the jobs of run $id of $NIGHTLY: $listed"'
-break_to='  listed="page 1 1"$'"'\n'"'"deps success"'
+break_from='    refuse "reading the jobs of run $1 of $NIGHTLY: $listed"'
+break_to='    listed="page 1 1"$'"'\n'"'"deps completed success"'
