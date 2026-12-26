@@ -510,8 +510,8 @@ numbers the rows, and the leg of row `n` fills `slot-<n>`. A workflow declares i
 at most (16 slots, two passes each) and `install-digest` 8 runners. `guard` refuses more.
 
 It is red when a job gave no digest or something that is not one, when an artifact is not there, when there
-is one more than the rows name, and when the zip has another digest. Each message names the artifact:
-[failure messages](#failure-messages). When one job was run again by itself, run the whole release again.
+is one more than the rows name, and when the zip has another digest. An entry that is neither a file nor a
+folder is refused. Each message names the artifact: [failure messages](#failure-messages). When one job was run again by itself, run the whole release again.
 
 The files come out as download-artifact unpacks them: no mode is kept, so a program is made executable by
 the script that runs it. The canary shows all of this live on Linux, Windows and macOS
@@ -651,7 +651,8 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 | `go-release: artifacts: <artifact>: its job gave no digest; ...` · `what its job gave is not a digest, ...` · `what its job gave is not two digests` | the job that uploads it left its output empty, or put something else there | As above. |
 | `go-release: artifacts: <artifact>: not there: the run has no such artifact` | the artifact was deleted, or has expired | Run the whole release again. |
 | `go-release: artifacts: <artifact>: one more than the <kind> artifacts of this run` | an artifact has a name the rows of the run do not give | Take the upload of that name out of the caller's workflow. |
-| `go-release: artifacts: <artifact>: its download holds <n> files, not one zip` · `its download is not one zip` · `its zip cannot be read` · `its zip does not unpack: ...` · `no folder to unpack in` · `its files cannot be put in <folder>` | the download is not whole, or the runner has no room | Run again; report it if it repeats. |
+| `go-release: artifacts: <artifact>: its download holds <n> files, not one zip` · `its download is not one zip` · `its zip cannot be read` · `its zip does not unpack: ...` · `its files cannot be read` · `no folder to unpack in` · `its files cannot be put in <folder>` | the download is not whole, or the runner has no room | Run again; report it if it repeats. |
+| `go-release: artifacts: <artifact>: its zip holds an entry that is neither a file nor a folder` | an entry that is neither a file nor a folder is refused | Report it. |
 | `go-release: artifacts: FROM and TO each name a folder` · `NAME names no artifact` · `PASS is build, rebuild or both, ...` · `ROWS ...` · `OUTPUTS ...` · `<artifact>: slot <n> cannot be read` · `release-artifacts.sh takes one, ...` | go-release.yml gave the script something it does not take | Report it. |
 
 ## The workflow's own rules
@@ -737,7 +738,7 @@ runner or one not in `install` among them), `digest` (`record` holds a leg to on
 names its runner when it is not; `compare` passes the same digests, and is red on two that differ,
 naming both, and on a runner that left none), `artifacts` (`release-artifacts.sh` over zips: each artifact read by its name is
 unpacked when it has the digest its own job gave, and red with another), `artifacts-missing` (no digest, one that is not a digest, no artifact, and a download
-that is not one zip), `artifacts-engine`, `artifacts-runner-image` and `artifacts-install-digest` (the rows of a
+that is not one zip), `artifacts-entries` (an entry that is neither a file nor a folder is refused), `artifacts-engine`, `artifacts-runner-image` and `artifacts-install-digest` (the rows of a
 matrix, each held to the digest in its slot), `private` (`private-modules` is refused unless the repository is private), `modules` (with `go` and `curl` stubbed: `fetch` refuses a repository that is not private, gives `go mod download`
 the token in git's extraheader alone, in `GIT_CONFIG_*` and never in an argument, and `GOPRIVATE` the listed repositories alone, revokes the token
 with its header on curl's stdin whether the download passed or not, on a refusal and on a TERM, copies only the listed repositories and never `cache/vcs`, writes
