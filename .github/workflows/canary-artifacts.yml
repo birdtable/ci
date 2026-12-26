@@ -1,0 +1,130 @@
+# canary-artifacts: how go-release.yml's jobs hand an artifact on, cut to its shape, so canary.yml can
+# show it live on a pull request: a matrix whose legs each give the digests of their own uploads in a slot
+# of their own, and readers on each system that hold what they download to those digests, with this head's
+# go-lib/release-artifacts.sh. Its page: docs/canary.md, "The artifacts fixture".
+#
+# guard names four engine rows, slots 1 to 4. engine declares a fifth slot, which no leg has, and the leg
+# of slot 2 ends last on purpose, after the others have filled theirs. read downloads the same artifacts
+# twice, as zips and as the action unpacks them; tests/actions/canary/artifacts.sh compares the two.
+name: canary-artifacts
+
+on:
+  workflow_call:
+    inputs:
+      # os is the runners that read, a JSON list: canary.yml leaves macOS out when nothing it reads changed.
+      os:
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      engine: ${{ steps.rows.outputs.engine }}
+    steps:
+      - id: rows
+        run: |
+          echo 'engine=[{"pass":"build","target":"alpha","slot":1},{"pass":"rebuild","target":"alpha","slot":2},{"pass":"build","target":"beta","slot":3},{"pass":"rebuild","target":"beta","slot":4}]' >> "$GITHUB_OUTPUT"
+
+  engine:
+    needs: guard
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.guard.outputs.engine) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      slot-1: ${{ matrix.slot == 1 && format('{0} {1}', steps.engine-upload.outputs.artifact-digest, steps.image-upload.outputs.artifact-digest) || '' }}
+      slot-2: ${{ matrix.slot == 2 && format('{0} {1}', steps.engine-upload.outputs.artifact-digest, steps.image-upload.outputs.artifact-digest) || '' }}
+      slot-3: ${{ matrix.slot == 3 && format('{0} {1}', steps.engine-upload.outputs.artifact-digest, steps.image-upload.outputs.artifact-digest) || '' }}
+      slot-4: ${{ matrix.slot == 4 && format('{0} {1}', steps.engine-upload.outputs.artifact-digest, steps.image-upload.outputs.artifact-digest) || '' }}
+      slot-5: ${{ matrix.slot == 5 && format('{0} {1}', steps.engine-upload.outputs.artifact-digest, steps.image-upload.outputs.artifact-digest) || '' }}
+    steps:
+      - name: files of this leg, with a space, a leading dot, a letter past ASCII and other modes
+        env:
+          TARGET: ${{ matrix.target }}
+          LEG: ${{ matrix.pass }} ${{ matrix.target }}
+        run: |
+          mkdir -p "engine/$TARGET/folder" image
+          echo "engine of $LEG" >"engine/$TARGET/engine"
+          chmod 755 "engine/$TARGET/engine"
+          echo "spaced of $LEG" >"engine/$TARGET/a name with spaces.txt"
+          echo "hidden of $LEG" >"engine/$TARGET/.hidden"
+          echo "letter of $LEG" >"engine/$TARGET/folder/é.txt"
+          chmod 400 "engine/$TARGET/folder/é.txt"
+          echo "image of $LEG" >image/image.txt
+      - id: engine-upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: engine-${{ matrix.pass }}-${{ matrix.target }}
+          path: engine
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+      - id: image-upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: runner-image-${{ matrix.pass }}-${{ matrix.target }}
+          path: image
+          if-no-files-found: error
+          retention-days: 1
+      - name: this leg ends last
+        if: matrix.slot == 2
+        run: sleep 60
+
+  read:
+    needs: [guard, engine]
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.os) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: engine-build-*
+          path: ${{ runner.temp }}/artifacts/build
+          skip-decompress: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: engine-build-*
+          path: ${{ runner.temp }}/plain/build
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: runner-image-*
+          path: ${{ runner.temp }}/artifacts/images
+          skip-decompress: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: runner-image-*
+          path: ${{ runner.temp }}/plain/images
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: engine-rebuild-beta
+          path: ${{ runner.temp }}/artifacts/one
+          skip-decompress: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: engine-rebuild-beta
+          path: ${{ runner.temp }}/plain/one
+      - name: each artifact has the digest its leg gave, and its files come out as the action unpacks them
+        env:
+          ROWS: ${{ needs.guard.outputs.engine }}
+          OUTPUTS: ${{ toJSON(needs.engine.outputs) }}
+          ZIPS: ${{ runner.temp }}/artifacts
+          PLAIN: ${{ runner.temp }}/plain
+        run: bash tests/actions/canary/artifacts.sh
