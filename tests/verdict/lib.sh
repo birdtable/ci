@@ -207,29 +207,43 @@ else
 fi
 
 # Every tests/<suite>/lib.sh is run by one job that verdict needs, and by one alone: no suite is left
-# unrun, and none runs twice. suite_jobs <workflow> prints "<suite> <job>" for each suite a job runs in
-# one of the two forms that turn the job red with the suite, and in no other form, so a red suite that
-# its job would swallow counts as not run:
-#   a line that ends in: bash tests/run.sh <suite>
+# unrun, and none runs twice. suite_jobs <workflow> prints "<suite> <job>" for each suite a step of a job
+# runs in one of these two forms:
+#   a line that is: bash tests/run.sh <suite>, with nothing before it but "run: ", one NAME=value, or both
 #   the loop of script-tests, line for line, from its "for suite in" to its [ "$red" = 0 ]
+# A suite does not count where its step or its job has a continue-on-error:, whatever its value, or where
+# its step has an if: other than always() or ${{ always() }} or ${{ !cancelled() }}.
 # suites_wrong <workflow> <folder of the suites> prints a line for each suite that is wrong. It is seen
 # red on copies of standard-test.yml with one thing changed, and on a folder with one more suite.
 suite_jobs() {
   awk '
+    function endstep(  i) {
+      if (instep && !off) for (i = 1; i <= ran; i++) kept[++m] = suite[i]
+      instep = off = ran = at = 0
+    }
+    function endjob(  i) {
+      endstep()
+      if (!joboff) for (i = 1; i <= m; i++) print kept[i], job
+      joboff = m = 0
+    }
     /^jobs:/ { in_jobs = 1; next }
-    !in_jobs { next }
-    /^  [A-Za-z_][A-Za-z0-9_-]*:$/ { job = $1; sub(/:$/, "", job); at = 0; next }
-    /^ *(- )?(#|name:)/ { next }
+    !in_jobs || /^ *#/ { next }
+    /^  [A-Za-z_][A-Za-z0-9_-]*:$/ { endjob(); job = $1; sub(/:$/, "", job); next }
+    /^    [^ ]/ { endstep() }
+    /^      - / { endstep(); instep = 1 }
+    /^ *(- )?continue-on-error:/ { if (instep) off = 1; else joboff = 1 }
+    /^ *(- )?if:/ && !/^ *(- )?if: (always\(\)|\$\{\{ (always|!cancelled)\(\) \}\})$/ { if (instep) off = 1 }
     /^ *for suite in [a-z -]+; do$/ { n = split($0, word, /[ ;]+/); at = 1; next }
     at == 1 && /^ *bash tests\/run\.sh "\$suite" \|\| red=1$/ { at = 2; next }
     at == 2 && /^ *done$/ { at = 3; next }
     at == 3 && /^ *\[ "\$red" = 0 \]$/ {
-      for (i = 1; i < n; i++) if (looped) print word[i], job; else if (word[i] == "in") looped = 1
+      for (i = 1; i < n; i++) if (looped) suite[++ran] = word[i]; else if (word[i] == "in") looped = 1
       looped = at = 0
       next
     }
     { at = 0 }
-    /(^|[ :])bash tests\/run\.sh [a-z-]+$/ { print $NF, job }
+    /^ *(run: )?([A-Za-z_][A-Za-z0-9_]*=("[^"]*"|[A-Za-z0-9_$.\/-]*) )?bash tests\/run\.sh [a-z-]+$/ { suite[++ran] = $NF }
+    END { endjob() }
   ' "$1"
 }
 suites_wrong() {
@@ -271,6 +285,30 @@ sed '/^    needs: \[/s/, go-preset-scripts//' "$wf" >"$planted/not-needed.yml"
 planted_suite "a suite whose job verdict does not need" "$planted/not-needed.yml" tests "golden: run by no job that verdict needs"
 sed 's/^\( *bash tests\/run\.sh .*\) || red=1$/\1 || true/' "$wf" >"$planted/swallowed.yml"
 planted_suite "a suite whose red its job swallows" "$planted/swallowed.yml" tests "golden: run by no job that verdict needs"
+for before in 'echo ' 'true || ' '! ' ': ' 'red=1; '; do
+  BEFORE=$before awk '/^ *bash tests\/run\.sh changes$/ { sub(/bash/, ENVIRON["BEFORE"] "bash") } { print }' "$wf" >"$planted/before.yml"
+  planted_suite "a suite with '$before' before its command" "$planted/before.yml" tests "changes: run by no job that verdict needs"
+done
+planted_key() { # $1 job or step, $2 a line of its keys: prints the workflow with it on go-preset-scripts, or on its suites' step
+  WHERE=$1 KEY=$2 awk '
+    { print }
+    /^  [a-z][a-z-]*:$/ { mine = $1 == "go-preset-scripts:"; if (mine && ENVIRON["WHERE"] == "job") print "    " ENVIRON["KEY"] }
+    mine && /^      - name: tests\/run\.sh, each suite$/ && ENVIRON["WHERE"] == "step" { print "        " ENVIRON["KEY"] }' "$wf"
+}
+planted_key step 'continue-on-error: true' >"$planted/step-continues.yml"
+planted_suite "a suite whose step has continue-on-error" "$planted/step-continues.yml" tests "golden: run by no job that verdict needs"
+planted_key job 'continue-on-error: true' >"$planted/job-continues.yml"
+planted_suite "a suite whose job has continue-on-error" "$planted/job-continues.yml" tests "golden: run by no job that verdict needs"
+planted_key step "if: github.event_name == 'push'" >"$planted/step-if.yml"
+planted_suite "a suite whose step an if: can skip" "$planted/step-if.yml" tests "golden: run by no job that verdict needs"
+# shellcheck disable=SC2016 # an expression of GitHub's, not of the shell
+planted_key step 'if: ${{ !cancelled() }}' >"$planted/step-runs.yml"
+wrong=$(suites_wrong "$planted/step-runs.yml" tests)
+if [ -z "$wrong" ] && ! cmp -s "$wf" "$planted/step-runs.yml"; then
+  pass "a suite whose step's if: is !cancelled() counts as run"
+else
+  fail "a suite whose step's if: is !cancelled() counts as run" "want no line and a changed copy, got: '$(tr '\n' '|' <<<"$wrong")'"
+fi
 mkdir "$planted/tests/new-suite"
 : >"$planted/tests/new-suite/lib.sh"
 planted_suite "a new suite that no job runs" "$wf" "$planted/tests" "new-suite: run by no job that verdict needs"
