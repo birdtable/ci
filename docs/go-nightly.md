@@ -264,7 +264,8 @@ An entry is found by its scope, which is the job's id when the setup step names 
 has another job id than its source, and by that id it finds nothing. `go-lib/rules.sh` is red when a job asks
 for a scope that `cache-write` does not write.
 
-These jobs start cold, and the rule lists them by name: `changes`, `live`, `fuzz`, `deps-leg`,
+These jobs of go-nightly.yml start cold, and the rule lists them by name (go-lib.yml has a list of its own,
+[there](go-lib.md#the-cache)): `changes`, `live`, `fuzz`, `deps-leg`,
 `deps-leg-macos`, `deps` and `os-report`. No job writes an entry for them.
 
 **Why the Intel leg (`os-report`) starts cold:** its entry would need a warming job on an Intel Mac every
