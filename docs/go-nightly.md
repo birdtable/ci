@@ -127,11 +127,13 @@ runs at the commit are read, so an unmoved main is tested again about once a wee
 ### The scan alone
 
 A caller's `scan-only: true` asks for the vulnerability scan and nothing else, such as from a dispatch
-input of its own. `moved.sh` answers `moved=false` before every other question, on any event, and its
+input of its own. That input has to reach the same calling job, `nightly`, or a release does not read
+its `deps`. `moved.sh` answers `moved=false` before every other question, on any event, and its
 line says it is scan-only. The rest is an unmoved night: `deps` and its legs run, for every system of
 `vuln-goos`, `gate` judges those, and the run names no proof tree (the `proof` job's log says that
 main has not moved). It runs no unit job, so the next night at the same commit does not count it as a
-test and runs in full. It does take one of the seven earlier runs that night reads. An empty value is
+test and runs in full. It does take one of the seven earlier runs that night reads, and one of the
+seven a release's `os-proof` reads at a tag's tree. An empty value is
 `false`, so a schedule may pass a dispatch input that is not set; anything but `true` or `false` is red.
 
 ## Inputs
@@ -203,7 +205,7 @@ Without `cgo`, or with `vuln-goos` empty, `deps` scans in its own job and no leg
 
 | Output | Value |
 |---|---|
-| `moved` | `true` when the night ran in full; `false` when main had not moved and deps ran alone. |
+| `moved` | `true` when the night ran in full; `false` when main had not moved, or the run was scan-only, and deps ran alone. |
 | `vuln` | `success` or `failure`: the vulnerability scan's conclusion; `failure` when it did not run. |
 | `vuln-sha` | The commit the scan read; empty when it did not run. |
 | `os` | The runners the night tested on, as a JSON list. |

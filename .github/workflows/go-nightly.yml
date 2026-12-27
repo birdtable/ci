@@ -138,7 +138,7 @@ on:
         default: ''
     outputs:
       moved:
-        description: true when tonight ran in full; false when main had not moved and deps ran alone.
+        description: true when tonight ran in full; false when main had not moved, or the run was scan-only, and deps ran alone.
         value: ${{ jobs.changes.outputs.moved }}
       vuln:
         description: success or failure, the vulnerability scan's conclusion; failure when the scan did not run.
