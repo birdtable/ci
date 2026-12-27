@@ -13,9 +13,11 @@
 # go-nightly.yml's proof also passes MOVED: a night over an unmoved main ran the vulnerability scan
 # alone and tested nothing, so it names no tree, though gate is green and changes answered everything.
 #
-# A green whole-tree run that left macOS out names no tree either, unless the caller's macos is never,
-# the one value that says the library is not tested there: nothing that reads the artifact asks which
-# systems ran. The run stays green. go-nightly.yml has no macos input and passes always.
+# A green whole-tree run with no macOS runner whose legs gate reads names no tree either, unless the
+# caller's macos is never, the one value that says macOS is no part of the proof: nothing that reads the
+# artifact asks which systems ran. An Intel macOS runner does not count, as its legs are report-only
+# (os-report, which gate does not need). The run stays green. go-nightly.yml has no macos input and
+# passes always.
 #
 # In (environment): GATE, FULL, HUNT, MOVED (true unless go-nightly.yml says false),
 # TARGET_REPOSITORY, EVENT (github.event_name), LABELS (JSON list of the pull request's label names),
@@ -70,18 +72,27 @@ none() {
   exit 0
 }
 
-# prove names the tree, given that the run held a macOS runner or the caller says macos: never. A list
-# that cannot be read names none.
+# prove names the tree, given that the run held a macOS runner that gate reads or the caller says
+# macos: never. A list that cannot be read names none. Only a pull request has labels, and under
+# macos: label ci:os adds macos-latest, so no other run is told to add it.
 prove() {
-  local list r mac=false
+  local list r mac=false why hint=''
   if [ "${MACOS:-}" != never ]; then
     list=$(jq -r 'if type == "array" and all(.[]; type == "string") then .[] else error("shape") end' \
       <<<"${OS:-}" 2>/dev/null) || list=''
     [ -n "$list" ] || none "the run's list of systems is empty, missing or not a JSON list of runners, so whether macOS ran is unknown"
+    why="the run left macOS out, and only macos: never says macOS is no part of the proof"
     while IFS= read -r r; do
-      is_macos "$r" && mac=true
+      if is_intel_macos "$r"; then
+        why="the run's only macOS runners are Intel ones, whose os legs are report-only"
+      elif is_macos "$r"; then
+        mac=true
+      fi
     done <<<"$list"
-    [ "$mac" = true ] || none "the run left macOS out, and only macos: never says the library is not tested there; the ci:os label adds it"
+    case ${EVENT:-}:${MACOS:-} in
+    pull_request:label | pull_request_target:label) hint='; the ci:os label adds macos-latest, read at the next push or after draft and ready' ;;
+    esac
+    [ "$mac" = true ] || none "$why$hint"
   fi
   out proof-tree "$TREE"
   echo "proof: tree $TREE, $*"
