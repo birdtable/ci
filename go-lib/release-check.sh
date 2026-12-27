@@ -8,7 +8,8 @@
 # (the version's change notes without their heading).
 #
 # In (environment): BUILT (build's files), REBUILT (rebuild's checksums file's folder), ENGINES (empty,
-# or the folder of engine-<pass>-<target>/: each target's two passes are compared first), CHECKSUMS,
+# or the folder of engine-<pass>-<target>/: each target's two passes are compared first), ROWS (with
+# ENGINES: the engine matrix as release-settings.sh wrote it, which says what is built once), CHECKSUMS,
 # ASSETS (one glob a line), NOTES_DIR, VERSION, TAG, STAGE, DRY_RUN (true: no notes).
 # Out: asset-count and assets (a JSON list of file names, the checksums file with them) to
 # $GITHUB_OUTPUT; exit 1 on the first fault.
@@ -22,9 +23,13 @@ sum256() { # $1 file -> its sha256
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'; else shasum -a 256 "$1" | awk '{print $1}'; fi
 }
 
-# Each engine target, built twice: the same files (a cgo target's binary included), or the target
-# is named. ENGINES holds engine-<pass>-<target>/ for each pass and target.
+# Each engine target built twice: the same files (a cgo target's binary included), or the target
+# is named. ENGINES holds engine-<pass>-<target>/ for each pass and target. A target built once has no
+# rebuild to compare, and ROWS declares it: a rebuild that is missing undeclared is red.
+once=''
 if [ -n "${ENGINES:-}" ]; then
+  once=$(jq -rs 'if length == 1 and (.[0] | type == "array") then [.[0][] | select(.once == true) | .target] | join(" ") else error("no matrix") end' \
+    <<<"${ROWS:-}" 2>/dev/null) || refuse "ROWS is not the matrix release-settings.sh wrote"
   tree_sum() { # $1 folder -> one digest of its files' names and bytes
     local f
     (cd "$1" && find . -type f | LC_ALL=C sort | while IFS= read -r f; do printf '%s %s\n' "$(sum256 "$f")" "$f"; done) |
@@ -35,6 +40,10 @@ if [ -n "${ENGINES:-}" ]; then
     [ -d "$b" ] || continue
     t=${b%/}
     t=${t##*/engine-build-}
+    if [[ " $once " == *" $t "* ]]; then
+      [ ! -e "$ENGINES/engine-rebuild-$t" ] || refuse "engine $t: said to be built once, but there is a rebuild of it"
+      continue
+    fi
     [ -d "$ENGINES/engine-rebuild-$t" ] || refuse "engine $t: rebuild left no files"
     [ "$(tree_sum "$b")" = "$(tree_sum "$ENGINES/engine-rebuild-$t")" ] || differ+=("$t")
   done
@@ -120,5 +129,11 @@ count=$(find "$STAGE/assets" -type f | wc -l | tr -d ' ')
 names=$(cd "$STAGE/assets" && find . -type f | sed 's|^\./||' | sort | jq -R . | jq -s -c .)
 out asset-count "$count"
 out assets "$names"
-echo "check: the two builds of $TAG are the same; $count assets staged with $VERSION's notes"
-summary "check: the two builds of $TAG are the same; $count assets: $(jq -r 'join(", ")' <<<"$names")"
+# Both builds packed the one engine of a target built once, so their comparison says nothing of it: it is named.
+same="the two builds of $TAG are the same${once:+, but say nothing of engine $once, built once}"
+echo "check: $same; $count assets staged with $VERSION's notes"
+summary "check: $same; $count assets: $(jq -r 'join(", ")' <<<"$names")"
+for t in $once; do
+  echo "check: engine $t: built once; the nightly dry run builds it twice"
+  summary "check: engine $t: built once; the nightly dry run builds it twice"
+done

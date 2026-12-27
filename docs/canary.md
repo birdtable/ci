@@ -79,7 +79,7 @@ taken only when the pull request changes a file the job reads: [macOS jobs](#mac
 | `go-flake-hunt` | as go-flake-hunt.yml places each job | this head's `go-flake-hunt.yml`, called with `target-repository: birdtable/go-run`, `target-ref: main`, a `test` pattern naming two of the `exit` package's tests, `packages: ./exit`, `count: 3`, `shards: 2`, `systems: ["ubuntu-latest", "windows-11-arm"]`, `race: true` and `minutes: 5`, is green on go-run's main: the plan names four hunt jobs, race on Linux and off on `windows-11-arm`, each runs the two tests 3 times, and the gate joins them. The empty plan, of no job, is the `find` case of `tests/flake-hunt`. The token reads contents alone. |
 | `go-flake-hunt-task` | `windows-latest`; its plan and gate as go-flake-hunt.yml places them | this head's `go-flake-hunt.yml`, called on this repository at this head with `task: hunt-fixture`, `every-package: true` and `minutes: 5`: the task runner the root `tools.lock` pins runs the root `Taskfile.yml`'s task once, its events reach test-counts, and both packages of `tests/hunt-task-fixture` have a passing test. The refused settings are the `task-*` cases of `tests/flake-hunt`. |
 | `release-proof` | `ubuntu-latest` | this head's `go-release-proof.yml` is called twice on this repository, as `release-proof-on-main` and `release-proof-off-main`, and each must be red for its own reason. At main's head, read by a `main-sha` job whatever the pull request's base is, validate-sha passes and tree-proof finds no proof, since nothing here uploads one: `proved=false` with the tree named. At the pull request's head, validate-sha refuses it: `proved=false` with no tree. The two calls are not needs of `canary`; this job is. |
-| `artifacts` | `ubuntu-latest`, `windows-latest`, `macos-latest` | how go-release.yml's jobs hand an artifact on, through [the artifacts fixture](#the-artifacts-fixture): each leg of a matrix gives the digests of its uploads in a slot of its own, and on each system this head's `go-lib/release-artifacts.sh` holds the downloads to them and unpacks them as download-artifact does. |
+| `artifacts` | `ubuntu-latest`, `windows-latest`, `macos-latest` | how go-release.yml's jobs hand an artifact on, through [the artifacts fixture](#the-artifacts-fixture): each leg of a matrix gives the digests of its uploads in a slot of its own, and on each system this head's `go-lib/release-artifacts.sh` holds the downloads to them and unpacks them as download-artifact does; and, on Linux, a row built once goes through `rebuild`'s and `check`'s scripts. |
 | `publish-if` | `ubuntu-latest` | the `if:` of go-release.yml's `install`, `check` and `publish` as GitHub reads them, through [the publish fixture](#the-publish-fixture), called twice: as `publish-if-modules-skipped`, where `modules` and `engine` are skipped and `install`, `check` and `publish` must run (`success`, `published` `true`), and as `publish-if-check-red`, where `check` is red and `publish` must be skipped (`failure`, `published` empty). The red call is not a need of `canary`; this job is. |
 | `golden-update` | `ubuntu-latest` | this head's `go-golden-update.yml` is called as `golden-update-refused` with `branch: refs/heads/x`, a ref's full name that its inputs step refuses before any of the caller's code is fetched, so the call must be red with an empty `artifact` and an empty `sha`. The call is not a need of `canary`; this job is. |
 | `table` | `ubuntu-latest` | this head's `ref-against-base.yml` is called twice on this repository. As `table-head-main` it runs a command that prints a table of this tree's file counts at this head and at main, each on its own runner, and must be green: `ref-sha` is this head, `base-sha` another commit, `changed` is `true`, `ref-saved` is `true`, and the comment it uploads holds the table and a `diff` block and stops at `end`. As `table-red-command` its command prints a table with a run of four backticks, saves its fixtures and exits 3, and the call must be red: `ref-status` 3, `ref-saved` `true` (the cache kept what a red run built), and the table in a five-backtick fence. `tests/ref-against-base/canary/check.sh` reads both. The red call is not a need of `canary`; this job is. |
@@ -178,12 +178,15 @@ that ran shows all three.
 
 `.github/workflows/canary-artifacts.yml` is how go-release.yml's jobs hand an artifact on, cut to its
 shape ([artifacts and their digests](go-release.md#artifacts-and-their-digests)). Its `engine` job is a
-matrix of four legs. Each uploads two artifacts and gives their digests in the output of its own slot, 1 to
-4. The job declares a fifth slot, which no leg has, and the leg of slot 2 ends last on purpose. Its `read`
+matrix of five legs, whose rows this head's `go-lib/release-settings.sh` wrote for a test tag, a name that is
+never made: `linux_amd64` and `windows_amd64` built twice, and `darwin_arm64`
+[built once](go-release.md#rows-built-once-on-a-tag). Every leg runs on Linux and uploads text files. Each
+uploads two artifacts and gives their digests in the output of its own slot, 1 to 5. The job declares a sixth
+slot, which no leg has, and the leg of slot 2 ends last on purpose. Its `read`
 job runs on Linux, Windows and macOS, downloads the same artifacts as zips and as the action unpacks them,
 and runs `tests/actions/canary/artifacts.sh`, which is red unless:
 
-- the four slots are all there, and the fifth is empty;
+- the five slots are all there, and the sixth is empty;
 - this head's `go-lib/release-artifacts.sh` finds each zip to have the digest its leg gave;
 - the files it unpacks have the names, bytes and modes of the action's own unpacking, among them a name
   with spaces, one with a leading dot, one with a letter past ASCII, and files that were 755 and 400;
@@ -192,6 +195,19 @@ and runs `tests/actions/canary/artifacts.sh`, which is red unless:
 
 Each of its messages starts with `canary::artifacts: ` and says what differs. The job's log has the
 difference above it.
+
+Its `once` job, on Linux, takes the same engines as go-release.yml's `rebuild` and `check` do, and runs
+`tests/actions/canary/artifacts-once.sh`, which is red unless:
+
+- `rebuild` gets `build`'s engine for `darwin_arm64` and its own for the two others, and is red when that
+  engine has another digest or is not there;
+- `darwin_arm64` has the build pass's runner image alone;
+- `go-lib/release-check.sh` is red on `linux_amd64`, whose two engines differ on purpose, on `darwin_arm64`
+  when the matrix does not say it is built once, and on a second build of it when the matrix does;
+- without `linux_amd64` it is green, and its log and summary name `darwin_arm64` as built once.
+
+Its messages start with `canary::artifacts-once: `. It does not show go-release.yml's own `env:` lines on a
+tag, which only a release runs: `go-lib/rules.sh` holds those.
 
 ## canary-release
 
