@@ -30,7 +30,7 @@ alone: nothing is checked out, and nothing is written.
 
 A run proves a tree only when it tested that whole tree and every one of its jobs was green. The
 artifact `proved-tree-<tree>` is uploaded only then, by the caller's required job: the call's
-`proof` job sets its `proof-tree` output when `changes` answered everything and the run is a proof
+`gate` job sets its `proof-tree` output when `changes` answered everything and the run is a proof
 source, and the required job uploads the artifact once every job it needs, the caller's own
 included, is green. Every whole-tree run the standard makes uploads it: a batch, a push to main that
 runs the tests, the nightly and a merge queue's run. A `ci:full` pull request's run uploads it only
@@ -187,8 +187,8 @@ whose request fails is red. The run is no proof when the list is not surely the 
 - The job's token, which it uses by itself, with `contents: read` (the commit's tree) and
   `actions: read` (runs, their artifacts and their jobs). It writes nothing.
 - No secret, and no checkout.
-- A standard caller that uploads `proved-tree-<tree>` on its whole-tree runs: go-lib.yml's `proof`
-  job, and go-nightly.yml's.
+- A standard caller that uploads `proved-tree-<tree>` on its whole-tree runs: go-lib.yml's `gate`
+  job names the tree, and go-nightly.yml's.
 
 ## Failure messages
 

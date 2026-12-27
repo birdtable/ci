@@ -238,7 +238,7 @@ at once.
   it, and the run stays queued until GitHub drops it. A queued run whose jobs all wait on `runner` is a
   misspelled label: cancel it and fix the label.
 - **A public repository names GitHub-hosted labels only**, larger runners included: each job gets a
-  fresh machine. `runner` also names the machine of `proof` and of the main-only cache writes, so a
+  fresh machine. `runner` also names the machine of `gate` and of the main-only cache writes, so a
   persistent self-hosted runner would let a fork's pull request leave state behind for main's run.
 - **max-jobs** is each matrix's `max-parallel`. At `1` a matrix also stops at its first red leg
   (`fail-fast`), so a narrow push on a small runner spends no minutes past a failure; above 1 every leg
@@ -431,8 +431,7 @@ version, and a result that changed with no change in the library can be traced t
 | `live` | `live` | After `prepare`, `go test -tags <live-tags>` over the whole of each module (or the `task` target, with `CI_PKGS` empty). | Linux |
 | `extra-check <task> <runner>` | `test`, one job per task of `extra-checks` and system of it, whatever domains the change reaches; for an entry with `paths`, a changed file matching one | After `prepare`, the repository's task of that name: [extra-checks](#extra-checks). | `ubuntu-latest`, or the entry's `systems` |
 | `hunt <runner>` | a dispatch with `run` set | `run`, `count` times, on `hunt-os`, and nothing else runs. | `hunt-os` |
-| `gate` | always, last | Red when any job failed, was cancelled, or was skipped while `changes` said it should run. | Linux, seconds |
-| `proof` | `gate` is green | Names the `proof-tree` output; uploads nothing. | Linux, seconds |
+| `gate` | always, last | Red when any job failed, was cancelled, or was skipped while `changes` said it should run. Green, it then names the `proof-tree` output, and uploads nothing: it checks out the caller for the tree's id, after its answer is given, and runs none of its files. | Linux, seconds |
 
 Each job also prints its time, as [the budget](#the-10-minute-job-budget-and-how-a-caller-meets-it) says.
 
@@ -762,10 +761,12 @@ For `go-lib.yml`:
 - a job that runs the tests takes its `timeout-minutes` from its matrix entry, as the budget computes it;
 - a job that runs the tests runs `actions/test-counts` from go-lib's own checkout after them, and,
   but for `hunt`, gives it `package-line: ${{ inputs.package-line }}` and `runner: ${{ matrix.runner }}`;
-- every job but `changes`, `gate`, `proof` and `os-report` runs when, and only when, the plan's run
+- every job but `changes`, `gate` and `os-report` runs when, and only when, the plan's run
   object names it: `if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).<job>`,
   with `always() && ` before it on `parts`, which follows test jobs that may be skipped;
-- `gate` has `if: always()` and needs every job but itself, `proof` and `os-report`;
+- `gate` has `if: always()` and needs every job but itself and `os-report`;
+- `gate` gives its answer before it checks out the caller, and only when `changes` answered everything; the step
+  `proof` comes next, with no `if:`, and after it the API call count alone, so no file of the caller's is run there;
 - each step that keeps the API call count, known by its name or its `api-calls-` artifact, is the step of
   [api-calls.md](api-calls.md#in-a-job) word for word, `continue-on-error: true` in it, in each workflow read
   here: a count that cannot be uploaded turns no job red;

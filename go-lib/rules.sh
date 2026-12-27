@@ -62,14 +62,20 @@
 #                           own runs-on, and env RUNNER_OS and RUNNER_ENVIRONMENT from the runner context.
 #   the plan                every job but the planner (changes; proof in go-release-proof.yml; plan
 #                           in go-flake-hunt.yml),
-#                           gate, proof and os-report runs when, and only when, the plan's run
+#                           gate and os-report runs when, and only when, the plan's run
 #                           object names it: if: reads
 #                           fromJSON(needs.<planner>.outputs.run).<the job's own id>.
 #                           parts, which needs the test jobs, has always() && before it.
 #                           go-release.yml has no plan of this form: its needs are below.
-#   gate                    if: always(), and it needs every job but itself, proof and os-report.
+#   gate                    if: always(), and it needs every job but itself and os-report.
 #                           go-release-proof.yml and go-release.yml have none: a red job is red on
 #                           its own.
+#   the proof in gate       in go-lib.yml and go-nightly.yml, job gate gives its answer (the step gate)
+#                           before it checks out the caller, once, if: needs.changes.outputs.full ==
+#                           'true' alone. The next step is proof, with no if:, its run: word for word.
+#                           After it come the API call count's two steps and no other, so no file of the
+#                           caller's is run there. The outputs gate and proof-tree are those two steps'
+#                           own, and no step but the one that keeps the count has continue-on-error.
 #   the release proof       go-release-proof.yml runs no test.sh; its proof job runs validate-sha
 #                           before tree-proof, and no job checks out the caller but through
 #                           validate-sha. go-release.yml likewise, with verdict as that job.
@@ -688,7 +694,6 @@ END {
     }
     if (j == planner || j == "gate" || j == "os-report") continue
     if (profile == "go-lib" && j == "modules") continue
-    if (j == "proof" && profile != "go-release-proof") continue
     want = "needs." planner ".result == '\''success'\'' && fromJSON(needs." planner ".outputs.run)." j
     # parts follows the test jobs, and any of them may be skipped.
     if (j == "parts") want = "always() && " want
@@ -914,6 +919,49 @@ flow ~ /^\[/ && open(flow) { bad("in a [...] of several lines, which may hold on
 v ~ /^[|>][-+0-9]*[ \t]*(#.*)?$/ { block = 1 }
 END { exit broken }
 ' "${wfs[@]}" || broken=1
+
+# The proof in job gate: the caller's files come after the gate's answer, and nothing of theirs is run.
+if [ "$profile" = go-lib ] || [ "$profile" = go-nightly ]; then
+  awk -v f="$f" '
+  function bad(n, msg) { printf "rules: %s:%d: job gate: %s\n", f, n, msg; broken = 1 }
+  function has(i, l) { return index("\n" text[i], "\n" l "\n") }
+  function keys(i,  n, k, ln, out) {
+    n = split(text[i], ln, "\n")
+    for (k = 1; k < n; k++) if (ln[k] ~ /^      (-| ) [a-z-]+:/) { sub(/^      (-| ) /, "", ln[k]); sub(/:.*/, "", ln[k]); out = out ln[k] " " }
+    return out
+  }
+  /^[ \t]*(#|$)/ { next }
+  /^jobs:/ { injobs = 1; next }
+  injobs && /^  [^ ]/ { ingate = $0 ~ /^  gate:[ \t]*$/; if (ingate) top = NR; insteps = 0; next }
+  !ingate { next }
+  /^    [^ ]/ { insteps = $0 ~ /^    steps:/; inouts = $0 ~ /^    outputs:/; next }
+  inouts { outs = outs $0 "\n" }
+  insteps && /^      - / { line[++n] = NR }
+  insteps && n { text[n] = text[n] $0 "\n" }
+  END {
+    if (!top) exit broken
+    for (i = 1; i <= n; i++) {
+      if (has(i, "        id: gate")) g = i
+      if (has(i, "        id: proof")) p = i
+      if (tolower(text[i]) ~ /uses:[ \t]*actions\/checkout@/ && !has(i, "          repository: ${{ job.workflow_repository }}")) { callers++; co = i }
+      if (index(text[i], "continue-on-error") && !has(i, "      - name: keep the API call count")) bad(line[i], "a step with continue-on-error, so its failure would not be read")
+    }
+    if (!g || !p || callers != 1) { bad(top, "it has not one step gate, one step proof and one checkout of the caller"); exit broken }
+    if (co < g) bad(line[co], "the caller is checked out before the gate has answered")
+    if (p != co + 1) bad(line[p], "the step proof does not follow the checkout of the caller at once")
+    if (keys(co) != "name if uses with " || !has(co, "        if: needs.changes.outputs.full == \047true\047")) bad(line[co], "the checkout of the caller is not if: needs.changes.outputs.full == \047true\047 alone")
+    if (keys(p) != "name id env run ") bad(line[p], "the step proof has another key than name, id, env and run, so it may run past a red step or in another shell")
+    if (!has(p, "          GATE: ${{ steps.gate.outputs.gate }}")) bad(line[p], "the step proof does not read the answer of the step gate")
+    want = "        run: |\n          TREE=$([ \"$FULL\" != true ] || git rev-parse \047HEAD^{tree}\047) bash \"$RUNNER_TEMP/birdtable-ci/go-lib/proof.sh\"\n"
+    if (substr(text[p], index(text[p], "        run:")) != want) bad(line[p], "the step proof runs more than proof.sh with the tree git names")
+    report = "      - name: report API calls\n        if: always()\n        env:\n          JOB: gate\n        run: |\n          [ -f \"$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh\" ] && bash \"$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh\" report || true\n"
+    for (i = p + 1; i <= n; i++)
+      if (text[i] != report && !has(i, "      - name: keep the API call count")) bad(line[i], "a step after proof besides the API call count, with the caller\047s files in the workspace")
+    if (!index("\n" outs, "\n      gate: ${{ steps.gate.outputs.gate }}\n")) bad(top, "the output gate is not the step gate\047s own")
+    if (!index("\n" outs, "\n      proof-tree: ${{ steps.proof.outputs.proof-tree }}\n")) bad(top, "the output proof-tree is not the step proof\047s own")
+    exit broken
+  }' "$f" || broken=1
+fi
 
 # The checkouts, in every shared workflow: each .yml beside the file, itself included.
 for w in "$(dirname "$f")"/*.yml "$(dirname "$f")"/*.yaml; do

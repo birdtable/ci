@@ -18,7 +18,7 @@ own token.
   caller's nightly.yml (schedule) ──► go-nightly.yml
      changes ─ moved? ─┬─ moved:   unit · os-leg · os-report · race · live · fuzz · deps · cache-write
                        └─ unmoved: deps alone (the vulnerability scan)
-     gate ◄── every job above          proof ── proof-tree (empty when unmoved)
+     gate ◄── every job above ── proof-tree (empty when unmoved)
   caller's nightly-verdict job ── proof: true ──► proved-tree-<tree>
   caller's report job ─── actions/nightly-report ──► the standing issue · the keeper
 ```
@@ -218,8 +218,7 @@ Without `cgo`, or with `vuln-goos` empty, `deps` scans in its own job and no leg
 | `deps leg <goos>` | every night, with `cgo: true` and `vuln-goos` | govulncheck of each module for one system, on its runner, with cgo on ([a module that needs cgo](#a-module-that-needs-cgo)). |
 | `deps` | every night | Checksums, tidiness and govulncheck of each module, once for each system of `vuln-goos` (with `cgo: true`, by joining the legs' results); outputs `vuln` and `vuln-sha`. |
 | `cache-write` | moved | Warms and writes the cache entry each pull request's test job reads ([the cache](#the-cache)). |
-| `gate` | always | `actions/verdict` over every job above (and `extra-check`, which an unmoved night skips); then, when it is green and `allowed-skips` is set, joins the legs' records into `unused-skips`. |
-| `proof` | `gate` is green | Names `proof-tree` when main moved; uploads nothing. |
+| `gate` | always | `actions/verdict` over every job above (and `extra-check`, which an unmoved night skips); then, when it is green and `allowed-skips` is set, joins the legs' records into `unused-skips`. Last, when all of that is green, it names `proof-tree` if main moved: it checks out the caller for the tree's id and runs none of its files. |
 
 ## macOS runners
 
@@ -332,6 +331,6 @@ takes it from a run of the library's nightly workflow on main, started by schedu
 holds `vuln` to `success`.
 
 `tests/nightly` holds the nightly's cases, each green on the repository and red under its planted
-break: `moved`, `moved-pages`, `moved-page-fails`, `moved-not-whole`, `plan`, `fuzz`, `settings`, `vuln`, `unmoved-proof`, `rules`, `cache-scopes`, `vuln-record`, `plan-vuln-legs`, `settings-vuln-cgo`, `settings-fuzz-minutes`, `plan-fuzz-minutes` and `extra-systems`:
+break: `moved`, `moved-pages`, `moved-page-fails`, `moved-not-whole`, `plan`, `fuzz`, `settings`, `vuln`, `unmoved-proof`, `rules`, `cache-scopes`, `vuln-record`, `plan-vuln-legs`, `settings-vuln-cgo`, `settings-fuzz-minutes`, `plan-fuzz-minutes`, `rules-proof-in-gate` and `extra-systems`:
 `bash tests/run.sh nightly`. standard-test runs them. The canary calls go-nightly.yml on go-run's
 main ([canary.md](canary.md)).

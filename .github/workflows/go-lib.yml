@@ -296,7 +296,7 @@ on:
         value: ${{ jobs.changes.outputs.ci-sha }}
       proof-tree:
         description: The tree a green whole-tree run proved, for the verdict action's proof; empty otherwise.
-        value: ${{ jobs.proof.outputs.proof-tree }}
+        value: ${{ jobs.gate.outputs.proof-tree }}
     # The app that reads private-modules, passed by name (never secrets: inherit). With none passed
     # and private-modules empty, no job reads a secret.
     secrets:
@@ -2648,6 +2648,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       gate: ${{ steps.gate.outputs.gate }}
+      proof-tree: ${{ steps.proof.outputs.proof-tree }}
     steps:
       - name: name go-lib's own commit
         env:
@@ -2678,65 +2679,22 @@ jobs:
           DRAFT_SKIP: ${{ github.event.pull_request.draft == true && inputs.draft != 'full' && !contains(github.event.pull_request.labels.*.name, 'ci:full') }}
           HUNT: ${{ inputs.run }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/gate.sh"
-      - name: report API calls
-        if: always()
-        env:
-          JOB: gate
-        run: |
-          [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
-      - name: keep the API call count
-        if: always()
-        continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: api-calls-${{ job.check_run_id }}
-          path: ${{ runner.temp }}/api-calls-out/count
-          if-no-files-found: ignore
-          retention-days: 1
-
-  # Names the tree a green whole-tree run proved, as the proof-tree output. It uploads nothing: the
-  # caller's required job does, through the verdict action's proof: true, once every job it needs is
-  # green.
-  proof:
-    needs: [changes, gate]
-    if: always() && needs.gate.result == 'success'
-    runs-on: ${{ inputs.runner }}
-    timeout-minutes: 5
-    outputs:
-      proof-tree: ${{ steps.proof.outputs.proof-tree }}
-    steps:
-      - name: name go-lib's own commit
-        env:
-          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
-          WORKFLOW_SHA: ${{ job.workflow_sha }}
-        run: |
-          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
-            exit 1
-          fi
-          echo "birdtable/ci at $WORKFLOW_SHA"
+      # Past a green gate alone, the tree a whole-tree run proved, as the proof-tree output. The gate's answer
+      # is given before a file of the caller's is here, and none of them is run: git reads the tree's id. A
+      # selection names no tree and checks nothing out. Nothing is uploaded: the caller's required job does
+      # that, through the verdict action's proof: true, once every job it needs is green.
       - name: check out the caller
+        if: needs.changes.outputs.full == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ inputs.target-repository || github.repository }}
           ref: ${{ inputs.target-ref || github.event.pull_request.head.sha || github.sha }}
           fetch-depth: ${{ inputs.fetch-depth }}
           persist-credentials: false
-      - name: check out go-lib at its own commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ job.workflow_repository }}
-          ref: ${{ job.workflow_sha }}
-          path: .birdtable-ci
-          persist-credentials: false
-      - name: move go-lib out of the caller's tree
-        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
-      - name: count API calls
-        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" start
       - name: proof
         id: proof
         env:
-          GATE: ${{ needs.gate.outputs.gate }}
+          GATE: ${{ steps.gate.outputs.gate }}
           FULL: ${{ needs.changes.outputs.full }}
           HUNT: ${{ inputs.run }}
           TARGET_REPOSITORY: ${{ inputs.target-repository }}
@@ -2750,11 +2708,11 @@ jobs:
           MACOS: ${{ inputs.macos }}
           OS: ${{ needs.changes.outputs.os }}
         run: |
-          TREE=$(git rev-parse 'HEAD^{tree}') bash "$RUNNER_TEMP/birdtable-ci/go-lib/proof.sh"
+          TREE=$([ "$FULL" != true ] || git rev-parse 'HEAD^{tree}') bash "$RUNNER_TEMP/birdtable-ci/go-lib/proof.sh"
       - name: report API calls
         if: always()
         env:
-          JOB: proof
+          JOB: gate
         run: |
           [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
       - name: keep the API call count
