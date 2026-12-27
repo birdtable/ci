@@ -230,4 +230,4 @@ green on the real scripts and red under a planted break: a tag that already exis
 outside `source`'s history, a digest that does not match, a records path that leaves the repository,
 a `task-vars` line that is not plain, a pushed tag the verify job's clone lacks, a `tools.lock` that builds task
 from source, and a `pull_request` event. The rules above have their own case that mutates the workflow and expects
-red. The standard test runs the suite in its `go-lib-scripts` job.
+red. The standard test runs the suite in its `go-preset-scripts` job.

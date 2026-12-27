@@ -10,7 +10,8 @@
 # whole action on this repository's own event, which is no drain. tests/verdict/own-ci/<name>.json give
 # own-ci, or leave it out to take action.yml's default, and standard-test.yml's verdict-own-ci runs the
 # whole action with none, false and another value. Checks of that file follow: verdict-fixtures and
-# test-counts-fixtures name every fixture, verdict needs every job, and every copy of a pin agrees.
+# test-counts-fixtures name every fixture, verdict needs every job, every copy of a pin agrees, and every
+# suite of tests/ is run by one job.
 set -euo pipefail
 shopt -s nullglob
 cd "$(dirname "$0")/../.."
@@ -156,8 +157,11 @@ done
 # verdict needs every other job of standard-test.yml, so no job can be red and the run still green.
 jobs=$(awk '/^jobs:/ {in_jobs = 1; next} in_jobs && /^  [A-Za-z_][A-Za-z0-9_-]*:$/ {sub(/:$/, ""); sub(/^  /, ""); print}' "$wf" |
   grep -vx verdict | sort | tr '\n' ' ')
-needs=$(awk '/^  verdict:$/ {v = 1} v && /^    needs: \[/ {print; exit}' "$wf" |
-  sed -E 's/.*\[(.*)\].*/\1/' | tr -d ' ' | tr ',' '\n' | sort | tr '\n' ' ')
+verdict_needs() { # $1 the workflow: prints each job its verdict needs
+  awk '/^  verdict:$/ {v = 1} v && /^    needs: \[/ {print; exit}' "$1" |
+    sed -E 's/.*\[(.*)\].*/\1/' | tr -d ' ' | tr ',' '\n'
+}
+needs=$(verdict_needs "$wf" | sort | tr '\n' ' ')
 if [ "$jobs" = "$needs" ]; then
   pass "verdict needs every job"
 else
@@ -202,24 +206,80 @@ else
   fail "alls-green runs with the working directory off sys.path" "PYTHONSAFEPATH on its step: $safe; python -P before it: $guard"
 fi
 
-# script-tests and go-lib-scripts together run every suite of tests/run.sh but changes, content, docs
-# and writes, which each have a job of their own name, with Go or with the tools they read, that runs it;
-# so no suite is left unrun.
-for own in changes content docs writes; do
-  if awk -v job="  $own:" -v run="bash tests/run.sh $own" '$0 == job {s = 1; next} s && /^  [a-z-]+:$/ {exit} s && index($0, run) {found = 1} END {exit !found}' "$wf"; then
-    pass "the $own job runs the $own suite"
-  else
-    fail "the $own job runs the $own suite" "no job '$own' in $wf runs 'bash tests/run.sh $own'"
-  fi
+# Every tests/<suite>/lib.sh is run by one job that verdict needs, and by one alone: no suite is left
+# unrun, and none runs twice. suite_jobs <workflow> prints "<suite> <job>" for each suite a job runs in
+# one of the two forms that turn the job red with the suite, and in no other form, so a red suite that
+# its job would swallow counts as not run:
+#   a line that ends in: bash tests/run.sh <suite>
+#   the loop of script-tests, line for line, from its "for suite in" to its [ "$red" = 0 ]
+# suites_wrong <workflow> <folder of the suites> prints a line for each suite that is wrong. It is seen
+# red on copies of standard-test.yml with one thing changed, and on a folder with one more suite.
+suite_jobs() {
+  awk '
+    /^jobs:/ { in_jobs = 1; next }
+    !in_jobs { next }
+    /^  [A-Za-z_][A-Za-z0-9_-]*:$/ { job = $1; sub(/:$/, "", job); at = 0; next }
+    /^ *(- )?(#|name:)/ { next }
+    /^ *for suite in [a-z -]+; do$/ { n = split($0, word, /[ ;]+/); at = 1; next }
+    at == 1 && /^ *bash tests\/run\.sh "\$suite" \|\| red=1$/ { at = 2; next }
+    at == 2 && /^ *done$/ { at = 3; next }
+    at == 3 && /^ *\[ "\$red" = 0 \]$/ {
+      for (i = 1; i < n; i++) if (looped) print word[i], job; else if (word[i] == "in") looped = 1
+      looped = at = 0
+      next
+    }
+    { at = 0 }
+    /(^|[ :])bash tests\/run\.sh [a-z-]+$/ { print $NF, job }
+  ' "$1"
+}
+suites_wrong() {
+  local d
+  {
+    for d in "$2"/*/lib.sh; do echo "suite $(basename "$(dirname "$d")")"; done
+    verdict_needs "$1" | sed 's/^/need /'
+    suite_jobs "$1" | sed 's/^/run /'
+  } | awk '
+    $1 == "suite" { suite[$2] = 1 }
+    $1 == "need" { need[$2] = 1 }
+    $1 == "run" && ($3 in need) { jobs[$2] = jobs[$2] (runs[$2]++ ? " and " : "") $3 }
+    END {
+      for (s in suite) if (!runs[s]) print s ": run by no job that verdict needs"
+      for (s in runs) if (runs[s] > 1) print s ": run by " jobs[s]
+      for (s in runs) if (!(s in suite)) print s ": run by " jobs[s] ", and no suite of tests/"
+    }' | sort
+}
+planted=$(mktemp -d)
+mkdir "$planted/tests"
+for d in tests/*/lib.sh; do
+  mkdir "$planted/tests/$(basename "$(dirname "$d")")"
+  : >"$planted/$d"
 done
-suites=$(for d in tests/*/lib.sh; do basename "$(dirname "$d")"; done | grep -vx -e changes -e content -e docs -e writes | sort | tr '\n' ' ')
-ran=$(for job in script-tests go-lib-scripts; do
-  awk -v job="  $job:" '$0 == job {s = 1} s && /for suite in / {sub(/.*for suite in /, ""); sub(/; do.*/, ""); print; exit}' "$wf"
-done | tr ' ' '\n' | grep -v '^$' | sort | tr '\n' ' ')
-if [ "$suites" = "$ran" ]; then
-  pass "script-tests runs every suite"
+planted_suite() { # $1 what is planted, $2 the workflow, $3 the folder of the suites, $4 the line that must be there
+  local wrong
+  wrong=$(suites_wrong "$2" "$3")
+  if grep -qxF -- "$4" <<<"$wrong"; then
+    pass "$1 is found: $4"
+  else
+    fail "$1 is found" "want the line '$4', got: '$(tr '\n' '|' <<<"$wrong")'"
+  fi
+}
+sed -E '/^ *for suite in /s/ golden( |;)/\1/' "$wf" >"$planted/gone.yml"
+planted_suite "a suite taken out of its job" "$planted/gone.yml" tests "golden: run by no job that verdict needs"
+sed '/^ *for suite in verdict /s/ verdict / verdict golden /' "$wf" >"$planted/twice.yml"
+planted_suite "a suite in two jobs" "$planted/twice.yml" tests "golden: run by script-tests and go-preset-scripts"
+sed '/^    needs: \[/s/, go-preset-scripts//' "$wf" >"$planted/not-needed.yml"
+planted_suite "a suite whose job verdict does not need" "$planted/not-needed.yml" tests "golden: run by no job that verdict needs"
+sed 's/^\( *bash tests\/run\.sh .*\) || red=1$/\1 || true/' "$wf" >"$planted/swallowed.yml"
+planted_suite "a suite whose red its job swallows" "$planted/swallowed.yml" tests "golden: run by no job that verdict needs"
+mkdir "$planted/tests/new-suite"
+: >"$planted/tests/new-suite/lib.sh"
+planted_suite "a new suite that no job runs" "$wf" "$planted/tests" "new-suite: run by no job that verdict needs"
+rm -rf "$planted"
+wrong=$(suites_wrong "$wf" tests)
+if [ -z "$wrong" ]; then
+  pass "every suite is run by one job that verdict needs"
 else
-  fail "script-tests runs every suite" "suites: $suites; script-tests and go-lib-scripts: $ran"
+  fail "every suite is run by one job that verdict needs" "$(tr '\n' '|' <<<"$wrong")"
 fi
 
 echo "$fails failed"

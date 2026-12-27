@@ -213,7 +213,7 @@ Without `cgo`, or with `vuln-goos` empty, `deps` scans in its own job and no leg
 | `os` | The runners the night tested on, as a JSON list. |
 | `gate` | `success` or `failure`, the joined result. |
 | `ci-sha` | The commit of birdtable/ci the run used. |
-| `proof-tree` | The tree a green night over a moved main proved, for the verdict action; empty otherwise. A night whose `os` holds no macOS runner (a `macos-` or `xcode-` label) proves no tree. This preset has no `macos` input, so a night cannot say that a library is never tested on macOS: such a caller's proof comes from its go-lib run. |
+| `proof-tree` | The tree a green night over a moved main proved, for the verdict action; empty otherwise. A night whose `os` holds no macOS runner whose legs `gate` reads proves no tree: a `macos-` or `xcode-` label that is not an Intel one, whose legs are report-only. This preset has no `macos` input, so a night cannot say that a library is never tested on macOS: such a caller's proof comes from its go-lib run. |
 | `unused-skips` | The `allowed-skips` entries a green full night saw no leg skip, though their package passed on their system, as a JSON list of `{package, test, system}`. [nightly-report](nightly-report.md) names each, so its owner removes it. Empty when `allowed-skips` is. An `os-report` leg is not counted. |
 
 ## Jobs

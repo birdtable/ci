@@ -2,7 +2,9 @@
 # parts=N on a real go: tests/go-lib's parts cases stub go, so this holds what they assume of it, what
 # go test -json -list prints and how -run picks. A small module, three parts of test.sh, then parts.sh:
 # every test, one two packages share included, ran exactly once; and a record with its tests taken out
-# is red. standard-test's go-lib-scripts job runs it.
+# is red. Then the same module as split packs it: one job runs two packages whole, with no -run, and a share
+# of the third, and another job runs the rest of the third; green the same way, and red when one test of a
+# whole package is taken out of what ran. standard-test's go-lib-scripts job runs it.
 set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 tmp=$(mktemp -d)
@@ -63,4 +65,38 @@ if RECORDS=$tmp/records UNIT_JOBS=$jobs bash "$root/go-lib/parts.sh"; then
   echo "parts-real: parts.sh stayed green with a part's tests taken out"
   exit 1
 fi
+
+# The packed plan: ./a (the example and the fuzz seed) and ./none (no test) whole in job 1, ./b shared, one of
+# its two tests in each job.
+mkdir "$tmp/packed"
+jobs='[{"runner":"ubuntu-latest","domain":"size","part":1,"parts":2,"packed":true,"pkgs":"./a ./b ./none","shares":[{"pkg":"./b","k":1,"of":2}]},
+{"runner":"ubuntu-latest","domain":"size","part":2,"parts":2,"packed":true,"pkgs":"./b","shares":[{"pkg":"./b","k":2,"of":2}]}]'
+for i in 1 2; do
+  JOB="unit size $i/2" PART=$i PARTS=2 PACKED=true PART_KIND=unit PART_RUNNER=ubuntu-latest CI_DOMAIN=size POLL=1 \
+    CI_PKGS=$(jq -r --argjson i "$i" '.[$i - 1].pkgs' <<<"$jobs") SHARES=$(jq -c --argjson i "$i" '.[$i - 1].shares' <<<"$jobs") \
+    CI_TEST_JSON=$tmp/packed-events$i.json CI_PARTS_JSON=$tmp/packed/$i.json GITHUB_OUTPUT=$tmp/packed-output$i \
+    bash "$root/go-lib/test.sh" | tee "$tmp/packed-log$i"
+done
+whole=$(grep -F ' -count=1 ' "$tmp/packed-log1" | grep -vF ' -run ' || true)
+case $whole in
+*' example.com/m/a example.com/m/none') ;;
+*)
+  echo "parts-real: want job 1's whole packages in one go test with no -run, got '$whole'"
+  exit 1
+  ;;
+esac
+
+reached='{"ubuntu-latest":["./a","./b","./none"]}'
+RECORDS=$tmp/packed UNIT_JOBS=$jobs REACHED=$reached bash "$root/go-lib/parts.sh" | tee "$tmp/verdict"
+grep -qF '2 jobs over 3 reached packages, 7 tests listed, 7 runs' "$tmp/verdict"
+
+# The red: one test of a whole package, taken out of what job 1 ran. ./b ran a test of the same name.
+jq -c '.ran -= [["example.com/m/a", "TestShared"]]' "$tmp/packed/1.json" >"$tmp/cut" && mv "$tmp/cut" "$tmp/packed/1.json"
+if RECORDS=$tmp/packed UNIT_JOBS=$jobs REACHED=$reached bash "$root/go-lib/parts.sh" >"$tmp/verdict"; then
+  cat "$tmp/verdict"
+  echo "parts-real: parts.sh stayed green with a whole package's test taken out"
+  exit 1
+fi
+cat "$tmp/verdict"
+grep -qF 'ran in no job (1): example.com/m/a TestShared' "$tmp/verdict"
 echo "parts-real: green"

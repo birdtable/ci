@@ -25,6 +25,20 @@ const classesOf = (text) => scan(classes, text).map((h) => h.cls.name);
 const cases = {
   home: {
     hit: [
+      j("/ho", "me/fixture"),
+      j("/Use", "rs/fixture"),
+      j("C:", "\\Us", "ers\\fixture"),
+      j("c:/", "users/fixture"),
+      j("\\Us", "ers\\fixture"),
+      j("\\Us", "ers\\fixture\\x"),
+      j("\\\\Us", "ers\\\\fixture"),
+      j("\\/Use", "rs\\/fixture\\/x"),
+      j("\\/ho", "me\\/fixture"),
+      j("/ho", "me/first.last"),
+      j("/ho", "me/me.last,"),
+      j("/ho", "me/fixture)."),
+      j("C:", "\\Us", "ers\\runneradmin"),
+      j("C:", "\\Us", "ers\\RUNNER~1\\go"),
       j("/Use", "rs/fixture/x"),
       j("cd /ho", "me/fixture/src"),
       j("C:", "\\Users\\fixture\\x"),
@@ -60,6 +74,69 @@ const cases = {
       j("C:", "\\Users\\runneradmin\\AppData\\Local\\Temp\\x C:", "\\Users\\runneradmin\\go\\pkg\\mod\\github.com\\fixture\\sample@v1.2.3\\x.go"),
     ],
     miss: [
+      j("/ho", "me/..."),
+      j("/ho", "me/...,"),
+      j("/ho", "me/...."),
+      j("/ho", "me/...)"),
+      j("/ho", "me/."),
+      j("/ho", "me/.,"),
+      j("/ho", "me/.."),
+      j("/ho", "me/.)"),
+      j("/ho", "me/.."),
+      j("/ho", "me/..,"),
+      j("/ho", "me/..."),
+      j("/ho", "me/..)"),
+      j("/ho", "me/<name>"),
+      j("/ho", "me/<name>,"),
+      j("/ho", "me/<name>."),
+      j("/ho", "me/<name>)"),
+      j("/ho", "me/<user>"),
+      j("/ho", "me/<user>,"),
+      j("/ho", "me/<user>."),
+      j("/ho", "me/<user>)"),
+      j("/ho", "me/user"),
+      j("/ho", "me/user,"),
+      j("/ho", "me/user."),
+      j("/ho", "me/user)"),
+      j("/ho", "me/you"),
+      j("/ho", "me/you,"),
+      j("/ho", "me/you."),
+      j("/ho", "me/you)"),
+      j("/ho", "me/someone"),
+      j("/ho", "me/someone,"),
+      j("/ho", "me/someone."),
+      j("/ho", "me/someone)"),
+      j("/ho", "me/me"),
+      j("/ho", "me/me,"),
+      j("/ho", "me/me."),
+      j("/ho", "me/me)"),
+      j("/ho", "me/test"),
+      j("/ho", "me/test,"),
+      j("/ho", "me/test."),
+      j("/ho", "me/test)"),
+      j("/ho", "me/x"),
+      j("/ho", "me/x,"),
+      j("/ho", "me/x."),
+      j("/ho", "me/x)"),
+      j("/ho", "me/$USER"),
+      j("/ho", "me/$USER,"),
+      j("/ho", "me/$USER."),
+      j("/ho", "me/$USER)"),
+      j("/ho", "me/$n"),
+      j("/ho", "me/$n,"),
+      j("/ho", "me/$n."),
+      j("/ho", "me/$n)"),
+      j("/ho", "me/${HOME}"),
+      j("/ho", "me/${HOME},"),
+      j("/ho", "me/${HOME}."),
+      j("/ho", "me/${HOME})"),
+      j("/ho", "me/,"),
+      j("/use", "rs/list"),
+      j("GET /use", "rs/list?page=2"),
+      j("https://github.com/use", "rs/fixture"),
+      j("https:\\/\\/fixture.example\\/ho", "me\\/fixture"),
+      j("dir\\Us", "ers\\fixture"),
+      j("dir\\\\Us", "ers\\\\fixture"),
       j("/ho", "me/x/src"),
       j("/ho", "me/me/src"),
       j("/ho", "me/test/src"),
@@ -74,7 +151,6 @@ const cases = {
       j("C:", "\\Users\\RUNNER~1\\AppData\\Local\\Temp"),
       j("https://github.com/use", "rs/fixture/x"),
       j("/tmp/ho", "me/fixture/x"),
-      j("/ho", "me/fixture"),
     ],
   },
   email: {
@@ -2509,6 +2585,13 @@ test("texts: a clean entry is 0 and prints nothing", () => {
   const { code, out } = texts([{ place: "commit abc, message", text: "fix the reader\n\nIt reads go1.22 and gosec G304." }, { place: "branch", text: "" }]);
   assert.equal(code, 0, out);
   assert.equal(out, "");
+});
+
+test("texts: the line of a home hit names what to write in place of the account name, and each is let by", () => {
+  const { code, lines } = texts([{ place: "p", text: j("/ho", "me/fixture") }]);
+  assert.equal(code, 1, lines.join("\n"));
+  assert.deepEqual(lines, ["p, line 1: home, a home folder path: write <name>, user, you or a shell variable in place of the account name"]);
+  for (const name of ["<name>", "user", "you", "$USER", "${USER}"]) assert.deepEqual(classesOf(j("/ho", `me/${name}`)), [], name);
 });
 
 test("texts: a hit of each class is 1, one line each, its place, line, class and what, never the text", () => {
