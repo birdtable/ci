@@ -108,7 +108,7 @@ input reaches it through `env:`.
 
 ## Tests
 
-`bash tests/run.sh module-live`, in standard-test's go-lib-scripts job:
+`bash tests/run.sh module-live`, in standard-test's go-preset-scripts job:
 
 - **settings:** the inputs' shapes, and each refused setting;
 - **install:** with the runner's own go, offline, from a folder laid out as the proxy: two programs, one under a major version element, installed from an empty home, and a tag the proxy lacks red;
