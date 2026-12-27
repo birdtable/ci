@@ -570,7 +570,7 @@ injobs && job != "" {
     if (profile == "go-nightly" && (job == "cache-write" || job == "cache-write-macos")) saves[job] = 1
     else bad(NR,profile == "go-nightly" ? "a cache save outside cache-write and cache-write-macos, the jobs that write the cache" : "a cache save; the call reads the cache and never writes it")
   }
-  if (code ~ /uses:[ \t]*actions\/checkout@/) costep = NR
+  if (code ~ /uses:[ \t]*["\047]?actions\/checkout@/) costep = NR
   if (costep && code ~ /^          ref:[ \t]*\$\{\{ steps\.head\.outputs\.sha \}\}[ \t]*$/) coref = 1
   if (gd && code ~ /^[ \t]+(- )?run:.*go-lib\/golden-changed\.sh/) chstep = NR
   if (gd && code ~ /uses:[ \t]*actions\/upload-artifact@/) upstep = NR
@@ -1030,7 +1030,7 @@ for w in "$(dirname "$f")"/*.yml "$(dirname "$f")"/*.yaml; do
   { code = $0; sub(/[ \t]+#.*$/, "", code); match(code, /^ */); ind = RLENGTH }
   inside && ind <= depth { endstep() }
   !inside && code ~ /^ *- [a-z-]+:/ { inside = 1; depth = ind }
-  code ~ /^ *(- )?uses:[ \t]*actions\/checkout@/ { co = NR }
+  code ~ /^ *(- )?uses:[ \t]*["\047]?actions\/checkout@/ { co = NR }
   code ~ /^ *repository:[ \t]*\$\{\{ job\.workflow_repository \}\}[ \t]*$/ { ours = 1 }
   code ~ /^ *path:[ \t]*\.birdtable-ci[ \t]*$/ { at = 1 }
   index(code, "mv .birdtable-ci \"$RUNNER_TEMP/birdtable-ci\"") { moved = 1 }

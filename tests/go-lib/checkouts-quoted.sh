@@ -20,5 +20,7 @@ check() {
   done
 }
 break_file=go-lib/rules.sh
-break_from='uses:[ \t]*["\047]?actions\/checkout@/ { co = NR }'
-break_to='uses:[ \t]*actions\/checkout@/ { co = NR }'
+break_from='uses:[ \t]*["\047]?actions\/checkout@/ { co = NR }
+  code ~ /^ *persist-credentials:'
+break_to='uses:[ \t]*actions\/checkout@/ { co = NR }
+  code ~ /^ *persist-credentials:'
