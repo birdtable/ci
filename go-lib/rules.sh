@@ -370,8 +370,9 @@ BEGIN {
   heldone("release-rebuild", "release-rebuild", "needs.rebuild.outputs.digest")
   heldone("release-notes", "release-notes", "needs.guard.outputs.notes-digest")
   heldone("${{ needs.check.outputs.artifact }}", "${{ needs.check.outputs.artifact }}", "needs.check.outputs.digest")
-  heldrows("engine-build-*", "engine", "engine", "          PASS: build\n")
-  # Every engine of the run: a pass of its own in each of the two jobs that take them all, and in no other job.
+  # The engines: build takes those of its own pass alone; rebuild and check take every one, each on a pass of its own. Each
+  # line is keyed to its job, so no job takes the engines as another does.
+  heldrows("build:engine-build-*", "engine", "engine", "          PASS: build\n")
   heldrows("rebuild:engine-*", "engine", "engine", "          PASS: rebuild\n")
   heldrows("check:engine-*", "engine", "engine", "          PASS: both\n")
   heldrows("runner-image-*", "runner-image", "engine", "")

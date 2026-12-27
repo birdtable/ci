@@ -616,6 +616,23 @@ ${upload}        with:
   want_exit 1
   want_says 'job check: the download of engine-* is not followed at once by the step that holds it'
 
+  # build's own engines are build's alone: rebuild taking them as build does, download and pass both, is red.
+  local taken='          pattern: engine-*
+          path: ${{ runner.temp }}/artifacts/engines
+          skip-decompress: true
+      - name: each engine held to the digest its engine job gave, and this build'"'"'s put in engine-path
+        if: fromJSON(needs.guard.outputs.run).engine
+        env:
+          ROWS: ${{ needs.guard.outputs.engine }}
+          OUTPUTS: ${{ toJSON(needs.engine.outputs) }}
+          PASS: rebuild'
+  at=${taken/engine-\*/engine-build-*}
+  at=${at/PASS: rebuild/PASS: build}
+  mutate_job rebuild "$taken" "$at" rebuild-as-build.yml
+  rules rebuild-as-build.yml
+  want_exit 1
+  want_says "job rebuild: downloads 'engine-build-*', an artifact whose digest no job gives"
+
   # The artifacts. Each download keeps its zip, in a folder of its own, and the next step holds it: for each kind,
   # with that step gone, on another if:, given another job's digest, or going on past its red, it is red.
   local what hold gone other
