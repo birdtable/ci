@@ -4,7 +4,7 @@
 # tree, and says why. Beside macos-latest it names one, and macos: never names one as before. Only a
 # pull request under macos: label is told to add ci:os.
 tree=0123456789abcdef0123456789abcdef01234567
-says="proof: no tree: the run's only macOS runners are Intel ones, whose legs are report-only: gate does not read them"
+says="proof: no tree: the run's only macOS runners are Intel ones, whose os legs are report-only"
 check() {
   local r
   for r in macos-26-intel macos-13 macos-15-large; do

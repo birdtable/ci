@@ -4,7 +4,7 @@
 # whole-tree run names no tree. With ci:os the list holds one, and it names the tree. The run stays
 # green either way. A push and a merge-queue run have no labels, so neither is told to add one.
 tree=0123456789abcdef0123456789abcdef01234567
-says='proof: no tree: the run left macOS out, and only macos: never says the library is not tested there'
+says='proof: no tree: the run left macOS out, and only macos: never says macOS is no part of the proof'
 check() {
   local e
   run go-lib/proof.sh GATE=success FULL=true EVENT=pull_request 'LABELS=["ci:full"]' TREE=$tree PROOF_FROM_LABEL=true \

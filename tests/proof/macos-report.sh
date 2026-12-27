@@ -6,11 +6,12 @@ job() { # $1 workflow, $2 job: its lines
   awk -v want="  $2:" '/^  [a-z0-9_-]+:$/ { on = ($0 == want) } on' "$CI/.github/workflows/$1"
 }
 check() {
-  local w needs
+  local w report needs
   grep -A1 -xF -- '    if is_intel_macos "$r"; then' "$CI/go-lib/plan.sh" | grep -qF 'report="$report$(legs_of "$r")$nl"' ||
     fail "plan.sh: an is_intel_macos runner's legs do not go to report"
   for w in go-lib.yml go-nightly.yml; do
-    job "$w" os-report | grep -qF 'fromJSON(needs.changes.outputs.report)' || fail "$w: os-report does not run the report legs"
+    report=$(job "$w" os-report)
+    grep -qF 'fromJSON(needs.changes.outputs.report)' <<<"$report" || fail "$w: os-report does not run the report legs"
     needs=$(job "$w" gate | grep -E '^    needs: \[')
     [ -n "$needs" ] || fail "$w: gate's needs cannot be read"
     ! grep -qw -- 'os-report' <<<"$needs" || fail "$w: gate needs os-report"

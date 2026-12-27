@@ -81,10 +81,10 @@ prove() {
     list=$(jq -r 'if type == "array" and all(.[]; type == "string") then .[] else error("shape") end' \
       <<<"${OS:-}" 2>/dev/null) || list=''
     [ -n "$list" ] || none "the run's list of systems is empty, missing or not a JSON list of runners, so whether macOS ran is unknown"
-    why="the run left macOS out, and only macos: never says the library is not tested there"
+    why="the run left macOS out, and only macos: never says macOS is no part of the proof"
     while IFS= read -r r; do
       if is_intel_macos "$r"; then
-        why="the run's only macOS runners are Intel ones, whose legs are report-only: gate does not read them"
+        why="the run's only macOS runners are Intel ones, whose os legs are report-only"
       elif is_macos "$r"; then
         mac=true
       fi
