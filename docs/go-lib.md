@@ -495,6 +495,14 @@ first test, and on a small change that step is most of the run.
 - **A pull request never writes the cache.** The only writer is the nightly's `cache-write` job
   ([go-nightly.md](go-nightly.md#the-cache)), on main by schedule or dispatch, so a pull request cannot
   poison what the next one reads, and branches do not fill the repository's cache quota.
+- **Each job reads an entry the nightly writes.** `unit`, `os-leg` and `race` read their own. `static`,
+  `gragas`, `extra-check` and `hunt` read `unit`'s on `ubuntu-latest` and the os leg's on any other label;
+  `deps`, `api`, `build-matrix` and `live` read `unit`'s. The entry holds the modules, the test jobs' builds
+  and the tools go-lib builds from source, so a job builds again only what its own flags change.
+- **Two jobs start cold.** `changes`: every other job waits for it, it compiles no test, and with a large
+  entry the restore takes longer than the job. On a caller with a 2 GB entry the restore took 50 s and the
+  whole job, without one, 31 s (December 2026). `os-report`: the nightly writes no entry for Intel macOS
+  ([why](go-nightly.md#the-cache)).
 - `cache: off` builds cold, for a library that suspects its cache.
 - **Test times** for [split](#split-a-systems-legs-on-a-basis)'s `time` basis are a separate entry,
   `go-lib-times-v1-…`: the nightly's `parts` job writes each runner's test time a package from a green run
@@ -745,6 +753,9 @@ For `go-lib.yml`:
   checkout, and its `if` is exactly the five conditions of
   [Node before prepare](#node-before-prepare) (`steps.node.outcome == 'success'`, a hit that is not
   `exact`, no `target-repository`, a `push`, the default branch), joined by `&&` and nothing else;
+- a job that reads the cache asks for a scope that `go-lib/plan.sh` gives go-nightly.yml's `cache-write`, or
+  is on go-lib.yml's list of jobs that start cold, `changes` and `os-report` ([The cache](#the-cache)). A
+  name on that list whose scope is written, or that reads no cache, is red too;
 - in go-lib.yml, go-nightly.yml and go-release-proof.yml, every step that runs `prepare` follows at once
   the setup-node-npm step (`id: node`, from go-lib's own checkout, given `node-version` and
   `node-version-file`), whose `if` is the prepare step's own `&& (inputs.node-version != '' ||

@@ -7,14 +7,16 @@
 # main, of this repository's own code, at this same commit, got as far as its unit jobs and they
 # finished green or red: that run tested this commit, and tonight would test it again. Anything else
 # is moved: no such run, a run cancelled before its tests ended, or any answer from GitHub that cannot
-# be read, so a question GitHub fails to answer runs the night rather than skipping it. A dispatch, a
+# be read, so a question GitHub fails to answer runs the night rather than skipping it. A caller's
+# scan-only: true is answered first, unmoved, on any event: the run is the vulnerability scan alone. It
+# runs no unit job, so no later night counts it as a test of the commit. Otherwise a dispatch, a
 # canary (TARGET_REPOSITORY) and only-if-moved: false always run. The jobs of the newest seven
 # earlier runs at the commit are read, and no more: an unmoved main is tested again about once a week,
 # since six unmoved nights hold no unit job. run-jobs.sh reads a run's jobs, 30 a page and 300 at most,
 # since GitHub answers HTTP 502 to 100 jobs of a large run: a page that fails, or a list that is not
 # surely whole, is moved.
 #
-# In (environment): EVENT (github.event_name), ONLY_IF_MOVED (true or false), TARGET_REPOSITORY,
+# In (environment): EVENT (github.event_name), SCAN_ONLY and ONLY_IF_MOVED (true or false), TARGET_REPOSITORY,
 # REPO (github.repository), WORKFLOW_REF (github.workflow_ref, the caller's file, as
 # owner/name/.github/workflows/nightly.yml@refs/heads/main), SHA (the commit tonight tests), RUN_ID
 # (github.run_id), GH_TOKEN (actions: read).
@@ -32,6 +34,11 @@ answer() { # $1 true or false, $2 why
   exit 0
 }
 
+case ${SCAN_ONLY:-false} in
+true) answer false "scan-only: the vulnerability scan alone" ;;
+false) ;;
+*) red "go-lib: refused: scan-only is not true or false" ;;
+esac
 case ${ONLY_IF_MOVED:-true} in
 true) ;;
 false) answer true "only-if-moved is false, so every night runs in full" ;;

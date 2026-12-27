@@ -106,10 +106,10 @@ check() {
   want_says "job os-leg-macos: its name, runs-on, timeout-minutes and continue-on-error are not os-leg's"
 
   # deps-leg-macos is in the chain too, and runs deps-leg's steps word for word.
-  mutate '    needs: [changes, deps-leg-macos]' '    needs: [changes, cache-write-macos]' legchain.yml
+  mutate '    needs: [changes, cache-write-macos]' '    needs: [changes, deps-leg-macos]' legchain.yml
   rules legchain.yml
   want_exit 1
-  want_says 'job os-leg-macos: needs is not [changes, deps-leg-macos], its place in the macOS chain'
+  want_says 'job os-leg-macos: needs is not [changes, cache-write-macos], its place in the macOS chain'
   mutate '          VULN_ONLY: '"'"'true'"'" '          VULN_ONLY: '"'"'false'"'" legsteps.yml
   rules legsteps.yml
   want_exit 1
@@ -125,7 +125,7 @@ check() {
   mutate '  race-macos:' '  race-mac:' macjob.yml
   rules macjob.yml
   want_exit 1
-  want_says 'no job race-macos: the macOS chain is cache-write-macos, deps-leg-macos, os-leg-macos, race-macos, extra-check-macos, os-report'
+  want_says 'no job race-macos: the macOS chain is deps-leg-macos, cache-write-macos, os-leg-macos, race-macos, extra-check-macos, os-report'
 
   mutate 'docs/go-nightly.md' 'docs/go-lib.md' header.yml
   rules header.yml
