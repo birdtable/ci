@@ -13,11 +13,16 @@
 # go-nightly.yml's proof also passes MOVED: a night over an unmoved main ran the vulnerability scan
 # alone and tested nothing, so it names no tree, though gate is green and changes answered everything.
 #
+# A green whole-tree run that left macOS out names no tree either, unless the caller's macos is never,
+# the one value that says the library is not tested there: nothing that reads the artifact asks which
+# systems ran. The run stays green. go-nightly.yml has no macos input and passes always.
+#
 # In (environment): GATE, FULL, HUNT, MOVED (true unless go-nightly.yml says false),
 # TARGET_REPOSITORY, EVENT (github.event_name), LABELS (JSON list of the pull request's label names),
 # PROOF_FROM_LABEL, BATCH_BRANCH (go-lib's batch-branch), HEAD_REF (the pull request's branch),
 # HEAD_REPOSITORY (the repository its branch is in), REPOSITORY (github.repository),
 # TREE (git rev-parse HEAD^{tree} of the tested commit).
+# MACOS (the caller's macos input), OS (changes' os output: the JSON list of the run's runners).
 # Out: proof-tree=<tree> or proof-tree= to $GITHUB_OUTPUT, and one line saying why.
 set -uo pipefail
 set -f # no pathname expansion: batch-branch's globs are data, and this runs in the caller's tree
@@ -65,6 +70,24 @@ none() {
   exit 0
 }
 
+# prove names the tree, given that the run held a macOS runner or the caller says macos: never. A list
+# that cannot be read names none.
+prove() {
+  local list r mac=false
+  if [ "${MACOS:-}" != never ]; then
+    list=$(jq -r 'if type == "array" and all(.[]; type == "string") then .[] else error("shape") end' \
+      <<<"${OS:-}" 2>/dev/null) || list=''
+    [ -n "$list" ] || none "the run's list of systems is empty, missing or not a JSON list of runners, so whether macOS ran is unknown"
+    while IFS= read -r r; do
+      is_macos "$r" && mac=true
+    done <<<"$list"
+    [ "$mac" = true ] || none "the run left macOS out, and only macos: never says the library is not tested there; the ci:os label adds it"
+  fi
+  out proof-tree "$TREE"
+  echo "proof: tree $TREE, $*"
+  exit 0
+}
+
 [ "${GATE:-}" = success ] || none "gate is ${GATE:-not set}"
 [ "${FULL:-false}" = true ] || none "changes answered a selection, not everything"
 [ -z "${HUNT:-}" ] || none "a hunt proves nothing"
@@ -75,9 +98,7 @@ case ${EVENT:-} in
 pull_request | pull_request_target)
   # tree-proof takes only a pull_request run as a batch, so a pull_request_target run never is one.
   if [ "$EVENT" = pull_request ] && is_batch; then
-    out proof-tree "$TREE"
-    echo "proof: tree $TREE, a green whole-tree batch"
-    exit 0
+    prove "a green whole-tree batch"
   fi
   labelled=$(jq -r 'if type == "array" then (index("ci:full") != null) else false end' <<<"${LABELS:-[]}" 2>/dev/null)
   [ "$labelled" = true ] || none "a pull request run proves nothing unless it is labelled ci:full"
@@ -85,5 +106,4 @@ pull_request | pull_request_target)
   ;;
 '') none "no event" ;;
 esac
-out proof-tree "$TREE"
-echo "proof: tree $TREE, a green whole-tree run of $EVENT"
+prove "a green whole-tree run of $EVENT"

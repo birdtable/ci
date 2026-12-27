@@ -31,12 +31,12 @@
 #                           fail and it wrote a time. go-release-proof.yml passes cache: off.
 #                           go-release.yml gives each setup-go cache: false and each setup-node
 #                           package-manager-cache: false.
-#   the cache's scopes      in go-nightly.yml, a job that reads the cache asks for a scope that go-lib/plan.sh
-#                           gives cache-write (setup-go-lib's scope, the job's id when it names none); the jobs
-#                           that start cold are a list, by name and reason, and a name on it whose scope is
-#                           written, or that reads no cache, is red too.
-#   the macOS chain         in go-nightly.yml, the macOS rows run only in cache-write-macos,
-#                           os-leg-macos, race-macos, extra-check-macos and os-report, in that
+#   the cache's scopes      in go-lib.yml and go-nightly.yml, a job that reads the cache asks for a scope that
+#                           go-lib/plan.sh gives go-nightly.yml's cache-write (setup-go-lib's scope, the job's id
+#                           when it names none); the jobs that start cold are a list for each of the two, by name
+#                           and reason, and a name on it whose scope is written, or that reads no cache, is red too.
+#   the macOS chain         in go-nightly.yml, the macOS rows run only in deps-leg-macos,
+#                           cache-write-macos, os-leg-macos, race-macos, extra-check-macos and os-report, in that
 #                           order, one after another (needs the one before, if: !cancelled()), each
 #                           with strategy.max-parallel the plan's max-parallel. The -macos copies run
 #                           their source's steps word for word, and the sources read .other rows.
@@ -699,7 +699,7 @@ END {
     if (profile == "go-release-proof" && (j == "build-matrix" || j == "api" || j == "extra-check")) want = "${{ !cancelled() && " want " }}"
     # The macOS chain: a job after the first runs when the one before it failed, unless the night is cancelled.
     # deps runs when a leg of its scan failed too, to say so.
-    if (profile == "go-nightly" && (j == "deps-leg-macos" || j == "deps" || j == "os-leg-macos" || j == "race-macos" || j == "extra-check-macos")) want = "${{ !cancelled() && " want " }}"
+    if (profile == "go-nightly" && (j == "cache-write-macos" || j == "deps" || j == "os-leg-macos" || j == "race-macos" || j == "extra-check-macos")) want = "${{ !cancelled() && " want " }}"
     if (ifs[j] != want) bad(ifline[j] ? ifline[j] : jobline[j], "job " j ": if: is not " want)
     gatewant = gatewant (gatewant == "" ? "" : ", ") j
   }
@@ -742,7 +742,7 @@ if [ "$profile" = go-nightly ]; then
   injobs && job != "" && /^      max-parallel:/ { mp[job] = $0 }
   injobs && job != "" && /^        include:/ { inc[job] = $0; incline[job] = NR }
   END {
-    chainlist = "cache-write-macos, deps-leg-macos, os-leg-macos, race-macos, extra-check-macos, os-report"
+    chainlist = "deps-leg-macos, cache-write-macos, os-leg-macos, race-macos, extra-check-macos, os-report"
     n = split(chainlist, chain, ", ")
     for (i = 1; i <= n; i++) {
       j = chain[i]; inchain[j] = 1
@@ -770,12 +770,24 @@ if [ "$profile" = go-nightly ]; then
         bad(incline[j], "job " j ": its matrix reads a list whole, macOS rows too, outside the macOS chain")
     exit broken
   }' "$f" || broken=1
+fi
 
-  # The cache's scopes: a job that reads the cache asks for an entry cache-write fills. setup-go-lib's
-  # key starts with the scope, the job's id when the step names none, so a job that asks for another
-  # name finds nothing, starts cold on every run, and stays green. The scopes written are the ones
-  # go-lib/plan.sh gives cache-write's rows (its cache_entry lines). The jobs on the list below read a
-  # scope nobody writes, each for the reason beside it; one leaves the list when its scope is written.
+# The cache's scopes, in go-lib.yml and go-nightly.yml: a job that reads the cache asks for an entry
+# go-nightly.yml's cache-write fills, the one writer of Go's caches. setup-go-lib's key starts with the
+# scope, the job's id when the step names none, so a job that asks for another name finds nothing, starts
+# cold on every run, and stays green. The scopes written are the ones go-lib/plan.sh gives cache-write's
+# rows (its cache_entry lines). The jobs on a workflow's list below read a scope nobody writes, each for
+# the reason beside it; one leaves the list when its scope is written.
+cold=''
+case $profile in
+go-lib)
+  #   changes         plans the run, and every other job waits for it: it lists packages and compiles no
+  #                   test, and to restore a large entry takes longer than the job does without one.
+  #   os-report       runs on Intel macOS, where the plan gives cache-write no row: go-nightly's reason,
+  #                   below.
+  cold='changes os-report'
+  ;;
+go-nightly)
   #   changes         plans the run: it lists packages and compiles no test.
   #   live            builds with the live tags, on the nights of a caller that sets live.
   #   fuzz            builds with the fuzzer's own instrumentation, which no test job's entry holds.
@@ -784,6 +796,9 @@ if [ "$profile" = go-nightly ]; then
   #                   shown to save a Mac runner more than its own job takes (docs/go-nightly.md, "The
   #                   cache"). A scope alone would not warm it: it needs the plan's row too.
   cold='changes live fuzz deps-leg deps-leg-macos deps os-report'
+  ;;
+esac
+if [ "$profile" = go-lib ] || [ "$profile" = go-nightly ]; then
   written=$(awk '!/^[ \t]*#/ { while (match($0, /\$\(cache_entry "[^"]*" [a-z-]+ /)) {
     split(substr($0, RSTART, RLENGTH), w, " "); printf "%s ", w[3]; $0 = substr($0, RSTART + RLENGTH) } }' \
     "$(dirname "${BASH_SOURCE[0]}")/plan.sh")

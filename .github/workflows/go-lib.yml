@@ -1533,6 +1533,8 @@ jobs:
           system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
+          # The entry the nightly's cache-write fills for this system's test jobs.
+          scope: ${{ matrix.runner == 'ubuntu-latest' && 'unit' || 'os-leg' }}
       # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
       - name: set up Node and read npm's cache
         id: node
@@ -1645,6 +1647,8 @@ jobs:
           system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
+          # The entry the nightly's cache-write fills for this system's test jobs.
+          scope: ${{ matrix.runner == 'ubuntu-latest' && 'unit' || 'os-leg' }}
       # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
       - name: set up Node and read npm's cache
         id: node
@@ -1914,6 +1918,8 @@ jobs:
           system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
+          # The entry the nightly's cache-write fills for the Linux test jobs.
+          scope: unit
       # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
       - name: set up Node and read npm's cache
         id: node
@@ -2065,6 +2071,8 @@ jobs:
           system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
+          # The entry the nightly's cache-write fills for the Linux test jobs.
+          scope: unit
       # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
       - name: set up Node and read npm's cache
         id: node
@@ -2164,6 +2172,8 @@ jobs:
           system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
+          # The entry the nightly's cache-write fills for the Linux test jobs.
+          scope: unit
       # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
       - name: set up Node and read npm's cache
         id: node
@@ -2261,6 +2271,8 @@ jobs:
           system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
+          # The entry the nightly's cache-write fills for the Linux test jobs.
+          scope: unit
       # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
       - name: set up Node and read npm's cache
         id: node
@@ -2548,6 +2560,8 @@ jobs:
           system-packages: ${{ inputs.system-packages }}
           shared-tools: ${{ inputs.tools-bin }}
           shared-tools-key-files: ${{ inputs.tools-key-files }}
+          # The entry the nightly's cache-write fills for this system's test jobs.
+          scope: ${{ matrix.runner == 'ubuntu-latest' && 'unit' || 'os-leg' }}
       # Node, before prepare, when the caller names a release: its npm install reads npm's cache (docs/setup-node-npm.md).
       - name: set up Node and read npm's cache
         id: node
@@ -2747,6 +2761,8 @@ jobs:
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
           HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
           REPOSITORY: ${{ github.repository }}
+          MACOS: ${{ inputs.macos }}
+          OS: ${{ needs.changes.outputs.os }}
         run: |
           TREE=$(git rev-parse 'HEAD^{tree}') bash "$RUNNER_TEMP/birdtable-ci/go-lib/proof.sh"
       - name: report API calls

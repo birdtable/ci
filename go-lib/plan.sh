@@ -9,7 +9,7 @@
 # checked it: an object of runner -> script); TASK (the setting task); PARTS (the changes output domain-parts:
 # an object of domain -> its number of parts); COUNT (go-nightly's count: 1 to 3); EVENT (github.event_name);
 # and go-nightly.yml's NIGHTLY
-# (true in its plan alone), MOVED (moved.sh's answer) and FUZZTIME (a Go duration, or off); and
+# (true in its plan alone), MOVED (moved.sh's answer), SCAN_ONLY and FUZZTIME (a Go duration, or off); and
 # CHECKS, the changes output checks, read for the extra-checks entries that name paths; and GRAGAS (the
 # setting: off, advisory or blocking).
 # Out ($GITHUB_OUTPUT): run (JSON object of job -> true/false, the jobs gate reads), and the matrices
@@ -254,14 +254,19 @@ if [ "${NIGHTLY:-false}" = true ]; then
   if [ "${MOVED:-true}" != true ]; then
     run=$(jq -c 'map_values(false) | .deps = true' <<<"$run")
     unit='' legs='' report='' race='' static='' tgt='' live='' extra='' fuzz='' cache=''
-    summary "plan: main has not moved since the last night that tested it: the vulnerability scan alone"
-    echo "go-lib: plan: main has not moved: deps alone"
+    if [ "${SCAN_ONLY:-false}" = true ]; then
+      summary "plan: scan-only: the vulnerability scan alone"
+      echo "go-lib: plan: scan-only: deps alone"
+    else
+      summary "plan: main has not moved since the last night that tested it: the vulnerability scan alone"
+      echo "go-lib: plan: main has not moved: deps alone"
+    fi
   fi
   # macos-max-parallel: one night holds at most that many macOS runners at once, across all its jobs,
   # so it leaves the organization's other macOS runners to other work. strategy.max-parallel bounds one
   # job, so the macOS rows of os-leg, race, extra-check and cache-write run in jobs of their own (their
-  # steps word for word, which rules.sh holds), and the macOS jobs run one after another: cache-write-macos,
-  # deps-leg-macos, os-leg-macos, race-macos, extra-check-macos, os-report, each capped. legs-by-os, race-by-os,
+  # steps word for word, which rules.sh holds), and the macOS jobs run one after another: deps-leg-macos,
+  # cache-write-macos, os-leg-macos, race-macos, extra-check-macos, os-report, each capped. legs-by-os, race-by-os,
   # extra-by-os and cache-by-os split the rows; legs and race stay whole for the parts check.
   [[ ${MACOS_MAX_PARALLEL:-2} =~ ^[1-9][0-9]*$ ]] ||
     red "go-nightly: macos-max-parallel is '${MACOS_MAX_PARALLEL:-}', which is not a whole number of 1 or more"

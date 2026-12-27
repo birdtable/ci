@@ -60,6 +60,9 @@ on:
       only-if-moved:
         type: string
         default: 'true'
+      scan-only:
+        type: string
+        default: 'false'
       allowed-skips:
         type: string
         default: ''
@@ -135,7 +138,7 @@ on:
         default: ''
     outputs:
       moved:
-        description: true when tonight ran in full; false when main had not moved and deps ran alone.
+        description: true when tonight ran in full; false when main had not moved, or the run was scan-only, and deps ran alone.
         value: ${{ jobs.changes.outputs.moved }}
       vuln:
         description: success or failure, the vulnerability scan's conclusion; failure when the scan did not run.
@@ -264,6 +267,7 @@ jobs:
           LEG_SCRIPT: ${{ inputs.leg-script }}
           FUZZTIME: ${{ inputs.fuzztime }}
           ONLY_IF_MOVED: ${{ inputs.only-if-moved }}
+          SCAN_ONLY: ${{ inputs.scan-only }}
           NIGHTLY: 'true'
           EXTRA_CHECKS: ${{ inputs.extra-checks }}
           SPLIT: ${{ inputs.split }}
@@ -274,6 +278,7 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           ONLY_IF_MOVED: ${{ inputs.only-if-moved }}
+          SCAN_ONLY: ${{ inputs.scan-only }}
           TARGET_REPOSITORY: ${{ inputs.target-repository }}
           REPO: ${{ github.repository }}
           WORKFLOW_REF: ${{ github.workflow_ref }}
@@ -358,6 +363,7 @@ jobs:
         env:
           NIGHTLY: 'true'
           MOVED: ${{ steps.moved.outputs.moved }}
+          SCAN_ONLY: ${{ inputs.scan-only }}
           MACOS_MAX_PARALLEL: ${{ inputs.macos-max-parallel }}
           VULN_CGO: ${{ inputs.cgo }}
           VULN_GOOS: ${{ inputs.vuln-goos }}
@@ -736,7 +742,7 @@ jobs:
   # at most macos-max-parallel at once. os-leg's steps, word for word.
   os-leg-macos:
     name: os-leg ${{ matrix.runner }} ${{ matrix.domain }}${{ (matrix.parts > 1) && format(' {0}/{1}', matrix.part, matrix.parts) || '' }}
-    needs: [changes, deps-leg-macos]
+    needs: [changes, cache-write-macos]
     if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).os-leg-macos }}
     strategy:
       fail-fast: false
@@ -1877,8 +1883,9 @@ jobs:
           retention-days: 1
 
   # deps' scan with cgo: true and vuln-goos, a leg for each system on that system's own runner, with cgo
-  # on: deps then scans nothing and is red unless every leg succeeded. deps-leg-macos is in the macOS
-  # chain, after cache-write-macos, and runs its steps word for word, which rules.sh holds.
+  # on: deps then scans nothing and is red unless every leg succeeded. deps-leg-macos is the first of the
+  # macOS chain, so the scan waits for no other macOS job, and runs its steps word for word, which
+  # rules.sh holds.
   deps-leg:
     name: deps leg ${{ matrix.goos }}
     needs: changes
@@ -1974,8 +1981,8 @@ jobs:
 
   deps-leg-macos:
     name: deps leg ${{ matrix.goos }}
-    needs: [changes, cache-write-macos]
-    if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).deps-leg-macos }}
+    needs: changes
+    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).deps-leg-macos
     strategy:
       fail-fast: false
       max-parallel: ${{ fromJSON(needs.changes.outputs.max-parallel) }}
@@ -2287,12 +2294,12 @@ jobs:
           if-no-files-found: ignore
           retention-days: 1
 
-  # cache-write's macOS rows, the first of the macOS chain (docs/go-nightly.md, "macOS runners"), at most
-  # macos-max-parallel at once. cache-write's steps, word for word.
+  # cache-write's macOS rows, in the macOS chain (docs/go-nightly.md, "macOS runners"): after
+  # deps-leg-macos, run or not, at most macos-max-parallel at once. cache-write's steps, word for word.
   cache-write-macos:
     name: cache-write ${{ matrix.scope }} ${{ matrix.runner }}
-    needs: changes
-    if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).cache-write-macos
+    needs: [changes, deps-leg-macos]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).cache-write-macos }}
     strategy:
       fail-fast: false
       max-parallel: ${{ fromJSON(needs.changes.outputs.max-parallel) }}
@@ -2587,6 +2594,10 @@ jobs:
           MOVED: ${{ needs.changes.outputs.moved }}
           TARGET_REPOSITORY: ${{ inputs.target-repository }}
           EVENT: ${{ github.event_name }}
+          # This preset has no macos input: os-pr and os-extra are the whole list, so a night with no
+          # macOS runner in it proves no tree.
+          MACOS: always
+          OS: ${{ needs.changes.outputs.os }}
         run: |
           TREE=$(git rev-parse 'HEAD^{tree}') bash "$RUNNER_TEMP/birdtable-ci/go-lib/proof.sh"
       - name: report API calls
