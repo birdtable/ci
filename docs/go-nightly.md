@@ -209,7 +209,7 @@ Without `cgo`, or with `vuln-goos` empty, `deps` scans in its own job and no leg
 | `os` | The runners the night tested on, as a JSON list. |
 | `gate` | `success` or `failure`, the joined result. |
 | `ci-sha` | The commit of birdtable/ci the run used. |
-| `proof-tree` | The tree a green night over a moved main proved, for the verdict action; empty otherwise. |
+| `proof-tree` | The tree a green night over a moved main proved, for the verdict action; empty otherwise. A night whose `os` holds no macOS runner (a `macos-` or `xcode-` label) proves no tree. This preset has no `macos` input, so a night cannot say that a library is never tested on macOS: such a caller's proof comes from its go-lib run. |
 | `unused-skips` | The `allowed-skips` entries a green full night saw no leg skip, though their package passed on their system, as a JSON list of `{package, test, system}`. [nightly-report](nightly-report.md) names each, so its owner removes it. Empty when `allowed-skips` is. An `os-report` leg is not counted. |
 
 ## Jobs
@@ -275,7 +275,8 @@ An entry is found by its scope, which is the job's id when the setup step names 
 has another job id than its source, and by that id it finds nothing. `go-lib/rules.sh` is red when a job asks
 for a scope that `cache-write` does not write.
 
-These jobs start cold, and the rule lists them by name: `changes`, `live`, `fuzz`, `deps-leg`,
+These jobs of go-nightly.yml start cold, and the rule lists them by name (go-lib.yml has a list of its own,
+[there](go-lib.md#the-cache)): `changes`, `live`, `fuzz`, `deps-leg`,
 `deps-leg-macos`, `deps` and `os-report`. No job writes an entry for them.
 
 **Why the Intel leg (`os-report`) starts cold:** its entry would need a warming job on an Intel Mac every
