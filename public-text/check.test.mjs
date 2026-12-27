@@ -2587,6 +2587,13 @@ test("texts: a clean entry is 0 and prints nothing", () => {
   assert.equal(out, "");
 });
 
+test("texts: the line of a home hit names what to write in place of the account name, and each is let by", () => {
+  const { code, lines } = texts([{ place: "p", text: j("/ho", "me/fixture") }]);
+  assert.equal(code, 1, lines.join("\n"));
+  assert.deepEqual(lines, ["p, line 1: home, a home folder path: write <name>, user, you or a shell variable in place of the account name"]);
+  for (const name of ["<name>", "user", "you", "$USER", "${USER}"]) assert.deepEqual(classesOf(j("/ho", `me/${name}`)), [], name);
+});
+
 test("texts: a hit of each class is 1, one line each, its place, line, class and what, never the text", () => {
   const entries = Object.entries(cases).map(([name, { hit }]) => ({ place: `the ${name} entry`, text: `clean line\n${hit[0]}` }));
   const { code, lines } = texts(entries);
