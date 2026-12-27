@@ -200,8 +200,12 @@ findings are never hits, wherever its line is.
 A bare one, one after any other prefix, and any other decision id after those two are hits.
 
 A class has a `pattern`, its `flags`, and an optional `allow` pattern for the matches it lets by.
-`home` lets by the account names an example may use, each listed by name: `someone`, `me`, `test`,
-`x` and `<user>`, and `.` and `..`, which name no account. Each is let by as a whole name. It also lets
+`home` finds a path under `/Users/`, `/home/`, `\Users\` or a drive's `Users`, JSON's escaped slashes
+included, also one that ends at the account name. After `/users/` or another spelling of the two folders
+with slashes alone, a separator must follow the name, so a route such as a list of users is let by.
+It lets by the account names an example may use: `someone`, `me`, `test`, `x`, `user`, `you`, `<user>`,
+`<name>`, a shell variable and dots alone. Each is let by as a whole name, with any closing punctuation
+behind it. It also lets
 by the temp folder, `AppData\Local\Temp`, of the account `runneradmin` or its short form `RUNNER~1`, and
 any path in it. Each folder is read by its whole name, which ends at a slash, a space, a quote, a
 backtick, a colon or the line's end. Any other path is a hit, a one-letter account's too: write
