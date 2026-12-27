@@ -8,7 +8,7 @@
 #
 # Env: ROWS, the matrix of the engine job; OUTPUTS, its outputs as JSON; ZIPS and PLAIN, folders that hold
 # the same downloads, as zips and as the action unpacks them: build (engine-build-*), images
-# (runner-image-*) and one (engine-rebuild-beta); RUNNER_TEMP.
+# (runner-image-*) and one (engine-rebuild-windows_amd64); RUNNER_TEMP.
 set -euo pipefail
 script=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/go-lib/release-artifacts.sh
 held=$RUNNER_TEMP/held
@@ -49,14 +49,16 @@ refused() {
 }
 
 echo "artifacts: the outputs of the engine job: $OUTPUTS"
-jq -e '[to_entries[] | select(.value != "") | .key] | sort == ["slot-1", "slot-2", "slot-3", "slot-4"]' <<<"$OUTPUTS" >/dev/null ||
-  red "the outputs are not the slots of the four legs, 1 to 4, and nothing in slot 5"
-jq -e '[to_entries[] | select(.value != "") | .value | split(" ")[]] | length == 8 and (unique | length) == 8' <<<"$OUTPUTS" >/dev/null ||
-  red "the four slots do not hold eight digests, each its own"
+jq -e '[to_entries[] | select(.value != "") | .key] | sort == ["slot-1", "slot-2", "slot-3", "slot-4", "slot-5"]' <<<"$OUTPUTS" >/dev/null ||
+  red "the outputs are not the slots of the five legs, 1 to 5, and nothing in slot 6"
+# windows_amd64's two engines have the same files, so slot 4's engine digest may be slot 3's.
+jq -e '([to_entries[] | select(.value != "") | .value | split(" ")[]] | length == 10)
+  and ([to_entries[] | select(.value != "") | (.value | split(" ")) as $d | if .key == "slot-4" then $d[1] else $d[] end] | length == 9 and (unique | length) == 9)' <<<"$OUTPUTS" >/dev/null ||
+  red "the five slots do not hold ten digests, each its own but for the engine of slot 4"
 
 # The refusals first: a held artifact's zip is moved away.
 changed=$(jq -c '.["slot-1"] as $one | .["slot-1"] = .["slot-3"] | .["slot-3"] = $one' <<<"$OUTPUTS")
-PASS=build OUTPUTS=$changed refused 'engine-build-alpha: the zip downloaded has the digest' "$ZIPS/build" engine
+PASS=build OUTPUTS=$changed refused 'engine-build-linux_amd64: the zip downloaded has the digest' "$ZIPS/build" engine
 changed=$(jq -c '.["slot-1"] = ""' <<<"$OUTPUTS")
 PASS=build OUTPUTS=$changed refused 'its job gave no digest' "$ZIPS/build" engine
 
@@ -71,9 +73,9 @@ NAME=entries DIGEST=0e37911441d1d3e2bde2e81ccf9a152ad672cc9831dfb32f65cfacc33246
   refused 'entries: its zip holds an entry that is neither a file nor a folder' "$RUNNER_TEMP/entries" one
 
 PASS=build FROM=$ZIPS/build TO=$held/build bash "$script" engine
-same build 8
+same build 12
 FROM=$ZIPS/images TO=$held/images bash "$script" runner-image
-same images 4
-digest=$(jq -r --argjson rows "$ROWS" '($rows[] | select(.pass == "rebuild" and .target == "beta") | .slot) as $n | .["slot-\($n)"] | split(" ")[0]' <<<"$OUTPUTS" | tr -d '\r')
-NAME=engine-rebuild-beta DIGEST=$digest FROM=$ZIPS/one TO=$held/one bash "$script" one
+same images 5
+digest=$(jq -r --argjson rows "$ROWS" '($rows[] | select(.pass == "rebuild" and .target == "windows_amd64") | .slot) as $n | .["slot-\($n)"] | split(" ")[0]' <<<"$OUTPUTS" | tr -d '\r')
+NAME=engine-rebuild-windows_amd64 DIGEST=$digest FROM=$ZIPS/one TO=$held/one bash "$script" one
 same one 4

@@ -4,12 +4,13 @@
 # Its page: docs/go-release.md.
 #
 # In (environment): TAG (empty on a dry run); DRY_RUN (true or false), REF_TYPE, REF_NAME, GIT_SHA (a dry run: on main); NOTES_DIR; GO_VERSION_FILE; NODE_VERSION; ENGINE_TARGETS (JSON list of
-# {target, os, cgo}), ENGINE_COMMAND, ENGINE_PATH, ENGINE_IMAGE (an image@sha256 digest, or empty), SYSTEM_PACKAGES; BUILD_COMMAND; DIST, ASSETS (one glob a line, inside
+# {target, os, cgo, rebuild}), ENGINE_COMMAND, ENGINE_PATH, ENGINE_IMAGE (an image@sha256 digest, or empty), SYSTEM_PACKAGES; BUILD_COMMAND; DIST, ASSETS (one glob a line, inside
 # DIST), CHECKSUMS (a file name inside DIST); INSTALL (JSON list of {os, archive}, an archive holding
 # {version} for the tag without its v), INSTALL_COMMAND, INSTALL_DIGEST (JSON list of install's runners);
 # OS (JSON list of runner labels), OS_COMMAND, OS_TIMEOUT_MINUTES; PRIVATE_MODULES (JSON list of
 # repository names), VISIBILITY (the repository's: private-modules needs private).
-# Out: run={"modules", "engine", "install", "os", "digest"}, engine, install (each row with archive filled
+# Out: run={"modules", "engine", "install", "os", "digest"}, engine (a row for each pass of each target; a target
+# built once has its build row alone, with "once": true), install (each row with archive filled
 # and digest true for a runner install-digest names; both with the row's slot) and os (each a matrix's
 # include list), and upload (the paths build uploads, one a line) to $GITHUB_OUTPUT; one line saying what runs; exit 1
 # on a setting it refuses.
@@ -47,12 +48,17 @@ inside "${GO_VERSION_FILE:-}" || refuse "go-version-file is not a file inside th
   refuse "node-version is not empty or a Node version such as 24"
 [ -n "${BUILD_COMMAND//[[:space:]]/}" ] || refuse "build-command is empty: name the command that builds the release into dist"
 
-jq -e --arg l "$label" 'type == "array" and all(.[]; type == "object" and ((keys - ["cgo"]) == ["os", "target"])
+jq -e --arg l "$label" 'type == "array" and all(.[]; type == "object" and ((keys - ["cgo", "rebuild"]) == ["os", "target"])
   and ((has("cgo") | not) or (.cgo | type == "boolean"))
   and (.target | type == "string" and test("^[a-z0-9_]+$")) and (.os | type == "string" and test($l)))
   and ([.[].target] | length == (unique | length))' >/dev/null 2>&1 <<<"${ENGINE_TARGETS:-}" ||
-  refuse "engine-targets is not a JSON list of {\"target\": \"<os>_<arch>\", \"os\": \"<runner>\", \"cgo\": <true or false, optional>}, each target once"
+  refuse "engine-targets is not a JSON list of {\"target\": \"<os>_<arch>\", \"os\": \"<runner>\", \"cgo\": <true or false, optional>, \"rebuild\": <\"always\" or \"dry-run\", optional>}, each target once"
 engines=$(jq length <<<"$ENGINE_TARGETS")
+# rebuild: "always", the default, builds the row twice in every run; "dry-run" builds it a second time in a dry run alone.
+bad=$(jq -r '[.[] | select(has("rebuild") and .rebuild != "always" and .rebuild != "dry-run") | "\(.target) is \(.rebuild | tojson)"] | .[0] // ""' <<<"$ENGINE_TARGETS")
+[ -z "$bad" ] || refuse "engine-targets: the rebuild of $bad, not \"always\" or \"dry-run\""
+bad=$(jq -r '[.[] | select(.rebuild == "dry-run" and (.target | test("^(darwin|windows)_") | not)) | .target] | join(" ")' <<<"$ENGINE_TARGETS")
+[ -z "$bad" ] || refuse "engine-targets: \"rebuild\": \"dry-run\" is for darwin_* and windows_* rows alone, not $bad: any other row is built twice in every run"
 # Each engine leg gives its artifacts' digests in a slot of its own, and go-release.yml declares 16, two a target.
 [ "$engines" -le 8 ] || refuse "engine-targets names $engines targets: 8 at most, the digests go-release.yml has an output for"
 if [ "$engines" -gt 0 ]; then
@@ -126,8 +132,12 @@ modules=$(jq length <<<"$PRIVATE_MODULES")
 # container: engine-image for a linux_* row, empty for any other row or with engine-image empty. slot: the
 # job output slot-<n> in which the row gives its artifacts' digests, one a row; in install a runner
 # install-digest names has one, and any other row 0.
-engine=$(jq -c --arg image "${ENGINE_IMAGE:-}" '[.[] as $t | ("build", "rebuild") | {pass: ., target: $t.target, os: $t.os, cgo: ($t.cgo // false),
-  container: (if ($t.target | startswith("linux_")) then $image else "" end)}] | to_entries | map(.value + {slot: (.key + 1)})' <<<"$ENGINE_TARGETS")
+# once: whether a row is built once is decided here alone: its rebuild is "dry-run", and this is no dry run. Its
+# build row then says so to every job that reads the matrix, and its rebuild row is dropped: that slot stays empty.
+engine=$(jq -c --arg image "${ENGINE_IMAGE:-}" --argjson dry "${DRY_RUN:-false}" '[.[] as $t | ("build", "rebuild") | {pass: ., target: $t.target, os: $t.os, cgo: ($t.cgo // false),
+  container: (if ($t.target | startswith("linux_")) then $image else "" end), once: ($t.rebuild == "dry-run" and ($dry | not))}]
+  | to_entries | map(.value + {slot: (.key + 1)}) | map(select((.once and .pass == "rebuild") | not) | if .once then . else del(.once) end)' <<<"$ENGINE_TARGETS")
+once=$(jq -r '[.[] | select(.once) | .target] | join(" ")' <<<"$engine")
 # {version} is the tag without its v, as GoReleaser's .Version names it in an archive's name.
 install=$(jq -c --arg v "$version" --argjson d "$INSTALL_DIGEST" \
   '[.[] | {os, archive: (.archive | gsub("\\{version\\}"; $v)), digest: (.os as $o | $d | index($o) != null)}]
@@ -146,4 +156,4 @@ out os "$os"
   echo "$DIST/$CHECKSUMS"
   echo "RELEASE_UPLOAD_EOF"
 } >>"${GITHUB_OUTPUT:-/dev/stdout}"
-echo "release-settings: ${TAG:-a dry run}; private modules $(jq -r 'if length > 0 then join(" ") else "none" end' <<<"$PRIVATE_MODULES"); engine $(jq -r 'if length > 0 then [.[].target] | join(" ") else "off" end' <<<"$ENGINE_TARGETS"); install $(jq -r 'if length > 0 then [.[].os] | join(" ") else "off" end' <<<"$INSTALL"); install digest $(jq -r 'if length > 0 then join(" ") else "off" end' <<<"$INSTALL_DIGEST"); os $(jq -r 'if length > 0 then join(" ") else "off" end' <<<"$OS"); assets ${globs[*]} and $CHECKSUMS in $DIST; engine image ${ENGINE_IMAGE:-off}"
+echo "release-settings: ${TAG:-a dry run}; private modules $(jq -r 'if length > 0 then join(" ") else "none" end' <<<"$PRIVATE_MODULES"); engine $(jq -r 'if length > 0 then [.[].target] | join(" ") else "off" end' <<<"$ENGINE_TARGETS"); install $(jq -r 'if length > 0 then [.[].os] | join(" ") else "off" end' <<<"$INSTALL"); install digest $(jq -r 'if length > 0 then join(" ") else "off" end' <<<"$INSTALL_DIGEST"); os $(jq -r 'if length > 0 then join(" ") else "off" end' <<<"$OS"); assets ${globs[*]} and $CHECKSUMS in $DIST; engine image ${ENGINE_IMAGE:-off}${once:+; engine built once: $once}"
