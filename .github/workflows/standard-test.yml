@@ -46,10 +46,13 @@
 #                     (tests/ref-against-base): every case green, each planted break red. The git-env
 #                     suite: the GIT_* variables of a repository never reach a suite (tests/git-env).
 #                     And mac-units' over tools/mac-units and the workflows it reads (tests/mac-units).
-#   go-lib-scripts    go-lib's scripts (tests/run.sh go-lib, deadline, proof, os, nightly,
-#                     release-proof, release, flake-hunt, module-live, golden and tagpush): every case green, and each
-#                     case's planted break red. release's offline case and module-live's install and
-#                     fetch run the runner's own go and zip, offline.
+#   go-lib-scripts    go-lib's scripts (tests/run.sh go-lib, deadline, proof and os): every case green,
+#                     and each case's planted break red. And tests/parts-real.sh: parts=N on the
+#                     runner's own go.
+#   go-preset-scripts  the scripts of the other Go presets and of tag-push.yml (tests/run.sh nightly,
+#                     release-proof, release, flake-hunt, module-live, golden and tagpush): every case
+#                     green, and each case's planted break red. release's offline case and
+#                     module-live's install and fetch run the runner's own go and zip, offline.
 #   content           content.yml's scripts (tests/run.sh content), green and red, with lychee,
 #                     gitleaks and hatch fetched at their pins by content/tools.sh. The page:
 #                     docs/content.md.
@@ -687,28 +690,53 @@ jobs:
 
   # go-lib's scripts (go-lib/), each suite's cases green and each case's planted break red:
   # tests/go-lib (counts, settings, plan, gate, the cache, the budget and the workflow's own rules),
-  # tests/deadline, tests/proof, tests/os, tests/nightly (go-nightly.yml's scripts and rules),
-  # tests/release-proof (go-release-proof.yml's), tests/release (go-release.yml's scripts and rules),
-  # tests/flake-hunt (go-flake-hunt.yml's plan, gate and rules), tests/module-live
-  # (go-module-live.yml's settings, install and fetch) and tests/golden (go-golden-update.yml's inputs,
-  # head, tree, changed files and rules). A case that runs go test runs a stub of go, so
-  # no Go is fetched here; the offline cases of release and module-live run the runner's own go and zip.
+  # tests/deadline, tests/proof and tests/os. A case that runs go test runs a stub of go, so no Go is
+  # fetched here; tests/parts-real.sh alone runs the runner's own. Every suite runs, and so does
+  # parts-real.sh after a red one, and the job is red when any one is. tests/verdict/lib.sh reads the
+  # suites a job runs from this loop's exact form.
   go-lib-scripts:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: tests/run.sh go-lib, deadline, proof, os, nightly, release-proof, release, flake-hunt, module-live, golden and tagpush
+      - name: tests/run.sh, each suite
         shell: bash
         run: |
-          for suite in go-lib deadline proof os nightly release-proof release flake-hunt module-live golden tagpush; do
-            bash tests/run.sh "$suite"
+          red=0
+          for suite in go-lib deadline proof os; do
+            bash tests/run.sh "$suite" || red=1
           done
+          [ "$red" = 0 ]
       - name: parts=N on the runner's go
+        if: ${{ !cancelled() }}
         shell: bash
         run: bash tests/parts-real.sh
+
+  # The scripts of the other Go presets, each suite's cases green and each case's planted break red:
+  # tests/nightly (go-nightly.yml's scripts and rules), tests/release-proof (go-release-proof.yml's),
+  # tests/release (go-release.yml's scripts and rules), tests/flake-hunt (go-flake-hunt.yml's plan, gate
+  # and rules), tests/module-live (go-module-live.yml's settings, install and fetch), tests/golden
+  # (go-golden-update.yml's inputs, head, tree, changed files and rules) and tests/tagpush
+  # (tag-push.yml's scripts and rules). A case that runs go test runs a stub of go, so no Go is fetched
+  # here; the offline cases of release and module-live run the runner's own go and zip. Every suite
+  # runs, and the step is red when any one is.
+  go-preset-scripts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: tests/run.sh, each suite
+        shell: bash
+        run: |
+          red=0
+          for suite in nightly release-proof release flake-hunt module-live golden tagpush; do
+            bash tests/run.sh "$suite" || red=1
+          done
+          [ "$red" = 0 ]
 
   # content.yml's scripts (tests/run.sh content) with the tools content.yml fetches, each by
   # content/tools.sh at its pin: lychee, gitleaks, and hatch built from its module with the pinned
@@ -1101,7 +1129,7 @@ jobs:
   # may be skipped. tests/verdict/lib.sh checks that needs names every job.
   verdict:
     if: ${{ always() }}
-    needs: [mac-units, public-text-test, go-proc, shared-tools, wrong-sha, other-sha, actionlint, shellcheck, zizmor, writes, changes, script-tests, content, docs, verdict-fixtures, verdict-planted, verdict-own-ci, test-counts-fixtures, validate-sha, tree-proof, go-lib-scripts]
+    needs: [mac-units, public-text-test, go-proc, shared-tools, wrong-sha, other-sha, actionlint, shellcheck, zizmor, writes, changes, script-tests, content, docs, verdict-fixtures, verdict-planted, verdict-own-ci, test-counts-fixtures, validate-sha, tree-proof, go-lib-scripts, go-preset-scripts]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

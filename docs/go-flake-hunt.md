@@ -167,7 +167,7 @@ with these differences:
 
 ## Tests
 
-`bash tests/run.sh flake-hunt`, in standard-test's go-lib-scripts job:
+`bash tests/run.sh flake-hunt`, in standard-test's go-preset-scripts job:
 
 - **plan:** the jobs, race off on `windows-11-arm`, and each refused setting;
 - **find:** `find-task`, including empty output as a green plan of no job;
