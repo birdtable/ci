@@ -105,7 +105,8 @@
 #                           download of install-digest-*, release-artifacts.sh install-digest, release-digest.sh
 #                           compare and the upload of the release. The first and the last have no if:, the three
 #                           between them only if: fromJSON(needs.guard.outputs.run).digest, and none has a key besides
-#                           those it needs (no shell:, no working-directory:). Nothing else is downloaded after
+#                           those it needs (no shell:, no working-directory:). release-check.sh is given guard's
+#                           engine matrix as ROWS, which says what is built once. Nothing else is downloaded after
 #                           release-check.sh, and nothing else is uploaded there but the API call count.
 #   the release's artifacts in go-release.yml each upload but the API call count has an id, and its artifact-digest is
 #                           an output of its job, word for word (a slot for each row of a matrix). Each download
@@ -241,7 +242,7 @@ function heldstep(ak, nt,  keys, low, i, pre, rest, id) {
   keys = stepkeys(steptext); sub(/^name /, "", keys); low = tolower(steptext)
   if (dlline) {
     i = index(steptext, "        env:\n"); rest = substr(steptext, i)
-    pre = "        env:\n" heldenv[dlname] "          FROM: " dlpath "\n          TO: "
+    pre = "        env:\n" heldenv[dlkey] "          FROM: " dlpath "\n          TO: "
     if (!i || nt != dlif || keys != (dlif == "" ? "env run " : "if env run ") || index(rest, pre) != 1) heldbad()
     else {
       rest = substr(rest, length(pre) + 1); sub(/^[^\n]+\n/, "", rest)
@@ -252,8 +253,9 @@ function heldstep(ak, nt,  keys, low, i, pre, rest, id) {
   if (index(low, "actions/download-artifact")) {
     dlname = withkey("name"); if (dlname == "") dlname = withkey("pattern")
     dlpath = withkey("path"); dlif = nt; dljob = job
-    if (!(dlname in heldenv)) bad(stepline, "job " job ": downloads \047" dlname "\047, an artifact whose digest no job gives")
-    else { dlline = stepline; dlmode = heldmode[dlname] }
+    dlkey = ((job ":" dlname) in heldenv) ? job ":" dlname : dlname
+    if (!(dlkey in heldenv)) bad(stepline, "job " job ": downloads \047" dlname "\047, an artifact whose digest no job gives")
+    else { dlline = stepline; dlmode = heldmode[dlkey] }
     if (withkey("skip-decompress") != "true" || dlpath !~ /^\$\{\{ runner\.temp \}\}\/artifacts\/[a-z-]+$/) bad(stepline, "job " job ": the download of " dlname " does not keep its zip: skip-decompress: true, and a path: of its own under ${{ runner.temp }}/artifacts/")
   }
   if (index(low, "actions/upload-artifact") && ak != akwant) {
@@ -266,7 +268,7 @@ function heldstep(ak, nt,  keys, low, i, pre, rest, id) {
 function checkstep(ak,  keys, digestif, n) {
   keys = stepkeys(steptext); sub(/^name /, "", keys)
   digestif = index(steptext, "if: fromJSON(needs.guard.outputs.run).digest\n")
-  if (index(steptext, "go-lib/release-check.sh")) n = keys == "id env run " && index(steptext, "        run: bash \"$RUNNER_TEMP/birdtable-ci/go-lib/release-check.sh\"\n") ? 1 : 9
+  if (index(steptext, "go-lib/release-check.sh")) n = keys == "id env run " && index(steptext, "          ROWS: ${{ needs.guard.outputs.engine }}\n") && index(steptext, "        run: bash \"$RUNNER_TEMP/birdtable-ci/go-lib/release-check.sh\"\n") ? 1 : 9
   else if (index(steptext, "install-digest-*")) n = keys == "if uses with " && digestif && index(steptext, "        uses: actions/download-artifact@") && index(steptext, "          pattern: install-digest-*\n") ? 2 : 9
   else if (index(steptext, "release-artifacts.sh\" install-digest\n")) n = keys == "if env run " && digestif ? 3 : 9
   else if (index(steptext, "go-lib/release-digest.sh")) n = keys == "if env run " && digestif && index(steptext, "        run: bash \"$RUNNER_TEMP/birdtable-ci/go-lib/release-digest.sh\" compare\n") ? 4 : 9
@@ -363,8 +365,9 @@ BEGIN {
   heldone("release-notes", "release-notes", "needs.guard.outputs.notes-digest")
   heldone("${{ needs.check.outputs.artifact }}", "${{ needs.check.outputs.artifact }}", "needs.check.outputs.digest")
   heldrows("engine-build-*", "engine", "engine", "          PASS: build\n")
-  heldrows("engine-rebuild-*", "engine", "engine", "          PASS: rebuild\n")
-  heldrows("engine-*", "engine", "engine", "          PASS: both\n")
+  # Every engine of the run: a pass of its own in each of the two jobs that take them all, and in no other job.
+  heldrows("rebuild:engine-*", "engine", "engine", "          PASS: rebuild\n")
+  heldrows("check:engine-*", "engine", "engine", "          PASS: both\n")
   heldrows("runner-image-*", "runner-image", "engine", "")
   heldrows("install-digest-*", "install-digest", "install", "")
   # The ids of the uploads whose digests are outputs of their job, and those outputs, word for word.
@@ -634,7 +637,7 @@ END {
   }
   # publish asks nothing of install and os itself, so check asks it for them on a release. A dry run publishes nothing.
   if (profile == "go-release" && ("check" in jobline) && ifs["check"] != checkif) bad(ifline["check"] ? ifline["check"] : jobline["check"], "job check: if: is not " checkif ", which keeps a red install or os from a release, and on a dry run still compares the two builds")
-  if (profile == "go-release" && ("check" in jobline) && checkorder != "12345") bad(jobline["check"], "job check: its steps are not, once each and in this order, release-check.sh with no if:, the download of install-digest-*, release-artifacts.sh install-digest and release-digest.sh compare, each if: fromJSON(needs.guard.outputs.run).digest, and the upload of the release with no if:; each has the keys it needs alone, nothing else is downloaded after release-check.sh, and nothing else is uploaded but the API call count")
+  if (profile == "go-release" && ("check" in jobline) && checkorder != "12345") bad(jobline["check"], "job check: its steps are not, once each and in this order, release-check.sh with no if: and with ROWS: ${{ needs.guard.outputs.engine }}, which says which engines were built once, the download of install-digest-*, release-artifacts.sh install-digest and release-digest.sh compare, each if: fromJSON(needs.guard.outputs.run).digest, and the upload of the release with no if:; each has the keys it needs alone, nothing else is downloaded after release-check.sh, and nothing else is uploaded but the API call count")
   if (profile == "go-release") for (j in uploadouts) if ((j in jobline) && !index(jobhead[j], "    outputs:\n") || (j in jobline) && !index(jobhead[j], uploadouts[j])) bad(jobline[j], "job " j ": its outputs do not hold the digest of each artifact it uploads, word for word")
   if (profile == "go-release" && !defshell) bad(1, "no defaults: run: shell: bash at the top; without it a run: step on Linux has no pipefail, and a command that fails before a | leaves its step green")
   if (profile == "go-release" && ("engine" in jobline)) {

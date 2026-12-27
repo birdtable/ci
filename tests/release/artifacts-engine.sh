@@ -1,7 +1,8 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2154
-# release-artifacts.sh engine: each engine is held to the first digest of its own row's slot. build and
-# rebuild take their own pass's, merged in one folder, a single one too; check takes both passes', each in
-# a folder of its name. An engine with another digest than its slot's is red.
+# release-artifacts.sh engine: each engine is held to the first digest of its own row's slot. build is given
+# its own pass's, a single one too, and rebuild both passes', of which it uses its own: each has them merged in
+# one folder. check takes both passes', each in a folder of its name. An engine with another digest than its
+# slot's is red, one rebuild does not use too.
 # shellcheck source=tests/release/artifacts-common.sh
 . "$suite_dir/artifacts-common.sh"
 rows='[{"pass":"build","target":"linux_amd64","slot":1},{"pass":"rebuild","target":"linux_amd64","slot":2},{"pass":"build","target":"darwin_arm64","slot":3},{"pass":"rebuild","target":"darwin_arm64","slot":4}]'
@@ -35,10 +36,19 @@ check() {
   want_file held/bin/build-linux_amd64 build-linux_amd64
   want_file held/bin/build-darwin_arm64 build-darwin_arm64
 
-  down rebuild-linux_amd64 rebuild-darwin_arm64
+  down build-linux_amd64 rebuild-linux_amd64 build-darwin_arm64 rebuild-darwin_arm64
   engines rebuild
   want_exit 0
   want_file held/bin/rebuild-linux_amd64 rebuild-linux_amd64
+  want_file held/bin/rebuild-darwin_arm64 rebuild-darwin_arm64
+  for a in build-linux_amd64 build-darwin_arm64; do
+    [ ! -e "$work/held/bin/$a" ] || fail "rebuild was given engine-$a, which is build's"
+  done
+  down build-linux_amd64 rebuild-linux_amd64 build-darwin_arm64 rebuild-darwin_arm64
+  cp "$work/made/engine-rebuild-linux_amd64.zip" "$work/down/engine-build-linux_amd64/engine-build-linux_amd64.zip"
+  engines rebuild
+  want_exit 1
+  want_says 'engine-build-linux_amd64: the zip downloaded has the digest'
 
   down build-linux_amd64 rebuild-linux_amd64 build-darwin_arm64 rebuild-darwin_arm64
   engines both

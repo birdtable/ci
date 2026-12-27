@@ -1,9 +1,10 @@
 # go-release.yml: the release build of a Go program
 
 `.github/workflows/go-release.yml` builds a Go program's release from a tag: the archives and
-packages, built twice to the same bytes, run on each system named, with the version's notes. A
-program's own `release.yml` calls it with the tag, and on the tag itself the call publishes the
-release. The tag is released on proof, not on a new test run of the whole tree:
+packages, built twice to the same bytes, run on each system named, with the version's notes. An
+engine the caller declares [built once on a tag](#rows-built-once-on-a-tag) is the one exception, and the
+run names it. A program's own `release.yml` calls it with the tag, and on the tag itself the call publishes
+the release. The tag is released on proof, not on a new test run of the whole tree:
 
 1. `guard` refuses a tag that is not a release: not `vX.Y.Z` or `vX.Y.Z-rc.N` (a test tag adds
    `-ci-test` or `-ci-test.N`), lightweight, off main ([validate-sha](validate-sha.md)), with no
@@ -14,13 +15,14 @@ release. The tag is released on proof, not on a new test run of the whole tree:
    nightly vulnerability scan to the tag's code and module graph ([nightly-vuln](#nightly-vuln)).
    `modules`, when `private-modules` names any, fetches the private modules with an app token
    that reads those repositories alone, revokes it, and hands the modules on without it.
-3. `engine` builds what the caller names on each system's own runner, once for each build.
+3. `engine` builds what the caller names on each system's own runner, once for each build; on a tag, a
+   row [built once](#rows-built-once-on-a-tag) has the one for `build` alone.
 4. `build` and `rebuild` each build the release on a runner of their own; `build` checks what it
-   made.
+   made. For a row built once, `rebuild` packs the engine `build` packs.
 5. `install` runs what `build` made on each runner named; `os` runs the caller's tests on each
    runner named, the systems the whole-tree proof left out.
-6. `check` holds the two builds to the same bytes, and uploads the assets and the notes as one
-   artifact.
+6. `check` holds the two builds to the same bytes, names each engine that was built once, of which that
+   says nothing, and uploads the assets and the notes as one artifact.
 7. `publish` creates the release from that artifact as a draft, reads it back, and only then
    makes it public and reads it back again: only when the run is on the tag itself, and `guard`,
    `verdict` and `check` are green. A wrong release is never public.
@@ -41,7 +43,7 @@ grants `contents: write` (and `actions: read`) on its one calling job.
      modules (private-modules set): app token, contents: read on those repositories
                 ─► go mod download ─► token revoked ─► artifact release-modules
                 ▼ green, or skipped
-     engine <pass> <target>   (each target twice: build, rebuild)
+     engine <pass> <target>   (each target twice: build, rebuild; a row built once on a tag: build alone)
                 ▼
      build ─► install <os>          rebuild          os <os>
                 ▼ all green (install and os: or not asked for; a dry run: build and rebuild)
@@ -58,6 +60,7 @@ grants `contents: write` (and `actions: read`) on its one calling job.
 - [A caller](#a-caller)
 - [Inputs](#inputs)
 - [A dry run](#a-dry-run)
+- [Rows built once on a tag](#rows-built-once-on-a-tag)
 - [cgo rows](#cgo-rows)
 - [engine-image](#engine-image)
 - [An engine check before the tag](#an-engine-check-before-the-tag)
@@ -141,7 +144,7 @@ from a branch builds, checks and proves the release, and `publish` is skipped. A
 | Input | Type | Default | Notes |
 |---|---|---|---|
 | `tag` | string | `''` | The tag to release: `vX.Y.Z` or `vX.Y.Z-rc.N`, with `-ci-test` or `-ci-test.N` for a test tag. Empty on a dry run, and refused empty otherwise. |
-| `dry-run` | boolean | `false` | Build the release from main's head the way a tag run does, twice, and publish nothing: [A dry run](#a-dry-run). |
+| `dry-run` | boolean | `false` | Build the release from main's head the way a tag run does, every row of `engine-targets` twice, and publish nothing: [A dry run](#a-dry-run). |
 | `workflow-paths` | JSON list | required | The caller's files whose runs can prove a tree ([tree-proof.md](tree-proof.md#inputs)). |
 | `proof-sources` | string | `batch,push,nightly,merge_group` | As tree-proof's. |
 | `batch-branch` | string | empty | As tree-proof's. |
@@ -152,7 +155,7 @@ from a branch builds, checks and proves the release, and `publish` is skipped. A
 | `nightly-vuln` | file name | empty | The caller's go-nightly caller, such as `long-runs.yml`: `verdict` is red unless the newest run on main whose `nightly / deps` job has ended passed it, at the tag's Go files and module files ([nightly-vuln](#nightly-vuln)). Empty reads none. |
 | `go-version-file` | file | `go.mod` | setup-go's. |
 | `node-version` | string | empty | Sets up Node for `build` and `rebuild`, with no cache; empty sets up none. |
-| `engine-targets` | JSON list | `[]` | `{"target": "<os>_<arch>", "os": "<runner>"}` for each part built on its own system, with `"cgo": true` for a [cgo row](#cgo-rows); 8 at most ([artifacts and their digests](#artifacts-and-their-digests)); `[]` runs no `engine`. |
+| `engine-targets` | JSON list | `[]` | `{"target": "<os>_<arch>", "os": "<runner>"}` for each part built on its own system, with `"cgo": true` for a [cgo row](#cgo-rows), and `"rebuild"`, `"always"` (the default) or `"dry-run"`, for a [row built once on a tag](#rows-built-once-on-a-tag); 8 at most ([artifacts and their digests](#artifacts-and-their-digests)); `[]` runs no `engine`. |
 | `engine-command` | command | empty | Builds one target into `engine-path`. |
 | `engine-path` | folder | `.tools/engine` | What `engine` uploads, and where `build` and `rebuild` put their pass's engines. |
 | `engine-image` | image by digest | `buildpack-deps:jammy@sha256:7b73…6a18` | The container every `linux_*` row of `engine-targets` builds in, so both passes link the same toolchain and libc: [engine-image](#engine-image). `''` builds on the runner. |
@@ -190,11 +193,48 @@ What differs from a tag run:
   asks GitHub for no tag, and runs no notes, notes-command or guard-command. validate-sha still holds the commit to main.
 - Outputs: `sha` is main's head, checked on main and not proved; `mode` is `dry-run`; `publish` is `false`.
 - **verdict** is not asked: no whole-tree proof, no `nightly-vuln`. A dry run proves how the release builds, not that its tree is released.
-- **engine**, **build** and **rebuild** run as for a tag, with `DRY_RUN=1` in the environment of every caller command
+- **engine** builds every row twice, whatever the row's `rebuild` says: this is where a [row built once on a
+  tag](#rows-built-once-on-a-tag) is held to the same bytes twice.
+- **engine**, **build** and **rebuild** run as for a tag otherwise, with `DRY_RUN=1` in the environment of every caller command
   and `VERSION` the snapshot version. `GORELEASER_CURRENT_TAG` is empty, so a command that runs GoReleaser
   passes `--snapshot` when `DRY_RUN` is set, and sets its snapshot version template from `VERSION`: GoReleaser names a snapshot from its own template, and **install**'s archive names (`{version}`) match only when the two agree. **install** and **os** run as asked, with `{version}` the snapshot version.
 - **check** compares the two builds' checksums files as for a tag, stages no notes, and uploads `release-dry-run` for 3 days.
 - **publish** is skipped: guard's `publish` is `false`.
+
+## Rows built once on a tag
+
+Every row of `engine-targets` is built twice, on two runners, and `check` compares the two. A `darwin_*` or
+`windows_*` row may leave the second build to the dry run:
+
+    engine-targets: >-
+      [{"target": "linux_amd64", "os": "ubuntu-22.04", "cgo": true},
+       {"target": "darwin_arm64", "os": "macos-15", "cgo": true, "rebuild": "dry-run"}]
+
+**Set it only when a dry run of yours runs every night** ([a dry run](#a-dry-run)). Without one, nothing
+builds that row twice, and nothing finds an engine that does not build to the same bytes. go-release.yml
+cannot see your schedule, so it does not check this.
+
+| `rebuild` | On a tag | In a dry run |
+|---|---|---|
+| `"always"`, or not named | twice, compared | twice, compared |
+| `"dry-run"` | once | twice, compared |
+
+Any other value is refused, and so is `"dry-run"` on any other row than `darwin_*` and `windows_*`: a Linux
+row is built twice in every run.
+
+On a tag, for a row built once:
+
+- **engine** has no `rebuild` leg for it, and its second slot stays empty
+  ([artifacts and their digests](#artifacts-and-their-digests)).
+- **rebuild** still packs every archive a second time. For this row it takes the engine `build` took, held to
+  the same digest, so the two checksums files are still compared whole. For this engine that comparison says
+  nothing: both archives hold one file.
+- **check** names it, in its log and in the run's summary: `engine darwin_arm64: built once; the nightly dry
+  run builds it twice`. It is told which rows were built once by `guard`'s plan. A second build that is
+  missing and was not declared is red, and so is one that is there for a row declared built once.
+
+Everything else holds for it as for any row: the digest from its build to the published page, `install`, `os`,
+the darwin start check, the vulnerability scan and the proof of the tree.
 
 ## cgo rows
 
@@ -230,7 +270,8 @@ Before `engine-command` the row has:
   `ubuntu-22.04-arm` give 2.35. The workflow chooses no runner.
 
 `check` compares each target's two passes before the checksums files, and names the target that differs:
-`the two builds of v1.4.0 differ in engine windows_amd64`.
+`the two builds of v1.4.0 differ in engine windows_amd64`. A row [built once on a
+tag](#rows-built-once-on-a-tag) has one pass there, and is compared in a dry run alone.
 
 With `engine-image` set (the default), a `linux_*` row builds in that container, not on its runner: its C
 compiler and its glibc floor are the image's, printed in the log from inside it. The default image gives
@@ -501,7 +542,7 @@ A dry run does the same.
 |---|---|---|---|
 | `release-notes` | `guard`, with `notes-command` | `notes-digest` | `check` |
 | `release-modules` | `modules` | `digest` | `engine`, `build`, `rebuild`, `install`, `os` |
-| `engine-<pass>-<target>` | `engine` | `slot-<n>`, first | `build` or `rebuild`, and `check` |
+| `engine-<pass>-<target>` | `engine` | `slot-<n>`, first | `build` its own pass's, `rebuild` and `check` both passes' |
 | `runner-image-<pass>-<target>` | `engine` | `slot-<n>`, second | `check` |
 | `release-build` | `build` | `digest` | `install`, `check` |
 | `release-rebuild` | `rebuild` | `digest` | `check` |
@@ -510,7 +551,10 @@ A dry run does the same.
 
 `engine` and `install` are matrices, and each leg gives its digests in an output of its own: `guard`
 numbers the rows, and the leg of row `n` fills `slot-<n>`. A workflow declares its outputs by name, so their number is a limit: `engine-targets` names 8 targets
-at most (16 slots, two passes each) and `install-digest` 8 runners. `guard` refuses more.
+at most (16 slots, two passes each) and `install-digest` 8 runners. `guard` refuses more. A row [built once on
+a tag](#rows-built-once-on-a-tag) keeps its two slots and leaves the second empty; for any other row an empty
+slot is red. `rebuild` holds every engine of the run to its digest, and unpacks for use its own pass's and,
+for a row built once, `build`'s.
 
 It is red when a job gave no digest or something that is not one, when an artifact is not there, when there
 is one more than the rows name, and when the zip has another digest. An entry that is neither a file nor a
@@ -585,10 +629,10 @@ caller's code only through validate-sha at the tag's commit, with `on-main: true
 | `modules` | `verdict` is green and `private-modules` is not empty | validate-sha, setup-go with no cache, the two secrets checked passed, the app token minted (`contents: read` on `private-modules`), then `go-lib/release-modules.sh fetch`; uploads `release-modules`. |
 | `engine <pass> <target>` | `verdict` is green and `engine-targets` is not empty | setup-go with no cache, on a cgo row `go-lib/release-cgo.sh`, `engine-command` (on a `linux_*` row in `engine-image`, by `go-lib/release-container.sh`), and uploads `engine-path` as `engine-<pass>-<target>` and the pass's runner image as `runner-image-<pass>-<target>`; then, on a `darwin_*` row on a macOS runner, `go-lib/release-start.sh`. |
 | `build` | `verdict` and every `engine` are green | validate-sha with every commit and tag, setup-go (and setup-node) with no cache, the `engine-build-*` artifacts into `engine-path`, `prebuild-command`, `build-command`, `check-command`; uploads the assets and the checksums file as `release-build`. |
-| `rebuild` | as `build` | the same on a runner of its own, with the `engine-rebuild-*` artifacts and no `check-command`; uploads the checksums file as `release-rebuild`. |
+| `rebuild` | as `build` | the same on a runner of its own, with no `check-command`, and with the `engine-rebuild-*` artifacts in `engine-path`, but `engine-build-<target>` for a row [built once](#rows-built-once-on-a-tag) (it downloads every `engine-*`); uploads the checksums file as `release-rebuild`. |
 | `install <os>` | `build` is green and `install` is not empty | `release-build` into `dist`, then `install-command` with the matrix's `ARCHIVE`; on a runner of `install-digest`, `go-lib/release-digest.sh record` and the digest uploaded as `install-digest-<os>`. |
 | `os <os>` | `verdict` is green and `os` is not empty | setup-go with no cache, then `prepare` when named, then user namespaces on a GitHub-hosted Ubuntu runner ([go-lib.md](go-lib.md#user-namespaces-on-ubuntu)), then `os-command`, within `os-timeout-minutes`. |
-| `check` | `build` and `rebuild` are green, and `install` and `os` are green or not asked for; on a dry run, `build` and `rebuild` are green, so a red `install` or `os` does not hide whether the two builds are the same | `go-lib/release-check.sh`: the two checksums files the same, build's files held to it, each asset named in it; with `install-digest` set, `go-lib/release-digest.sh compare` after it; then `assets/` and `notes.md` (the notes without their heading) uploaded as `release-<tag>`. |
+| `check` | `build` and `rebuild` are green, and `install` and `os` are green or not asked for; on a dry run, `build` and `rebuild` are green, so a red `install` or `os` does not hide whether the two builds are the same | `go-lib/release-check.sh`: each engine's two passes the same, but for a row `guard`'s plan says was built once, which it names; the two checksums files the same, build's files held to it, each asset named in it; with `install-digest` set, `go-lib/release-digest.sh compare` after it; then `assets/` and `notes.md` (the notes without their heading) uploaded as `release-<tag>`. |
 | `publish` | the run is on the tag itself, and `guard`, `verdict` and `check` are green, whatever was skipped before them (a `modules` with no `private-modules`) | with `contents: write` alone: `release-<tag>` downloaded, then `go-lib/release-publish.sh hold` (the proved commit on main, by validate-sha's check run again, and `<notes-dir>/<version>.md` a file at it, unless `notes-command` wrote it; the tag still at that commit; no release of it yet, the files `check` staged, each held to the checksums file), `create` (`gh release create --verify-tag --draft`, a pre-release for a candidate), `read` (GitHub's draft read back) and `public` (a release tag's draft read back again and the tag checked, made public by its id, and read back not a draft; a test tag's stays a draft). |
 
 `engine`, `build`, `rebuild`, `install` and `os` each need `modules` green, or skipped with
@@ -633,6 +677,10 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 | `go-release: engine <target>: <file> does not start: run with --version, it was killed by signal <n>` · `ended with exit code <n>` · `was still running after 30s` | the program built, and does not run on the row's own runner | Read what it printed, above the message. With `missing LC_UUID load command`, as the row above. A program that waits when it is given `--version` must answer it, or exit. |
 | `go-release: engine <target>: <folder> holds no Mach-O executable, ...` (a warning) | `engine-path` holds no program, so none was checked | Nothing, when the engine is an archive or a library. |
 | `go-release: check: the two builds of <tag> differ` | the release does not build to the same bytes; the diff of the two checksums files is printed | Find what differs (a time, a path, an order) and make the build reproducible. |
+| `go-release: refused: engine-targets: the rebuild of <target> is <value>, not "always" or "dry-run"` | a row's `rebuild` has another value | Use one of the two, or leave it out. |
+| `go-release: refused: engine-targets: "rebuild": "dry-run" is for darwin_* and windows_* rows alone, not <targets>: ...` | the setting is on a row of another system | Take it off that row ([rows built once on a tag](#rows-built-once-on-a-tag)). |
+| `go-release: check: engine <target>: rebuild left no files` | the row is built twice, and its second build is not there | Read that `engine` leg's log, and run the whole release again. |
+| `go-release: check: engine <target>: said to be built once, but there is a rebuild of it` · `ROWS is not the matrix release-settings.sh wrote` | `guard`'s plan and the run's artifacts do not agree | Report it. |
 | `go-release: check: build made no <checksums>` · `rebuild made no <checksums>` | `build-command` wrote no checksums file | Set `checksums`, or have the build write one. |
 | `go-release: check: <file> does not hold to <checksums>` | a file changed after its sum was taken | Take the sums last. |
 | `go-release: check: <file> is not named in <checksums>` | an asset the checksums file leaves out | Sum every asset, or narrow `assets`. |
@@ -712,6 +760,10 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
   release: no job reads it;
 - `check` keeps its `if:` word for word: on a release `install` and `os` green, or skipped when not asked
   for, since `publish` asks nothing of them itself; on a dry run `build` and `rebuild` alone;
+- `rebuild` downloads `engine-*`, and its next step takes them with `PASS: rebuild`; `check` downloads the same
+  with `PASS: both`;
+- `check` gives `go-lib/release-check.sh` the engine matrix of `guard` as `ROWS`, word for word: that is how it is told
+  which rows were built once;
 - `check` runs, once each and in this order, `go-lib/release-check.sh`, the download of `install-digest-*`,
   the step that holds them, `go-lib/release-digest.sh compare` and the upload of the release. Every other
   download is before the first. The first and the last have no `if:`, the three between them only `if: fromJSON(needs.guard.outputs.run).digest`, and none has a key besides those it needs, so no
@@ -735,14 +787,14 @@ same in two checkouts of one tree and another for another tree, version, target 
 `start-timeout` and `start-exit` (`release-start.sh` over programs that are scripts, with `file` and
 `otool` stubbed: no `LC_UUID`, in one architecture of two as well, a death by signal, an exit code of 126,
 127 or 134, and a program still running at its time are red; any other exit code counts as started, and
-the program sees none of the job's environment), `settings` (skein's settings give each engine target twice and the install
+the program sees none of the job's environment), `settings-once` (a row whose `rebuild` is `"dry-run"` has no `rebuild` leg on a tag, a test tag among them, says `once` and keeps its slots, and has both legs in a dry run; `"always"` is the same as nothing), `settings-once-value` and `settings-once-linux` (another value, and a row that is not `darwin_*` or `windows_*`, are refused), `settings` (skein's settings give each engine target twice and the install
 and os matrices; `{version}` is filled in; each bad setting is refused, `install-digest` naming one
 runner or one not in `install` among them), `digest` (`record` holds a leg to one line in form and
 names its runner when it is not; `compare` passes the same digests, and is red on two that differ,
 naming both, and on a runner that left none), `artifacts` (`release-artifacts.sh` over zips: each artifact read by its name is
 unpacked when it has the digest its own job gave, and red with another), `artifacts-missing` (no digest, one that is not a digest, no artifact, and a download
 that is not one zip), `artifacts-entries` (an entry that is neither a file nor a folder is refused), `artifacts-engine`, `artifacts-runner-image` and `artifacts-install-digest` (the rows of a
-matrix, each held to the digest in its slot), `private` (`private-modules` is refused unless the repository is private), `modules` (with `go` and `curl` stubbed: `fetch` refuses a repository that is not private, gives `go mod download`
+matrix, each held to the digest in its slot), `artifacts-once` (`rebuild` takes `build`'s engine for a row built once, and its own for each other), `artifacts-once-digest` and `artifacts-once-missing` (that engine with another digest, with none, or not there is red), `artifacts-once-images` (such a row has the build pass's runner image alone), `check-engine-differs` and `check-once-missing` (a row built twice whose two engines differ, or whose second is missing undeclared, is red), `check-once` (a row built once is named in the log and the summary, and a second build of it is red), `private` (`private-modules` is refused unless the repository is private), `modules` (with `go` and `curl` stubbed: `fetch` refuses a repository that is not private, gives `go mod download`
 the token in git's extraheader alone, in `GIT_CONFIG_*` and never in an argument, and `GOPRIVATE` the listed repositories alone, revokes the token
 with its header on curl's stdin whether the download passed or not, on a refusal and on a TERM, copies only the listed repositories and never `cache/vcs`, writes
 no output, and is red on an unrevoked token, a failed download, a copy holding the token, a listed

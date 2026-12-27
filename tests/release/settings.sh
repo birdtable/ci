@@ -4,19 +4,8 @@
 # matrices (an archive's {version} filled, and the runners install-digest names marked), and the
 # paths build uploads; the defaults (no engine, no install, no os, no install digest) run none of
 # those. Each setting it cannot use is refused, naming it, before anything runs.
-settings() { # $@ NAME=value over skein's settings
-  run go-lib/release-settings.sh TAG=v1.4.0 NOTES_DIR=.changes GO_VERSION_FILE=go.mod NODE_VERSION=24 \
-    'ENGINE_TARGETS=[{"target":"linux_amd64","os":"ubuntu-latest"},{"target":"darwin_arm64","os":"macos-15"}]' \
-    'ENGINE_COMMAND=task release-engine TARGET="$TARGET"' ENGINE_PATH=.tools/engine \
-    'BUILD_COMMAND=.tools/bin/goreleaser release --clean --skip=publish' DIST=dist \
-    "ASSETS=*.tar.gz
-*.deb
-  *.rpm  " CHECKSUMS=checksums.txt \
-    'INSTALL=[{"os":"ubuntu-latest","archive":"skein_linux_amd64.tar.gz"},{"os":"macos-latest","archive":"skein_darwin_arm64.tar.gz"}]' \
-    'INSTALL_COMMAND=go test -run TestTheReleaseArchiveRunsInAFreshHome ./internal/smoke' 'INSTALL_DIGEST=[]' \
-    'OS=["macos-latest"]' 'OS_COMMAND=go test -count=1 ./...' OS_TIMEOUT_MINUTES=60 'PRIVATE_MODULES=[]' VISIBILITY=private \
-    "ENGINE_IMAGE=buildpack-deps:jammy@sha256:7b731556cb32e12f5fb5b1a312c7c7b98f5adeb869a37800d7a89623164f6a18" SYSTEM_PACKAGES= "$@"
-}
+# shellcheck source=tests/release/settings-common.sh
+. "$suite_dir/settings-common.sh"
 check() {
   settings
   want_exit 0
@@ -234,5 +223,5 @@ g++"
   want_exit 0
 }
 break_file=go-lib/release-settings.sh
-break_from='engine=$(jq -c --arg image "${ENGINE_IMAGE:-}" '\''[.[] as $t | ("build", "rebuild") |'
-break_to='engine=$(jq -c --arg image "${ENGINE_IMAGE:-}" '\''[.[] as $t | ("build") |'
+break_from='[.[] as $t | ("build", "rebuild") |'
+break_to='[.[] as $t | ("build") |'

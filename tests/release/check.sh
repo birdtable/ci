@@ -3,26 +3,8 @@
 # checksums file with them, and the notes without their heading. Two builds that differ, a file that
 # does not hold to the checksums file, an asset the checksums file does not name, globs that match
 # nothing and a line that is not "<sha256>  <file>" are each red, naming the fault.
-sum256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'; else shasum -a 256 "$1" | awk '{print $1}'; fi; }
-builds() { # the two builds, the same
-  rm -rf "$work/built" "$work/rebuilt" "$work/stage"
-  put built/skein_1.4.0_linux_amd64.tar.gz 'linux archive'
-  put built/skein_1.4.0_darwin_arm64.tar.gz 'darwin archive'
-  put built/skein_1.4.0_amd64.deb 'deb package'
-  put built/config.yaml 'goreleaser config, not an asset'
-  local f
-  for f in skein_1.4.0_amd64.deb skein_1.4.0_darwin_arm64.tar.gz skein_1.4.0_linux_amd64.tar.gz; do
-    printf '%s  %s\n' "$(sum256 "$work/built/$f")" "$f"
-  done >"$work/checksums"
-  mkdir -p "$work/rebuilt"
-  cp "$work/checksums" "$work/built/checksums.txt"
-  cp "$work/checksums" "$work/rebuilt/checksums.txt"
-}
-stage() { # $@ NAME=value
-  run go-lib/release-check.sh BUILT=built REBUILT=rebuilt CHECKSUMS=checksums.txt "ASSETS=*.tar.gz
-*.deb
-*.rpm" NOTES_DIR=.changes VERSION=v1.4.0 TAG=v1.4.0 STAGE=stage "$@"
-}
+# shellcheck source=tests/release/check-common.sh
+. "$suite_dir/check-common.sh"
 check() {
   put .changes/v1.4.0.md '## v1.4.0 - 2026-12-10' '' '### Added' '' '- go-release.yml'
   builds

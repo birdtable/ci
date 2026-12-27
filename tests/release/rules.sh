@@ -594,10 +594,32 @@ ${upload}        with:
   want_exit 1
   want_says "$order"
 
+  # What is built once, release-check.sh is told by guard's matrix alone: with the line gone or another in its place, red.
+  local told='          ROWS: ${{ needs.guard.outputs.engine }}
+          RUNNER_IMAGES:'
+  for at in '          RUNNER_IMAGES:' '          ROWS: ${{ inputs.engine-targets }}
+          RUNNER_IMAGES:'; do
+    i=$((i + 1))
+    mutate_job check "$told" "$at" "check-rows-$i.yml"
+    rules "check-rows-$i.yml"
+    want_exit 1
+    want_says "$order"
+  done
+
+  # rebuild and check each take every engine, on a pass of their own: the other's is red.
+  mutate_job rebuild '          PASS: rebuild' '          PASS: both' rebuild-pass.yml
+  rules rebuild-pass.yml
+  want_exit 1
+  want_says 'job rebuild: the download of engine-* is not followed at once by the step that holds it'
+  mutate_job check '          PASS: both' '          PASS: rebuild' check-pass.yml
+  rules check-pass.yml
+  want_exit 1
+  want_says 'job check: the download of engine-* is not followed at once by the step that holds it'
+
   # The artifacts. Each download keeps its zip, in a folder of its own, and the next step holds it: for each kind,
   # with that step gone, on another if:, given another job's digest, or going on past its red, it is red.
   local what hold gone other
-  for what in 'engine|release-modules' 'build|engine-build-*' 'rebuild|engine-rebuild-*' 'install|release-build' \
+  for what in 'engine|release-modules' 'build|engine-build-*' 'rebuild|engine-*' 'install|release-build' \
     'check|release-build' 'check|release-rebuild' 'check|engine-*' 'check|runner-image-*' 'check|release-notes' \
     'check|install-digest-*' 'publish|${{ needs.check.outputs.artifact }}'; do
     job=${what%%|*} name=${what#*|}

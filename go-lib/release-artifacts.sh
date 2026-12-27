@@ -8,7 +8,8 @@
 #
 # one             one artifact, by its name.
 # engine          the engines of engine-targets: one pass's, merged in TO, or both passes', each in
-#                 TO/<artifact>/.
+#                 TO/<artifact>/. rebuild's pass is given every engine of the run and holds each one, then puts
+#                 in TO its own and, for a row the matrix says is built once ("once": true), build's.
 # runner-image    each engine pass's runner image, in TO/<artifact>/.
 # install-digest  the digest line of each runner install-digest names, in TO/<artifact>/.
 #
@@ -61,13 +62,19 @@ unpack() {
   fi
 }
 
-# hold compares the zip $2 of artifact $1 with the digest $3, then unpacks it into folder $4.
+# hold compares the zip $2 of artifact $1 with the digest $3, then unpacks it into folder $4; with $4 empty it
+# compares alone.
 hold() {
   local got tmp said other
   tmp=$(mktemp -d) || refuse "$1: no folder to unpack in"
   # The file that is hashed is the file that is unpacked.
   if ! mv "$2" "$tmp/artifact.zip" || ! got=$(sha256_of "$tmp/artifact.zip"); then refuse "$1: its zip cannot be read"; fi
   [ "$got" = "$3" ] || refuse "$1: the zip downloaded has the digest $got, not $3, which its job gave; $again"
+  if [ -z "$4" ]; then
+    rm -rf "$tmp"
+    echo "artifacts: $1 has the digest its job gave, $3; not used here"
+    return 0
+  fi
   said=$(unpack "$tmp/artifact.zip" "$tmp/files" 2>&1 </dev/null) ||
     refuse "$1: its zip does not unpack: $(printf '%s' "$said" | tr '\r\n' '  ' | cut -c1-200)"
   other=$(find "$tmp/files" ! -type f ! -type d) || refuse "$1: its files cannot be read"
@@ -91,14 +98,16 @@ if [ "$what" = one ]; then
   exit 0
 fi
 
-# Each row's artifact and its slot, one "<artifact> <slot>" a line; field is the digest's place in the slot.
+# Each row's artifact and its slot, one "<artifact> <slot>" a line, with a third word when it is held and not
+# used; field is the digest's place in the slot.
 field=1 fields=1 merged=''
 # shellcheck disable=SC2016 # $pass is the variable of jq.
 case $what in
 engine)
   fields=2
   case ${PASS:-} in
-  build | rebuild) merged=yes rows='.[] | select(.pass == $pass) | "engine-\(.pass)-\(.target) \(.slot)"' ;;
+  build) merged=yes rows='.[] | select(.pass == $pass) | "engine-\(.pass)-\(.target) \(.slot)"' ;;
+  rebuild) merged=yes rows='.[] | "engine-\(.pass)-\(.target) \(.slot)" + (if .pass == $pass or .once == true then "" else " unused" end)' ;;
   both) rows='.[] | "engine-\(.pass)-\(.target) \(.slot)"' ;;
   *) refuse "PASS is build, rebuild or both, not '${PASS:-}'" ;;
   esac
@@ -112,8 +121,8 @@ wanted=${wanted//$'\r'/}
 [ -n "$wanted" ] || refuse "ROWS names no $what artifact"
 jq -e 'type == "object"' >/dev/null 2>&1 <<<"${OUTPUTS:-}" || refuse "OUTPUTS is not the outputs of a job"
 
-names=() digests=()
-while read -r name slot; do
+names=() digests=() folders=()
+while read -r name slot unused; do
   given=$(jq -r --arg slot "slot-$slot" '.[$slot] // ""' <<<"$OUTPUTS") || refuse "$name: slot $slot cannot be read"
   given=${given//$'\r'/}
   if [ "$fields" = 2 ] && [ -n "$given" ]; then
@@ -122,7 +131,8 @@ while read -r name slot; do
     given=${BASH_REMATCH[$field]}
   fi
   judge "$name" "$given"
-  names+=("$name") digests+=("$given")
+  if [ -n "$unused" ]; then to=''; elif [ -n "$merged" ]; then to=$TO; else to=$TO/$name; fi
+  names+=("$name") digests+=("$given") folders+=("$to")
 done <<<"$wanted"
 
 # download-artifact puts each artifact a pattern matches in a folder of its name, and a single one in
@@ -130,8 +140,7 @@ done <<<"$wanted"
 found=("$FROM"/*)
 if [ "${#names[@]}" = 1 ] && [ "${#found[@]}" = 1 ] && [ -f "${found[0]}" ]; then
   only_file "${names[0]}" "$FROM"
-  if [ -n "$merged" ]; then to=$TO; else to=$TO/${names[0]}; fi
-  hold "${names[0]}" "$zip" "${digests[0]}" "$to"
+  hold "${names[0]}" "$zip" "${digests[0]}" "${folders[0]}"
   exit 0
 fi
 for name in "${names[@]}"; do
@@ -144,6 +153,5 @@ for f in ${found[@]+"${found[@]}"}; do
 done
 for i in "${!names[@]}"; do
   only_file "${names[$i]}" "$FROM/${names[$i]}"
-  if [ -n "$merged" ]; then to=$TO; else to=$TO/${names[$i]}; fi
-  hold "${names[$i]}" "$zip" "${digests[$i]}" "$to"
+  hold "${names[$i]}" "$zip" "${digests[$i]}" "${folders[$i]}"
 done
