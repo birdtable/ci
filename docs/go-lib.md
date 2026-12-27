@@ -176,7 +176,7 @@ as the first row says. The rest are go-lib.yml's own:
 | `task` | string: a Taskfile target, or empty | empty | Empty: each test job runs `go test -json` itself. A library whose tests need its own steps names its target; the target tests `CI_PKGS` and appends its `go test -json` events to `CI_TEST_JSON`. | `task: ci` |
 | `checks-os` | JSON list of runners | `["ubuntu-latest"]` | A library whose static checks must also run on Windows. | `checks-os: '["ubuntu-latest", "windows-latest"]'` |
 | `fetch-depth` | number of commits, `0` for all | `1` | A library whose tests read history: tags, a merge base, commits past main. It applies to every checkout of the caller that does not already take the whole history (`changes`, `static`, `docs` and `api` always do). At `0`, a job that checks that checkout refuses a shallow one. | `fetch-depth: 0` |
-| `prepare` | path to a script in the caller's repository | empty | A library whose tests need set-up first: accounts, a sysctl, a mounted volume, a web install. It runs after Go is set up in every job that loads or builds the repository's packages: unit, os-leg, os-report, race, live, a hunt, each `extra-check`, static, gragas, deps, api and build-matrix, so a package that `go:embed`s a file `prepare` writes loads in each. `changes` runs none: a package that does not load there makes it test everything. `api` runs it on the head's tree alone, not on the tag it compares against. | `prepare: .github/ci/prepare.sh` |
+| `prepare` | path to a script in the caller's repository | empty | A library whose tests need set-up first: accounts, a sysctl, a mounted volume, a web install. It runs after Go is set up in every job that loads or builds the repository's packages: unit, os-leg, os-report, race, live, a hunt, each `extra-check`, static, gragas, deps, api and build-matrix, so a package that `go:embed`s a file `prepare` writes loads in each. `changes` runs it too, before it reads the package graph; the base's graph is read unprepared, and a base whose packages do not load there makes it test everything. `api` runs it on the head's tree alone, not on the tag it compares against. | `prepare: .github/ci/prepare.sh` |
 | `cleanup` | path to a script | empty | Undoes `prepare` where a runner is reused. | `cleanup: .github/ci/cleanup.sh` |
 | `node-version` | a Node release: `24`, `24.11` or `24.11.1` | empty | A library whose `prepare` runs npm, such as a Wails library that builds its frontend before `go:embed` reads it: every job that runs `prepare` first sets up this Node with [setup-node-npm](setup-node-npm.md) and restores npm's cache. Never a range or an alias. Not with `node-version-file`, which the settings refuse. Both empty, the default, sets up no Node. See [Node before prepare](#node-before-prepare). | `node-version: 24` |
 | `node-version-file` | a path in the caller's repository | empty | As `node-version`, the release read from the first word of a file git tracks (`.nvmrc`, `.node-version`; a `v` allowed). | `node-version-file: .nvmrc` |
@@ -238,7 +238,7 @@ at once.
   it, and the run stays queued until GitHub drops it. A queued run whose jobs all wait on `runner` is a
   misspelled label: cancel it and fix the label.
 - **A public repository names GitHub-hosted labels only**, larger runners included: each job gets a
-  fresh machine. `runner` also names the machine of `proof` and of the main-only cache writes, so a
+  fresh machine. `runner` also names the machine of `gate` and of the main-only cache writes, so a
   persistent self-hosted runner would let a fork's pull request leave state behind for main's run.
 - **max-jobs** is each matrix's `max-parallel`. At `1` a matrix also stops at its first red leg
   (`fail-fast`), so a narrow push on a small runner spends no minutes past a failure; above 1 every leg
@@ -331,11 +331,11 @@ frontend's `dist`, builds it in `prepare` and names its Node:
       node-version-file: .nvmrc
 ```
 
-Every job that runs `prepare` (unit, os-leg, os-report, race, live, each `extra-check`, a hunt, static,
+Every job that runs `prepare` (changes, unit, os-leg, os-report, race, live, each `extra-check`, a hunt, static,
 gragas, deps, api and build-matrix) then runs [setup-node-npm](setup-node-npm.md) just before it: Node
 at the release `.nvmrc` names, and npm's download cache restored, keyed by the system and the hash of
 every `package-lock.json` outside `node_modules`. `cache: off` restores nothing. The jobs that run no
-`prepare` (changes, and the jobs that set up no Go) set up no Node. With `node-version` and `node-version-file` both empty, the
+`prepare` (those that set up no Go) set up no Node. With `node-version` and `node-version-file` both empty, the
 default, no job sets up Node, as before; the image's own Node, if any, is what `prepare` finds.
 
 npm's cache is the one cache go-lib.yml writes. Each of those jobs saves it after `prepare`, from
@@ -403,7 +403,7 @@ in the caller is selected the same way as the shared ones, and its own:
 | `skip`, `full`, `test`, `static`, `docs`, `deps`, `api`, `checks`, `pkgs`, `domain-pkgs`, `domains`, `race-parts`, `os`, `targets`, `live`, `golden`, `e2e`, `reason` | as [`changes`](selection.md#outputs) | `changes`' own output, passed up as it is; `reason` gets one more line when [split](#split-a-systems-legs-on-a-basis) ignores the test times. |
 | `gate` | `success` · `failure` | The joined result of every job in the call. |
 | `ci-sha` | 40 hex | The commit of this repository the run used. |
-| `proof-tree` | 40 hex, or empty | The tree a green whole-tree run proved: set when `gate` is green, `full` is true, the run is no hunt, and the event is a proof source (a push, the nightly, a dispatch, a merge-queue run, a batch: a pull request from the caller's own repository whose branch matches `batch-branch`, or a `ci:full` pull request with `proof-from-label: true`). The call uploads nothing: the caller's required job uploads `proved-tree-<tree>` through the verdict action's `proof: true` once every job it needs is green ([verdict.md](verdict.md)). Unless `macos` is `never`, it is also empty when the run had no macOS runner whose legs `gate` reads (a `macos-` or `xcode-` label in `os` that is not an Intel one, whose legs are report-only), or when `os` cannot be read; the run stays green, and the `proof` job's log says why, and for a pull request under `macos: label` that `ci:os` adds `macos-latest`. Empty in every other run, and always in the canary. |
+| `proof-tree` | 40 hex, or empty | The tree a green whole-tree run proved: set when `gate` is green, `full` is true, the run is no hunt, and the event is a proof source (a push, the nightly, a dispatch, a merge-queue run, a batch: a pull request from the caller's own repository whose branch matches `batch-branch`, or a `ci:full` pull request with `proof-from-label: true`). The call uploads nothing: the caller's required job uploads `proved-tree-<tree>` through the verdict action's `proof: true` once every job it needs is green ([verdict.md](verdict.md)). Unless `macos` is `never`, it is also empty when the run had no macOS runner whose legs `gate` reads (a `macos-` or `xcode-` label in `os` that is not an Intel one, whose legs are report-only), or when `os` cannot be read; the run stays green, and the `gate` job's log says why, and for a pull request under `macos: label` that `ci:os` adds `macos-latest`. Empty in every other run, and always in the canary. |
 
 ## Jobs, and when each runs
 
@@ -431,8 +431,7 @@ version, and a result that changed with no change in the library can be traced t
 | `live` | `live` | After `prepare`, `go test -tags <live-tags>` over the whole of each module (or the `task` target, with `CI_PKGS` empty). | Linux |
 | `extra-check <task> <runner>` | `test`, one job per task of `extra-checks` and system of it, whatever domains the change reaches; for an entry with `paths`, a changed file matching one | After `prepare`, the repository's task of that name: [extra-checks](#extra-checks). | `ubuntu-latest`, or the entry's `systems` |
 | `hunt <runner>` | a dispatch with `run` set | `run`, `count` times, on `hunt-os`, and nothing else runs. | `hunt-os` |
-| `gate` | always, last | Red when any job failed, was cancelled, or was skipped while `changes` said it should run. | Linux, seconds |
-| `proof` | `gate` is green | Names the `proof-tree` output; uploads nothing. | Linux, seconds |
+| `gate` | always, last | Red when any job failed, was cancelled, or was skipped while `changes` said it should run. Green, it then names the `proof-tree` output, and uploads nothing: it checks out the caller for the tree's id, after its answer is given, and runs none of its files. | Linux, seconds |
 
 Each job also prints its time, as [the budget](#the-10-minute-job-budget-and-how-a-caller-meets-it) says.
 
@@ -583,7 +582,7 @@ What to know before splitting:
   one part, by a hash of its import path, and the task's `CI_PKGS` is the part's packages. A task that
   ignores `CI_PKGS` runs every test in every part, and the `parts` job is red for it. A domain of one
   package cannot be split with a task, and a part that draws no package runs nothing, so keep `parts` at or
-  below the domain's number of packages. A flake hunt (`run`) and go-nightly.yml run domains whole.
+  below the domain's number of packages. A flake hunt (`run`) runs domains whole; go-nightly.yml runs the parts.
 - `static` and the other jobs are not split. `leg-script` runs in part 1.
 - Each part is a job of the run. `tree-proof` reads 300 jobs of a run, so a run with more is no proof.
 - The records are artifacts named `go-lib-parts-…`, kept one day.
@@ -778,10 +777,12 @@ For `go-lib.yml`:
 - a job that runs the tests takes its `timeout-minutes` from its matrix entry, as the budget computes it;
 - a job that runs the tests runs `actions/test-counts` from go-lib's own checkout after them, and,
   but for `hunt`, gives it `package-line: ${{ inputs.package-line }}` and `runner: ${{ matrix.runner }}`;
-- every job but `changes`, `gate`, `proof` and `os-report` runs when, and only when, the plan's run
+- every job but `changes`, `gate` and `os-report` runs when, and only when, the plan's run
   object names it: `if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).<job>`,
   with `always() && ` before it on `parts`, which follows test jobs that may be skipped;
-- `gate` has `if: always()` and needs every job but itself, `proof` and `os-report`;
+- `gate` has `if: always()` and needs every job but itself and `os-report`;
+- `gate` gives its answer before it checks out the caller, and only when `changes` answered everything; the step
+  `proof` comes next, with no `if:`, and after it the API call count alone, so no file of the caller's is run there;
 - each step that keeps the API call count, known by its name or its `api-calls-` artifact, is the step of
   [api-calls.md](api-calls.md#in-a-job) word for word, `continue-on-error: true` in it, in each workflow read
   here: a count that cannot be uploaded turns no job red;

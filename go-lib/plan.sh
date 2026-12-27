@@ -9,7 +9,8 @@
 # checked it: an object of runner -> script); TASK (the setting task); PARTS (the changes output domain-parts:
 # an object of domain -> its number of parts); COUNT (go-nightly's count: 1 to 3); EVENT (github.event_name);
 # and go-nightly.yml's NIGHTLY
-# (true in its plan alone), MOVED (moved.sh's answer), SCAN_ONLY and FUZZTIME (a Go duration, or off); and
+# (true in its plan alone), MOVED (moved.sh's answer), SCAN_ONLY, FUZZTIME (a Go duration, or off) and
+# FUZZ_MINUTES (the fuzz job's timeout-minutes, 60 when unset; settings.sh checked it); and
 # CHECKS, the changes output checks, read for the extra-checks entries that name paths; and GRAGAS (the
 # setting: off, advisory or blocking).
 # Out ($GITHUB_OUTPUT): run (JSON object of job -> true/false, the jobs gate reads), and the matrices
@@ -231,8 +232,8 @@ run=$(jq -n -c \
 fuzz='' cache=''
 if [ "${NIGHTLY:-false}" = true ]; then
   if $test_on && [ "${FUZZTIME:-off}" != off ]; then
-    fuzz=$(jq -n -c --arg runner "$linux" --arg fuzztime "$FUZZTIME" \
-      '{runner: $runner, domain: "fuzz", minutes: 60, fuzztime: $fuzztime}')$nl
+    fuzz=$(jq -n -c --arg runner "$linux" --arg fuzztime "$FUZZTIME" --argjson minutes "${FUZZ_MINUTES:-60}" \
+      '{runner: $runner, domain: "fuzz", minutes: $minutes, fuzztime: $fuzztime}')$nl
   fi
   if $test_on; then
     # rules.sh reads the scopes from these cache_entry lines: each scope is a plain word here.

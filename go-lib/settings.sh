@@ -5,8 +5,8 @@
 #
 # In (environment): SELF_REPOSITORY (github.repository), TARGET_REPOSITORY, TARGET_REF, MODULES,
 # LINT_MODULES, LINT_NEW_FROM_REV, LINT_GOOS, LINT_TASK, VULN_GOOS, NO_TEST_PACKAGES, PACKAGE_LINE, ALLOWED_SKIPS, OS_PR, OS_LABEL,
-# MACOS (these two read for leg-script's runners), OS_EXTRA, UNIT, FUZZTIME,
-# ONLY_IF_MOVED, SCAN_ONLY (these four go-nightly.yml's), CHECKS_OS, RACE, LINT_SCOPE, GRAGAS, CACHE, DRAFT, API, API_NEXT,
+# MACOS (these two read for leg-script's runners), OS_EXTRA, UNIT, FUZZTIME, FUZZ_MINUTES,
+# ONLY_IF_MOVED, SCAN_ONLY (these five go-nightly.yml's), CHECKS_OS, RACE, LINT_SCOPE, GRAGAS, CACHE, DRAFT, API, API_NEXT,
 # PROOF_FROM_LABEL, TEST_TIMEOUT, DEADLINE_SCALE, LIVE_TAGS, PREPARE, CLEANUP, NODE_VERSION, NODE_VERSION_FILE, LEG_SCRIPT, SPLIT, RUN, COUNT, HUNT_OS, UNTIL, TODAY (YYYY-MM-DD, the run's date).
 # PREPARE, CLEANUP and LEG_SCRIPT's scripts are checked against the working directory, the caller's checkout.
 # CI_BASE (a pull request's base commit, else empty), BASE_REF (its branch) and DOMAINS_FILE tell a head
@@ -57,6 +57,9 @@ if [ -n "${FUZZTIME:-}" ] && [ "$FUZZTIME" != off ]; then
   { dur_secs "$FUZZTIME" >/dev/null && [ "$(dur_secs "$FUZZTIME")" -gt 0 ]; } ||
     refuse "fuzztime is not off or a Go duration of h, m and s, such as 1m"
 fi
+# fuzz-minutes: the fuzz job's timeout-minutes. Under 10, set-up leaves no time to fuzz; 180 bounds what a night can hold.
+[[ ${FUZZ_MINUTES:-60} =~ ^[1-9][0-9]{1,2}$ ]] && [ "${FUZZ_MINUTES:-60}" -le 180 ] ||
+  refuse "fuzz-minutes is '${FUZZ_MINUTES:-}', which is not a whole number from 10 to 180"
 
 # modules-from: the folders the caller names by a go.work, a file or a glob, resolved here (in its checkout),
 # so that every later job reads the one list, as it reads a literal modules. Both set is one red line.
