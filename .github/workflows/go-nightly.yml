@@ -57,6 +57,9 @@ on:
       fuzztime:
         type: string
         default: 1m
+      fuzz-minutes:
+        type: number
+        default: 60
       only-if-moved:
         type: string
         default: 'true'
@@ -263,6 +266,7 @@ jobs:
           CLEANUP: ${{ inputs.cleanup }}
           LEG_SCRIPT: ${{ inputs.leg-script }}
           FUZZTIME: ${{ inputs.fuzztime }}
+          FUZZ_MINUTES: ${{ inputs.fuzz-minutes }}
           ONLY_IF_MOVED: ${{ inputs.only-if-moved }}
           NIGHTLY: 'true'
           EXTRA_CHECKS: ${{ inputs.extra-checks }}
@@ -362,6 +366,7 @@ jobs:
           VULN_CGO: ${{ inputs.cgo }}
           VULN_GOOS: ${{ inputs.vuln-goos }}
           FUZZTIME: ${{ inputs.fuzztime }}
+          FUZZ_MINUTES: ${{ inputs.fuzz-minutes }}
           FULL: ${{ steps.changes.outputs.full }}
           TEST: ${{ steps.changes.outputs.test }}
           DEPS: 'true'

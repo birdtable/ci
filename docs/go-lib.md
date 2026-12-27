@@ -176,7 +176,7 @@ as the first row says. The rest are go-lib.yml's own:
 | `task` | string: a Taskfile target, or empty | empty | Empty: each test job runs `go test -json` itself. A library whose tests need its own steps names its target; the target tests `CI_PKGS` and appends its `go test -json` events to `CI_TEST_JSON`. | `task: ci` |
 | `checks-os` | JSON list of runners | `["ubuntu-latest"]` | A library whose static checks must also run on Windows. | `checks-os: '["ubuntu-latest", "windows-latest"]'` |
 | `fetch-depth` | number of commits, `0` for all | `1` | A library whose tests read history: tags, a merge base, commits past main. It applies to every checkout of the caller that does not already take the whole history (`changes`, `static`, `docs` and `api` always do). At `0`, a job that checks that checkout refuses a shallow one. | `fetch-depth: 0` |
-| `prepare` | path to a script in the caller's repository | empty | A library whose tests need set-up first: accounts, a sysctl, a mounted volume, a web install. It runs after Go is set up in every job that loads or builds the repository's packages: unit, os-leg, os-report, race, live, a hunt, each `extra-check`, static, gragas, deps, api and build-matrix, so a package that `go:embed`s a file `prepare` writes loads in each. `changes` runs none: a package that does not load there makes it test everything. `api` runs it on the head's tree alone, not on the tag it compares against. | `prepare: .github/ci/prepare.sh` |
+| `prepare` | path to a script in the caller's repository | empty | A library whose tests need set-up first: accounts, a sysctl, a mounted volume, a web install. It runs after Go is set up in every job that loads or builds the repository's packages: unit, os-leg, os-report, race, live, a hunt, each `extra-check`, static, gragas, deps, api and build-matrix, so a package that `go:embed`s a file `prepare` writes loads in each. `changes` runs it too, before it reads the package graph; the base's graph is read unprepared, and a base whose packages do not load there makes it test everything. `api` runs it on the head's tree alone, not on the tag it compares against. | `prepare: .github/ci/prepare.sh` |
 | `cleanup` | path to a script | empty | Undoes `prepare` where a runner is reused. | `cleanup: .github/ci/cleanup.sh` |
 | `node-version` | a Node release: `24`, `24.11` or `24.11.1` | empty | A library whose `prepare` runs npm, such as a Wails library that builds its frontend before `go:embed` reads it: every job that runs `prepare` first sets up this Node with [setup-node-npm](setup-node-npm.md) and restores npm's cache. Never a range or an alias. Not with `node-version-file`, which the settings refuse. Both empty, the default, sets up no Node. See [Node before prepare](#node-before-prepare). | `node-version: 24` |
 | `node-version-file` | a path in the caller's repository | empty | As `node-version`, the release read from the first word of a file git tracks (`.nvmrc`, `.node-version`; a `v` allowed). | `node-version-file: .nvmrc` |
@@ -331,11 +331,11 @@ frontend's `dist`, builds it in `prepare` and names its Node:
       node-version-file: .nvmrc
 ```
 
-Every job that runs `prepare` (unit, os-leg, os-report, race, live, each `extra-check`, a hunt, static,
+Every job that runs `prepare` (changes, unit, os-leg, os-report, race, live, each `extra-check`, a hunt, static,
 gragas, deps, api and build-matrix) then runs [setup-node-npm](setup-node-npm.md) just before it: Node
 at the release `.nvmrc` names, and npm's download cache restored, keyed by the system and the hash of
 every `package-lock.json` outside `node_modules`. `cache: off` restores nothing. The jobs that run no
-`prepare` (changes, and the jobs that set up no Go) set up no Node. With `node-version` and `node-version-file` both empty, the
+`prepare` (those that set up no Go) set up no Node. With `node-version` and `node-version-file` both empty, the
 default, no job sets up Node, as before; the image's own Node, if any, is what `prepare` finds.
 
 npm's cache is the one cache go-lib.yml writes. Each of those jobs saves it after `prepare`, from
@@ -575,7 +575,7 @@ What to know before splitting:
   one part, by a hash of its import path, and the task's `CI_PKGS` is the part's packages. A task that
   ignores `CI_PKGS` runs every test in every part, and the `parts` job is red for it. A domain of one
   package cannot be split with a task, and a part that draws no package runs nothing, so keep `parts` at or
-  below the domain's number of packages. A flake hunt (`run`) and go-nightly.yml run domains whole.
+  below the domain's number of packages. A flake hunt (`run`) runs domains whole; go-nightly.yml runs the parts.
 - `static` and the other jobs are not split. `leg-script` runs in part 1.
 - Each part is a job of the run. `tree-proof` reads 300 jobs of a run, so a run with more is no proof.
 - The records are artifacts named `go-lib-parts-…`, kept one day.
