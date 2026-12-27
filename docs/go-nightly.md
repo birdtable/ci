@@ -17,7 +17,7 @@ own token.
 ```
   caller's nightly.yml (schedule) ──► go-nightly.yml
      changes ─ moved? ─┬─ moved:   unit · os-leg · os-report · race · live · fuzz · deps · cache-write
-                       └─ unmoved: deps alone (the vulnerability scan)
+                       └─ unmoved or scan-only: deps alone (the vulnerability scan)
      gate ◄── every job above          proof ── proof-tree (empty when unmoved)
   caller's nightly-verdict job ── proof: true ──► proved-tree-<tree>
   caller's report job ─── actions/nightly-report ──► the standing issue · the keeper
@@ -98,7 +98,8 @@ every job it needs is green, and [tree-proof](tree-proof.md) takes that run as a
 
 ## When main has not moved
 
-`go-lib/moved.sh` answers `moved` first, in the changes job. A night is unmoved when an earlier run
+`go-lib/moved.sh` answers `moved` first, in the changes job. With [`scan-only`](#the-scan-alone) the
+answer is no. Otherwise a night is unmoved when an earlier run
 matches all of these:
 
 - it is a run of the same workflow file;
@@ -123,6 +124,16 @@ A question GitHub fails to answer runs the night rather than skipping it. A disp
 runs at the commit are read, so an unmoved main is tested again about once a week. Their jobs are read
 30 a page and 300 at most, as a release's are ([A run's jobs](tree-proof.md#a-runs-jobs)).
 
+### The scan alone
+
+A caller's `scan-only: true` asks for the vulnerability scan and nothing else, such as from a dispatch
+input of its own. `moved.sh` answers `moved=false` before every other question, on any event, and its
+line says it is scan-only. The rest is an unmoved night: `deps` and its legs run, for every system of
+`vuln-goos`, `gate` judges those, and the run names no proof tree (the `proof` job's log says that
+main has not moved). It runs no unit job, so the next night at the same commit does not count it as a
+test and runs in full. It does take one of the seven earlier runs that night reads. An empty value is
+`false`, so a schedule may pass a dispatch input that is not set; anything but `true` or `false` is red.
+
 ## Inputs
 
 Every go-lib.yml setting of the same name means the same ([go-lib.md](go-lib.md#inputs)). These
@@ -135,6 +146,7 @@ differ or are the nightly's own:
 | `split` | JSON object | `''` | As go-lib.yml's ([split](go-lib.md#split-a-systems-legs-on-a-basis)), over the night's runners. |
 | `fuzztime` | Go duration or `off` | `1m` | How long each fuzz target runs. `off` runs no fuzz. |
 | `only-if-moved` | `true` or `false` | `true` | `false` runs every night in full. |
+| `scan-only` | `true` or `false` | `false` | `true` runs [the scan alone](#the-scan-alone). |
 | `race` | `linux` and the rest | `linux` | Race runs over every package, not the race parts. |
 | `test-timeout` | Go duration | `30m` | Per test binary. |
 | `cache` | `read` or `off` | `read` | The test jobs' cache; cache-write writes regardless. |
@@ -182,9 +194,8 @@ A leg reads one build: the one with cgo on, for its runner's own architecture. I
 built only under `!cgo`, and `darwin` is read as `macos-latest`'s architecture, arm64. No second scan
 runs with cgo off: a caller that sets `cgo: true` has said its build is the cgo one.
 
-`deps` needs the leg jobs, so it starts after the [macOS chain](#macos-runners)'s first two jobs have
-ended, for every caller, with cgo or without: on a night that writes a macOS cache, it waits for the
-macOS runners. A night cancelled in that wait has no scan.
+`deps` needs the leg jobs, and `deps-leg-macos` is the first of the [macOS chain](#macos-runners), so the
+scan waits for no other macOS job of the night.
 
 Without `cgo`, or with `vuln-goos` empty, `deps` scans in its own job and no leg runs.
 
@@ -208,7 +219,7 @@ Without `cgo`, or with `vuln-goos` empty, `deps` scans in its own job and no leg
 | `changes` | always | Settings, `moved`, the night's runners (`os-pr` and `os-extra`), `prepare` when set (its Node first, when named), the changes action over the whole tree, and the plan. |
 | `unit`, `os-leg`, `os-report` | moved | As in go-lib.yml, with every package counted (`every-package`). `os-report` holds an Intel macOS runner's legs and never fails the night; it is the last of the [macOS chain](#macos-runners). |
 | `race` | moved | Race over every package. |
-| `cache-write-macos`, `deps-leg-macos`, `os-leg-macos`, `race-macos`, `extra-check-macos` | as their source, and it has a macOS row | The macOS rows of `cache-write`, `os-leg`, `race` and `extra-check`, with their steps word for word, in the macOS chain with `os-report`: one job after another, each at most `macos-max-parallel` at once ([macOS runners](#macos-runners)). Check names are their source's. |
+| `deps-leg-macos`, `cache-write-macos`, `os-leg-macos`, `race-macos`, `extra-check-macos` | as their source, and it has a macOS row | The macOS rows of `cache-write`, `os-leg`, `race` and `extra-check`, with their steps word for word, in the macOS chain with `os-report`: one job after another, each at most `macos-max-parallel` at once ([macOS runners](#macos-runners)). Check names are their source's. |
 | `parts` | moved, and a domain has `parts=N` | As go-lib.yml's: a domain a `domains-file` line gives `parts=N` runs in N jobs on each of its unit, os-leg and race jobs, and this job checks that between them they ran every test once ([go-lib.md](go-lib.md#parts-a-domain-in-n-jobs)). With `count`, a test that ran N times in its part counts once. It checks a system's [split](go-lib.md#split-a-systems-legs-on-a-basis) jobs as one, and on a green night of main by schedule or dispatch keeps each runner's test time a package for split's `time` basis. |
 | `live` | moved, and live tests exist | The live tests. |
 | `extra-check <task> <runner>` | moved, and `extra-checks` names a task | Each task of `extra-checks` on each of its systems, as in go-lib.yml (the checkout, Go and tools, the cache read, `prepare`, the task under the entry's `timeout`, `cleanup`). An unmoved main runs none. |
@@ -229,8 +240,8 @@ runners stay free for other work. A night with many macOS jobs takes longer.
 `strategy.max-parallel` bounds one job, so the night runs its macOS rows in a chain of jobs, one job after
 another, each capped at `macos-max-parallel`:
 
-1. `cache-write-macos`
-2. `deps-leg-macos`
+1. `deps-leg-macos`
+2. `cache-write-macos`
 3. `os-leg-macos`
 4. `race-macos`
 5. `extra-check-macos`
@@ -291,6 +302,7 @@ nightly adds:
 | Message | Why | What to do |
 |---|---|---|
 | `go-lib: refused: only-if-moved is not true or false` | the setting | Pass `true` or `false`. |
+| `go-lib: refused: scan-only is not one of true false` | the setting | Pass `true` or `false`. |
 | `go-lib: refused: fuzztime is not off or a Go duration of h, m and s, such as 1m` | the setting | Pass `off` or a duration. |
 | `go-nightly: count is '<n>', which is not 1, 2 or 3` | the setting | Pass `1`, `2` or `3`. |
 | `go-nightly: count is <n> and task is set: count needs go-lib's own go test, …` | `count` above 1 with a `task`, which runs its own tests | Leave `count` at 1, or drop `task`. |
@@ -329,6 +341,6 @@ takes it from a run of the library's nightly workflow on main, started by schedu
 holds `vuln` to `success`.
 
 `tests/nightly` holds the nightly's cases, each green on the repository and red under its planted
-break: `moved`, `moved-pages`, `moved-page-fails`, `moved-not-whole`, `plan`, `fuzz`, `settings`, `vuln`, `unmoved-proof`, `rules`, `cache-scopes`, `vuln-record`, `plan-vuln-legs`, `settings-vuln-cgo` and `extra-systems`:
+break: `moved`, `moved-pages`, `moved-page-fails`, `moved-not-whole`, `plan`, `fuzz`, `settings`, `vuln`, `unmoved-proof`, `rules`, `cache-scopes`, `vuln-record`, `plan-vuln-legs`, `settings-vuln-cgo`, `extra-systems`, `scan-only`, `scan-only-proof`, `scan-only-next`, `scan-only-refused` and `scan-first`:
 `bash tests/run.sh nightly`. standard-test runs them. The canary calls go-nightly.yml on go-run's
 main ([canary.md](canary.md)).

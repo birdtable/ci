@@ -35,8 +35,8 @@
 #                           gives cache-write (setup-go-lib's scope, the job's id when it names none); the jobs
 #                           that start cold are a list, by name and reason, and a name on it whose scope is
 #                           written, or that reads no cache, is red too.
-#   the macOS chain         in go-nightly.yml, the macOS rows run only in cache-write-macos,
-#                           os-leg-macos, race-macos, extra-check-macos and os-report, in that
+#   the macOS chain         in go-nightly.yml, the macOS rows run only in deps-leg-macos,
+#                           cache-write-macos, os-leg-macos, race-macos, extra-check-macos and os-report, in that
 #                           order, one after another (needs the one before, if: !cancelled()), each
 #                           with strategy.max-parallel the plan's max-parallel. The -macos copies run
 #                           their source's steps word for word, and the sources read .other rows.
@@ -699,7 +699,7 @@ END {
     if (profile == "go-release-proof" && (j == "build-matrix" || j == "api" || j == "extra-check")) want = "${{ !cancelled() && " want " }}"
     # The macOS chain: a job after the first runs when the one before it failed, unless the night is cancelled.
     # deps runs when a leg of its scan failed too, to say so.
-    if (profile == "go-nightly" && (j == "deps-leg-macos" || j == "deps" || j == "os-leg-macos" || j == "race-macos" || j == "extra-check-macos")) want = "${{ !cancelled() && " want " }}"
+    if (profile == "go-nightly" && (j == "cache-write-macos" || j == "deps" || j == "os-leg-macos" || j == "race-macos" || j == "extra-check-macos")) want = "${{ !cancelled() && " want " }}"
     if (ifs[j] != want) bad(ifline[j] ? ifline[j] : jobline[j], "job " j ": if: is not " want)
     gatewant = gatewant (gatewant == "" ? "" : ", ") j
   }
@@ -742,7 +742,7 @@ if [ "$profile" = go-nightly ]; then
   injobs && job != "" && /^      max-parallel:/ { mp[job] = $0 }
   injobs && job != "" && /^        include:/ { inc[job] = $0; incline[job] = NR }
   END {
-    chainlist = "cache-write-macos, deps-leg-macos, os-leg-macos, race-macos, extra-check-macos, os-report"
+    chainlist = "deps-leg-macos, cache-write-macos, os-leg-macos, race-macos, extra-check-macos, os-report"
     n = split(chainlist, chain, ", ")
     for (i = 1; i <= n; i++) {
       j = chain[i]; inchain[j] = 1
