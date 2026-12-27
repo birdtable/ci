@@ -18,7 +18,7 @@
 # .sha256 file beside each archive; gitleaks a gitleaks_<version>_checksums.txt). hatch has no
 # release binary: it is built from its module at the pinned version with a Go that is itself a
 # pinned archive, and refused unless go mod download reports the pinned go.sum hash. hatch
-# v0.22.1's secrets --range reads what each commit of the range adds to files, a file renamed in it
+# v0.28.1's secrets --range reads what each commit of the range adds to files, a file renamed in it
 # whole, and each commit's own text: its message, its author and its other headers. It is red on a
 # path holding gitleaks.toml that the range adds or changes, on an [extend] path in the rules, on a
 # commit that holds a NUL byte, and when gitleaks did not read every commit's text. Two things it lets by
@@ -37,8 +37,8 @@ GITLEAKS_RULES_SHA256=e163e53b9e7e8a8511e77271e2b323ed057759542a6d988258afe3a1fa
 GO_VERSION=1.27.5
 GO_SHA256_LINUX_AMD64=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
 GO_SHA256_DARWIN_ARM64=fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0
-HATCH_VERSION=v0.22.1
-HATCH_SUM=h1:TQjWjoX0/0zKVtNfYV/gPO2Fs0Er3WPVo3mk6Chye1Q=
+HATCH_VERSION=v0.28.1
+HATCH_SUM=h1:E1ohzY1O8SHKTkIBVc2YFugL6AhJtVdXdeqRyjJABd4=
 
 refuse() {
 	echo "::error title=content::tools.sh: $1"
