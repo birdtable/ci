@@ -75,6 +75,11 @@ defaults:
   run:
     shell: bash
 
+env:
+  # A fetch that stalls is ended and tried again: docs/presets.md, "A fetch that stalls".
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 60
+
 jobs:
   # The caller's tasks run here, at source, with a read token and no credential kept. What they made
   # is read back as two artifacts and their digests; nothing here pushes.

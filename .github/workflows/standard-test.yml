@@ -46,6 +46,8 @@
 #                     (tests/ref-against-base): every case green, each planted break red. The git-env
 #                     suite: the GIT_* variables of a repository never reach a suite (tests/git-env).
 #                     And mac-units' over tools/mac-units and the workflows it reads (tests/mac-units).
+#                     fetch-limit's: every checkout here is under git's low speed limit, and git gives up a
+#                     server that sends nothing (tests/fetch-limit).
 #   go-lib-scripts    go-lib's scripts (tests/run.sh go-lib, deadline, proof and os): every case green,
 #                     and each case's planted break red. And tests/parts-real.sh: parts=N on the
 #                     runner's own go.
@@ -100,6 +102,9 @@ permissions:
 env:
   # go-proc's main at the time of writing: any commit of it serves, so long as it is fixed.
   GO_PROC_SHA: 965ff36b5a5e4d88508b2211d3e67c72a6fd65b7
+  # A fetch that stalls is ended and tried again: docs/presets.md, "A fetch that stalls".
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 60
 
 jobs:
   # canary.yml's job of the same name, over a pull request's change or a push's own range. The script
@@ -684,7 +689,7 @@ jobs:
           YQ: ${{ runner.temp }}/bin/yq
         run: |
           red=0
-          for suite in verdict test-counts validate-sha tree-proof actions own-ci callers make-lib ref-against-base git-env mac-units; do
+          for suite in verdict test-counts validate-sha tree-proof actions own-ci callers make-lib ref-against-base git-env mac-units fetch-limit; do
             bash tests/run.sh "$suite" || red=1
           done
           [ "$red" = 0 ]

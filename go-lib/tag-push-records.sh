@@ -63,7 +63,8 @@ pr)
   git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
     commit -q -m "Release records for $FIRST_TAG" -m "Written by the tasks of a tag-push run, at source $SOURCE." || refuse "the commit failed"
   errs=$(mktemp) || refuse "no file for gh's error could be made"
-  gitauth push "$remote" "refs/heads/$branch:refs/heads/$branch" || refuse "git push of $branch failed"
+  # With no low speed limit, as tag-push-push.sh pushes the tags.
+  GIT_HTTP_LOW_SPEED_LIMIT=0 gitauth push "$remote" "refs/heads/$branch:refs/heads/$branch" || refuse "git push of $branch failed"
   url=$(gh pr create --repo "$REPO" --base "$DEFAULT_BRANCH" --head "$branch" --title "$PR_TITLE" \
     --body "The source records of $FIRST_TAG, written by the tasks of a tag-push run at $SOURCE." 2>"$errs")
   made=$?

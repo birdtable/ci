@@ -35,6 +35,10 @@ runs:
         bash "$GITHUB_ACTION_PATH/run.sh" before
         cp "$GITHUB_ACTION_PATH/run.sh" "$RUNNER_TEMP/validate-sha-run.sh"
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # A fetch that stalls is ended and tried again: docs/presets.md, "A fetch that stalls".
+      env:
+        GIT_HTTP_LOW_SPEED_LIMIT: 1000
+        GIT_HTTP_LOW_SPEED_TIME: 60
       with:
         ref: ${{ inputs.sha }}
         fetch-depth: ${{ inputs.fetch-depth }}
