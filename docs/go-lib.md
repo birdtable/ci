@@ -805,6 +805,8 @@ For `go-lib.yml`:
 - a job that runs the tests takes its `timeout-minutes` from its matrix entry, as the budget computes it;
 - a job that runs the tests runs `actions/test-counts` from go-lib's own checkout after them, and,
   but for `hunt`, gives it `package-line: ${{ inputs.package-line }}` and `runner: ${{ matrix.runner }}`;
+- each step that uses `actions/test-counts` gives it `names: ${{ inputs.target-repository == '' }}`, so the log
+  lists the tests by name ([test-counts.md](test-counts.md#find-a-test-by-name)), but never another repository's;
 - every job but `changes`, `gate` and `os-report` runs when, and only when, the plan's run
   object names it: `if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).<job>`,
   with `always() && ` before it on `parts`, which follows test jobs that may be skipped;

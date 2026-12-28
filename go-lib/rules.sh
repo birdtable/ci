@@ -53,6 +53,8 @@
 #                           settings cap, 10 in go-lib.yml, 60 in go-nightly.yml. The job takes
 #                           matrix.job-minutes, which leaves its set-up time of its own.
 #   the counts              a job that runs test.sh runs go-lib's own actions/test-counts too.
+#   the tests' names        a step that uses actions/test-counts gives it names: ${{ inputs.target-repository
+#                           == '' }}, so a run that tests another repository lists none.
 #   the package line        in go-lib.yml, such a job, but hunt, gives test-counts
 #                           package-line: inputs.package-line and runner: matrix.runner.
 #   prepare everywhere      in go-lib.yml, go-nightly.yml and go-release-proof.yml, every job that sets up
@@ -312,6 +314,7 @@ function endstep(  nt, ak, st) {
   if (profile == "go-release" && job == "check") checkstep(ak)
   st = stepif; gsub(/[ \t]+/, " ", st); sub(/^ /, "", st); sub(/ $/, "", st)
   if (profile == "go-release") heldstep(ak, st)
+  if (steptext ~ /(\n        |      - )uses:[^\n]*\/actions\/test-counts[ \t]*\n/ && !index(steptext, "\n          names: ${{ inputs.target-repository == \047\047 }}\n")) bad(stepline, "job " job ": its test-counts step does not have names: ${{ inputs.target-repository == \047\047 }}, which lists the tests by name but where another repository is tested")
   coe = 0; steptext = ""
   # The step that ends, if its id is node: it must use setup-node-npm, from go-lib at its own commit.
   if (nodeid) nodeok = stepuses ~ /^        uses: \.\/\.\.\/\.\.\/_temp\/birdtable-ci\/actions\/setup-node-npm([ \t]|$)/

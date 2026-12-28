@@ -56,6 +56,13 @@ inputs:
     required: false
     default: ''
 
+  names:
+    description: >-
+      true: the log lists each top-level test by name, with its system and its outcome. Anything else lists
+      none and says so. Pass true only where whoever may read the run may read the tested code.
+    required: false
+    default: 'false'
+
 outputs:
   passed:
     description: The number of tests and subtests that passed.
@@ -85,4 +92,5 @@ runs:
         RUNNER_LABEL: ${{ inputs.runner }}
         ALLOWED_SKIPS: ${{ inputs.allowed-skips }}
         SKIPS_RECORD: ${{ inputs.skips-record }}
+        NAMES: ${{ inputs.names }}
       run: bash "$GITHUB_ACTION_PATH/run.sh"

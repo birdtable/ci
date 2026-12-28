@@ -8,10 +8,11 @@
 # or empty; RUNNER_LABEL, the runner label that picks the object's entry; ALLOWED_SKIPS, a JSON list of
 # {"package", "test", "system", "why"}, the skips that are not red on that system, or empty; RUNNER_OS, the
 # runner's system, as GitHub sets it; SKIPS_RECORD, a path to write {"ran", "skipped"} to: this system's
-# listed entries whose package passed, and those that skipped. Empty, or no listed skips: nothing.
+# listed entries whose package passed, and those that skipped. Empty, or no listed skips: nothing;
+# NAMES, true to list each top-level test with its outcome in the log; anything else lists none.
 # Out: passed, failed, skipped and unfinished counts to $GITHUB_OUTPUT; the counts and a table of
-# every test or package that made it red to $GITHUB_STEP_SUMMARY (each is stdout when unset); the
-# output of each such test, of a package that failed with no failed test, and of a package from its
+# every test or package that made it red to $GITHUB_STEP_SUMMARY (each is stdout when unset); one
+# line a top-level test to the log, with NAMES; the output of each test that made it red, of a package that failed with no failed test, and of a package from its
 # timeout's panic on, to the log, read as text alone; and exit 1 with ::error lines when red.
 #
 # Red on: a failed test or package, a skipped test ALLOWED_SKIPS does not name here, a build failure, a test that started more often
@@ -155,6 +156,34 @@ names() {
     + (if ($l | length) > 10 then ", and \(($l | length) - 10) more" else "" end)' <<<"$report"
 }
 
+# One line a top-level test, in a closed group of the log: test <system> <outcome> <package> <name>. Under -count
+# the outcome is the worst of its rounds: unfinished, fail, skip, pass. A subtest's name is often made of its
+# data, so none is listed. A name keeps letters, digits and printable ASCII, with ##[ broken, and workflow
+# commands are stopped around the list, so no name can act as one. NAMES is an input of the step: a file of
+# the tested code that writes to GITHUB_ENV does not reach it.
+list_tests() {
+  if [ "${NAMES:-}" != true ]; then
+    echo "test-counts: names not listed: the names input is not true, as when another repository is tested"
+    return
+  fi
+  local token
+  token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+  echo "::group::tests by name"
+  echo "::stop-commands::$token"
+  jq -r -s --arg system "${system:-unknown}" "$defs"'
+    def listed: tostring | gsub("[^ -~\\p{L}\\p{N}]"; "?") | gsub("##\\["; "## [");
+    map(select(.Test != null and (.Action == "run" or ended)))
+    | map(select(.Test | tostring | contains("/") | not))
+    | group_by([.Package, .Test])[]
+    | (if unended(.Test) != [] then "unfinished"
+       elif any(.[]; .Action == "fail") then "fail"
+       elif any(.[]; .Action == "skip") then "skip"
+       else "pass" end) as $outcome
+    | "test \($system) \($outcome) \(.[0].Package // "" | listed) \(.[0].Test | listed)"' "$events" | tr -d '\r'
+  echo "::$token::"
+  echo "::endgroup::"
+}
+
 passed=$(field passed)
 failed=$(count failed)
 skipped=$(count skipped)
@@ -174,6 +203,7 @@ echo "$line"
   echo "skipped=$skipped"
   echo "unfinished=$unfinished"
 } >>"$output"
+list_tests
 
 red=0
 [ "$failed" = 0 ] || { say "failed ($failed): $(names failed)"; red=1; }

@@ -8,7 +8,8 @@ of those.
 ```
   go test -json ──► go-test.json ──► test-counts ──► red or green
                                        │
-                                       ├─ log:      the counts, one ::error line per reason,
+                                       ├─ log:      the counts, each top-level test by name (names),
+                                       │            one ::error line per reason,
                                        │            then the output of each test that made it red
                                        ├─ summary:  the counts, and a table of what made it red
                                        └─ outputs:  passed, failed, skipped, unfinished
@@ -43,6 +44,30 @@ the runner's and its package passed with no skip of that test, the log has a war
 `listed skip did not happen on <system>: <package> <test>`, and the summary says to take the entry out.
 The run stays green. With `every-package` false, a run of chosen tests, only a test that ran is reported.
 
+## Find a test by name
+
+With `names: true` the log has a closed group, `tests by name`, with one line for each top-level test, in a red run too:
+
+```
+test <linux|darwin|windows> <pass|skip|fail|unfinished> <package> <Name>
+```
+
+go-lib.yml, go-nightly.yml and go-flake-hunt.yml pass it, but where `target-repository` names another repository. To
+show that a test ran, and on which system, from the run alone:
+
+```sh
+gh run view <run> -R <owner>/<repo> --log | grep -E 'test (linux|darwin|windows) [a-z]+ <package> <Name>$'
+```
+
+- **One line a test in each job that ran it.** Under `-count` it has the worst outcome of the test's rounds:
+  `unfinished`, then `fail`, `skip` and `pass`. So `pass` means every round passed.
+- **What a line proves:** what `go test`'s events said. It is no proof against code that wants to lie, since tested
+  code can write such an event, or such a line, itself.
+- **Not in the list:** a test that an extra check alone runs, since an extra check does not go through this action.
+- **Subtests are not listed**, since a subtest's name is often made of its data. The counts hold them.
+- Without `names: true` the log says `test-counts: names not listed: …` and holds no list. A red run still names
+  the tests that made it red.
+
 ## Use
 
 ```yaml
@@ -76,6 +101,7 @@ test and prints its output in one place. go-lib.yml's test jobs run it this way
 | `package-line` | seconds, or a JSON object of runner label to seconds with an optional `default`, or empty | empty: no line | numbers above 0 | the repository, to hold each package's time | `'{"default": 45, "macos-latest": 15}'` |
 | `allowed-skips` | JSON list of `{"package", "test", "system", "why"}`, or empty | empty: every skip is red | `system` one of `linux`, `darwin`, `windows`; the names exactly as `go test -json` writes them | the repository, for a test that has nothing to run on one system | `'[{"package": "example.com/lib/x", "test": "TestUnixSocket", "system": "windows", "why": "unix sockets only"}]'` |
 | `skips-record` | a path, or empty | empty: none written | a file to write `{"ran", "skipped"}` to: this system's listed entries whose package passed, and those that skipped | go-nightly.yml, which joins them over its legs | `${{ runner.temp }}/go-lib-skips.json` |
+| `names` | `true`, anything else is `false` | `false` | `true` lists each top-level test in the log ([Find a test by name](#find-a-test-by-name)); only where whoever may read the run may read the tested code | the workflow that calls the action | `${{ inputs.target-repository == '' }}` |
 | `runner` | runner label, or empty | empty | the label of the runner the tests ran on, which picks `package-line`'s entry | the job that calls the action | `${{ matrix.runner }}` |
 
 A package's time is the `Elapsed` of its own `pass` or `fail` event. At the line is green; over it is
@@ -114,6 +140,10 @@ That includes `::add-mask::`, `::error` and the rest. Every test and package nam
 line or the summary is shown as printable ASCII, with each other character as `?`. So a name in a
 forged stream cannot carry a line break, and with it a command, into the log. In the summary table,
 `|` and backticks in a name are also shown as `?`.
+
+The list of `names` stands between a `::stop-commands::` line and its resume line too, with a random token of its
+own, made just before the list. A name there keeps letters and digits of any script and printable ASCII. Each other
+character is `?`, and `##[` is written `## [`.
 
 ## Failure messages
 
@@ -160,4 +190,8 @@ go itself escapes such names. `bash tests/run.sh test-counts` (`tests/test-count
 `run.sh` on each and checks the exit, the
 `::error` line, the counts in the log, the summary and the outputs, and that commands are stopped
 before any test output. standard-test.yml's `test-counts-fixtures` job runs the whole action on
-each, and checks its result and its four outputs.
+each, with `names: true`, and checks its result and its four outputs.
+
+The list by name has its cases in `tests/actions`, `test-counts-names-*`, each red under its planted break: `pass`,
+`skip`, `rounds`, `sub` (a subtest), `fuzz` (a fuzz target's seed), `break` (a line break in a name), `stop`, `hash`
+(`##[`), `off` and `default` (the input's default is `false`). `tests/go-lib/rules-names` holds the workflows' steps.
