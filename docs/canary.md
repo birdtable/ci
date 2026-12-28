@@ -35,6 +35,8 @@ first, before any caller picks it up at `@main`.
                        │                          of a matrix, each held to its leg's digest
                        ├─► golden-update          head's go-golden-update.yml called with a
                        │                          refs/ branch: red at its inputs step
+                       ├─► go-tools               head's go-tools.yml called on the pull request's
+                       │                          own event: red at its refusal, by name
                        ├─► table                  head's ref-against-base.yml at this head
                        │                          and main, then with a command red by design
                        └─► content-workflow       head's content.yml on this pull request,
@@ -47,7 +49,7 @@ first, before any caller picks it up at `@main`.
 ```
 
 The shared units callers use are public-text, setup-go-lib, `go-lib.yml`, `go-nightly.yml`,
-`go-flake-hunt.yml`, `go-release-proof.yml`, `go-golden-update.yml`, `go-release.yml`, content.yml,
+`go-flake-hunt.yml`, `go-release-proof.yml`, `go-golden-update.yml`, `go-tools.yml`, `go-release.yml`, content.yml,
 make-lib.yml, `ref-against-base.yml` and `sticky-comment.yml`. The callers are go-run, and this repository itself: content.yml checks it as a content
 repository's pull request is checked, go-flake-hunt.yml runs a task of its root Taskfile.yml, make-lib.yml runs its root Makefile's targets, and the release
 proof and the release run on its commits. Each new caller or shared workflow becomes a job here, and a
@@ -82,8 +84,9 @@ taken only when the pull request changes a file the job reads: [macOS jobs](#mac
 | `artifacts` | `ubuntu-latest`, `windows-latest`, `macos-latest` | how go-release.yml's jobs hand an artifact on, through [the artifacts fixture](#the-artifacts-fixture): each leg of a matrix gives the digests of its uploads in a slot of its own, and on each system this head's `go-lib/release-artifacts.sh` holds the downloads to them and unpacks them as download-artifact does; and, on Linux, a row built once goes through `rebuild`'s and `check`'s scripts. |
 | `publish-if` | `ubuntu-latest` | the `if:` of go-release.yml's `install`, `check` and `publish` as GitHub reads them, through [the publish fixture](#the-publish-fixture), called twice: as `publish-if-modules-skipped`, where `modules` and `engine` are skipped and `install`, `check` and `publish` must run (`success`, `published` `true`), and as `publish-if-check-red`, where `check` is red and `publish` must be skipped (`failure`, `published` empty). The red call is not a need of `canary`; this job is. |
 | `golden-update` | `ubuntu-latest` | this head's `go-golden-update.yml` is called as `golden-update-refused` with `branch: refs/heads/x`, a ref's full name that its inputs step refuses before any of the caller's code is fetched, so the call must be red with an empty `artifact` and an empty `sha`. The call is not a need of `canary`; this job is. |
+| `go-tools` | `ubuntu-latest` | this head's `go-tools.yml` is called as `go-tools-refused` on the pull request's own event, and must be refused by name, as only a push to main may run it. `tools/canary/go-tools-refused.sh` reads the run: the call is red at its step `a push to main, with prepare and tools-bin`, its error says `the event is 'pull_request', not a push`, and the checkout of the caller's code and every step that uses it were skipped. `go-tools.yml` has no output, so the job's token reads the run's jobs (`actions: read`) and their annotations (`checks: read`). A write of the entry is not shown here, since no pull request may write: `standard-test`'s `shared-tools` job shows the save's on a push to main. The call is not a need of `canary`; this job is. |
 | `table` | `ubuntu-latest` | this head's `ref-against-base.yml` is called twice on this repository. As `table-head-main` it runs a command that prints a table of this tree's file counts at this head and at main, each on its own runner, and must be green: `ref-sha` is this head, `base-sha` another commit, `changed` is `true`, `ref-saved` is `true`, and the comment it uploads holds the table and a `diff` block and stops at `end`. As `table-red-command` its command prints a table with a run of four backticks, saves its fixtures and exits 3, and the call must be red: `ref-status` 3, `ref-saved` `true` (the cache kept what a red run built), and the table in a five-backtick fence. `tests/ref-against-base/canary/check.sh` reads both. The red call is not a need of `canary`; this job is. |
-| `canary` | `ubuntu-latest` | `actions/verdict` over every job above but the two release-proof calls, the red publish-if call, the golden-update call and the two table calls: the one check a ruleset requires, by this name. |
+| `canary` | `ubuntu-latest` | `actions/verdict` over every job above but seven calls, each judged by a job of its own that is a need: the two release-proof calls, the red publish-if call, the golden-update call, the go-tools call and the two table calls: the one check a ruleset requires, by this name. |
 
 Each go-run job prints the go-run commit it ran on, as `canary: go-run at <sha>`.
 
@@ -145,7 +148,8 @@ canary.yml and canary-artifacts.yml have none. canary-publish-if.yml has one:
 
 ## What it needs
 
-`permissions: contents: read`, and nothing more: no secret, and no checkout keeps a credential.
+`permissions: contents: read`, with `actions: read` for the jobs that read runs and `checks: read` for `go-tools`,
+which reads one job's annotations, and nothing more: no write, no secret, and no checkout keeps a credential.
 No pull_request run holds `contents: write`, so go-release.yml is not called here: see
 [canary-release](#canary-release).
 It runs nothing from a caller's pull request: go-run is checked out at its main, which go-run's
@@ -279,6 +283,7 @@ repository starts it, and no token for it is given to a pull request.
 | `content-artifact: ...` | `content-artifact` | The run holds another set of `extra-*` artifacts, or other files, than the two scripts under `tests/content/` make: read content.yml's upload step. When `content-workflow` is red too, start there. |
 | `a draft pull request runs public-text alone, and nothing here: ...` | `content-workflow` | Mark the pull request ready for review: the canary runs again. |
 | `canary::table-head-main: <what>` · `canary::table-red-command: <what>` | `table` | The edited ref-against-base.yml or its scripts gave another table, status or cache result: read the call's log and its job summary. |
+| `canary::go-tools-refused: <what>` | `go-tools` | The edited go-tools.yml or `go-lib/go-tools.sh` ran on a pull request, was red elsewhere or for another reason, or renamed a step the check reads: read `go-tools-refused`'s log. When the run's jobs or annotations could not be read, re-run. |
 | `❌ <job> → 🔴 failure` (verdict) | `canary` | Read that job's log. |
 
 ## Tests

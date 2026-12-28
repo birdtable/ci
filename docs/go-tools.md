@@ -152,3 +152,6 @@ workflow with a test step, a second job, the stop on an exact hit taken out, ano
 group or another commit are red). `tests/actions`: `shared-tools-gate-push`, `shared-tools-gate-events`,
 `shared-tools-gate-refs` and `shared-tools-gate-commit` hold what a push may write. Each case runs green and,
 with its planted break, red.
+
+On each pull request here, [the canary](canary.md) calls the workflow on the pull request's own event: its `go-tools`
+job is red unless the call was refused for that event, with every later step skipped.
