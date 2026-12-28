@@ -11,7 +11,8 @@
 # PRIVATE_MODULES (JSON list, empty for none).
 # Out: run={"modules": <private-modules names any>, "build-matrix": <any target>, "api": <api>, "extra-check": <any entry>}, targets=[{"target": ...}],
 # depth (0 when EXTRA_CHECKS_HISTORY is true, else 1: the extra-check jobs' fetch-depth), version (TAG,
-# which is empty or vX.Y.Z or vX.Y.Z-rc.N: the VERSION the extra-check tasks get)
+# which is empty or vX.Y.Z or vX.Y.Z-rc.N, with a module's folder before it or none: the whole tag is
+# the VERSION the extra-check tasks get)
 # and extra=[{task, runner, minutes, job-minutes}] to
 # $GITHUB_OUTPUT, one line saying what runs, and exit 1 on a setting it refuses.
 set -uo pipefail
@@ -24,7 +25,8 @@ case ${OS_PROOF:-report} in require | report | off) ;; *) refuse "os-proof is no
 case ${API:-true} in true | false) ;; *) refuse "api is not true or false" ;; esac
 [[ ${API_NEXT:-} =~ ^(([A-Za-z0-9._-]+/)*v[0-9]+\.[0-9]+\.[0-9]+)?$ ]] || refuse "api-next is not empty or a tag such as v0.8.0 or tools/v0.8.0"
 case ${EXTRA_CHECKS_HISTORY:-false} in true | false) ;; *) refuse "extra-checks-history is not true or false" ;; esac
-[[ -z ${TAG:-} || $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || refuse "tag is not empty, vX.Y.Z or vX.Y.Z-rc.N"
+# A module in a folder is tagged <folder>/vX.Y.Z. No folder part is . or .., and no leading dash: the callers' tasks get the value.
+[[ -z ${TAG:-} || ($TAG =~ ^([A-Za-z0-9._-]+/)*v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ && ! $TAG =~ (^-|(^|/)\.\.?/)) ]] || refuse "tag is not empty, vX.Y.Z or vX.Y.Z-rc.N, with a module's folder before it or none, as tools/v0.8.0"
 jq -e 'type == "array" and length > 0 and all(.[]; type == "string" and test("^[A-Za-z0-9_.-]+$"))' >/dev/null 2>&1 <<<"${OS:-}" ||
   refuse "os is not a JSON list of runner labels"
 jq -e 'type == "array" and length > 0 and all(.[]; type == "string" and test("^\\.github/workflows/[A-Za-z0-9_.-]+\\.ya?ml$"))' >/dev/null 2>&1 <<<"${OS_PROOF_PATHS:-}" ||
