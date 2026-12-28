@@ -624,7 +624,8 @@ What holds for every basis:
   ([the cache](#the-cache)): the slowest first, each to the share with the least so far. A share then weighs the
   seconds it was dealt. The hash gives out the rest: a test with no time, one under 1 s, one whose name is not
   letters, digits and `_`, and the lightest ones past the limit. The limit is on the lists of names a plan
-  carries: 16000 bytes in a job, 65536 in all. The lists only say which share a test is in. What runs is what
+  carries: 24576 bytes in all, shared evenly by the runners `time` splits. It leaves room for each copy the `gate`
+  job is handed, two in go-nightly. The lists only say which share a test is in. What runs is what
   `go test -list` gives, so a test added since runs by the hash and one that is gone is not asked for.
 - A job makes one `go test` call a module where it can, so its packages build and run beside each other. With no
   shared package the call has no `-run`; with one, `-run` names the job's share of it and the whole packages'

@@ -165,9 +165,8 @@ test_bytes() {
 # The deal: with a package's test times ($tests), its slowest test goes first, each to the share with the least
 # seconds so far, from an even part of the rest each; a share weighs its part of those seconds. A name that is
 # not a plain one (Test, Fuzz or Example, then letters, digits and _) is not dealt: its test goes by the hash.
-# A deal rides in each share of its package, so it goes to a job's environment (SHARES) and to the plan's
-# (SPLIT_PLAN), and its bytes are capped: job_cap a job, which holds one share at most of a package, and plan_cap
-# a runner. The lightest tests past the cap go by the hash.
+# A deal rides in each share of its package, so its bytes are capped: a runner's shares have an even part each of
+# plan_cap. The lightest tests past the cap go by the hash.
 # shellcheck disable=SC2016 # jq's own variables
 pack='
 def dealt($of; $cap): (.tests | to_entries | sort_by([-.value, .key])) as $all
@@ -186,7 +185,7 @@ def dealt($of; $cap): (.tests | to_entries | sort_by([-.value, .key])) as $all
 | [$items[] | if $share and $n > 1 and $total > 0 and .w > $t
     then .of = ([((.w / $t) | ceil), $n] | min) else . end] as $sized
 | [$sized[] | select(.of)] as $cut
-| (if $cut == [] then 0 else [$job_cap / ($cut | length), $plan_cap / ($cut | map(.of) | add)] | min | floor end) as $cap
+| (if $cut == [] then 0 else $plan_cap / ($cut | map(.of) | add) | floor end) as $cap
 | [$sized[] | if .of
     then . as $p | ($tests[0][$p.pkg] // null | if . then dealt($p.of; $cap) else null end) as $d
       | range(1; $p.of + 1) | {pkg: $p.pkg, w: (if $d then $p.w * $d.part[. - 1] else $p.w / $p.of end), k: ., of: $p.of}
@@ -230,9 +229,13 @@ for r in $(json_lines "${OS:-[]}"); do
   # ubuntu-latest in os is the Linux runner, the runner input when it names another: no second Linux leg.
   [ "$r" = "$linux" ] || [ "$r" = ubuntu-latest ] || runners="$runners$nl$r"
 done
-# The bytes the deals may take: 16000 in a job, since a Windows environment variable holds 32767 characters, and
-# 64 KiB in the plan, since one on Linux holds 131072 bytes, shared evenly by the runners split by time.
-job_cap=16000 plan_cap=65536 timed_runners=0
+# The bytes the deals of a plan may take, shared evenly by the runners split by time. The gate step gets every output
+# of the changes job in one environment variable (NEEDS), 131072 bytes at most on Linux, and that job is held to 98304
+# of them. go-nightly hands on each deal twice (legs and legs-by-os), go-lib once, and an escaped quote is two bytes,
+# so a name of 4 letters, 7 bytes here, is 9 there: at most 24576 * 2 * 9 / 7 = 63195 bytes, and the rest is the
+# plan's own. A package has two shares or more, so a job gets half of this at most: 12288 bytes, where a Windows
+# environment variable holds 32767 characters.
+plan_cap=24576 timed_runners=0
 while IFS= read -r r; do
   [ -n "$r" ] || continue
   [ "$(spec_of "$r" | jq -r '.by' | tr -d '\r')" != time ] || timed_runners=$((timed_runners + 1))
@@ -313,7 +316,7 @@ while IFS= read -r r; do
     echo '{}' >"$work/tests.json"
     [ "$by" != time ] || jq -c --arg r "$r" '.[$r] // {}' <"$work/test-times.json" >"$work/tests.json"
     jobs=$(jq -n -c --argjson items "$items" --argjson n "$n" --argjson share "$share" --arg by "$by" \
-      --slurpfile tests "$work/tests.json" --argjson job_cap "$job_cap" --argjson plan_cap "$plan_cap" "$pack")
+      --slurpfile tests "$work/tests.json" --argjson plan_cap "$plan_cap" "$pack")
     if [ "$by" = time ]; then
       line=$(jq -n -r --argjson jobs "$jobs" --slurpfile tests "$work/tests.json" "$deal_line" | tr -d '\r')
       if [ -n "$line" ]; then

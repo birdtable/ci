@@ -462,7 +462,6 @@ jobs:
       e2e: ${{ steps.changes.outputs.e2e }}
       reason: ${{ steps.split.outputs.reason || steps.changes.outputs.reason }}
       ci-sha: ${{ steps.commit.outputs.sha }}
-      split: ${{ steps.split.outputs.split }}
       reached: ${{ steps.split.outputs.reached }}
       run: ${{ steps.plan.outputs.run }}
       parts-id: ${{ steps.plan.outputs.parts-id }}

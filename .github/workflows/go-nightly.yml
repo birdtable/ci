@@ -190,7 +190,6 @@ jobs:
       parts-id: ${{ steps.plan.outputs.parts-id }}
       os: ${{ steps.changes.outputs.os }}
       ci-sha: ${{ steps.commit.outputs.sha }}
-      split: ${{ steps.split.outputs.split }}
       reached: ${{ steps.split.outputs.reached }}
       moved: ${{ steps.moved.outputs.moved }}
       run: ${{ steps.plan.outputs.run }}
