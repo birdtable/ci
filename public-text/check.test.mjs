@@ -21,10 +21,31 @@ const classes = load(readFileSync(patterns, "utf8"));
 const j = (...parts) => parts.join("");
 const classesOf = (text) => scan(classes, text).map((h) => h.cls.name);
 
+// The forms of a home path that start before the Users folder, each up to the account name.
+const ahead = [
+  j("/c/Us", "ers/"),
+  j("/mnt/c/Us", "ers/"),
+  j("/cygdrive/c/Us", "ers/"),
+  j("\\/c\\/Us", "ers\\/"),
+  j("\\\\server\\Us", "ers\\"),
+  j("\\\\\\\\server\\\\Us", "ers\\\\"),
+  j("..\\..\\Us", "ers\\"),
+  j("..\\\\..\\\\Us", "ers\\\\"),
+];
+const letBy = ["...", "....", ".", "..", "<name>", "<user>", "user", "you", "someone", "me", "test", "x", "$USER", "$n", "${HOME}"];
+const temp = "/AppData/Local/Temp";
+
 // The texts each class hits, and the near misses it lets through.
 const cases = {
   home: {
     hit: [
+      ...ahead.flatMap((at) => [at + "fixture", at + "fixture).", at + "fixture/src"]),
+      j("file:///c/Us", "ers/fixture"),
+      j("..\\Us", "ers\\fixture"),
+      j("/c/Us", "ers/runneradmin"),
+      j("/c/Us", "ers/runner/x"),
+      j("/c/Us", "ers/runneradmin/AppData/Local/fixture/x"),
+      j("/c/Us", "ers/RUNNER~1/go/x"),
       j("/ho", "me/fixture"),
       j("/Use", "rs/fixture"),
       j("C:", "\\Us", "ers\\fixture"),
@@ -74,6 +95,20 @@ const cases = {
       j("C:", "\\Users\\runneradmin\\AppData\\Local\\Temp\\x C:", "\\Users\\runneradmin\\go\\pkg\\mod\\github.com\\fixture\\sample@v1.2.3\\x.go"),
     ],
     miss: [
+      ...ahead.flatMap((at) => letBy.flatMap((name) => ["", ",", ".", ")"].map((after) => at + name + after))),
+      ...["runneradmin", "RUNNER~1"].flatMap((name) => [j("/c/Us", "ers/", name, temp), j("/c/Us", "ers/", name, temp, "/x")]),
+      // a web address and a route, an escaped URL, a file named Users, a folder of another one
+      j("https://fixture.example/c/us", "ers/fixture"),
+      j("GET /c/us", "ers/fixture"),
+      j("https://fixture.example/c/Us", "ers/fixture"),
+      j("https:\\/\\/fixture.example\\/c\\/Us", "ers\\/fixture"),
+      j("..\\Us", "ers.md"),
+      j("dir\\\\server\\Us", "ers\\fixture"),
+      j("C:\\\\data\\\\Us", "ers\\\\fixture"),
+      // long runs that end in no path
+      "\\".repeat(100000),
+      "..\\".repeat(30000),
+      "\\\\" + "a".repeat(100000),
       j("/ho", "me/..."),
       j("/ho", "me/...,"),
       j("/ho", "me/...."),
