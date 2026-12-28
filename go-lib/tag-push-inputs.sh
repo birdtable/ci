@@ -8,10 +8,13 @@
 #             twice; value A-Z a-z 0-9 . _ / @ + , ~ - (no dash first), or empty; nothing else
 #   records   lines, each a path inside the repository, written relative (no leading slash, no ..,
 #             no .git, only A-Z a-z 0-9 . _ + @ = , ~ - and /), none twice
+#   records-tag  none, or one line of at most 100 characters of A-Z a-z 0-9 . _ + / - * ? [ ]; a refusal
+#             does not print it
 #   source    SOURCE_INPUT, else DEFAULT_SOURCE (github.sha): a full lowercase commit sha
 #   pr-title  with records: one line of at most 200 characters, with no control character
 #
-# In (environment): TASKS, VERIFY_TASKS, TASK_VARS, RECORDS, SOURCE_INPUT, DEFAULT_SOURCE, PR_TITLE. Out: source,
+# In (environment): TASKS, VERIFY_TASKS, TASK_VARS, RECORDS, RECORDS_TAG,
+# SOURCE_INPUT, DEFAULT_SOURCE, PR_TITLE. Out: source,
 # records-count.
 set -uo pipefail
 # shellcheck source=go-lib/tag-push-lib.sh
@@ -32,6 +35,12 @@ while IFS= read -r r; do
   seen+="$r$nl"
   count=$((count + 1))
 done < <(lines "${RECORDS:-}")
+
+tag_pattern='^[][A-Za-z0-9._+/*?-]{0,100}$'
+(
+  LC_ALL=C
+  [[ ${RECORDS_TAG:-} =~ $tag_pattern ]]
+) || refuse "records-tag is not one line of at most 100 characters of A-Z a-z 0-9 . _ + / - * ? [ ]"
 
 source=${SOURCE_INPUT:-${DEFAULT_SOURCE:-}}
 [[ $source =~ ^[0-9a-f]{40}$ ]] || refuse "source is '$source', not a full commit sha (40 lowercase hex characters)"

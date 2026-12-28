@@ -134,6 +134,7 @@ jobs:
           SOURCE_INPUT: ${{ inputs.source }}
           DEFAULT_SOURCE: ${{ github.sha }}
           PR_TITLE: ${{ inputs.pr-title }}
+          RECORDS_TAG: ${{ inputs.records-tag }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/tag-push-inputs.sh"
       - name: check out the caller at source, in full
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

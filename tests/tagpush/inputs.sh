@@ -48,6 +48,18 @@ a' DEFAULT_SOURCE=$sha PR_TITLE=t
   want_exit 1
   want_says "the records path 'a' is named twice"
 
+  inputs TASKS=release 'RECORDS_TAG=v[0-9]*/a-b_c.d+?' DEFAULT_SOURCE=$sha
+  want_exit 0
+  long=$(printf '%0101d' 0)
+  for t in 'v*
+::error::x' 'vé*' 'v{1}' "$long"; do
+    inputs TASKS=release "RECORDS_TAG=$t" DEFAULT_SOURCE=$sha
+    want_exit 1
+    want_says 'records-tag is not one line of at most 100 characters'
+    ! grep -qF -- "$t" "$out_dir/log" || [[ $t == *$'\n'* ]] || fail 'the refusal prints the value'
+    ! grep -qF -- '::error::x' "$out_dir/log" || fail 'the refusal prints the value'
+  done
+
   for s in main v1.2.3 0123456789ABCDEF0123456789ABCDEF01234567 0123456; do
     inputs TASKS=release "SOURCE_INPUT=$s" DEFAULT_SOURCE=$sha
     want_exit 1
