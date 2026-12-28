@@ -16,7 +16,8 @@ alarm 60;
 $SIG{PIPE} = 'IGNORE';
 $SIG{CHLD} = 'IGNORE';
 setpgrp(0, 0);
-$SIG{TERM} = sub { $SIG{TERM} = "IGNORE"; kill "TERM", -$$; exit 0 };
+# Its own group alone: as pid 1, a container's first process, -$$ would be every process it may signal.
+$SIG{TERM} = sub { $SIG{TERM} = "IGNORE"; kill "TERM", -$$ if $$ > 1; exit 0 };
 
 my $server = IO::Socket::INET->new(LocalAddr => '127.0.0.1', LocalPort => 0, Proto => 'tcp', Listen => 5)
   or die "server.pl: $@\n";

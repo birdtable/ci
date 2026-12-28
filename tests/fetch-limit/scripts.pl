@@ -3,10 +3,15 @@
 #   perl scripts.pl <root>
 # On stdin a line for each text to read: "<file>", a script below <root>, or "<file><TAB><where><TAB><base64>",
 # a run: of a workflow or an action.
-# Prints "<file><TAB><what is wrong>" for each push without GIT_HTTP_LOW_SPEED_LIMIT=0 right before it, in any
-# spelling (git push, git -C x push, git -c a=b push, gitauth push), and for each other place that names the
-# limit. A comment is neither, and the words of an echo or a refuse are no push, but for a $(command) in them.
-# It reads text, not the shell's grammar: where it can't tell, it takes the text for a push, which is red.
+# Prints "<file><TAB><what is wrong>" for each push without GIT_HTTP_LOW_SPEED_LIMIT=0 right before it, in the
+# usual spellings (git push, git -C x push, git -c a=b push, gitauth push, bash -c "git push"), and for each
+# other place that names the limit. A comment is neither, and the words of an echo or a refuse are no push, but
+# for a $(command) in them.
+# It reads text, not the shell's grammar, and it passes over these pushes, which are green:
+#   git -C ${{ github.workspace }} push   an expression with spaces, unquoted, in a run:
+#   git -C $(a $(b)) push                 a command substitution in another, unquoted
+#   eval "git push"                       a quoted command after anything but -c
+#   $GIT push                             a variable whose name has no git in small letters
 use strict;
 use warnings;
 use MIME::Base64 qw(decode_base64);

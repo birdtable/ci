@@ -23,8 +23,8 @@ done
 
 scratch=$(mktemp -d)
 server=
-stop() {
-  [ -z "$server" ] || kill "$server" 2>/dev/null || true
+stop() { # the server, by its pid: a number over 1, or nothing is signalled
+  if [[ $server =~ ^[0-9]+$ ]] && [ "$server" -gt 1 ]; then kill "$server" 2>/dev/null || true; fi
   server=
 }
 trap 'stop; rm -rf "${scratch:?}"' EXIT
