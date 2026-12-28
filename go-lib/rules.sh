@@ -143,10 +143,10 @@
 #                           cache: false. The caller's code is checked out at steps.head.outputs.sha alone, the
 #                           commit golden-head.sh resolved. The changed-goldens step and the upload run
 #                           if: !cancelled(), and the upload names if-no-files-found: error.
-#   go-tools.yml            from permissions: on, the file is the text go_tools_text prints, word for word, but for comments,
+#   go-tools.yml            from permissions: on, the file is go-lib/go-tools.shape, word for word, but for comments,
 #                           blank lines and the commit after an action's @: contents: read alone, one job, prepare the one
 #                           thing it runs of the caller's code, and Node, prepare and the write only on a miss. Above that
-#                           line there are the inputs of workflow_call and nothing more.
+#                           line there are the inputs of workflow_call and nothing more. Without that text it is red.
 #   tag-push.yml            the token: permissions is contents: read alone at the top; job push alone sets its own,
 #                           contents: write alone; job records-pr alone, contents: write and pull-requests: write.
 #                           Exactly four jobs: make, push (needs [make]), records-pr (needs [make, push], its if:
@@ -755,89 +755,14 @@ END {
 }' "$f"
 broken=$?
 
-# go-tools.yml has one shape: from permissions: on it is the text below, word for word, but for comments,
+# go-tools.yml has one shape: from permissions: on it is go-tools.shape, word for word, but for comments,
 # blank lines and the commit after an action's @. So the writer has one job; of the caller's code it runs
 # prepare alone; prepare, Node and the write are each skipped unless the shared tools' entry is a miss; and the
 # one concurrency: is the job's own. Above permissions: there are only name:, on:, workflow_call: and inputs:.
-go_tools_text() {
-  cat <<'TEXT'
-permissions:
-  contents: read
-defaults:
-  run:
-    shell: bash
-env:
-  GIT_HTTP_LOW_SPEED_LIMIT: 1000
-  GIT_HTTP_LOW_SPEED_TIME: 60
-jobs:
-  write:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    concurrency:
-      group: birdtable-ci-go-tools-${{ github.ref }}
-      cancel-in-progress: true
-    steps:
-      - name: name go-lib's own commit
-        env:
-          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
-          WORKFLOW_SHA: ${{ job.workflow_sha }}
-        run: |
-          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
-            exit 1
-          fi
-          echo "birdtable/ci at $WORKFLOW_SHA"
-      - name: check out go-lib at its own commit
-        uses: actions/checkout@
-        with:
-          repository: ${{ job.workflow_repository }}
-          ref: ${{ job.workflow_sha }}
-          path: .birdtable-ci
-          persist-credentials: false
-      - name: move go-lib out of the caller's tree
-        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
-      - name: a push to main, with prepare and tools-bin
-        env:
-          EVENT: ${{ github.event_name }}
-          REF: ${{ github.ref }}
-          PREPARE: ${{ inputs.prepare }}
-          TOOLS_BIN: ${{ inputs.tools-bin }}
-        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/go-tools.sh"
-      - name: check out the run's own commit
-        uses: actions/checkout@
-        with:
-          repository: ${{ github.repository }}
-          ref: ${{ github.sha }}
-          fetch-depth: ${{ inputs.fetch-depth }}
-          persist-credentials: false
-      - name: set up Go, the cache (read) and the tools
-        id: go
-        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib
-        with:
-          scope: unit
-          cache: read
-          cgo: ${{ inputs.cgo }}
-          system-packages: ${{ inputs.system-packages }}
-          shared-tools: ${{ inputs.tools-bin }}
-          shared-tools-key-files: ${{ inputs.tools-key-files }}
-      - name: set up Node and read npm's cache
-        if: steps.go.outputs.shared-tools-hit == 'miss' && (inputs.node-version != '' || inputs.node-version-file != '')
-        uses: ./../../_temp/birdtable-ci/actions/setup-node-npm
-        with:
-          node-version: ${{ inputs.node-version }}
-          node-version-file: ${{ inputs.node-version-file }}
-          cache: read
-      - name: prepare
-        if: steps.go.outputs.shared-tools-hit == 'miss'
-        env:
-          PREPARE: ${{ inputs.prepare }}
-        run: bash "$PREPARE"
-      - name: write the shared tools
-        if: steps.go.outputs.shared-tools-hit == 'miss'
-        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib/save
-TEXT
-}
 if [ "$profile" = go-tools ]; then
+  shape=$(dirname "${BASH_SOURCE[0]}")/go-tools.shape
+  # awk reads an empty first file as none, and would take the workflow for its own shape.
+  [ -r "$shape" ] && [ -s "$shape" ] || { echo "rules: go-lib/go-tools.shape is missing, not readable or empty, so nothing holds $f"; exit 1; }
   awk -v f="$f" '
   function bad(n, msg) { printf "rules: %s:%d: %s\n", f, n, msg; broken = 1; exit }
   FNR == NR { want[++last] = $0; next }
@@ -851,7 +776,7 @@ if [ "$profile" = go-tools ]; then
   }
   $0 != want[++at] { bad(FNR, "go-tools.yml is not its one shape: want " (at > last ? "nothing more" : "\"" want[at] "\"")) }
   END { if (!broken && at < last) { printf "rules: %s:%d: go-tools.yml ends before \"%s\"\n", f, FNR, want[at + 1]; broken = 1 } exit broken }
-  ' <(go_tools_text) "$f" || broken=1
+  ' "$shape" "$f" || broken=1
 fi
 
 # The macOS chain, in go-nightly.yml: one night holds at most macos-max-parallel macOS runners at once,

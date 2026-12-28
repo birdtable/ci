@@ -137,9 +137,9 @@ main's, the checkout is the run's own commit and the entry was a miss.
 
 ## The workflow's own rules
 
-`go-lib/rules.sh` holds go-tools.yml word for word: from `permissions:` on, the file is the text that
-`go_tools_text` prints, but for comments, blank lines and the commit after an action's `@`. So a change to the
-workflow is a change to that text too, in the same diff. That text holds:
+`go-lib/rules.sh` holds go-tools.yml word for word: from `permissions:` on, the file is the text in
+`go-lib/go-tools.shape`, but for comments, blank lines and the commit after an action's `@`. So a change to the
+workflow is a change to that file too, in the same diff; with that file missing or empty the rules are red. It holds:
 
 - one job, `write`, on Linux, with `contents: read` alone;
 - of the caller's code, `prepare` and nothing else: no test, no build, no second script;
@@ -154,7 +154,8 @@ trigger. The rules every workflow keeps ([go-lib.md](go-lib.md#the-workflows-own
 
 `tests/go-lib`: `go-tools-inputs` (every refusal above, and a plain call passing) and `go-tools-shape` (copies of the
 workflow with a test step, a second job, the stop on an exact hit taken out, another permission, another
-group or another commit are red). `tests/actions`: `shared-tools-gate-push`, `shared-tools-gate-events`,
+group or another commit are red), with `go-tools-shape-missing` and `go-tools-shape-empty` (the rules are red
+without their text). `tests/actions`: `shared-tools-gate-push`, `shared-tools-gate-events`,
 `shared-tools-gate-refs` and `shared-tools-gate-commit` hold what a push may write. Each case runs green and,
 with its planted break, red.
 
