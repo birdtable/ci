@@ -29,7 +29,8 @@ It is red on:
   matched none of them (not with `every-package: false`, nor for a package `no-test-packages` names);
 - a package whose `go test` took longer than `package-line`, when the caller sets one;
 - a non-zero `exit-status`, when nothing above made it red: `go test` failed in a way no event shows;
-- no test passed, which includes an empty file and a file that is not `go test -json`'s output.
+- no test passed, which includes an empty file and a file that is not `go test -json`'s output;
+- with `names: true`, a list by name that could not be made. The counts and every other reason still stand beside it.
 
 It is green otherwise. Lines that are not JSON objects are left out, so go's notes on stderr and a
 runner's carriage returns do no harm.
@@ -194,4 +195,4 @@ each, with `names: true`, and checks its result and its four outputs.
 
 The list by name has its cases in `tests/actions`, `test-counts-names-*`, each red under its planted break: `pass`,
 `skip`, `rounds`, `sub` (a subtest), `fuzz` (a fuzz target's seed), `break` (a line break in a name), `stop`, `hash`
-(`##[`), `off` and `default` (the input's default is `false`). `tests/go-lib/rules-names` holds the workflows' steps.
+(`##[`), `off`, `default` (the input's default is `false`) and `error` (a list that fails). `tests/go-lib/rules-names` holds the workflows' steps.

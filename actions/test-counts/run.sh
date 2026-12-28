@@ -12,14 +12,15 @@
 # NAMES, true to list each top-level test with its outcome in the log; anything else lists none.
 # Out: passed, failed, skipped and unfinished counts to $GITHUB_OUTPUT; the counts and a table of
 # every test or package that made it red to $GITHUB_STEP_SUMMARY (each is stdout when unset); one
-# line a top-level test to the log, with NAMES; the output of each test that made it red, of a package that failed with no failed test, and of a package from its
-# timeout's panic on, to the log, read as text alone; and exit 1 with ::error lines when red.
+# line a top-level test to the log, with NAMES; the output of each test that made it red, of a package
+# that failed with no failed test, and of a package from its timeout's panic on, to the log, read as
+# text alone; and exit 1 with ::error lines when red.
 #
 # Red on: a failed test or package, a skipped test ALLOWED_SKIPS does not name here, a build failure, a test that started more often
 # than it ended (-count runs it more than once) or a package that never ended (a panic outside the test's own goroutine, a killed binary, a cut stream), a package
 # with no passing test, its test files none (unless EVERY_PACKAGE is false or NO_TEST_PACKAGES names
-# it), a package over PACKAGE_LINE, a non-zero EXIT_STATUS when nothing else is red, and no test
-# passed.
+# it), a package over PACKAGE_LINE, a non-zero EXIT_STATUS when nothing else is red, no test
+# passed, and a list by name (NAMES) that could not be made.
 #
 # Starting text: go-proc's "test counts" step in .github/workflows/test.yml (the jq counts and the
 # failed and skipped tests' output), with hatch's rules for an unfinished test and a build failure.
@@ -160,7 +161,9 @@ names() {
 # the outcome is the worst of its rounds: unfinished, fail, skip, pass. A subtest's name is often made of its
 # data, so none is listed. A name keeps letters, digits and printable ASCII, with ##[ broken, and workflow
 # commands are stopped around the list, so no name can act as one. NAMES is an input of the step: a file of
-# the tested code that writes to GITHUB_ENV does not reach it.
+# the tested code that writes to GITHUB_ENV does not reach it. A list that fails sets listing to failed and
+# ends nothing: the resume line, the reasons and the red tests' output still follow.
+listing=ok
 list_tests() {
   if [ "${NAMES:-}" != true ]; then
     echo "test-counts: names not listed: the names input is not true, as when another repository is tested"
@@ -179,7 +182,7 @@ list_tests() {
        elif any(.[]; .Action == "fail") then "fail"
        elif any(.[]; .Action == "skip") then "skip"
        else "pass" end) as $outcome
-    | "test \($system) \($outcome) \(.[0].Package // "" | listed) \(.[0].Test | listed)"' "$events" | tr -d '\r'
+    | "test \($system) \($outcome) \(.[0].Package // "" | listed) \(.[0].Test | listed)"' "$events" | tr -d '\r' | awk 1 || listing=failed # awk ends a line jq left half written
   echo "::$token::"
   echo "::endgroup::"
 }
@@ -206,6 +209,7 @@ echo "$line"
 list_tests
 
 red=0
+[ "$listing" = ok ] || { say "the tests could not be listed by name: see the log above"; red=1; }
 [ "$failed" = 0 ] || { say "failed ($failed): $(names failed)"; red=1; }
 [ "$unlisted" = 0 ] || { say "skipped ($unlisted), and a skip proves nothing on this runner: $(names unlisted)"; red=1; }
 [ "$unfinished" = 0 ] || { say "started and never ended ($unfinished), a panic outside the test or a killed binary: $(names unfinished)"; red=1; }
