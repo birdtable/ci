@@ -37,6 +37,10 @@ on:
         description: the files of the source records the tasks wrote, relative paths, one a line; empty opens no pull request
         type: string
         default: ''
+      records-tag:
+        description: a pattern naming the one made tag the records branch and commit are called by; empty takes the first by name
+        type: string
+        default: ''
       source:
         description: the commit the tags must descend from, a full sha on the remote; empty is github.sha
         type: string
@@ -130,6 +134,7 @@ jobs:
           SOURCE_INPUT: ${{ inputs.source }}
           DEFAULT_SOURCE: ${{ github.sha }}
           PR_TITLE: ${{ inputs.pr-title }}
+          RECORDS_TAG: ${{ inputs.records-tag }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/tag-push-inputs.sh"
       - name: check out the caller at source, in full
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -157,6 +162,7 @@ jobs:
         env:
           SOURCE: ${{ steps.inputs.outputs.source }}
           RECORDS: ${{ inputs.records }}
+          RECORDS_TAG: ${{ inputs.records-tag }}
           STATE: ${{ runner.temp }}/tag-push-state
           OUT: ${{ runner.temp }}/tag-push-out
           RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}

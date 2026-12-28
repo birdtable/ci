@@ -80,6 +80,7 @@ leaves the tags pushed and the records pull request unopened. own-ci is red on a
 |---|---|---|---|
 | `tasks` | string | required | The Taskfile tasks to run, in order, one name a line. A name is letters, digits, and `:` `.` `_` `-`, and does not start with a dash. |
 | `records` | string | empty | The files the tasks wrote that the caller keeps, relative paths, one a line. Each is a path inside the repository: no `..`, no leading `/`, no `.git`, no link in the path. Empty opens no pull request. |
+| `records-tag` | string | empty | A shell pattern, such as `v[0-9]*`, for a run that makes several tags: the one made tag it matches names the records branch and commit, where the text below says `<first tag>`. `*` matches a `/` too, so `v*` also takes a tag such as `vendor/x/v1`. At most 100 characters of `A-Z a-z 0-9 . _ + / - * ? [ ]`. No match, or more than one, is red. Empty takes the first tag by name. |
 | `source` | string | the run's `github.sha` | The full commit sha the tasks run at and every tag must descend from. It must be on the remote: a branch or tag there holds it. |
 | `pr-title` | string | empty | The records pull request's title. Required when `records` is not empty; one line, 200 characters at most. |
 | `task-vars` | string | empty | Variables for every task of `tasks` and `verify-tasks`, one `NAME=value` a line, at most 16, passed to each task as `task <name> NAME=value`. `NAME` is a capital letter, then capitals, digits and `_`, and none twice. A value is `A-Z a-z 0-9 . _ / @ + , ~ -` and does not start with a dash, or is empty: no space, quote, `$`, backtick, `;` or line break. Read before the caller's code is fetched. See "Re-running one plugin". |
@@ -95,6 +96,10 @@ as `task <name> PLUGIN=<value>`, and its Taskfile releases that plugin alone whe
 every unreleased folder when it is empty. The variable reaches the scripts through `env:` and is
 checked before anything of the caller's is fetched; the refusal of a tag the remote has still holds, so a
 re-run cannot move a tag.
+
+Such a re-run makes that plugin's tag alone, which a `records-tag` for the release does not match, so
+the run is red. A caller with both passes the pattern on the full run alone:
+`records-tag: ${{ inputs.plugin == '' && 'v[0-9]*' || '' }}`.
 
 ## Outputs
 
@@ -179,6 +184,8 @@ commit of birdtable/ci it runs, and the checkouts keep no credential (`persist-c
 | a task that fails | `make` | `task <name> failed` |
 | a task of `verify-tasks` that fails, or a pushed tag the clone lacks | `verify` | `task <name> failed`, `the tag <t> pushed is not in the clone` |
 | no tag made | `make` | `no tag made` |
+| a `records-tag` with a character outside its set, or over 100 characters | `make` | `records-tag is not one line of at most 100 characters of ...` |
+| a `records-tag` that matches none of the made tags, or more than one | `make` | `records-tag '...' matches <n> of the tags made` |
 | a tag a task moved, that the remote has | `make` | `the tag <t> is already on the remote` |
 | a tag outside `source`'s history | `make`, `push` | `the tag <t> points to <sha>, which is not source <sha> or a descendant of it` |
 | a records path that goes through a link, or is not a file the tasks wrote | `make` | `the records path '...' goes through a link`, `... is not a file the tasks wrote` |

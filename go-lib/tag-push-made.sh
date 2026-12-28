@@ -12,9 +12,9 @@
 #                with no link in its path, and no path that leaves the repository.
 #   the digests  the sha256 of each artifact's manifest ("<sha256>  <path>" a line, by path).
 #
-# In (environment): SOURCE, RECORDS, STATE (tag-push-source.sh's), OUT (a folder: bundle/ and
+# In (environment): SOURCE, RECORDS, RECORDS_TAG, STATE (tag-push-source.sh's), OUT (a folder: bundle/ and
 # records/ are made in it), RUN_KEY (the artifacts' suffix). Out: tags (a JSON list), first-tag (the
-# first by name), bundle-digest, records-digest, bundle-artifact, records-artifact.
+# first by name, or the one RECORDS_TAG matches), bundle-digest, records-digest, bundle-artifact, records-artifact.
 set -uo pipefail
 # shellcheck source=go-lib/tag-push-lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/tag-push-lib.sh"
@@ -76,7 +76,17 @@ bundle_digest=$digest
 dir_digest "$OUT/records"
 records_digest=$digest
 tags=$(printf '%s\n' "${made[@]}" | LC_ALL=C sort | jq -R . | jq -s -c .)
+# The tag the records are called by: the first by name, or the one made tag RECORDS_TAG matches.
 first=$(jq -r '.[0]' <<<"$tags")
+if [ -n "${RECORDS_TAG:-}" ]; then
+  named=()
+  for t in "${made[@]}"; do
+    # shellcheck disable=SC2053 # a pattern, on purpose
+    [[ $t != $RECORDS_TAG ]] || named+=("$t")
+  done
+  [ "${#named[@]}" = 1 ] || refuse "records-tag '$RECORDS_TAG' matches ${#named[@]} of the tags made (${made[*]}), not one"
+  first=${named[0]}
+fi
 
 echo "tag-push: tags made: $(jq -r 'join(", ")' <<<"$tags"); bundle $bundle_digest, records $records_digest"
 summary "tag-push: made $(jq -r 'join(", ")' <<<"$tags") at $SOURCE; bundle $bundle_digest"

@@ -26,6 +26,17 @@ check() {
   want_out bundle-digest "$(digest_of "$out/o/bundle")"
   want_out records-digest "$(digest_of "$out/o/records")"
 
+  # records-tag names the records by the one made tag it matches, not the first by name.
+  fresh
+  run go-lib/tag-push-source.sh "SOURCE=$SRC" "STATE=$state"
+  cm "$work" tree/build.txt 'the built tree'
+  g "$work" tag -a v8.0.0 -m release
+  g "$work" tag -a checkers/go-analyzers/v3.0.0 -m module
+  g "$work" tag -a vet/v1.0.0 -m 'a module that begins with v'
+  made RECORDS= 'RECORDS_TAG=v[0-9]*'
+  want_exit 0
+  want_out first-tag v8.0.0
+
   # A tag at source itself, lightweight: the bundle has nothing past source, and still holds it.
   fresh
   run go-lib/tag-push-source.sh "SOURCE=$SRC" "STATE=$state"
