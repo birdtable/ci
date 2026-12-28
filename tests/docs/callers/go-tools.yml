@@ -1,0 +1,32 @@
+# .github/workflows/go-tools.yml: write the shared tools' cache entry after a push that changed a pin.
+# What each step does and every setting: birdtable/ci docs/go-tools.md
+name: go-tools
+on:
+  push:
+    branches: [main]
+    paths:
+      - tools.lock
+      - tools.yaml
+      - tools/go.sum
+# birdtable/ci's standard concurrency block: a pull request or a dispatch cancels this file's older run
+# on the same ref, and no other run is ever cancelled. What it reads: birdtable/ci docs/own-ci.md
+concurrency:
+  group: >-
+    ${{ (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
+    && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/drain-')
+    && !startsWith(github.head_ref, 'drain-') && !startsWith(github.ref, 'refs/tags/')
+    && !(github.event.action == 'synchronize' && github.event.pull_request.draft)
+    && github.workflow_ref || github.run_id }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  write:
+    uses: birdtable/ci/.github/workflows/go-tools.yml@main
+    with:
+      # Each line here is the nightly's own, or the entry has a key or a content no job wants.
+      prepare: ci/prepare.sh
+      tools-bin: .tools/bin
+      tools-key-files: |
+        tools.yaml
+        tools/go.sum

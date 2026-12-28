@@ -132,6 +132,7 @@ what a thin caller is.
 | `go-nightly.yml` | The nightly: the whole tree on every system. | [go-nightly](docs/go-nightly.md) |
 | `go-flake-hunt.yml` | Runs chosen tests many times, to catch the ones that fail only sometimes. | [go-flake-hunt](docs/go-flake-hunt.md) |
 | `go-golden-update.yml` | Updates golden files at a commit, by hand. | [go-golden-update](docs/go-golden-update.md) |
+| `go-tools.yml` | Writes a repository's shared tools to its cache on Linux, on a push to main that changed a pin. | [go-tools](docs/go-tools.md) |
 | `go-release-proof.yml` | The release proof of a library at a tag. | [go-release-proof](docs/go-release-proof.md) |
 | `go-release.yml` | Builds a Go program's release from a tag. | [go-release](docs/go-release.md) |
 | `go-module-live.yml` | Checks a published tag the way a user fetches it. | [go-module-live](docs/go-module-live.md) |

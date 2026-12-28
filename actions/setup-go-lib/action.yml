@@ -1,8 +1,8 @@
 # setup-go-lib: one setup for a Go library's CI job. It sets up Go, restores the module cache, the
 # build cache and the tools built from source, and puts each tool tools.lock pins on PATH, as a
 # release binary checked against its sha256 or built once into the cache. A job that runs on main
-# by schedule or by hand, at its own commit, ends with setup-go-lib/save, which writes the cache;
-# nothing else does.
+# by schedule or by hand, at its own commit, ends with setup-go-lib/save, which writes the cache. On
+# main's push that step writes the shared tools' entry alone. Nothing else writes.
 # Each phase's seconds go to the log and the job summary.
 #
 # Every value reaches the shell through env, never through an expression in a script.
@@ -38,16 +38,17 @@ inputs:
       a release-binary line, one the repository's tasks find there: checked against its sha256, put
       on PATH, and kept in a cache entry of its own, keyed by the system, the architecture and
       tools-lock alone, so every job of a run shares it. A miss installs the tools and a pull
-      request never saves them; setup-go-lib/save writes the entry from main's schedule or
-      dispatch. Empty: no such folder.
+      request never saves them; setup-go-lib/save writes the entry from main's schedule, dispatch
+      or push. Empty: no such folder.
     default: ''
   shared-tools-key-files:
     description: >-
       Files of working-directory, one per line or separated by spaces, plain paths with no pattern,
       whose contents join tools-lock in the shared tools' cache key. A repository whose tools-lock
       holds a release binary that something else vouches for (a pin file, a module's sums) names
-      those files, so a change to one of them misses the entry and the nightly writes a new one. A
-      file that is not there is red. Empty: tools-lock alone.
+      those files, so a change to one of them misses the entry, and main's next run that ends with
+      setup-go-lib/save (go-tools on the push, or the nightly) writes a new one. A file that is not
+      there is red. Empty: tools-lock alone.
     default: ''
   cgo:
     description: >-
@@ -213,8 +214,8 @@ runs:
         } >> "$GITHUB_ENV"
 
     # The shared tools: release binaries only, in the repository's own folder, under a key of their
-    # own (the system, the architecture and the lock's hash, no scope), so the nightly's one write
-    # serves every job of a pull request. An exact hit installs nothing.
+    # own (the system, the architecture and the lock's hash, no scope), so main's one write serves
+    # every job of a pull request. An exact hit installs nothing.
     - name: the shared tools' key
       id: shared-key
       if: inputs.shared-tools != ''

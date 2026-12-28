@@ -291,7 +291,7 @@ runners.
 
 ## The cache
 
-`cache-write` is the one job in the preset that writes the cache. For each pull request job's entry
+`cache-write` is the one job in the preset that writes the Go cache; the shared tools' Linux entry alone may be written before it, by [go-tools.yml](go-tools.md) on a push. For each pull request job's entry
 (unit on Linux, an OS leg on each `os-pr` runner, race), it builds and compiles the tests with
 `-run '^$'`, with `-race` for race, then runs `setup-go-lib/save`. Save writes only from main's own
 commit, by schedule or dispatch ([setup-go-lib.md](setup-go-lib.md)), so the canary's call and any

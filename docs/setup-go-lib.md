@@ -3,7 +3,8 @@
 `actions/setup-go-lib` is one setup step for a Go library's CI job. It sets up Go, restores the
 module cache, the build cache and the tools built from source, and puts each tool the library's
 `tools.lock` pins on PATH. `actions/setup-go-lib/save`, the job's last step, writes the cache, and
-only from main's own commit on a schedule or a dispatch.
+only from main's own commit: on a schedule or a dispatch the Go cache and the shared tools' entry, and on a
+push the shared tools' entry alone ([go-tools.yml](go-tools.md)).
 
 ```
   setup-go-lib                                         setup-go-lib/save (last step)
@@ -19,7 +20,8 @@ only from main's own commit on a schedule or a dispatch.
   the setup's seconds ──► log and job summary
 ```
 
-A pull request, a push and a tag read the cache and never write it, so no branch's run can put
+On main's push the gate says yes to the shared tools' entry alone, after a miss, and never to the Go cache. Every
+other event, a push to another branch and a tag read the cache and never write it, so no branch's run can put
 what main's runs then read.
 
 ## Use
@@ -87,7 +89,7 @@ setup-go-lib/save has no inputs.
 | `cache-hit` | string | `exact`, `partial` (a restore-key's entry), `miss`, or `off` when `cache` is `off` | `partial` |
 | `tools-dir` | path | the folder that holds each tool, on PATH | `$RUNNER_TEMP/setup-go-lib/bin`, expanded |
 | `shared-tools-hit` | string | `exact` (the folder came whole from the cache), `miss` (the release binaries were installed), `off` (`shared-tools` is empty, or `cache` is `off`) | `exact` |
-| `saved` (save) | boolean | `true` when the save wrote the cache | `false` |
+| `saved` (save) | boolean | `true` when the save wrote the Go cache; it says nothing of the shared tools' entry | `false` |
 
 The setup also sets `SETUP_GO_LIB_KEY`, `SETUP_GO_LIB_HIT` and `SETUP_GO_LIB_PATHS` in the job's
 env, for the save to read.
@@ -96,7 +98,7 @@ env, for the save to read.
 
 Steps in the caller's own job, on Linux, macOS or Windows (Git's bash), x64 or arm64. The setup
 runs first, after the checkout; the save runs last, only in a job that runs on main by schedule or
-by hand at its own commit. A job that checks out another commit, as a release tier does, still
+by hand at its own commit, or in go-tools.yml's on main's push. A job that checks out another commit, as a release tier does, still
 runs the save: its gate sees the checkout is not the run's commit and writes nothing. A library
 checked out in a subfolder is not seen by the gate, so such a job does not end with the save.
 
@@ -128,7 +130,8 @@ Each is `setup-go-lib::<message>`, and fails the step.
 
 The save's reason is a log line, never a failure: `setup-go-lib/save: <event> on <ref> reads the
 cache only`, `... checked out <sha>, not its own <sha>, and saves nothing`, `the cache has <key>
-already`, or `main's <event> writes <key>`.
+already`, `main's <event> writes <key>`, or `main's push writes no Go cache`. With `shared-tools` it goes on:
+`main's <event> writes the shared tools, <key>`, or `the shared tools are <hit> and are not written`.
 
 ## Tests
 
@@ -136,4 +139,6 @@ standard-test.yml: `go-proc` sets go-proc up on Linux, macOS and Windows with
 `testdata/go-proc.tools.lock`, runs each tool, and checks the save wrote nothing on a pull request;
 `wrong-sha` is the same lock with one sha256 digit changed, which must be red for that reason;
 `other-sha` runs the save's gate on main's ref with another commit checked out, which must save
-nothing. The canary runs it on go-run's main (`docs/canary.md`).
+nothing; `shared-tools` makes a miss and then an exact hit, and on a push to main the entry it hits is the one the
+save wrote. `tests/actions/shared-tools-gate*.sh` hold the gate by event, ref and commit. The canary runs it on
+go-run's main (`docs/canary.md`).
