@@ -26,6 +26,10 @@ lines=$(records | jq -r -s --argjson unit "${UNIT_JOBS:-[]}" --argjson legs "${L
   def shown: tostring | gsub("[^ -~]"; "?");
   def names: (.[:10] | map("\(.[0] | shown) \(.[1] | shown)") | join(", "))
     + (if length > 10 then ", and \(length - 10) more" else "" end);
+  # often: each test that stands twice, with the times it ran over its jobs, as their records say.
+  def often($r): map(. as $t | [$r[] | first(.again[]? | select(.[:2] == $t) | .[2])
+      // (([.ran[] | select(. == $t)] | length) * (.rounds // 1))] | add
+    | [$t[0], "\($t[1]) ran \(.) times for -count=\($r[0].rounds // 1)"]);
   . as $records
   | [($unit[] | . + {kind: "unit"}), ($legs[] | . + {kind: "os-leg"}), ($race[] | . + {kind: "race"})]
   | map(select(.parts != null and .packed != true)) | group_by([.kind, .runner, .domain])[]
@@ -44,7 +48,7 @@ lines=$(records | jq -r -s --argjson unit "${UNIT_JOBS:-[]}" --argjson legs "${L
       | [$ran | group_by(.)[] | select(length > 1) | .[0]] as $twice
       | (($ran | unique) - $listed) as $unlisted
       | (if $never != [] then "red\tparts: \($name): ran in no part (\($never | length)): \($never | names)" else empty end),
-        (if $twice != [] then "red\tparts: \($name): ran more than once (\($twice | length)): \($twice | names)" else empty end),
+        (if $twice != [] then "red\tparts: \($name): ran more than once (\($twice | length)): \($twice | often($r) | names)" else empty end),
         (if $unlisted != [] then "red\tparts: \($name): ran and was not listed (\($unlisted | length)): \($unlisted | names)" else empty end),
         "ok\tparts: \($name): \($job.parts) parts, \($listed | length) tests listed, \($ran | length) runs: \([$r[].passed] | add) passed, \([$r[].failed] | add) failed, \([$r[].skipped] | add) skipped"
     end' | tr -d '\r')
@@ -61,6 +65,9 @@ packed=$(records | jq -r -s --argjson unit "${UNIT_JOBS:-[]}" --argjson legs "${
   def names: (.[:10] | map("\(.[0] | shown) \(.[1] | shown)") | join(", "))
     + (if length > 10 then ", and \(length - 10) more" else "" end);
   def dirs: map(shown) | .[:10] | join(", ");
+  def often($r): map(. as $t | [$r[] | first(.again[]? | select(.[:2] == $t) | .[2])
+      // (([.ran[] | select(. == $t)] | length) * (.rounds // 1))] | add
+    | [$t[0], "\($t[1]) ran \(.) times for -count=\($r[0].rounds // 1)"]);
   def words: if type == "string" then [splits(" +") | select(. != "")] else . // [] end;
   . as $records
   | [($unit[] | . + {kind: "unit"}), ($legs[] | . + {kind: "os-leg"})]
@@ -99,7 +106,7 @@ packed=$(records | jq -r -s --argjson unit "${UNIT_JOBS:-[]}" --argjson legs "${
       (if $otherpkgs != [] then "red\tparts: \($name): a job listed packages other than its own: \($otherpkgs | join(", "))" else empty end),
       (if $differ != [] then "red\tparts: \($name): jobs listed the tests of a package differently (\($differ | length)): \($differ | dirs)" else empty end),
       (if $never != [] then "red\tparts: \($name): ran in no job (\($never | length)): \($never | names)" else empty end),
-      (if $twice != [] then "red\tparts: \($name): ran more than once (\($twice | length)): \($twice | names)" else empty end),
+      (if $twice != [] then "red\tparts: \($name): ran more than once (\($twice | length)): \($twice | often($r) | names)" else empty end),
       (if $unlisted != [] then "red\tparts: \($name): ran and was not listed (\($unlisted | length)): \($unlisted | names)" else empty end),
       "ok\tparts: \($name): \($e | length) jobs over \($reach | length) reached packages, \($listed | length) tests listed, \($ran | length) runs: \([$r[].passed] | add) passed, \([$r[].failed] | add) failed, \([$r[].skipped] | add) skipped"
     end

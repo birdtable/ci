@@ -582,7 +582,10 @@ added or removed moves no other test. A package with no test to list runs whole,
 `parts=1`, and a line with no `parts`, are one job, as before.
 
 The `parts` job then reads what each part listed and ran, and is red when a test ran in no part or more
-than once, when the parts listed different tests, or when a part left no record. It prints each domain's
+than once, when the parts listed different tests, or when a part left no record. A test run twice in one
+job is red too, counted over `count`'s rounds, and the line says how often it ran; in a job with a `task`,
+whose count is not known, it is not seen. So a `-cpu` list in a caller's `GOFLAGS`, which runs each test once
+for each value, is red. It prints each domain's
 passed, failed and skipped counts summed over its parts. os-report stays report-only and is not checked.
 
 What to know before splitting:

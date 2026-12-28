@@ -21,9 +21,11 @@
 # PART_MAX, the most bytes one go test's packages and -run take (20000 on Windows, whose whole command line
 # holds 32767 characters; 100000 on any other system: Linux takes 131072 bytes in one argument).
 # Out: the events in CI_TEST_JSON; the record, {kind, runner, domain, part, parts, packed, pkgs, times (seconds a
-# package), tests (seconds a top-level test of each package, the mean of its -count rounds), listed, ran, passed,
-# failed, skipped}, in CI_PARTS_JSON, for the parts job; empty=true to $GITHUB_OUTPUT when no test of
-# this part's is among the domain's reached packages, and nothing ran.
+# package), tests (seconds a top-level test of each package, the mean of its -count rounds), listed, ran, rounds,
+# again, passed, failed, skipped}, in CI_PARTS_JSON, for the parts job; empty=true to $GITHUB_OUTPUT when no test
+# of this part's is among the domain's reached packages, and nothing ran. ran holds a test once for each time it
+# ran over the COUNT rounds (rounds), so a second run in one job is seen, and again holds [package, test, runs]
+# for each test run more often than that. A task's count is not known, so there ran holds each test once.
 
 # part_plan reads each module's list, <work>/<k>.list, and gives {listed, batches}. A batch is one go test:
 # its module, its packages, the tests its -run names (none: the packages run whole) and n, its count of
@@ -240,11 +242,13 @@ part_record() {
   mkdir -p "$(dirname "$CI_PARTS_JSON")"
   jq -n -c -R --slurpfile plan "$1" --arg kind "${PART_KIND:-}" --arg runner "${PART_RUNNER:-}" \
     --arg domain "${CI_DOMAIN:-}" --argjson part "$PART" --argjson parts "$PARTS" \
-    --argjson packed "$([ "${PACKED:-false}" = true ] && echo true || echo false)" '
+    --argjson packed "$([ "${PACKED:-false}" = true ] && echo true || echo false)" \
+    --argjson rounds "${COUNT:-1}" --arg task "${TASK:-}" '
     def ended($a): map(select(.Action == $a) | [.Package, .Test]) | unique | length;
     [inputs | fromjson? | select(type == "object")] as $all
     | [$all[] | select(.Test != null)] as $t
     | ($plan[0].dirs // {}) as $dirs
+    | [$t[] | select(.Action == "run" and (.Test | contains("/") | not)) | [.Package, .Test]] as $runs
     | {kind: $kind, runner: $runner, domain: $domain, part: $part, parts: $parts, packed: $packed,
        pkgs: ([$dirs[]] | unique),
        times: ([$all[] | select(.Test == null and (.Action == "pass" or .Action == "fail") and .Elapsed != null)
@@ -254,7 +258,11 @@ part_record() {
          | map({pkg: .[0].pkg, test: .[0].test, s: (map(.s) | add / length)}) | group_by(.pkg)
          | map({key: .[0].pkg, value: (map({key: .test, value: .s}) | from_entries)}) | from_entries),
        listed: $plan[0].listed,
-       ran: ([$t[] | select(.Action == "run" and (.Test | contains("/") | not)) | [.Package, .Test]] | unique),
+       ran: ($runs
+         | if $task != "" then unique
+           else [group_by(.)[] | . as $g | range(($g | length) / $rounds | ceil) | $g[0]] end),
+       rounds: $rounds,
+       again: [$runs | group_by(.)[] | select($task == "" and length > $rounds) | .[0] + [length]],
        passed: ([$t[] | select(.Action == "pass")] | length), failed: ($t | ended("fail")),
        skipped: ($t | ended("skip"))}' "$CI_TEST_JSON" >"$CI_PARTS_JSON"
 }

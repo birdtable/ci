@@ -51,5 +51,5 @@ check() {
   want_says 'ran more than once'
 }
 break_file=go-lib/part.sh
-break_from='| [.Package, .Test]] | unique),'
-break_to='| [.Package, .Test]]),'
+break_from='/ $rounds | ceil'
+break_to='| ceil'
