@@ -149,8 +149,11 @@
 #   the scan's record       go-nightly.yml's deps job uploads the artifact vuln-<vuln-sha>.
 #   the history             in go-lib.yml, go-nightly.yml and go-flake-hunt.yml, each checkout of the caller takes fetch-depth: 0 or
 #                           fetch-depth: inputs.fetch-depth.
-#   the checkouts           in every .yml beside the file, each actions/checkout step, its uses: in
-#                           quotes or not, sets persist-credentials: false.
+#   the uses: lines         in every .yml beside the file, and in every action.yml of actions/ and .github/actions/ when the
+#                           file is in .github/workflows, each uses: is plain: its key and its value on one line, with no
+#                           quotes, no block or {...} form, and in lower case where it names actions/. Every other rule
+#                           here reads a uses: in that form alone. A line of a run: that says uses: is read as one too.
+#   the checkouts           in every .yml beside the file, each actions/checkout step sets persist-credentials: false.
 #   out of the tree         in every .yml beside the file, a checkout of birdtable/ci is at .birdtable-ci, the
 #                           next step moves it under RUNNER_TEMP, and nothing is read from .birdtable-ci/:
 #                           no file of ci's is in the caller's tree when the caller's own steps run.
@@ -575,7 +578,7 @@ injobs && job != "" {
     if (profile == "go-nightly" && (job == "cache-write" || job == "cache-write-macos")) saves[job] = 1
     else bad(NR,profile == "go-nightly" ? "a cache save outside cache-write and cache-write-macos, the jobs that write the cache" : "a cache save; the call reads the cache and never writes it")
   }
-  if (code ~ /uses:[ \t]*["\047]?actions\/checkout@/) costep = NR
+  if (code ~ /uses:[ \t]*actions\/checkout@/) costep = NR
   if (costep && code ~ /^          ref:[ \t]*\$\{\{ steps\.head\.outputs\.sha \}\}[ \t]*$/) coref = 1
   if (gd && code ~ /^[ \t]+(- )?run:.*go-lib\/golden-changed\.sh/) chstep = NR
   if (gd && code ~ /uses:[ \t]*actions\/upload-artifact@/) upstep = NR
@@ -976,7 +979,7 @@ go-lib | go-nightly)
     for (i = 1; i <= n; i++) {
       if (has(i, "        id: gate")) g = i
       if (has(i, "        id: proof")) p = i
-      if (tolower(text[i]) ~ /uses:[ \t]*["\047]?actions\/checkout@/ && !has(i, "          repository: ${{ job.workflow_repository }}")) { callers++; co = i }
+      if (text[i] ~ /uses:[ \t]*actions\/checkout@/ && !has(i, "          repository: ${{ job.workflow_repository }}")) { callers++; co = i }
       if (index(text[i], "continue-on-error") && !count(i)) bad(line[i], "a step with continue-on-error, so its failure would not be read")
     }
     if (!g || !p || callers != 1) { bad(top, "it has not one step gate, one step proof and one checkout of the caller"); exit broken }
@@ -998,6 +1001,34 @@ go-lib | go-nightly)
   ;;
 esac
 
+# The uses: lines, in every shared workflow and every action: plain, so no rule misses one by how it is written.
+dir=$(dirname "$f")
+plain=()
+for w in "$dir"/*.yml "$dir"/*.yaml; do [ ! -f "$w" ] || plain+=("$w"); done
+case $dir in
+.github/workflows | */.github/workflows)
+  for d in "$dir/../../actions" "$dir/../actions"; do
+    [ -d "$d" ] || continue
+    while IFS= read -r w; do plain+=("$w"); done < <(find "$d" -type f \( -name action.yml -o -name action.yaml \) | sort)
+  done
+  ;;
+esac
+if [ "${#plain[@]}" -gt 0 ]; then
+  awk '
+  function bad(msg) { printf "rules: %s:%d: %s\n", FILENAME, FNR, msg; broken = 1 }
+  /^[ \t]*(#|$)/ { next }
+  { code = $0; sub(/[ \t]+#.*$/, "", code); sub(/[ \t]+$/, "", code); named = 0 }
+  code ~ /(^|[^A-Za-z0-9_-])["\047]?uses["\047]?[ \t]*:/ { named = 1 }
+  code ~ /^[ \t]*(- +)?\?[ \t]+["\047]?uses/ { named = 1 }
+  $0 ~ /[{,][ \t]*["\047]?uses["\047]?[ \t]*:/ { named = 1; code = "{" }
+  !named { next }
+  code !~ /^ *(- )?uses: [A-Za-z0-9_.][A-Za-z0-9_.\/:@-]*$/ { bad("a uses: that is not plain: write it as uses: <name>@<ref>, on one line, with no quotes and no {...}"); next }
+  { sub(/^ *(- )?uses: /, "", code); sub(/@.*$/, "", code) }
+  tolower(code) ~ /(^|\/)actions\// && code != tolower(code) { bad("a uses: that names actions/ and is not in lower case: " code) }
+  END { exit broken }
+  ' "${plain[@]}" || broken=1
+fi
+
 # The checkouts, in every shared workflow: each .yml beside the file, itself included.
 for w in "$(dirname "$f")"/*.yml "$(dirname "$f")"/*.yaml; do
   [ -f "$w" ] || continue
@@ -1010,7 +1041,7 @@ for w in "$(dirname "$f")"/*.yml "$(dirname "$f")"/*.yaml; do
   { code = $0; sub(/[ \t]+#.*$/, "", code); match(code, /^ */); ind = RLENGTH }
   inside && ind <= depth { endstep(); inside = 0 }
   !inside && code ~ /^ *- [a-z-]+:/ { inside = 1; depth = ind }
-  code ~ /^ *(- )?uses:[ \t]*["\047]?actions\/checkout@/ { co = NR }
+  code ~ /^ *(- )?uses:[ \t]*actions\/checkout@/ { co = NR }
   code ~ /^ *persist-credentials:[ \t]*false[ \t]*$/ { kept = 1 }
   END { endstep(); exit broken }
   ' "$w" || broken=1
@@ -1035,7 +1066,7 @@ for w in "$(dirname "$f")"/*.yml "$(dirname "$f")"/*.yaml; do
   { code = $0; sub(/[ \t]+#.*$/, "", code); match(code, /^ */); ind = RLENGTH }
   inside && ind <= depth { endstep() }
   !inside && code ~ /^ *- [a-z-]+:/ { inside = 1; depth = ind }
-  code ~ /^ *(- )?uses:[ \t]*["\047]?actions\/checkout@/ { co = NR }
+  code ~ /^ *(- )?uses:[ \t]*actions\/checkout@/ { co = NR }
   code ~ /^ *repository:[ \t]*\$\{\{ job\.workflow_repository \}\}[ \t]*$/ { ours = 1 }
   code ~ /^ *path:[ \t]*\.birdtable-ci[ \t]*$/ { at = 1 }
   index(code, "mv .birdtable-ci \"$RUNNER_TEMP/birdtable-ci\"") { moved = 1 }

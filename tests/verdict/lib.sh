@@ -208,41 +208,55 @@ fi
 
 # Every tests/<suite>/lib.sh is run by one job that verdict needs, and by one alone: no suite is left
 # unrun, and none runs twice. suite_jobs <workflow> prints "<suite> <job>" for each suite a step of a job
-# runs in one of these two forms:
-#   a line that is: bash tests/run.sh <suite>, with nothing before it but "run: ", one NAME=value, or both
-#   the loop of script-tests, line for line, from its "for suite in" to its [ "$red" = 0 ]
-# A suite does not count where its step or its job has a continue-on-error:, whatever its value, or where
-# its step has an if: other than always() or ${{ always() }} or ${{ !cancelled() }}.
+# runs. The step's whole run: is one of these two, with nothing before, after or around it:
+#   run: bash tests/run.sh <suite>, with nothing before bash but one NAME=value
+#   run: | and the loop of script-tests, line for line, from its red=0 to its [ "$red" = 0 ]
+# A suite does not count where its job has a continue-on-error:, whatever its value, or where its step has
+# a key other than name, id, env, timeout-minutes, run, shell: bash and an if: of always() or
+# ${{ always() }} or ${{ !cancelled() }}; where a defaults: names another shell than bash, or anything
+# else; or where the step's dash is not at six spaces below steps:, since its keys are then not read.
 # suites_wrong <workflow> <folder of the suites> prints a line for each suite that is wrong. It is seen
 # red on copies of standard-test.yml with one thing changed, and on a folder with one more suite.
 suite_jobs() {
   awk '
-    function endstep(  i) {
-      if (instep && !off) for (i = 1; i <= ran; i++) kept[++m] = suite[i]
-      instep = off = ran = at = 0
+    function endstep(  i, n, word) {
+      if (instep && !off && runs == 1) {
+        if (run ~ /^([A-Za-z_][A-Za-z0-9_]*=("[^"]*"|[A-Za-z0-9_$.\/-]*) )?bash tests\/run\.sh [a-z-]+$/ && lines == 0) {
+          n = split(run, word, " "); kept[++m] = word[n]
+        } else if (run == "|" && lines == 5 && line[1] == "          red=0" && line[2] ~ /^          for suite in [a-z -]+; do$/ &&
+          line[3] == "            bash tests/run.sh \"$suite\" || red=1" && line[4] == "          done" && line[5] == "          [ \"$red\" = 0 ]") {
+          n = split(line[2], word, /[ ;]+/)
+          for (i = 5; i < n; i++) kept[++m] = word[i]
+        }
+      }
+      instep = off = runs = inrun = lines = 0; run = ""
     }
     function endjob(  i) {
       endstep()
-      if (!joboff) for (i = 1; i <= m; i++) print kept[i], job
-      joboff = m = 0
+      if (!joboff && !alloff) for (i = 1; i <= m; i++) print kept[i], job
+      joboff = insteps = indefaults = m = 0
     }
+    /^["\047]?defaults/ { alloff = 1 }
     /^jobs:/ { in_jobs = 1; next }
-    !in_jobs || /^ *#/ { next }
+    !in_jobs || /^ *$/ { next }
+    inrun && /^         / { line[++lines] = $0; next }
+    /^ *#/ { next }
     /^  [A-Za-z_][A-Za-z0-9_-]*:$/ { endjob(); job = $1; sub(/:$/, "", job); next }
-    /^    [^ ]/ { endstep() }
-    /^      - / { endstep(); instep = 1 }
-    /^ *(- )?continue-on-error:/ { if (instep) off = 1; else joboff = 1 }
-    /^ *(- )?if:/ && !/^ *(- )?if: (always\(\)|\$\{\{ (always|!cancelled)\(\) \}\})$/ { if (instep) off = 1 }
-    /^ *for suite in [a-z -]+; do$/ { n = split($0, word, /[ ;]+/); at = 1; next }
-    at == 1 && /^ *bash tests\/run\.sh "\$suite" \|\| red=1$/ { at = 2; next }
-    at == 2 && /^ *done$/ { at = 3; next }
-    at == 3 && /^ *\[ "\$red" = 0 \]$/ {
-      for (i = 1; i < n; i++) if (looped) suite[++ran] = word[i]; else if (word[i] == "in") looped = 1
-      looped = at = 0
+    /^    [^ ]/ {
+      endstep()
+      insteps = $0 == "    steps:"
+      indefaults = $0 == "    defaults:"
+      if (/^    ["\047]?(continue-on-error|defaults)/ && !indefaults) joboff = 1
       next
     }
-    { at = 0 }
-    /^ *(run: )?([A-Za-z_][A-Za-z0-9_]*=("[^"]*"|[A-Za-z0-9_$.\/-]*) )?bash tests\/run\.sh [a-z-]+$/ { suite[++ran] = $NF }
+    indefaults && $0 != "      run:" && $0 != "        shell: bash" { joboff = 1 }
+    !insteps { next }
+    /^      - / { endstep(); instep = 1 }
+    /^      - |^        [^ ]/ {
+      key = substr($0, 9); inrun = 0
+      if (key ~ /^run: /) { run = substr(key, 6); runs++; inrun = 1 }
+      else if (key !~ /^(name|id|timeout-minutes): / && key !~ /^env:/ && key != "shell: bash" && key !~ /^if: (always\(\)|\$\{\{ (always|!cancelled)\(\) \}\})$/) off = 1
+    }
     END { endjob() }
   ' "$1"
 }
@@ -286,7 +300,7 @@ planted_suite "a suite whose job verdict does not need" "$planted/not-needed.yml
 sed 's/^\( *bash tests\/run\.sh .*\) || red=1$/\1 || true/' "$wf" >"$planted/swallowed.yml"
 planted_suite "a suite whose red its job swallows" "$planted/swallowed.yml" tests "golden: run by no job that verdict needs"
 for before in 'echo ' 'true || ' '! ' ': ' 'red=1; '; do
-  BEFORE=$before awk '/^ *bash tests\/run\.sh changes$/ { sub(/bash/, ENVIRON["BEFORE"] "bash") } { print }' "$wf" >"$planted/before.yml"
+  BEFORE=$before awk '/^        run: bash tests\/run\.sh changes$/ { sub(/bash/, ENVIRON["BEFORE"] "bash") } { print }' "$wf" >"$planted/before.yml"
   planted_suite "a suite with '$before' before its command" "$planted/before.yml" tests "changes: run by no job that verdict needs"
 done
 planted_key() { # $1 job or step, $2 a line of its keys: prints the workflow with it on go-preset-scripts, or on its suites' step
@@ -309,6 +323,56 @@ if [ -z "$wrong" ] && ! cmp -s "$wf" "$planted/step-runs.yml"; then
 else
   fail "a suite whose step's if: is !cancelled() counts as run" "want no line and a changed copy, got: '$(tr '\n' '|' <<<"$wrong")'"
 fi
+around() { # $1 the lines above the command of the suite changes, $2 those below: prints the workflow with a run: | of them all
+  ABOVE=$1 BELOW=$2 awk '
+    /^        run: bash tests\/run\.sh changes$/ {
+      print "        run: |"
+      if (ENVIRON["ABOVE"] != "") print ENVIRON["ABOVE"]
+      print "          bash tests/run.sh changes"
+      if (ENVIRON["BELOW"] != "") print ENVIRON["BELOW"]
+      next
+    }
+    { print }' "$wf"
+}
+planted_around() { # $1 what is around it, $2 and $3 as around's
+  around "$2" "$3" >"$planted/around.yml"
+  if ! grep -qx '          bash tests/run.sh changes' "$planted/around.yml"; then
+    fail "a suite $1 is found" "nothing was planted"
+    return
+  fi
+  planted_suite "a suite $1" "$planted/around.yml" tests "changes: run by no job that verdict needs"
+}
+planted_around "with set +e above it and a true below" '          set +e' '          true'
+planted_around "in an if that is false" '          if false; then' '          fi'
+# shellcheck disable=SC1003 # a backslash at the end of a line, as text
+planted_around "below a true || \\" '          true || \' ''
+planted_around "in a heredoc" "          cat <<'TEXT'" '          TEXT'
+planted_around "with a line below it" '' '          echo done'
+sed '/^        run: bash tests\/run\.sh changes$/a\
+\          || true' "$wf" >"$planted/folded.yml"
+planted_suite "a suite whose command goes on in the next line" "$planted/folded.yml" tests "changes: run by no job that verdict needs"
+in_presets() { # $1 a line of the job go-preset-scripts, $2 what stands in its place: prints the workflow so
+  FROM=$1 TO=$2 awk '
+    /^  [a-z][a-z-]*:$/ { mine = $1 == "go-preset-scripts:" }
+    mine && $0 == ENVIRON["FROM"] { print ENVIRON["TO"]; next }
+    { print }' "$wf"
+}
+in_presets '          red=0' $'          set +e\n          red=0' >"$planted/loop-above.yml"
+planted_suite "a loop with a line above it" "$planted/loop-above.yml" tests "golden: run by no job that verdict needs"
+# shellcheck disable=SC2016 # the loop's own text
+in_presets '          [ "$red" = 0 ]' $'          [ "$red" = 0 ]\n          true' >"$planted/loop-below.yml"
+planted_suite "a loop with a line below it" "$planted/loop-below.yml" tests "golden: run by no job that verdict needs"
+in_presets '        shell: bash' '        shell: bash -n {0}' >"$planted/step-shell.yml"
+planted_suite "a suite whose step has a shell: of its own" "$planted/step-shell.yml" tests "golden: run by no job that verdict needs"
+in_presets '    steps:' $'    defaults:\n      run:\n        shell: bash -n {0}\n    steps:' >"$planted/job-shell.yml"
+planted_suite "a suite whose job has a shell: of its own" "$planted/job-shell.yml" tests "golden: run by no job that verdict needs"
+awk '
+  /^  [a-z][a-z-]*:$/ { mine = $1 == "go-preset-scripts:"; insteps = 0 }
+  mine && insteps && /^      / { $0 = "  " $0 }
+  { print }
+  mine && /^        - name: tests\/run\.sh, each suite$/ { print "          if: false" }
+  mine && /^    steps:$/ { insteps = 1 }' "$wf" >"$planted/dash.yml"
+planted_suite "a suite whose step's dash is at eight spaces, with an if: false" "$planted/dash.yml" tests "golden: run by no job that verdict needs"
 mkdir "$planted/tests/new-suite"
 : >"$planted/tests/new-suite/lib.sh"
 planted_suite "a new suite that no job runs" "$wf" "$planted/tests" "new-suite: run by no job that verdict needs"
