@@ -32,7 +32,8 @@ check() {
   cm "$work" tree/build.txt 'the built tree'
   g "$work" tag -a v8.0.0 -m release
   g "$work" tag -a checkers/go-analyzers/v3.0.0 -m module
-  made RECORDS= 'RECORDS_TAG=v*'
+  g "$work" tag -a vet/v1.0.0 -m 'a module that begins with v'
+  made RECORDS= 'RECORDS_TAG=v[0-9]*'
   want_exit 0
   want_out first-tag v8.0.0
 
