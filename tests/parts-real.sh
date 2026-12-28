@@ -4,8 +4,9 @@
 # every test, one two packages share included, ran exactly once; and a record with its tests taken out
 # is red. Then the same module as split packs it: one job runs two packages whole and a share of the third, and
 # another job runs the rest of the third. ./a holds a test named as one of the other share, so it runs in a call
-# with no -run. Green the same way, and red when one test of a whole package is taken out of what ran. Then one
-# job with room for all of it makes one go test call, which names an example and a fuzz seed too.
+# with no -run. Green the same way, also with the third's tests dealt by a list, and red when one test of a whole
+# package is taken out of what ran. Then one job with room for all of it makes one go test call, which names an
+# example and a fuzz seed too.
 # standard-test's go-lib-scripts job runs it.
 set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -90,6 +91,31 @@ esac
 
 reached='{"ubuntu-latest":["./a","./b","./none"]}'
 RECORDS=$tmp/packed UNIT_JOBS=$jobs REACHED=$reached bash "$root/go-lib/parts.sh" | tee "$tmp/verdict"
+grep -qF '2 jobs over 3 reached packages, 7 tests listed, 7 runs' "$tmp/verdict"
+
+# The same plan with ./b's tests dealt the other way round than the hash has them, and a name that is gone: each job
+# runs the test it was dealt, and every test still runs once.
+mkdir "$tmp/dealt"
+dealt=$(jq -c 'map(.shares |= map(.deal = [["TestShared", "TestGone"], ["TestThree"]]))' <<<"$jobs")
+for i in 1 2; do
+  JOB="unit size $i/2" PART=$i PARTS=2 PACKED=true PART_KIND=unit PART_RUNNER=ubuntu-latest CI_DOMAIN=size POLL=1 \
+    CI_PKGS=$(jq -r --argjson i "$i" '.[$i - 1].pkgs' <<<"$dealt") SHARES=$(jq -c --argjson i "$i" '.[$i - 1].shares' <<<"$dealt") \
+    CI_TEST_JSON=$tmp/dealt-events$i.json CI_PARTS_JSON=$tmp/dealt/$i.json GITHUB_OUTPUT=$tmp/dealt-output$i \
+    bash "$root/go-lib/test.sh"
+done
+for i in 1 2; do
+  ran=$(jq -r '[.ran[] | select(.[0] == "example.com/m/b") | .[1]] | join(" ")' "$tmp/dealt/$i.json")
+  want=$([ "$i" = 1 ] && echo TestShared || echo TestThree)
+  if [ "$ran" != "$want" ]; then
+    echo "parts-real: want job $i to run the test of ./b it was dealt, $want, got '$ran'"
+    exit 1
+  fi
+done
+if ! jq -e '.tests["./b"] | has("TestShared")' "$tmp/dealt/1.json" >/dev/null; then
+  echo "parts-real: job 1's record holds no seconds of the test of ./b it ran"
+  exit 1
+fi
+RECORDS=$tmp/dealt UNIT_JOBS=$dealt REACHED=$reached bash "$root/go-lib/parts.sh" | tee "$tmp/verdict"
 grep -qF '2 jobs over 3 reached packages, 7 tests listed, 7 runs' "$tmp/verdict"
 
 # The red: one test of a whole package, taken out of what job 1 ran. ./b ran a test of the same name.

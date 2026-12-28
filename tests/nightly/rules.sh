@@ -29,14 +29,14 @@ check() {
   mutate '          key: go-lib-times-v1-${{ github.run_id }}-${{ github.run_attempt }}' '          key: ${{ env.SETUP_GO_LIB_KEY }}' timeskey.yml
   rules timeskey.yml
   want_exit 1
-  want_says 'job parts: a cache save whose key is not go-lib-times-v1-, the test times'
+  want_says 'job parts: a cache save whose key is neither go-lib-times-v1- nor go-lib-test-times-v1-, the test times'
 
   # The times save as the last step of the file, with no key line after its uses:.
   mkdir -p "$work"
   perl -0777 -pe 's{(        uses: actions/cache/save\@[^\n]*\n).*}{$1}s' "$CI/$wf" >"$work/timesend.yml"
   rules timesend.yml
   want_exit 1
-  want_says 'job parts: a cache save whose key is not go-lib-times-v1-, the test times'
+  want_says 'job parts: a cache save whose key is neither go-lib-times-v1- nor go-lib-test-times-v1-, the test times'
 
   # The save runs only on a passed check of main's own commit by schedule or dispatch, unit, os-leg and
   # os-leg-macos not failed, and a time written (the check's output: hashFiles sees nothing in the runner's temp folder).
