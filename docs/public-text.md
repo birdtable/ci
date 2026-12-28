@@ -204,7 +204,8 @@ A class has a `pattern`, its `flags`, and an optional `allow` pattern for the ma
 included, also one that ends at the account name. After `/users/` or another spelling of the two folders
 with slashes alone, a separator must follow the name, so a route such as a list of users is let by.
 It also finds five forms that start before the folder: `/c/Users/<name>`, `/mnt/c/Users/<name>`, `/cygdrive/c/Users/<name>`,
-`\\server\Users\<name>` and `..\..\Users\<name>`. In these `Users` has a capital `U`.
+`\\server\Users\<name>` and `..\..\Users\<name>`. In these `Users` has a capital `U`, and a file in a source folder
+named `Users` that a relative Windows path reaches, `..\Users\` and the file's name, is a hit too.
 It lets by the account names an example may use: `someone`, `me`, `test`, `x`, `user`, `you`, `<user>`,
 `<name>`, a shell variable and dots alone. Each is let by as a whole name, with any closing punctuation
 behind it. It also lets

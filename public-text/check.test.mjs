@@ -380,6 +380,21 @@ test("scan: one hit per match, at its line, with a CR at a line's end ignored", 
   assert.deepEqual(scan(classes, undefined), []);
 });
 
+test("home: a way up of many steps is a hit, in single and doubled backslashes", () => {
+  for (const by of ["\\", "\\\\"])
+    for (const steps of [33, 100])
+      assert.deepEqual(classesOf(j(`..${by}`.repeat(steps), "Us", "ers", by, "fixture")), ["home"], `${steps} steps, ${by.length} to a step`);
+});
+
+test("home: a line that is one long way up is read to its end", () => {
+  for (const [slashes, bytes] of [[1, 20e6], [8, 10e6]]) {
+    const step = j("..", "\\".repeat(slashes));
+    const line = step.repeat(Math.ceil(bytes / step.length));
+    assert.deepEqual(classesOf(line), [], `${slashes} to a step`);
+    assert.deepEqual(classesOf(j(line, " /ho", "me/fixture")), ["home"], `${slashes} to a step, a path at the end`);
+  }
+});
+
 test("load: refuses a file it cannot read whole", () => {
   const good = { version: 1, classes: [{ name: "x", what: "x", pattern: "x" }] };
   const bad = [
