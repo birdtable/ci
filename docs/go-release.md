@@ -27,6 +27,11 @@ the release. The tag is released on proof, not on a new test run of the whole tr
    makes it public and reads it back again: only when the run is on the tag itself, and `guard`,
    `verdict` and `check` are green. A wrong release is never public.
 
+A `publish` job cut while it uploads can leave its draft behind. Re-run the failed job: it finishes
+that draft and no other release. The draft must never have been public, hold the title, notes and
+pre-release flag the run staged, and list no asset but the staged ones, each uploaded one with the
+staged file's content by GitHub's digest. What it lacks is uploaded; nothing else of it is touched.
+
 `publish` is the one job here that writes, and the only one in the shared workflows: it sets
 `contents: write` and nothing else, its token is GITHUB_TOKEN, and it reads no other secret. No
 job writes a cache or a tag. The one secret a caller passes is the app of `private-modules`, which `modules` alone
@@ -688,7 +693,7 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 | `go-release: publish: <tag> is at <sha>, which is not on main: nothing is published off main` | the commit is not main's head or behind it (validate-sha's message comes first) | Tag a commit on main. guard and verdict refuse it first; this is publish's own check. |
 | `go-release: publish: no change notes for <version>: ...` | `<notes-dir>/<version>.md` is not a file at the commit | Land the notes, then tag the commit that has them. guard refuses it first. |
 | `go-release: publish: <tag> is at <sha>, not <sha>, the commit verdict proved: the tag moved` | the tag was moved after the run started, or between `create` and `read` | Release from a run on the tag as it is now. |
-| `go-release: publish: a release of <tag> already exists: delete it to publish <tag> again` | a run of this tag published it already, or someone made it by hand | Delete the release if it is to be made again, and run again. |
+| `go-release: publish: a release of <tag> already exists: delete it to publish <tag> again` | a run of this tag published it already, or someone made it by hand. A reason after `exists` names what keeps a draft from being this run's own | Delete the release if it is to be made again, and run again. |
 | `go-release: publish: the artifact holds <files>, not the <files> check staged` · `<file> does not hold to <checksums>` | the downloaded artifact is not what `check` uploaded | Run again; report it if it repeats. |
 | `go-release: publish: the artifact holds no notes for <tag>` | `notes.md` is empty | As guard's notes messages. |
 | `go-release: publish: gh release create <tag> failed: <GitHub's error>` | GitHub refused the release | Read GitHub's error; delete any half-made release, and run again. |
