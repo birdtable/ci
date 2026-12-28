@@ -3,11 +3,8 @@
 # passes the rest on as version; release-tag.sh is red on a tag GitHub does not hold or one at another
 # commit than tag-sha; an extra-check task gets VERSION when it is set and none when it is empty.
 sha=6b3f0e2d9c8a7b6f5e4d3c2b1a09f8e7d6c5b4a3
-plan() { # $@ NAME=value over the defaults
-  run go-lib/release-plan.sh OS_PROOF=report 'OS=["ubuntu-latest"]' \
-    'OS_PROOF_PATHS=[".github/workflows/nightly.yml"]' 'BUILD_TARGETS=["linux/amd64"]' \
-    API=true 'MODULES=["."]' 'EXTRA_CHECKS=["release"]' "$@"
-}
+# shellcheck source=tests/release-proof/tag-common.sh
+. "$suite_dir/tag-common.sh"
 tagged() { run go-lib/release-tag.sh "TAG=$1" "SHA=$2" REPO=birdtable/skein GH_TOKEN=t; }
 check() {
   plan
