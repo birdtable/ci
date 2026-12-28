@@ -94,7 +94,7 @@ export function load(text) {
     if (!Array.isArray(allowLine) || allowLine.some((a) => typeof a !== "string" || !/^\^.*[^\\]\$$/.test(a))) {
       throw new Error(`patterns: class ${c.name}: allowLine is a list of expressions anchored by ^ and $`);
     }
-    // binaryLine is allowLine for the lines a diff adds to a file git calls binary, and for no other
+    // binaryLine is allowLine for the lines a diff adds to a file whose new content git calls binary, and for no other
     // text: not a text file's line, a path, the branch name, the title, the body, a revision, a
     // commit's message or identities, or a --texts entry.
     const binaryLine = c.binaryLine ?? [];
@@ -138,7 +138,7 @@ export function loadExceptions(text) {
 }
 
 // scan is the hits in text, one per match: its 1-based line and its class. binary is true for the
-// lines a diff adds to a file git calls binary alone, where each class's binaryLine applies too.
+// lines a diff adds to a file whose new content git calls binary alone, where each class's binaryLine applies too.
 export function scan(classes, text, binary = false) {
   const out = [];
   (text ?? "").split("\n").forEach((raw, i) => {
@@ -179,8 +179,8 @@ export function unquote(p) {
 }
 
 // scanDiff is the hits in a diff written with --unified=0: in the lines it adds, each at its line in
-// the new file, and in the paths it adds, changes or renames to. binary is the paths (new paths) git
-// calls binary, binaryPaths's: their added lines are read with each class's binaryLine.
+// the new file, and in the paths it adds, changes or renames to. binary is the paths (new paths)
+// whose new content git calls binary, newBinary's: their added lines are read with each class's binaryLine.
 export function scanDiff(classes, diff, binary = new Set()) {
   const files = []; // the paths, in the diff's order
   const hits = []; // {file, line, cls}, line 0 for the path itself
@@ -231,7 +231,8 @@ export function scanDiff(classes, diff, binary = new Set()) {
   return { files, hits, added };
 }
 
-// binaryPaths is the paths a diff's --numstat -z calls binary, "-" added and "-" removed: the new
+// binaryPaths is the paths a diff's --numstat -z calls binary, "-" added and "-" removed, which git
+// prints when either side of the change is binary (newBinary asks for the new side): the new
 // path of a rename. Each record is "<added>\t<removed>\t<path>\0", or for a rename
 // "<added>\t<removed>\t\0<old>\0<new>\0".
 export function binaryPaths(numstat) {
@@ -1298,7 +1299,23 @@ export function run(argv, env, out = console.log, revisions = undefined) {
     const noted = new Set();
     const unread = (rev, d, a) => a.line > 0 && excepted(rev, d.files[a.file]);
 
-    const diff = scanDiff(classes, git("diff", ...diffFlags, base, pr.head), binaryPaths(git(`--attr-source=${emptyTree}`, "diff", ...numstatFlags, base, pr.head)));
+    // newBinary is those of paths whose content at rev, read from git's objects, is binary. One that
+    // cannot be read there is none of them, so its lines are read as a text file's.
+    const newBinary = (rev, paths) =>
+      new Set(
+        [...paths].filter((path) => {
+          try {
+            return isBinary(execFileSync("git", ["-C", args.repo, "cat-file", "blob", `${rev}:${path}`], { maxBuffer: 1 << 30, stdio: ["ignore", "pipe", "ignore"] }));
+          } catch {
+            return false;
+          }
+        }),
+      );
+    const diff = scanDiff(
+      classes,
+      git("diff", ...diffFlags, base, pr.head),
+      newBinary(pr.head, binaryPaths(git(`--attr-source=${emptyTree}`, "diff", ...numstatFlags, base, pr.head))),
+    );
     files = diff.files;
     diff.added = diff.added.filter((a) => !unread(pr.head, diff, a));
 
@@ -1331,7 +1348,11 @@ export function run(argv, env, out = console.log, revisions = undefined) {
     // git log lists the newest first; the patches are read oldest first, so their hits come in the
     // order the history made them.
     const patches = [...commits].reverse().map((c) => {
-      const d = scanDiff(classes, git("show", "--format=", ...diffFlags, "--diff-merges=remerge", c.sha), binaryPaths(git(`--attr-source=${emptyTree}`, "show", "--format=", ...numstatFlags, "--diff-merges=remerge", c.sha)));
+      const d = scanDiff(
+        classes,
+        git("show", "--format=", ...diffFlags, "--diff-merges=remerge", c.sha),
+        newBinary(c.sha, binaryPaths(git(`--attr-source=${emptyTree}`, "show", "--format=", ...numstatFlags, "--diff-merges=remerge", c.sha))),
+      );
       return { sha: c.sha, files: d.files, added: d.added.filter((a) => !held.has(key(d.files[a.file], a)) && !unread(c.sha, d, a)) };
     });
 

@@ -219,13 +219,15 @@ line, `Signed-off-by: dependabot[bot] <...>` with GitHub's public support addres
 brackets (the exact line is in `patterns.json`), so a Dependabot pull request is not red on it.
 That address anywhere else, under another name, or with anything more on the line, stays a hit.
 A class may also have `binaryLine`, written as `allowLine` is, which applies only to the lines a
-diff adds to a file git calls binary, in the head diff and in each commit's patch. Git decides that
-by its own test, a NUL in the file's first 8000 bytes (`git diff --numstat`, read with the empty
-tree's attributes, so a pull request's own `.gitattributes` cannot call a text file binary).
+diff adds to a file whose new content git calls binary, in the head diff and in each commit's patch: a
+NUL in its first 8000 bytes, at the head or at that commit. `git diff --numstat` names the files, read with the empty
+tree's attributes, so a pull request's own `.gitattributes` cannot call a text file binary; it names a
+file when either side is binary, so the check then reads the new side from git's objects. A text file that takes
+the place of a binary one is read as a text file by every class, and so is one that cannot be read.
 `binaryLine` never applies to a text file's line, a path, the branch name, the title, the body, a
 revision, a commit's message or identities, or a `--texts` entry. `plan`, `milestone`,
 `bare-decision`, `agent` and `decision` have one. `milestone`'s lets by every such line, so a milestone id
-in a binary file's content is no hit, in its real text too. The other four let by only a line that holds a byte text never has, a C0
+in a binary file's content is no hit, in its real text too: any file with a NUL in its first 8000 bytes. The other four let by only a line that holds a byte text never has, a C0
 control other than tab and the line breaks, DEL, or U+FFFD, which is how the diff's `--text` reads a binary file such as a PNG.
 The same bytes anywhere else let nothing by: a body line with a milestone id and a U+FFFD is a hit.
 `milestone` and `bare-decision` also have an `allowLine`: a Go checksum line, a module, a

@@ -2436,7 +2436,7 @@ test("names: the log says the read ran and over how many files", () => {
   assert.ok(!/names read/.test(none.out), none.out);
 });
 
-// The plan and bare decision classes let by a line a diff adds to a file git calls binary when it holds
+// The plan and bare decision classes let by a line a diff adds to a file git calls binary when the line holds
 // a byte text never has, and the milestone class every such line (binaryLine); milestone and bare
 // decision let by a Go checksum line anywhere (allowLine). Nothing more: the same bytes on a text file's line, in the body or in a --texts entry, and a
 // checksum line with anything beside it, are hits.
@@ -2648,6 +2648,84 @@ test("run: a milestone id anywhere but a compiled file's content is a hit", () =
     assert.ok(!out.includes(id), place);
   }
 });
+
+// madeOf is a repository of these commits, each one {path: content, or null to remove it}. A commit
+// with side merges a branch from the first commit that adds side's files, and writes its own files
+// into the merge. The first commit is the base.
+const madeOf = (...steps) => {
+  const r = repo(steps[0], "base");
+  const git = (...a) => execFileSync("git", ["-C", r.dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  const write = (files) => {
+    for (const [p, v] of Object.entries(files)) {
+      if (v === null) git("rm", "-q", p);
+      else {
+        writeFileSync(join(r.dir, p), v);
+        git("add", p);
+      }
+    }
+  };
+  const main = git("rev-parse", "--abbrev-ref", "HEAD");
+  for (const { side, ...files } of steps.slice(1)) {
+    if (side) {
+      git("checkout", "-q", "-b", "side", r.head);
+      write(side);
+      git("commit", "-q", "-m", "side");
+      git("checkout", "-q", main);
+      git("merge", "-q", "--no-ff", "--no-commit", "side");
+    }
+    write(files);
+    git("commit", "-q", "-m", "step");
+  }
+  return { dir: r.dir, base: r.head, head: git("rev-parse", "HEAD") };
+};
+
+// A file is binary by its new side alone, in the head diff, a commit's patch and a merge's.
+const besideBinary = ["line a", "line b", "line c", "line d", "line e", "line f"];
+const withId = `as ${j("G", "12")} says\n`;
+const oldBinary = compiled(...besideBinary);
+const patchHit = /commit [0-9a-f]{40}, a\.md, line 1: a milestone id/;
+for (const [what, steps, where] of [
+  ["a text file at a binary one's path", [{ "a.md": oldBinary }, { "a.md": withId }], /::a\.md, line 1: a milestone id/],
+  ["a binary file renamed to a text one", [{ "a.bin": oldBinary }, { "a.bin": null, "b.md": `${besideBinary.join("\n")}\n${withId}` }], /::b\.md, line 7: a milestone id/],
+  ["the same in a commit's patch", [{ "z.txt": "z\n" }, { "a.md": oldBinary }, { "a.md": withId }, { "a.md": "x\n" }], patchHit],
+  ["the same in a merge's patch", [{ "z.txt": "z\n" }, { "a.md": oldBinary }, { side: { "q.txt": "q\n" }, "a.md": withId }, { "a.md": "x\n" }], patchHit],
+]) {
+  test(`run: binary by the new side: ${what} is read as text`, () => {
+    const r = madeOf(...steps);
+    const { code, out } = check(r, clean);
+    assert.equal(code, 1, out);
+    assert.match(out, where);
+    assert.ok(!out.includes(withId.trim()));
+    // The renamed file is one change to git, not a file gone and a new one.
+    if (steps[1]["a.bin"] === null) {
+      assert.match(execFileSync("git", ["-C", r.dir, "diff", "-M", "--name-status", r.base, r.head], { encoding: "utf8" }), /^R\d+\ta\.bin\tb\.md$/m);
+    }
+  });
+}
+
+test("run: binary by the new side: a text file that becomes a compiled one passes", () => {
+  const { code, out } = check(madeOf({ "a.md": "x\n" }, { "a.md": compiled(withId.trim()) }), clean);
+  assert.equal(code, 0, out);
+});
+
+test("run: binary by the new side: a file whose path is no UTF-8, which the check cannot name to git, is read as text", () => {
+  const r = madeOf({ "z.txt": "z\n" }, { "a.bin": compiled(withId.trim()) });
+  const git = (input, ...a) => execFileSync("git", ["-C", r.dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a], { input, encoding: "utf8" }).trim();
+  const blob = git("", "rev-parse", `${r.head}:a.bin`);
+  git(Buffer.concat([Buffer.from(`100644 ${blob}\tb`), Buffer.from([0xff]), Buffer.from(".bin\n")]), "update-index", "--index-info");
+  git("", "commit", "-q", "-m", "odd");
+  const { code, out } = check({ dir: r.dir, base: r.head, head: git("", "rev-parse", "HEAD") }, clean);
+  assert.equal(code, 1, out);
+  assert.match(out, /line 2: a milestone id/);
+});
+
+for (const [name, id] of [["plan", j("g", "4.2")], ["bare-decision", j("D", "4")], ["agent", j("W", "-14")], ["decision", j("P", "D-3")]]) {
+  test(`run: binary by the new side: ${name} reads a text file at a binary one's path as text, a control byte on the line too`, () => {
+    const { code, out } = check(madeOf({ "a.md": oldBinary }, { "a.md": `x\x01 ${id} y\n` }), clean);
+    assert.equal(code, 1, out);
+    assert.match(out, new RegExp(`title=public-text ${name}::a\\.md, line 1`));
+  });
+}
 
 test("run: every other class and the names list read a compiled file's line of text, beside a milestone id too", () => {
   const id = j("G", "12");
