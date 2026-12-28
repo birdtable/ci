@@ -296,7 +296,7 @@ legs read the entry too, and no pull request read so far has an Intel leg. The s
 a tool one of its tests builds (449 s), would not be in the entry: `cache-write` builds the packages and their
 tests, not what a test builds as it runs.
 
-The `parts` job writes one more entry, `go-lib-times-v1-<run>-<attempt>`: each runner's test time a package, summed over its parts, from main's own commit by schedule or dispatch when the unit and os-leg jobs did not fail and the check wrote a time (its output `times`: `hashFiles` sees no file in the runner's temp folder). It is not setup-go-lib's key, so no test job reads it; the `changes` job of go-lib.yml and of this workflow reads the newest for [split](go-lib.md#split-a-systems-legs-on-a-basis)'s `time` basis. `go-lib/rules.sh` holds every other save to `cache-write`.
+The `parts` job writes one more entry, `go-lib-times-v1-<run>-<attempt>`: each runner's test time a package, summed over its parts, from main's own commit by schedule or dispatch when the unit and os-leg jobs did not fail and the check wrote a time (its output `times`: `hashFiles` sees no file in the runner's temp folder). It is not setup-go-lib's key, so no test job reads it; the `changes` job of go-lib.yml and of this workflow reads the newest for [split](go-lib.md#split-a-systems-legs-on-a-basis)'s `time` basis. On the same terms, with the output `tests`, it writes `go-lib-test-times-v1-<run>-<attempt>`: each runner's seconds of every top-level test of 1 s and more, a package, and the sum of the shorter ones, by which `time` deals the tests of a package it cuts. A test that two domains ran has the mean. `go-lib/rules.sh` holds every other save to `cache-write`.
 
 ## Failure messages
 
@@ -325,8 +325,9 @@ nightly adds:
 with these differences:
 
 - `permissions` holds `contents: read` and `actions: read`, and nothing else;
-- a cache save is allowed in `cache-write` alone, and `cache-write` must save with
-  `setup-go-lib/save`;
+- a cache save is allowed in `cache-write` and `cache-write-macos`, which must save with `setup-go-lib/save`,
+  and in `parts`, whose two saves keep the test times, each under its own key and on a passed check of main's
+  own commit ([The cache](#the-cache));
 - a job that reads the cache asks for a scope that `go-lib/plan.sh` gives `cache-write`, or is on the rule's
   list of jobs that start cold ([The cache](#the-cache)). A name on that list whose scope is written, or that
   reads no cache, is red too;
@@ -346,6 +347,6 @@ takes it from a run of the library's nightly workflow on main, started by schedu
 holds `vuln` to `success`.
 
 `tests/nightly` holds the nightly's cases, each green on the repository and red under its planted
-break: `moved`, `moved-pages`, `moved-page-fails`, `moved-not-whole`, `plan`, `fuzz`, `settings`, `vuln`, `unmoved-proof`, `rules`, `cache-scopes`, `vuln-record`, `plan-vuln-legs`, `settings-vuln-cgo`, `settings-fuzz-minutes`, `plan-fuzz-minutes`, `rules-proof-in-gate`, `rules-proof-env`, `extra-systems`, `scan-only`, `scan-only-proof`, `scan-only-next`, `scan-only-refused` and `scan-first`:
+break: `moved`, `moved-pages`, `moved-page-fails`, `moved-not-whole`, `plan`, `fuzz`, `settings`, `vuln`, `unmoved-proof`, `rules`, `cache-scopes`, `vuln-record`, `plan-vuln-legs`, `settings-vuln-cgo`, `settings-fuzz-minutes`, `plan-fuzz-minutes`, `rules-proof-in-gate`, `rules-proof-env`, `rules-test-times`, `extra-systems`, `scan-only`, `scan-only-proof`, `scan-only-next`, `scan-only-refused` and `scan-first`:
 `bash tests/run.sh nightly`. standard-test runs them. The canary calls go-nightly.yml on go-run's
 main ([canary.md](canary.md)).
