@@ -25,6 +25,7 @@ const classesOf = (text) => scan(classes, text).map((h) => h.cls.name);
 const ahead = [
   j("/c/Us", "ers/"),
   j("/mnt/c/Us", "ers/"),
+  j("/cygdrive/c/Us", "ers/"),
   j("\\/c\\/Us", "ers\\/"),
   j("\\\\server\\Us", "ers\\"),
   j("\\\\\\\\server\\\\Us", "ers\\\\"),
