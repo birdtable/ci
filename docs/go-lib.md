@@ -616,9 +616,12 @@ What holds for every basis:
 - Packing takes the heaviest package first and gives it to the lightest job. A package heavier than a job's
   share is cut into shares, in jobs of their own, each running the top-level tests that a hash of package
   and test name gives it, as `parts=N` does. With `task` no package is cut: the task runs a package whole.
-- A job runs its whole packages in one `go test` a module, with no `-run`, so they build and run beside each
-  other. Only a shared package's tests are named by `-run`. The `go test` calls of a job run one after another,
-  and each one's packages and `-run` take at most 20000 bytes on Windows and 100000 on Linux and macOS, so a
+- A job makes one `go test` call a module where it can, so its packages build and run beside each other. With no
+  shared package the call has no `-run`; with one, `-run` names the job's share of it and the whole packages'
+  tests too. A whole package runs in a call with no `-run` instead when it holds a test named as one of another
+  share, which one `-run` would pick in both, when its names don't fit in the call, or when `go test -list` did
+  not surely give all its tests: it printed a line of the package's own, or no test of a package that has test
+  files. The `go test` calls of a job run one after another, and each one's packages and `-run` take at most 20000 bytes on Windows and 100000 on Linux and macOS, so a
   longer list is two calls or more. A part of `parts=N` without `split` has the same limit. What is listed
   still comes from `go test -list`, so the `parts` job finds a test that did not run in a whole package too.
 - The `parts` job checks each system's packed jobs as one: every reached package in a job, whole once or in
