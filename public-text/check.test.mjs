@@ -2436,9 +2436,9 @@ test("names: the log says the read ran and over how many files", () => {
   assert.ok(!/names read/.test(none.out), none.out);
 });
 
-// The plan, milestone and bare decision classes let by a line a diff adds to a file git calls binary
-// when it holds a byte text never has (binaryLine), and a Go checksum line anywhere (allowLine), and
-// nothing more: the same bytes on a text file's line, in the body or in a --texts entry, and a
+// The plan and bare decision classes let by a line a diff adds to a file git calls binary when it holds
+// a byte text never has, and the milestone class every such line (binaryLine); milestone and bare
+// decision let by a Go checksum line anywhere (allowLine). Nothing more: the same bytes on a text file's line, in the body or in a --texts entry, and a
 // checksum line with anything beside it, are hits.
 test("plan, milestone and bare-decision: a binary file's line and a Go checksum line pass, and the same id elsewhere is a hit", () => {
   const ids = { plan: j("g", "4.2"), milestone: j("G", "12"), "bare-decision": j("D", "4") };
@@ -2448,7 +2448,11 @@ test("plan, milestone and bare-decision: a binary file's line and a Go checksum 
       assert.deepEqual(binOf(`x${b} ${id} y`), [], `${name} on a binary file's line with ${JSON.stringify(b)}`);
       assert.deepEqual(classesOf(`x${b} ${id} y`), [name], `${name} on a text line with ${JSON.stringify(b)}`);
     }
-    assert.deepEqual(binOf(`x\t ${id} y`), [name], `${name} on a binary file's line with a tab`);
+    for (const b of ["", "\t", "\r", "\u2028", "\u2029"]) {
+      const want = name === "milestone" ? [] : [name];
+      assert.deepEqual(binOf(`x${b} ${id} y`), want, `${name} on a binary file's line with ${JSON.stringify(b)}`);
+      assert.deepEqual(classesOf(`x${b} ${id} y`), [name], `${name} on a text line with ${JSON.stringify(b)}`);
+    }
   }
   const sum = (id) => j("golang.org/x/mod v0.1.0 h1:abc/", id, "+", "a".repeat(43 - 5 - id.length), "=");
   for (const name of ["milestone", "bare-decision"]) {
@@ -2553,11 +2557,11 @@ test("run: a binary line passes only in a file git calls binary, by git's own te
   // A file git calls binary: its added line with the id and a control byte is let by.
   const png = repo({ "a.png": bin }, "add a.png");
   assert.equal(check(png, { PR_TITLE: "t", PR_BODY: "b" }).code, 0);
-  // The same id on a binary file's line with nothing text never has is a hit.
-  const plain = repo({ "a.png": Buffer.concat([bin, Buffer.from(`as ${id} says\n`)]) }, "add a.png");
+  // A plan id on a binary file's line with nothing text never has is a hit.
+  const plain = repo({ "a.png": Buffer.concat([bin, Buffer.from(`as ${j("g", "4.2")} says\n`)]) }, "add a.png");
   const p = check(plain, { PR_TITLE: "t", PR_BODY: "b" });
   assert.equal(p.code, 1, p.out);
-  assert.match(p.out, /a\.png, line 5: a milestone id/);
+  assert.match(p.out, /a\.png, line 5: a plan id/);
   // A text file's line with the id and a U+FFFD or a control byte is a hit, in the diff and in the
   // commit's patch.
   for (const b of ["�", "\x01"]) {
@@ -2593,6 +2597,91 @@ test("run: a binary line passes only in a file git calls binary, by git's own te
   assert.equal(check(r, { PR_BRANCH: `x\x01${id}`, PR_TITLE: "t", PR_BODY: "b" }).code, 1);
   // A commit message line with them is a hit.
   assert.equal(check(repo({ "a.txt": "x\n" }, `m\n\nx� ${id}`), { PR_TITLE: "t", PR_BODY: "b" }).code, 1);
+});
+
+// A compiled file's content: bytes with a NUL, then lines of text with no byte that text never has.
+const compiled = (...lines) => Buffer.concat([Buffer.from("\x7fELF\0\0\x01\n", "latin1"), Buffer.from(lines.map((l) => `${l}\n`).join(""))]);
+// removed is a repository where one commit adds files and the next replaces each one's content, so the
+// first commit's patch alone holds what they held.
+const removed = (files) => {
+  const r = repo(files, "add");
+  const git = (...a) => execFileSync("git", ["-C", r.dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a], { encoding: "utf8" });
+  for (const p of Object.keys(files)) {
+    writeFileSync(join(r.dir, p), "y\n");
+    git("add", p);
+  }
+  git("commit", "-q", "-m", "remove");
+  return { ...r, head: git("rev-parse", "HEAD").trim() };
+};
+const clean = { PR_BRANCH: "b", PR_TITLE: "t", PR_BODY: "b" };
+
+test("run: a milestone id passes on every line of a compiled file, in the head diff and in a commit's patch", () => {
+  const id = j("G", "12");
+  for (const line of [`as ${id} says`, `as\r ${id} says`, `as\u2028 ${id} says`]) {
+    for (const [place, r] of [["head diff", repo({ "a.bin": compiled(line) }, "add")], ["patch", removed({ "a.bin": compiled(line) })]]) {
+      const { code, out } = check(r, clean);
+      assert.equal(code, 0, `${place}, ${JSON.stringify(line.replace(id, ""))}: ${out}`);
+    }
+  }
+});
+
+test("run: a milestone id anywhere but a compiled file's content is a hit", () => {
+  const id = j("G", "12");
+  const bin = compiled("x");
+  const text = { "a.md": `as ${id} says\n` };
+  const attrs = { ".gitattributes": "*.md binary\n", ...text };
+  for (const [place, r, env, where] of [
+    ["a text file", repo(text, "add"), {}, /a\.md, line 1: a milestone id/],
+    ["a text file's patch", removed(text), {}, /commit [0-9a-f]{40}, a\.md, line 1: a milestone id/],
+    ["a text file .gitattributes calls binary", repo(attrs, "add"), {}, /a\.md, line 1: a milestone id/],
+    ["its patch", removed(attrs), {}, /commit [0-9a-f]{40}, a\.md, line 1: a milestone id/],
+    ["a text file's path", repo({ [`${id}.md`]: "x\n" }, "add"), {}, /the path of file 1 of the diff: a milestone id/],
+    ["a compiled file's path", repo({ [`${id}.bin`]: bin }, "add"), {}, /the path of file 1 of the diff: a milestone id/],
+    ["the branch name", repo({ "a.bin": bin }, "add"), { PR_BRANCH: `${id}-fix` }, /the pull request's branch name: a milestone id/],
+    ["the title", repo({ "a.bin": bin }, "add"), { PR_TITLE: `as ${id} says` }, /the pull request's title: a milestone id/],
+    ["the body", repo({ "a.bin": bin }, "add"), { PR_BODY: `as ${id} says` }, /the pull request's body, line 1: a milestone id/],
+    ["a commit's message", repo({ "a.bin": bin }, `add\n\nas ${id} says`), {}, /message line 3: a milestone id/],
+  ]) {
+    const { code, out } = check(r, { ...clean, ...env });
+    assert.equal(code, 1, `${place}: ${out}`);
+    assert.match(out, where, place);
+    assert.ok(!out.includes(id), place);
+  }
+});
+
+test("run: every other class and the names list read a compiled file's line of text, beside a milestone id too", () => {
+  const id = j("G", "12");
+  for (const [name, text] of [
+    ["plan", j("g", "4.2")],
+    ["bare-decision", j("D", "4")],
+    ["decision", j("X", "D-9")],
+    ["home", j("/ho", "me/fixture/")],
+    ["private", j("https://github.com/birdtable/go-proc", "-private/issues/480")],
+    ["agent", j("console", "-99")],
+  ]) {
+    for (const [place, r] of [["head diff", repo({ "a.bin": compiled(`${id} ${text} x`) }, "add")], ["patch", removed({ "a.bin": compiled(`${id} ${text} x`) })]]) {
+      const { code, out } = check(r, clean);
+      assert.equal(code, 1, `${name}, ${place}: ${out}`);
+      assert.match(out, new RegExp(`title=public-text ${name}::`), `${name}, ${place}`);
+      assert.ok(!/a milestone id/.test(out) && !out.includes(text), `${name}, ${place}`);
+    }
+  }
+  const names = withNames(repo({ "a.bin": compiled(`${id} ${fakeName} x`) }, "add"), clean);
+  assert.equal(names.code, 1, names.out);
+  noName(names.out);
+});
+
+test("run: the real gitleaks finds a secret on a compiled file's line of text, beside a milestone id too", (t) => {
+  const bin = realGitleaks(t);
+  if (!bin) return;
+  const secret = madePat(204);
+  const files = { "a.bin": compiled(`${j("G", "12")} ${secret}`) };
+  for (const [place, r] of [["head diff", repo(files, "add")], ["patch", removed(files)]]) {
+    const { code, out } = check(r, clean, ["--gitleaks", bin]);
+    assert.equal(code, 1, `${place}: ${out}`);
+    assert.match(out, /a\.bin, line 2: a secret \(gitleaks rule /, place);
+    assert.ok(!out.includes(secret), place);
+  }
 });
 
 test("run: the branch name is read, from PR_BRANCH and in Actions from the event's head.ref, named by place, never by text", () => {
