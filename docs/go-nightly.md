@@ -346,6 +346,6 @@ takes it from a run of the library's nightly workflow on main, started by schedu
 holds `vuln` to `success`.
 
 `tests/nightly` holds the nightly's cases, each green on the repository and red under its planted
-break: `moved`, `moved-pages`, `moved-page-fails`, `moved-not-whole`, `plan`, `fuzz`, `settings`, `vuln`, `unmoved-proof`, `rules`, `cache-scopes`, `vuln-record`, `plan-vuln-legs`, `settings-vuln-cgo`, `settings-fuzz-minutes`, `plan-fuzz-minutes`, `rules-proof-in-gate`, `extra-systems`, `scan-only`, `scan-only-proof`, `scan-only-next`, `scan-only-refused` and `scan-first`:
+break: `moved`, `moved-pages`, `moved-page-fails`, `moved-not-whole`, `plan`, `fuzz`, `settings`, `vuln`, `unmoved-proof`, `rules`, `cache-scopes`, `vuln-record`, `plan-vuln-legs`, `settings-vuln-cgo`, `settings-fuzz-minutes`, `plan-fuzz-minutes`, `rules-proof-in-gate`, `rules-proof-env`, `extra-systems`, `scan-only`, `scan-only-proof`, `scan-only-next`, `scan-only-refused` and `scan-first`:
 `bash tests/run.sh nightly`. standard-test runs them. The canary calls go-nightly.yml on go-run's
 main ([canary.md](canary.md)).

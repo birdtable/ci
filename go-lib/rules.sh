@@ -72,10 +72,11 @@
 #                           its own.
 #   the proof in gate       in go-lib.yml and go-nightly.yml, job gate gives its answer (the step gate)
 #                           before it checks out the caller, once, if: needs.changes.outputs.full ==
-#                           'true' alone. The next step is proof, with no if:, its run: word for word.
-#                           After it come the API call count's two steps and no other, so no file of the
-#                           caller's is run there. The outputs gate and proof-tree are those two steps'
-#                           own, and no step but the one that keeps the count has continue-on-error.
+#                           'true' alone. The next step is proof, with no if:, its env: and its run: word
+#                           for word. After it come the API call count's two steps, word for word, and no
+#                           other, so no file of the caller's is run there. The outputs gate and proof-tree
+#                           are those two steps' own, and no step but the one that keeps the count has
+#                           continue-on-error.
 #   the release proof       go-release-proof.yml runs no test.sh; its proof job runs validate-sha
 #                           before tree-proof, and no job checks out the caller but through
 #                           validate-sha. go-release.yml likewise, with verdict as that job.
@@ -147,8 +148,8 @@
 #   the scan's record       go-nightly.yml's deps job uploads the artifact vuln-<vuln-sha>.
 #   the history             in go-lib.yml, go-nightly.yml and go-flake-hunt.yml, each checkout of the caller takes fetch-depth: 0 or
 #                           fetch-depth: inputs.fetch-depth.
-#   the checkouts           in every .yml beside the file, each actions/checkout step sets
-#                           persist-credentials: false.
+#   the checkouts           in every .yml beside the file, each actions/checkout step, its uses: in
+#                           quotes or not, sets persist-credentials: false.
 #   out of the tree         in every .yml beside the file, a checkout of birdtable/ci is at .birdtable-ci, the
 #                           next step moves it under RUNNER_TEMP, and nothing is read from .birdtable-ci/:
 #                           no file of ci's is in the caller's tree when the caller's own steps run.
@@ -569,7 +570,7 @@ injobs && job != "" {
     if (profile == "go-nightly" && (job == "cache-write" || job == "cache-write-macos")) saves[job] = 1
     else bad(NR,profile == "go-nightly" ? "a cache save outside cache-write and cache-write-macos, the jobs that write the cache" : "a cache save; the call reads the cache and never writes it")
   }
-  if (code ~ /uses:[ \t]*actions\/checkout@/) costep = NR
+  if (code ~ /uses:[ \t]*["\047]?actions\/checkout@/) costep = NR
   if (costep && code ~ /^          ref:[ \t]*\$\{\{ steps\.head\.outputs\.sha \}\}[ \t]*$/) coref = 1
   if (gd && code ~ /^[ \t]+(- )?run:.*go-lib\/golden-changed\.sh/) chstep = NR
   if (gd && code ~ /uses:[ \t]*actions\/upload-artifact@/) upstep = NR
@@ -942,8 +943,10 @@ END { exit broken }
 # The proof in job gate: the caller's files come after the gate's answer, and nothing of theirs is run.
 case $profile in
 go-lib | go-nightly)
-  awk -v f="$f" '
+  awk -v f="$f" -v profile="$profile" '
   function bad(n, msg) { printf "rules: %s:%d: job gate: %s\n", f, n, msg; broken = 1 }
+  # The step that keeps the API call count, word for word, the commit of upload-artifact aside.
+  function count(i,  t) { t = text[i]; sub(/actions\/upload-artifact@[^ \n]+( #[^\n]*)?/, "actions/upload-artifact@", t); return t == countwant }
   function has(i, l) { return index("\n" text[i], "\n" l "\n") }
   function keys(i,  n, k, ln, out) {
     n = split(text[i], ln, "\n")
@@ -960,23 +963,29 @@ go-lib | go-nightly)
   insteps && n { text[n] = text[n] $0 "\n" }
   END {
     if (!top) exit broken
+    countwant = "      - name: keep the API call count\n        if: always()\n        continue-on-error: true\n        uses: actions/upload-artifact@\n        with:\n          name: api-calls-${{ job.check_run_id }}\n          path: ${{ runner.temp }}/api-calls-out/count\n          if-no-files-found: ignore\n          retention-days: 1\n"
+    envwant = "          GATE: ${{ steps.gate.outputs.gate }}\n          FULL: ${{ needs.changes.outputs.full }}\n"
+    if (profile == "go-nightly") envwant = envwant "          MOVED: ${{ needs.changes.outputs.moved }}\n          TARGET_REPOSITORY: ${{ inputs.target-repository }}\n          EVENT: ${{ github.event_name }}\n          MACOS: always\n"
+    else envwant = envwant "          HUNT: ${{ inputs.run }}\n          TARGET_REPOSITORY: ${{ inputs.target-repository }}\n          EVENT: ${{ github.event_name }}\n          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}\n          PROOF_FROM_LABEL: ${{ inputs.proof-from-label }}\n          BATCH_BRANCH: ${{ inputs.batch-branch }}\n          HEAD_REF: ${{ github.event.pull_request.head.ref }}\n          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}\n          REPOSITORY: ${{ github.repository }}\n          MACOS: ${{ inputs.macos }}\n"
+    envwant = "        env:\n" envwant "          OS: ${{ needs.changes.outputs.os }}\n"
     for (i = 1; i <= n; i++) {
       if (has(i, "        id: gate")) g = i
       if (has(i, "        id: proof")) p = i
-      if (tolower(text[i]) ~ /uses:[ \t]*actions\/checkout@/ && !has(i, "          repository: ${{ job.workflow_repository }}")) { callers++; co = i }
-      if (index(text[i], "continue-on-error") && !has(i, "      - name: keep the API call count")) bad(line[i], "a step with continue-on-error, so its failure would not be read")
+      if (tolower(text[i]) ~ /uses:[ \t]*["\047]?actions\/checkout@/ && !has(i, "          repository: ${{ job.workflow_repository }}")) { callers++; co = i }
+      if (index(text[i], "continue-on-error") && !count(i)) bad(line[i], "a step with continue-on-error, so its failure would not be read")
     }
     if (!g || !p || callers != 1) { bad(top, "it has not one step gate, one step proof and one checkout of the caller"); exit broken }
     if (co < g) bad(line[co], "the caller is checked out before the gate has answered")
     if (p != co + 1) bad(line[p], "the step proof does not follow the checkout of the caller at once")
     if (keys(co) != "name if uses with " || !has(co, "        if: needs.changes.outputs.full == \047true\047")) bad(line[co], "the checkout of the caller is not if: needs.changes.outputs.full == \047true\047 alone")
     if (keys(p) != "name id env run ") bad(line[p], "the step proof has another key than name, id, env and run, so it may run past a red step or in another shell")
-    if (!has(p, "          GATE: ${{ steps.gate.outputs.gate }}")) bad(line[p], "the step proof does not read the answer of the step gate")
+    a = index(text[p], "        env:\n"); b = index(text[p], "        run:")
+    if (!a || substr(text[p], a, b - a) != envwant) bad(line[p], "the env of the step proof is not, line for line, the one proof.sh is given in " profile ".yml: a line it lost is read as its default")
     want = "        run: |\n          TREE=$([ \"$FULL\" != true ] || git rev-parse \047HEAD^{tree}\047) bash \"$RUNNER_TEMP/birdtable-ci/go-lib/proof.sh\"\n"
     if (substr(text[p], index(text[p], "        run:")) != want) bad(line[p], "the step proof runs more than proof.sh with the tree git names")
     report = "      - name: report API calls\n        if: always()\n        env:\n          JOB: gate\n        run: |\n          [ -f \"$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh\" ] && bash \"$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh\" report || true\n"
     for (i = p + 1; i <= n; i++)
-      if (text[i] != report && !has(i, "      - name: keep the API call count")) bad(line[i], "a step after proof besides the API call count, with the caller\047s files in the workspace")
+      if (text[i] != report && !count(i)) bad(line[i], "a step after proof besides the API call count, with the caller\047s files in the workspace")
     if (!index("\n" outs, "\n      gate: ${{ steps.gate.outputs.gate }}\n")) bad(top, "the output gate is not the step gate\047s own")
     if (!index("\n" outs, "\n      proof-tree: ${{ steps.proof.outputs.proof-tree }}\n")) bad(top, "the output proof-tree is not the step proof\047s own")
     exit broken
@@ -996,7 +1005,7 @@ for w in "$(dirname "$f")"/*.yml "$(dirname "$f")"/*.yaml; do
   { code = $0; sub(/[ \t]+#.*$/, "", code); match(code, /^ */); ind = RLENGTH }
   inside && ind <= depth { endstep(); inside = 0 }
   !inside && code ~ /^ *- [a-z-]+:/ { inside = 1; depth = ind }
-  code ~ /^ *(- )?uses:[ \t]*actions\/checkout@/ { co = NR }
+  code ~ /^ *(- )?uses:[ \t]*["\047]?actions\/checkout@/ { co = NR }
   code ~ /^ *persist-credentials:[ \t]*false[ \t]*$/ { kept = 1 }
   END { endstep(); exit broken }
   ' "$w" || broken=1
@@ -1021,7 +1030,7 @@ for w in "$(dirname "$f")"/*.yml "$(dirname "$f")"/*.yaml; do
   { code = $0; sub(/[ \t]+#.*$/, "", code); match(code, /^ */); ind = RLENGTH }
   inside && ind <= depth { endstep() }
   !inside && code ~ /^ *- [a-z-]+:/ { inside = 1; depth = ind }
-  code ~ /^ *(- )?uses:[ \t]*actions\/checkout@/ { co = NR }
+  code ~ /^ *(- )?uses:[ \t]*["\047]?actions\/checkout@/ { co = NR }
   code ~ /^ *repository:[ \t]*\$\{\{ job\.workflow_repository \}\}[ \t]*$/ { ours = 1 }
   code ~ /^ *path:[ \t]*\.birdtable-ci[ \t]*$/ { at = 1 }
   index(code, "mv .birdtable-ci \"$RUNNER_TEMP/birdtable-ci\"") { moved = 1 }

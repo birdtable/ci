@@ -72,7 +72,7 @@ Require `verdict` and `public-text / public-text` on the default branch. The who
 | Draft pull request | `public-text` only, so work can be pushed and reviewed without spending runners. | 1 minute |
 | Ready pull request | `changes`, then only the jobs it names: tests and race over the reached packages, static checks, docs, dependencies, the build matrix and the operating systems the preset asks for. Joined by `verdict`. | 10 minutes at the median, 15 at the 90th percentile; each job within 10 |
 | Merge | Nothing: the tree was proven before it merged. A repository may add a run on push to main as a release's proof. | none |
-| Nightly | The whole tree on every system and architecture, race everywhere, shuffle, fuzz, full golden suites and the daily vulnerability scan. Skipped when main has not moved, except the scan. | 60 minutes |
+| Nightly | The whole tree on every system and architecture, race everywhere, shuffle, fuzz, full golden suites and the daily vulnerability scan. Skipped when main has not moved, except the scan. | 60 minutes; `fuzz-minutes` gives the `fuzz` job another limit, 10 to 180 minutes |
 | Tag | No test: a lookup of the green whole-tree run of this exact tree, then the build for every target and the API gate. | 15 minutes for a library |
 
 **How `changes` skips work.** It reads the pull request's diff, sorts each file (code, package data,
