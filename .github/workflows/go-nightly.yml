@@ -2208,7 +2208,8 @@ jobs:
           if-no-files-found: ignore
           retention-days: 1
 
-  # The only writer of the cache: for each test job a pull request runs (unit on Linux, an os-leg on
+  # The only writer of the Go cache (go-tools.yml may write the shared tools' Linux entry before it, on a push): for
+  # each test job a pull request runs (unit on Linux, an os-leg on
   # each other runner, race), that job's entry, by its scope, warmed by building every package and its
   # tests, then written by setup-go-lib/save, which writes only from main's own commit on a schedule or
   # a dispatch, and not over an entry of the same key.

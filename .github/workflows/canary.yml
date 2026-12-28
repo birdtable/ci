@@ -2,7 +2,7 @@
 # so a change that would turn a caller red is red here first. Its page: docs/canary.md.
 #
 # The callers' units are public-text, setup-go-lib, go-lib.yml, go-nightly.yml, go-flake-hunt.yml,
-# go-release-proof.yml, go-golden-update.yml, content.yml and make-lib.yml, and the callers are go-run
+# go-release-proof.yml, go-golden-update.yml, go-tools.yml, content.yml and make-lib.yml, and the callers are go-run
 # and, for content.yml, make-lib.yml and the release proof, this repository itself. go-release.yml is
 # called by canary-release.yml, on main and by hand: its call grants contents: write, and no
 # pull_request run holds a write.
@@ -51,6 +51,8 @@
 #   publish-if    each call as it should be
 #   golden-update-refused, golden-update  this head's go-golden-update.yml called with a branch it
 #                 refuses (refs/heads/x): red at its inputs step, with no artifact and no sha
+#   go-tools-refused, go-tools  this head's go-tools.yml called on the pull request's own event, which it
+#                 refuses: red at its refusal, by name, before any of the caller's code is fetched
 #   content-workflow  this head's content.yml, called on this pull request as a content
 #                 repository calls it, with a pinned gragas as its validate, and two extra-checks
 #                 that make one folder each, of which one names it as its artifact
@@ -60,10 +62,10 @@
 #   canary        the one check a ruleset requires: actions/verdict over the jobs above
 #
 # It runs nothing from a caller's pull request: go-run is checked out at its main, which its own
-# required checks guard. It holds no secret, its token reads contents (and actions, for the jobs
+# required checks guard. It holds no secret, its token reads contents (and actions and checks, for the jobs
 # that read runs) and nothing else, and no checkout keeps a credential. setup-go-lib's cache is read
-# here and never written: the nightly's cache-write runs setup-go-lib/save, whose gate refuses
-# anything but main by schedule or dispatch, so on a pull request it saves nothing.
+# here and never written: the nightly's cache-write runs setup-go-lib/save, whose gate lets only main's
+# own schedule, dispatch and push write, so on a pull request it saves nothing.
 name: canary
 
 # ready_for_review too: content.yml runs nothing on a draft and its gate is red there, so a draft's
@@ -572,6 +574,41 @@ jobs:
             exit 1
           fi
 
+  # This head's go-tools.yml, as a caller's file calls it, on this pull request's own event, which it
+  # refuses: only a push to main may run it. The call is red before any of the caller's code is fetched, so
+  # its prepare names no file; the job below says it was red for that.
+  go-tools-refused:
+    name: go-tools-refused, red by design
+    permissions:
+      contents: read
+    uses: ./.github/workflows/go-tools.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+    with:
+      prepare: no/such/prepare.sh
+      tools-bin: .tools/bin
+
+  # The refused call red at its refusal, naming the event, with every later step skipped. go-tools.yml has
+  # no output to say so, and rules.sh holds its text, so the run's own jobs and annotations are read.
+  go-tools:
+    if: ${{ always() }}
+    needs: [go-tools-refused]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: red, refused by its event before anything was fetched
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RESULT: ${{ needs.go-tools-refused.result }}
+        run: bash tools/canary/go-tools-refused.sh
+
   # This head's setup-go-lib with cgo: true on each system, then a tiny cgo package (tests/cgo-fixture)
   # tested there: on Windows the image's MinGW gcc, or an installed one, must be on PATH, and CGO_ENABLED
   # must be 1 in the steps after the setup.
@@ -948,7 +985,7 @@ jobs:
   # empty one leaves may-skip to decide alone.
   canary:
     if: ${{ always() }}
-    needs: [mac-units, public-text-workflow, public-text-go-run, go-lib-private, cgo, cgo-nightly, cgo-vuln, engine-image, engine-darwin, apt-sources, go-run, go-lib, go-lib-lint-task, node-prepare, userns, go-nightly, go-flake-hunt, go-flake-hunt-task, release-proof, artifacts, publish-if, golden-update, content-workflow, content-artifact, make-lib-workflow, table]
+    needs: [mac-units, public-text-workflow, public-text-go-run, go-lib-private, cgo, cgo-nightly, cgo-vuln, engine-image, engine-darwin, apt-sources, go-run, go-lib, go-lib-lint-task, node-prepare, userns, go-nightly, go-flake-hunt, go-flake-hunt-task, release-proof, artifacts, publish-if, golden-update, go-tools, content-workflow, content-artifact, make-lib-workflow, table]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

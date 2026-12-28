@@ -1,0 +1,136 @@
+# go-tools: writes a Go repository's shared tools to its cache on Linux, minutes after a push to main
+# that changed a pin. Its page: docs/go-tools.md, with every input, refusal and a caller's file.
+#
+# It is go-nightly.yml's cache-write job without the Go cache: it checks out the run's own commit,
+# reads the cache, and only when the shared tools' entry is a miss runs the caller's prepare and
+# writes the entry (setup-go-lib/save). It builds no package, runs no test and never writes the Go
+# cache. The nightly still writes every system's entry when this has not.
+#
+# The first step after the checkout of go-lib is red on any run but a push to main, and on a call with no
+# prepare or no tools-bin, before the caller's code is fetched (go-lib/go-tools.sh). The job has a
+# concurrency group of its own, so a newer push ends an older writer: a caller's file does not end a push.
+# go-lib/rules.sh holds this file from permissions: on, word for word.
+name: go-tools
+
+on:
+  workflow_call:
+    inputs:
+      prepare:
+        description: the tracked script that puts the tools in tools-bin, the nightly's own prepare
+        required: true
+        type: string
+      tools-bin:
+        description: the folder the shared tools are in (such as .tools/bin), the nightly's own tools-bin
+        required: true
+        type: string
+      tools-key-files:
+        description: the files whose contents join tools.lock in the entry's key, the nightly's own tools-key-files
+        required: false
+        type: string
+        default: ''
+      node-version:
+        description: the Node release prepare needs; empty for none
+        required: false
+        type: string
+        default: ''
+      node-version-file:
+        description: a file of the repository that names the Node release prepare needs; empty for none
+        required: false
+        type: string
+        default: ''
+      cgo:
+        description: set CGO_ENABLED=1 for prepare
+        required: false
+        type: boolean
+        default: false
+      system-packages:
+        description: the system packages prepare needs, as the nightly's system-packages
+        required: false
+        type: string
+        default: ''
+      fetch-depth:
+        description: how many commits the checkout fetches, 0 for the whole history
+        required: false
+        type: number
+        default: 1
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # A fetch that stalls is ended: under 1000 bytes a second for 60 s.
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 60
+
+jobs:
+  write:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The one concurrency a called workflow of go-lib sets. No caller's group has this name.
+    concurrency:
+      group: birdtable-ci-go-tools-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: move go-lib out of the caller's tree
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: a push to main, with prepare and tools-bin
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          PREPARE: ${{ inputs.prepare }}
+          TOOLS_BIN: ${{ inputs.tools-bin }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/go-tools.sh"
+      - name: check out the run's own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.sha }}
+          fetch-depth: ${{ inputs.fetch-depth }}
+          persist-credentials: false
+      - name: set up Go, the cache (read) and the tools
+        id: go
+        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          scope: unit
+          cache: read
+          cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
+          shared-tools: ${{ inputs.tools-bin }}
+          shared-tools-key-files: ${{ inputs.tools-key-files }}
+      # From here on nothing runs on an exact hit: the entry is there already.
+      - name: set up Node and read npm's cache
+        if: steps.go.outputs.shared-tools-hit == 'miss' && (inputs.node-version != '' || inputs.node-version-file != '')
+        uses: ./../../_temp/birdtable-ci/actions/setup-node-npm # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
+        with:
+          node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version-file }}
+          cache: read
+      - name: prepare
+        if: steps.go.outputs.shared-tools-hit == 'miss'
+        env:
+          PREPARE: ${{ inputs.prepare }}
+        run: bash "$PREPARE"
+      - name: write the shared tools
+        if: steps.go.outputs.shared-tools-hit == 'miss'
+        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib/save # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha

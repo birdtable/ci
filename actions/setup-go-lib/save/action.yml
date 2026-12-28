@@ -1,6 +1,7 @@
 # setup-go-lib/save: the last step of a job that ran setup-go-lib. It writes the cache under the key
-# setup-go-lib restored, and only from main, on a schedule or a dispatch: a pull request, a push or a
-# tag reads the cache and never writes it, so no branch's run can put what main's runs then read.
+# setup-go-lib restored, and only from main, on a schedule or a dispatch. On a push to main it writes
+# the shared tools' entry alone, never the Go cache. Any other event, a push to another branch and a
+# tag read the cache and never write it, so no branch's run can put what main's runs then read.
 # It writes only when the workspace's checkout is the run's own commit, GITHUB_SHA: a job that
 # checks out a commit an input names, as a release tier or a dispatch at any sha does, builds that
 # commit's code on main's ref, and its save writes nothing (gate.sh). Such a job still does not end
@@ -8,11 +9,11 @@
 # hit is not written again. The step says which it did, in the log and the job summary.
 # Its page: docs/setup-go-lib.md.
 name: setup-go-lib/save
-description: Write setup-go-lib's cache, only from main's own commit on a schedule or a dispatch.
+description: Write setup-go-lib's cache, only from main's own commit on a schedule or a dispatch, and on a push the shared tools' entry alone.
 
 outputs:
   saved:
-    description: true when this step wrote the cache.
+    description: true when this step wrote the Go cache; it says nothing of the shared tools' entry.
     value: ${{ steps.gate.outputs.save == 'true' && steps.save.outcome == 'success' }}
 
 runs:
@@ -37,8 +38,8 @@ runs:
         path: ${{ env.SETUP_GO_LIB_PATHS }}
         key: ${{ env.SETUP_GO_LIB_KEY }}
 
-    # The shared tools' entry, on the same terms and under the key of its own that setup-go-lib read;
-    # the gate says no for an exact hit, so an entry is never written twice.
+    # The shared tools' entry, on main's push too, under the key of its own that setup-go-lib read; the
+    # gate says no for an exact hit, so an entry is never written twice.
     - name: save the shared tools
       id: save-tools
       if: steps.gate.outputs.save-tools == 'true'

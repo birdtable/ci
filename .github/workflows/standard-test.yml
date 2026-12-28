@@ -11,8 +11,9 @@
 #   go-proc           setup-go-lib (actions/setup-go-lib) on Linux, macOS and Windows sets go-proc up
 #                     at a pinned commit, with go-proc's tools from testdata/go-proc.tools.lock, then
 #                     builds and vets it, runs each tool, and ends with setup-go-lib/save, which
-#                     must write nothing: no run of this file is main's schedule or dispatch. The
-#                     summary gives each phase's seconds.
+#                     must write nothing: the Go cache is written by main's schedule or dispatch alone,
+#                     which no run of this file is, and the job has no shared tools, all that main's push
+#                     may write. The summary gives each phase's seconds.
 #   shared-tools      a run with no entry installs the release binaries into the shared folder and a pull
 #                     request saves nothing; a run with the entry takes the folder whole from the cache.
 #   wrong-sha         the same lock with one digit of one sha256 changed is red, for that reason.
@@ -250,8 +251,9 @@ jobs:
 
   # The shared tools folder: a run that has no entry installs the release binaries into it and a pull
   # request saves nothing (a miss), and a run that has the entry takes the folder whole from the cache
-  # (an exact hit). The hit is made here: the key is this run's own (a comment of its id in the lock), the
-  # folder is saved under it once, removed, and set up again.
+  # (an exact hit). The key is this run's own (a comment of its id in the lock). On a push to main
+  # setup-go-lib/save writes the entry itself, so the hit proves its write; on any other event it writes
+  # nothing, and the entry is made here, once. The folder is then removed and set up again.
   shared-tools:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -293,12 +295,13 @@ jobs:
           esac
       - id: save-miss
         uses: ./actions/setup-go-lib/save # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
-      - name: a pull request saves nothing; the entry is made here, once, for the hit
+      - name: no Go cache is saved, on a push to main either
         env:
           SAVED: ${{ steps.save-miss.outputs.saved }}
         run: |
-          [ "$SAVED" = false ] || { echo "::error title=shared-tools-test::a run that is not main's night saved (saved=$SAVED)"; exit 1; }
+          [ "$SAVED" = false ] || { echo "::error title=shared-tools-test::a run that is not main's night saved the Go cache (saved=$SAVED)"; exit 1; }
       - name: the entry, made for the test
+        if: github.event_name != 'push' || github.ref != 'refs/heads/main'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.SETUP_GO_LIB_TOOLS_PATH }}

@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # The workflow rules: what go-lib.yml, go-nightly.yml, go-release-proof.yml, go-release.yml,
-# go-flake-hunt.yml and go-golden-update.yml must keep, read from their text, so a change that breaks one is red here before
+# go-flake-hunt.yml, go-golden-update.yml and go-tools.yml must keep, read from their text, so a change that breaks one is red here before
 # any caller runs it. Its page: docs/go-lib.md, "The workflow's own rules"; go-release.yml's are in
 # docs/go-release.md too, go-flake-hunt.yml's in docs/go-flake-hunt.md, go-golden-update.yml's in
-# docs/go-golden-update.md and tag-push.yml's in docs/tag-push.md.
+# docs/go-golden-update.md, go-tools.yml's in docs/go-tools.md and tag-push.yml's in docs/tag-push.md.
 #
-#   no concurrency          a group set in a called workflow can cancel its caller.
+#   no concurrency          a group set in a called workflow can cancel its caller. go-tools.yml alone sets one, on its job,
+#                           in a group no caller has, so that a newer push ends an older writer.
 #   the token               permissions is set once, at the top: contents: read in go-lib.yml and
 #                           go-flake-hunt.yml, and
 #                           contents: read with actions: read in the others, which read the
@@ -142,6 +143,10 @@
 #                           cache: false. The caller's code is checked out at steps.head.outputs.sha alone, the
 #                           commit golden-head.sh resolved. The changed-goldens step and the upload run
 #                           if: !cancelled(), and the upload names if-no-files-found: error.
+#   go-tools.yml            from permissions: on, the file is go-lib/go-tools.shape, word for word, but for comments,
+#                           blank lines and the commit after an action's @: contents: read alone, one job, prepare the one
+#                           thing it runs of the caller's code, and Node, prepare and the write only on a miss. Above that
+#                           line there are the inputs of workflow_call and nothing more. Without that text it is red.
 #   tag-push.yml            the token: permissions is contents: read alone at the top; job push alone sets its own,
 #                           contents: write alone; job records-pr alone, contents: write and pull-requests: write.
 #                           Exactly four jobs: make, push (needs [make]), records-pr (needs [make, push], its if:
@@ -165,7 +170,7 @@
 #                           no file of ci's is in the caller's tree when the caller's own steps run.
 #
 # In: $1 or WORKFLOW, the workflow file (.github/workflows/go-lib.yml when neither is given); PROFILE,
-# go-lib, go-nightly, go-release-proof, go-release, go-flake-hunt, go-golden-update or tag-push, the file's rules (its name's, when unset;
+# go-lib, go-nightly, go-release-proof, go-release, go-flake-hunt, go-golden-update, go-tools or tag-push, the file's rules (its name's, when unset;
 # go-lib's for any other name). Out: one line per broken rule, "rules: <file>:<line>: <what>", and exit 1 when any rule
 # is broken.
 set -uo pipefail
@@ -174,7 +179,7 @@ f=${1:-${WORKFLOW:-.github/workflows/go-lib.yml}}
 [ -f "$f" ] || { echo "rules: $f: no such file"; exit 1; }
 profile=${PROFILE:-$(basename "$f" .yml)}
 case $profile in
-go-lib | go-nightly | go-release-proof | go-release | go-flake-hunt | go-golden-update | tag-push) ;;
+go-lib | go-nightly | go-release-proof | go-release | go-flake-hunt | go-golden-update | go-tools | tag-push) ;;
 *) profile=go-lib ;;
 esac
 
@@ -351,6 +356,7 @@ function endstep(  nt, ak, st) {
 BEGIN {
   akwant = "      - name: keep the API call count\n        if: always()\n        continue-on-error: true\n        uses: actions/upload-artifact@\n        with:\n          name: api-calls-${{ job.check_run_id }}\n          path: ${{ runner.temp }}/api-calls-out/count\n          if-no-files-found: ignore\n          retention-days: 1\n"
   gd = profile == "go-golden-update"
+  gt = profile == "go-tools"
   nodejobs = profile == "go-lib" || profile == "go-nightly" || profile == "go-release-proof"
   nodeif = "(inputs.node-version != \047\047 || inputs.node-version-file != \047\047)"
   prepif = "inputs.prepare != \047\047"
@@ -364,7 +370,7 @@ BEGIN {
   tpif = "needs.make.result == \047success\047 && needs.push.result == \047success\047 && needs.make.outputs.records-count != \0470\047"
   tpneeds["make"] = ""; tpneeds["push"] = "[make]"; tpneeds["records-pr"] = "[make, push]"; tpneeds["verify"] = "[make, push]"
   tpverif = "needs.make.result == \047success\047 && needs.push.result == \047success\047 && inputs.verify-tasks != \047\047"
-  readonly = profile == "go-lib" || profile == "go-flake-hunt" || gd || tp
+  readonly = profile == "go-lib" || profile == "go-flake-hunt" || gd || gt || tp
   proofjob = profile == "go-release" ? "verdict" : "proof"
   split("guard|verdict|modules|engine|build|rebuild|install|os|check|publish", relorder, "|")
   relneeds["guard"] = ""
@@ -401,7 +407,7 @@ BEGIN {
   checkif = "!cancelled() && needs.build.result == \047success\047 && needs.rebuild.result == \047success\047 && (inputs.dry-run || ((needs.install.result == \047success\047 || (needs.install.result == \047skipped\047 && !fromJSON(needs.guard.outputs.run).install)) && (needs.os.result == \047success\047 || (needs.os.result == \047skipped\047 && !fromJSON(needs.guard.outputs.run).os))))"
   pubif = "${{ !cancelled() && needs.guard.outputs.publish == \047true\047 && needs.guard.result == \047success\047 && needs.verdict.result == \047success\047 && needs.check.result == \047success\047 }}"
   buildif = "!cancelled() && needs.guard.result == \047success\047 && (needs.verdict.result == \047success\047 || (needs.verdict.result == \047skipped\047 && inputs.dry-run)) && (needs.engine.result == \047success\047 || (needs.engine.result == \047skipped\047 && !fromJSON(needs.guard.outputs.run).engine)) && (needs.modules.result == \047success\047 || (needs.modules.result == \047skipped\047 && !fromJSON(needs.guard.outputs.run).modules))"
-  cachewant = profile == "go-release-proof" ? "off" : "${{ inputs.cache }}"
+  cachewant = profile == "go-release-proof" ? "off" : gt ? "read" : "${{ inputs.cache }}"
 }
 { line = $0 }
 # A line all # that is indented past a folded if: is part of it, never a comment (see ifcont).
@@ -413,7 +419,8 @@ profile == "go-release" && (code ~ /^    defaults:/ || indef && code !~ /^(  run
 code ~ /^defaults:/ { indef = 1; defrun = 0 }
 indef && code ~ /^  run:[ \t]*$/ { defrun = 1 }
 indef && defrun && code ~ /^    shell: bash[ \t]*$/ { defshell = 1 }
-code ~ /(^|[ \t])concurrency:/ { bad(NR, "concurrency: is set; a called workflow sets none") }
+# go-tools.yml alone sets one, on its job: the text after this program holds it there.
+!gt && code ~ /(^|[ \t])concurrency:/ { bad(NR, "concurrency: is set; a called workflow sets none") }
 # The workflows that take private-modules declare secrets, two by name for its app, and job modules
 # alone reads them, as it alone reads the token they mint. The others declare none.
 secblock && code !~ /^[ \t]*$/ && code !~ /^      / { secblock = 0 }
@@ -580,7 +587,7 @@ injobs && job != "" {
   if (npmsave && code ~ /^          path:/) npmpath = code ~ /^          path: \$\{\{ steps\.node\.outputs\.path \}\}[ \t]*$/
   if (profile == "go-nightly" && job == "parts" && code ~ /uses:[ \t]*actions\/cache\/save@/) timessave = NR
   else if (profile == "go-lib" && code ~ /uses:[ \t]*actions\/cache\/save@/) npmsave = NR
-  else if (code ~ /uses:.*\/save([@ ]|$)/ || code ~ /uses:.*cache\/save/) {
+  else if (!gt && (code ~ /uses:.*\/save([@ ]|$)/ || code ~ /uses:.*cache\/save/)) {
     if (profile == "go-nightly" && (job == "cache-write" || job == "cache-write-macos")) saves[job] = 1
     else bad(NR,profile == "go-nightly" ? "a cache save outside cache-write and cache-write-macos, the jobs that write the cache" : "a cache save; the call reads the cache and never writes it")
   }
@@ -698,6 +705,8 @@ END {
       if (j != "update") bad(jobline[j], "job " j ": go-golden-update.yml has one job, update")
       continue
     }
+    # go-tools.yml has one job, held whole by its text below.
+    if (gt) continue
     if (profile == "go-flake-hunt" && tmo[j] != "${{ matrix.minutes }}" && !(tmo[j] ~ /^([1-9]|10)$/)) bad(jobline[j], "job " j ": its timeout-minutes is not 10 at most")
     if (profile == "go-lib" && tests[j] && j != "hunt" && (!lined[j] || !labelled[j])) bad(jobline[j], "job " j ": runs test.sh, and does not give test-counts package-line and runner")
     if (tp) {
@@ -727,7 +736,7 @@ END {
     if (ifs[j] != want) bad(ifline[j] ? ifline[j] : jobline[j], "job " j ": if: is not " want)
     gatewant = gatewant (gatewant == "" ? "" : ", ") j
   }
-  if (tp) exit broken
+  if (tp || gt) exit broken
   if (gd) {
     if (!("update" in jobline)) bad(1, "no job update; go-golden-update.yml has one job")
     exit broken
@@ -745,6 +754,30 @@ END {
   exit broken
 }' "$f"
 broken=$?
+
+# go-tools.yml has one shape: from permissions: on it is go-tools.shape, word for word, but for comments,
+# blank lines and the commit after an action's @. So the writer has one job; of the caller's code it runs
+# prepare alone; prepare, Node and the write are each skipped unless the shared tools' entry is a miss; and the
+# one concurrency: is the job's own. Above permissions: there are only name:, on:, workflow_call: and inputs:.
+if [ "$profile" = go-tools ]; then
+  shape=$(dirname "${BASH_SOURCE[0]}")/go-tools.shape
+  # awk reads an empty first file as none, and would take the workflow for its own shape.
+  [ -r "$shape" ] && [ -s "$shape" ] || { echo "rules: go-lib/go-tools.shape is missing, not readable or empty, so nothing holds $f"; exit 1; }
+  awk -v f="$f" '
+  function bad(n, msg) { printf "rules: %s:%d: %s\n", f, n, msg; broken = 1; exit }
+  FNR == NR { want[++last] = $0; next }
+  /^[ \t]*(#|$)/ { next }
+  { sub(/@[0-9a-f]+ # v[0-9.]+$/, "@"); sub(/ # zizmor: .*$/, "") }
+  /^permissions:/ { body = 1 }
+  !body {
+    match($0, /^ */)
+    if (RLENGTH < 6 && $0 !~ /^(name: go-tools|on:|  workflow_call:|    inputs:)$/) bad(FNR, "above permissions: go-tools.yml holds more than name: and the inputs of workflow_call")
+    next
+  }
+  $0 != want[++at] { bad(FNR, "go-tools.yml is not its one shape: want " (at > last ? "nothing more" : "\"" want[at] "\"")) }
+  END { if (!broken && at < last) { printf "rules: %s:%d: go-tools.yml ends before \"%s\"\n", f, FNR, want[at + 1]; broken = 1 } exit broken }
+  ' "$shape" "$f" || broken=1
+fi
 
 # The macOS chain, in go-nightly.yml: one night holds at most macos-max-parallel macOS runners at once,
 # across all its jobs. The macOS rows run in the chain's jobs alone, one job after another, each capped:

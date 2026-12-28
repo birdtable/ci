@@ -1,0 +1,74 @@
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 60
+jobs:
+  write:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: birdtable-ci-go-tools-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: move go-lib out of the caller's tree
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: a push to main, with prepare and tools-bin
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          PREPARE: ${{ inputs.prepare }}
+          TOOLS_BIN: ${{ inputs.tools-bin }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/go-tools.sh"
+      - name: check out the run's own commit
+        uses: actions/checkout@
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.sha }}
+          fetch-depth: ${{ inputs.fetch-depth }}
+          persist-credentials: false
+      - name: set up Go, the cache (read) and the tools
+        id: go
+        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib
+        with:
+          scope: unit
+          cache: read
+          cgo: ${{ inputs.cgo }}
+          system-packages: ${{ inputs.system-packages }}
+          shared-tools: ${{ inputs.tools-bin }}
+          shared-tools-key-files: ${{ inputs.tools-key-files }}
+      - name: set up Node and read npm's cache
+        if: steps.go.outputs.shared-tools-hit == 'miss' && (inputs.node-version != '' || inputs.node-version-file != '')
+        uses: ./../../_temp/birdtable-ci/actions/setup-node-npm
+        with:
+          node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version-file }}
+          cache: read
+      - name: prepare
+        if: steps.go.outputs.shared-tools-hit == 'miss'
+        env:
+          PREPARE: ${{ inputs.prepare }}
+        run: bash "$PREPARE"
+      - name: write the shared tools
+        if: steps.go.outputs.shared-tools-hit == 'miss'
+        uses: ./../../_temp/birdtable-ci/actions/setup-go-lib/save

@@ -22,12 +22,13 @@ standard-test.yml go-proc go-lib/** actions/setup-go-lib/**
 
 # Text, and the units that run on Linux alone.
 none .changes/** docs/** examples/** CHANGELOG.md CODEOWNERS LICENSE README.md SPEC.md
-none public-text/** content/** ref-against-base/** hooks/** tools/callers/**
+none public-text/** content/** ref-against-base/** hooks/** tools/callers/** tools/canary/**
 none actions/nightly-report/** actions/tree-proof/** actions/validate-sha/** actions/verdict/**
 none .github/actionlint.yaml .github/dependabot.yml
 none .github/workflows/api-calls-sweep.yml .github/workflows/canary-publish-if.yml .github/workflows/canary-release.yml
 none .github/workflows/content.yml .github/workflows/go-flake-hunt.yml .github/workflows/go-golden-update.yml
-none .github/workflows/go-module-live.yml .github/workflows/go-release-proof.yml .github/workflows/own-ci-sweep.yml
+none .github/workflows/go-module-live.yml .github/workflows/go-release-proof.yml .github/workflows/go-tools.yml
+none .github/workflows/own-ci-sweep.yml
 none .github/workflows/public-text-cancel.yml .github/workflows/public-text-pr.yml .github/workflows/public-text.yml
 none .github/workflows/ref-against-base.yml .github/workflows/sticky-comment.yml .github/workflows/tag-push.yml
 
