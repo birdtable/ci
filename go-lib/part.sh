@@ -7,7 +7,10 @@
 # -run. Packages go together in one go test where its one -run picks each package's own share and no
 # more. A package with no test to list runs whole, in the first part that has a test, so that
 # actions/test-counts still judges it. A packed job (PACKED) runs a package split.sh did not share whole:
-# those go together in one go test a module, with no -run, and only a shared package's tests are named.
+# it goes in the same go test as the shared packages' tests, its own named beside them, so that a job makes
+# one call a module. It goes in a go test with no -run, with the others of its module like it, when no such
+# call has room for it, when the names would pick a test of another share, or when go test -list did not
+# surely give all its tests; and when the module has no shared package.
 #
 # In (environment): test.sh's, and PART and PARTS; JOB, PART_KIND (unit, os-leg, race or os-report),
 # PART_RUNNER and CI_DOMAIN name the record; CI_PARTS_JSON, where the record goes (none when empty);
@@ -31,6 +34,17 @@ def chunks: reduce .[] as $t ([[]];
   if (.[-1] | length) > 0 and ((.[-1] + [$t]) | join("|") | utf8bytelength) > $max then . + [[$t]] else .[-1] += [$t] end);
 def is_whole: . as $p | $packed and ($shares[$p.pkg | dir_of($p.k)] == null);
 def set: map({key: ., value: true}) | from_entries;
+# plain: a line go test -list prints itself. Any other comes from the package itself, and may hide a name.
+def plain: test("^((Test|Example|Fuzz|Benchmark)[\\p{L}\\p{N}_]*\r?\n|ok  .*\n|\\?   .*\\[no test files\\]\r?\n)$");
+# room: the first batch that takes the tests $mine of $pkg, with no test of $rest and none it must not run.
+def room($k; $pkg; $mine; $rest): . as $batches
+  | [range(length) | . as $i | $batches[$i] as $b
+      | select($b.k == $k
+          and (any($rest[]; $b.run[.]) | not) and (any($mine[]; $b.skip[.]) | not)
+          and (($b | .pkgs += [$pkg] | .run += ($mine | set) | long) <= $max))
+      | $i] | first;
+def put($i; $pkg; $mine; $rest):
+  .[$i] |= (.pkgs += [$pkg] | .run += ($mine | set) | .skip += ($rest | set) | .n += ($mine | length));
 [inputs as $line | (input_filename | split("/") | last | rtrimstr(".list")) as $k | $line | fromjson?
   | select(type == "object" and .Package != null) | . + {k: $k}] as $events
 | ([$events[] | select(.Action == "output" and .Test == null) | . as $e | .Output // ""
@@ -38,9 +52,11 @@ def set: map({key: ., value: true}) | from_entries;
   | unique) as $tests
 | ([$tests[] | part_of] | min // 1) as $first
 | (([$events[] | {k, pkg: .Package}] | unique) - ([$tests[] | {k, pkg}] | unique)) as $testless
-| ([$events[] | {k, pkg: .Package}] | unique | map(select(is_whole)) | group_by(.k)
-    | map(.[0].k as $k | map(.pkg) | chunks[] | . as $pkgs | (set) as $in
-      | {k: $k, pkgs: $pkgs, run: {}, n: ([$tests[] | select(.k == $k and $in[.pkg])] | length)})) as $whole
+| ([$events[] | {k, pkg: .Package}] | unique | map(select(is_whole))) as $wholes
+| ([$events[] | select(.Action == "output" and (.Output // "" | plain | not)) | {k, pkg: .Package}]
+    + ($testless - [$events[] | select(.Action == "output" and (.Output // "" | test("\\[no test files\\]\r?\n$"))) | {k, pkg: .Package}])
+  | unique) as $unsure
+| ([$tests | group_by([.k, .pkg])[] | {key: "\(.[0].k) \(.[0].pkg)", value: map(.test)}] | from_entries) as $names
 | reduce ($tests | map(select(is_whole | not)) | group_by([.k, .pkg])[]) as $g ([];
     $g[0].k as $k | $g[0].pkg as $pkg
     | ($g[0] | {pkg, k} as $p | $shares[$p.pkg | dir_of($p.k)]) as $sh
@@ -48,18 +64,21 @@ def set: map({key: ., value: true}) | from_entries;
     | (($g | map(.test)) - $mine) as $rest
     | if $mine == [] then .
       elif ($mine | join("|") | utf8bytelength) + ($pkg | utf8bytelength) > $max then
-        . + [$mine | chunks[] | {k: $k, pkgs: [$pkg], run: set, skip: ($rest | set), n: length}]
+        . + [$mine | chunks[] | . as $c | {k: $k, pkgs: [$pkg], run: set, skip: ($g | map(.test) - $c | set), n: length}]
       else
-        . as $batches
-        | ([range(length) | . as $i | $batches[$i] as $b
-            | select($b.k == $k
-                and (any($rest[]; $b.run[.]) | not) and (any($mine[]; $b.skip[.]) | not)
-                and (($b | .pkgs += [$pkg] | .run += ($mine | set) | long) <= $max))
-            | $i] | first) as $i
+        room($k; $pkg; $mine; $rest) as $i
         | if $i == null then . + [{k: $k, pkgs: [$pkg], run: ($mine | set), skip: ($rest | set), n: ($mine | length)}]
-          else .[$i] |= (.pkgs += [$pkg] | .run += ($mine | set) | .skip += ($rest | set) | .n += ($mine | length)) end
+          else put($i; $pkg; $mine; $rest) end
       end)
-| $whole + . + [$testless | map(select(is_whole | not) | select(. as $p | $shares[$p.pkg | dir_of($p.k)] as $sh | if $sh then $sh.k == 1 else $part == $first end))
+| reduce ($wholes - $unsure)[] as $p (.;
+    ($names["\($p.k) \($p.pkg)"] // []) as $mine
+    | room($p.k; $p.pkg; $mine; []) as $i
+    | if $i == null then . else put($i; $p.pkg; $mine; []) end)
+| . as $named
+| ($wholes - [$named[] | .k as $k | .pkgs[] | {k: $k, pkg: .}] | group_by(.k)
+    | map(.[0].k as $k | map(.pkg) | chunks[] | . as $pkgs | (set) as $in
+      | {k: $k, pkgs: $pkgs, run: {}, n: ([$tests[] | select(.k == $k and $in[.pkg])] | length)})) as $whole
+| $whole + $named + [$testless | map(select(is_whole | not) | select(. as $p | $shares[$p.pkg | dir_of($p.k)] as $sh | if $sh then $sh.k == 1 else $part == $first end))
     | group_by(.k)[] | {k: .[0].k, pkgs: map(.pkg), run: {}, n: 0}]
 | {listed: [$tests[] | [.pkg, .test]], batches: .,
    dirs: ([$events[] | . as $e | {key: .Package, value: (.Package | dir_of($e.k))}] | from_entries)}'

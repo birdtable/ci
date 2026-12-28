@@ -8,7 +8,8 @@
 # an asset not uploaded, a tag moved after) is red, and nothing is made public. public: a release
 # tag's draft, read back again and the tag checked, made public by its id and read back not a draft;
 # a test tag's stays a draft; a tag moved first is red with nothing made public, and a release still
-# a draft after is red.
+# a draft after is red. A re-run: hold and create take this run's own unfinished draft, upload only
+# what it lacks and refuse every other release.
 sha=6b3f0e2d9c8a7b6f5e4d3c2b1a09f8e7d6c5b4a3
 moved=7777777777777777777777777777777777777777
 assets='["checksums.txt","skein_1.4.0_amd64.deb","skein_1.4.0_linux_amd64.tar.gz"]'
@@ -31,7 +32,7 @@ answers() { # $1 the tag's commit, $2 the releases GitHub lists, $3 the commit a
   printf '{"status": "%s", "behind_by": 2}\n' "${3:-behind}" >"$stub/compare"
   printf '{"ref": "refs/heads/main", "object": {"type": "commit", "sha": "%s"}}\n' "$mainsha" >"$stub/main"
   echo file >"$stub/notes"
-  rm -f "$stub/calls" "$stub/create-fails" "$stub/patch-fails" "$stub/patch-noop"
+  rm -f "$stub/calls" "$stub/create-fails" "$stub/upload-fails" "$stub/patch-fails" "$stub/patch-noop"
   stub_cmd gh "printf '%s\n' \"\$*\" >>'$stub/calls'
 case \"\$*\" in
 'api repos/birdtable/skein/commits/refs/tags/v1.4.0 --jq .sha') cat '$stub/tagsha' ;;
@@ -44,6 +45,8 @@ case \"\$*\" in
 'release create v1.4.0 '*)
   [ ! -e '$stub/create-fails' ] || { echo 'HTTP 422: Validation Failed' >&2; exit 1; }
   echo https://github.com/birdtable/skein/releases/tag/untagged-1 ;;
+'release upload v1.4.0 '*)
+  [ ! -e '$stub/upload-fails' ] || { echo 'HTTP 422: Validation Failed' >&2; exit 1; } ;;
 'api -X PATCH repos/birdtable/skein/releases/42 -F draft=false')
   [ ! -e '$stub/patch-fails' ] || { echo 'HTTP 422: Validation Failed' >&2; exit 1; }
   [ -e '$stub/patch-noop' ] || { jq -c '.[0].draft = false | .[0].html_url = \"https://github.com/birdtable/skein/releases/tag/v1.4.0\"' '$stub/releases' >'$stub/releases.new' && mv '$stub/releases.new' '$stub/releases'; }
@@ -57,6 +60,11 @@ release() { # $1 tag, $2 draft, $3 prerelease, $4 title, $5... asset names: one 
     --args "${@:5}"
 }
 all3() { echo checksums.txt skein_1.4.0_amd64.deb skein_1.4.0_linux_amd64.tar.gz; }
+draft() { # this run's own draft with the assets named, each uploaded with the staged file's digest
+  local n d='{}'
+  for n in "$@"; do d=$(jq -c --arg n "$n" --arg d "sha256:$(sum256 "$work/stage/assets/$n")" '.[$n] = $d' <<<"$d"); done
+  release v1.4.0 true false v1.4.0 "$@" | jq -c --argjson d "$d" '.[0].assets |= map(.digest = $d[.name])'
+}
 pub() { # $1 step, $2... NAME=value over the defaults
   run go-lib/release-publish.sh "STEP=$1" TAG=v1.4.0 REPO=birdtable/skein GH_TOKEN=t "SHA=$sha" VERSION=v1.4.0 \
     MODE=release PRERELEASE=false STAGE=stage "ASSETS=$assets" CHECKSUMS=checksums.txt NOTES_DIR=.changes "${@:2}"
@@ -117,7 +125,7 @@ check() {
   want_says "::error title=go-lib::go-release: publish: v1.4.0 is at $moved, not $sha, the commit verdict proved: the tag moved"
 
   # shellcheck disable=SC2046
-  answers "$sha" "$(release v1.4.0 true false v1.4.0 $(all3))"
+  answers "$sha" "$(release v1.4.0 false false v1.4.0 $(all3))"
   pub hold
   want_exit 1
   want_says 'a release of v1.4.0 already exists: delete it to publish v1.4.0 again'
@@ -143,6 +151,61 @@ check() {
   pub hold
   want_exit 1
   want_says 'the artifact holds no notes for v1.4.0'
+
+  # A re-run finds the draft its cut first attempt left: hold lets it through, and create uploads
+  # only what it lacks, one that never finished included, and makes no second release.
+  staged
+  answers "$sha" "$(draft checksums.txt skein_1.4.0_amd64.deb | jq -c '.[0].assets += [{name: "skein_1.4.0_linux_amd64.tar.gz", state: "starter"}]')"
+  pub hold
+  want_exit 0
+  want_says "an earlier attempt's unfinished draft of v1.4.0 is there, to be finished"
+  pub create
+  want_exit 0
+  want_says 'publish: v1.4.0, the unfinished draft finished, 1 assets uploaded'
+  grep -qxF 'release upload v1.4.0 --repo birdtable/skein --clobber stage/assets/skein_1.4.0_linux_amd64.tar.gz' "$stub/calls" ||
+    fail "a partial draft: gh was asked: $(tr '\n' '|' <"$stub/calls")"
+  grep -q '^release create' "$stub/calls" && fail 'a second release was created'
+
+  answers "$sha" "$(draft checksums.txt)"
+  : >"$stub/upload-fails"
+  pub create
+  want_exit 1
+  want_says 'gh release upload v1.4.0 failed: HTTP 422: Validation Failed'
+
+  # Cut after the last upload: nothing is left to upload.
+  # shellcheck disable=SC2046
+  answers "$sha" "$(draft $(all3))"
+  pub create
+  want_exit 0
+  want_says '0 assets uploaded'
+  grep -q '^release upload' "$stub/calls" && fail 'a whole draft was uploaded to'
+
+  # Every other release is refused, by hold and by create, with nothing written.
+  # shellcheck disable=SC2046
+  whole=$(draft $(all3))
+  for edit in \
+    '.[0].draft = false|already exists: delete it' \
+    '.[0].published_at = "2026-01-02T03:04:05Z"|already exists: delete it' \
+    '.[0].name = "other"|a draft with another title' \
+    '.[0].prerelease = true|a draft with another pre-release flag' \
+    '.[0].body = "other notes"|a draft with other notes' \
+    '.[0].assets += [{name: "extra.zip", state: "uploaded"}]|a draft with extra.zip, which check did not stage' \
+    '.[0].assets[1].digest = "sha256:0"|a draft whose skein_1.4.0_amd64.deb is not the staged file' \
+    '.[0].assets[1].digest = null|(digest none)' \
+    '. + .|more than one'; do
+    answers "$sha" "$(jq -c "${edit%|*}" <<<"$whole")"
+    for s in hold create; do
+      pub "$s"
+      want_exit 1
+      want_says "${edit##*|}"
+    done
+    grep -qE '^release (create|upload)' "$stub/calls" && fail "${edit%|*}: something was written"
+  done
+
+  answers "$moved" "$whole"
+  pub create
+  want_exit 1
+  want_says 'the tag moved'
 
   # create: always a draft
   staged
