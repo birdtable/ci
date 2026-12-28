@@ -40,6 +40,8 @@ def chunks: reduce .[] as $t ([[]];
 def is_whole: . as $p | $packed and ($shares[$p.pkg | dir_of($p.k)] == null);
 def set: map({key: ., value: true}) | from_entries;
 # plain: a line go test -list prints itself. Any other comes from the package itself, and may hide a name.
+# unsure: the packages that printed such a line, and those with test files that listed no test: a TestMain may have
+# ended before the list. A benchmark listed says it did not: go prints the tests before the benchmarks.
 def plain: test("^((Test|Example|Fuzz|Benchmark)[\\p{L}\\p{N}_]*\r?\n|ok  .*\n|\\?   .*\\[no test files\\]\r?\n)$");
 # room: the first batch that takes the tests $mine of $pkg, with no test of $rest and none it must not run.
 def room($k; $pkg; $mine; $rest): . as $batches
@@ -59,7 +61,7 @@ def put($i; $pkg; $mine; $rest):
 | (([$events[] | {k, pkg: .Package}] | unique) - ([$tests[] | {k, pkg}] | unique)) as $testless
 | ([$events[] | {k, pkg: .Package}] | unique | map(select(is_whole))) as $wholes
 | ([$events[] | select(.Action == "output" and (.Output // "" | plain | not)) | {k, pkg: .Package}]
-    + ($testless - [$events[] | select(.Action == "output" and (.Output // "" | test("\\[no test files\\]\r?\n$"))) | {k, pkg: .Package}])
+    + ($testless - [$events[] | select(.Action == "output" and (.Output // "" | test("^Benchmark[\\p{L}\\p{N}_]*\r?\n$|\\[no test files\\]\r?\n$"))) | {k, pkg: .Package}])
   | unique) as $unsure
 | ([$tests | group_by([.k, .pkg])[] | {key: "\(.[0].k) \(.[0].pkg)", value: map(.test)}] | from_entries) as $names
 | reduce ($tests | map(select(is_whole | not)) | group_by([.k, .pkg])[]) as $g ([];

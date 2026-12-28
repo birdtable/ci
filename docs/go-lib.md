@@ -630,10 +630,11 @@ What holds for every basis:
   shared package the call has no `-run`; with one, `-run` names the job's share of it and the whole packages'
   tests too. A whole package runs in a call with no `-run` instead when it holds a test named as one of another
   share, which one `-run` would pick in both, when its names don't fit in the call, or when `go test -list` did
-  not surely give all its tests: it printed a line of the package's own, or no test of a package that has test
-  files. The `go test` calls of a job run one after another, and each one's packages and `-run` take at most 20000 bytes on Windows and 100000 on Linux and macOS, so a
-  longer list is two calls or more. A part of `parts=N` without `split` has the same limit. What is listed
-  still comes from `go test -list`, so the `parts` job finds a test that did not run in a whole package too.
+  not surely give all its tests: it printed a line of the package's own, or neither a test nor a benchmark of a
+  package that has test files. The `go test` calls of a job run one after another, and each one's packages and
+  `-run` take at most 20000 bytes on Windows and 100000 on Linux and macOS, so a longer list is two calls or
+  more. A part of `parts=N` without `split` has the same limit. What is listed still comes from `go test -list`,
+  so the `parts` job finds a test that did not run in a whole package too.
 - The `parts` job checks each system's packed jobs as one: every reached package in a job, whole once or in
   shares that cover it once; each job's record of its own packages; every listed test run once. Its line
   names the jobs, the reached packages, and the tests listed and run.
