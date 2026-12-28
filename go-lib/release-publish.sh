@@ -5,12 +5,14 @@
 #   hold     before anything is written: the commit verdict proved is on main (validate-sha's own
 #            check, asked of GitHub), <notes-dir>/<version>.md is a file at it (unless notes-command
 #            wrote it: then guard wrote it at that commit, and check's artifact carries it), the tag
-#            still names that commit, no release
-#            of the tag exists yet, the artifact holds the assets check staged (by name, and each
-#            held to the checksums file) and notes, and the mode and pre-release are ones guard gives.
+#            still names that commit, the artifact
+#            holds the assets check staged (by name, and each held to the checksums file) and notes,
+#            the mode and pre-release are ones guard gives, and no release of the tag exists, but for
+#            this run's own unfinished draft (own_draft).
 #   create   gh release create, at the tag (--verify-tag: it never makes a tag), titled the tag,
 #            with the notes, always as a draft, which no one but the repository's writers sees; a
-#            pre-release for vX.Y.Z-rc.N.
+#            pre-release for vX.Y.Z-rc.N. Where an earlier attempt left its unfinished draft, only
+#            what that draft lacks is uploaded into it (gh release upload).
 #   read     asks GitHub for every release of the tag: one, titled the tag, a draft, a pre-release
 #            only for a candidate, its notes the staged notes, its assets the staged assets by name,
 #            each uploaded, and the tag still at the commit verdict proved. Any other answer is red,
@@ -73,6 +75,33 @@ release_is() {
   echo "publish: GitHub has the release of $TAG: draft $draft, pre-release $pre, $(jq length <<<"$want") assets, at $SHA"
 }
 
+# existing refuses a release of the tag that a re-run may not finish; $1 says why.
+existing() { refuse "a release of $TAG already exists$1: delete it to publish $TAG again"; }
+
+# own_draft: the releases of the tag (have, not empty) are one draft that an earlier attempt to
+# publish what check staged left unfinished: never public, its title, pre-release and notes the
+# staged ones, every asset it lists a staged one, and every uploaded one with the staged file's
+# content, by GitHub's digest. The caller has checked that the tag is still at SHA. Else refused.
+# Sets missing, the staged assets the draft does not hold uploaded.
+own_draft() {
+  local rel n state digest listed
+  [ "$(jq length <<<"$have")" = 1 ] || existing ", more than one"
+  rel=$(jq -c '.[0]' <<<"$have")
+  [ "$(jq -r '.draft == true and .published_at == null' <<<"$rel")" = true ] || existing ""
+  [ "$(jq -r '.name' <<<"$rel")" = "$TAG" ] || existing ", a draft with another title"
+  [ "$(jq -r '.prerelease' <<<"$rel")" = "$PRERELEASE" ] || existing ", a draft with another pre-release flag"
+  [ "$(jq -r '.body // ""' <<<"$rel" | tr -d '\r')" = "$(cat "$STAGE/notes.md")" ] ||
+    existing ", a draft with other notes"
+  listed=$(jq -r '.assets[] | [.name, .state, .digest // "none"] | @tsv' <<<"$rel")
+  while IFS=$'\t' read -r n state digest; do
+    [ -n "$n" ] || continue
+    jq -e --arg n "$n" 'index($n) != null' <<<"$ASSETS" >/dev/null || existing ", a draft with $n, which check did not stage"
+    [ "$state" = uploaded ] || continue
+    [ "$digest" = "sha256:$(sum256 "$STAGE/assets/$n")" ] || existing ", a draft whose $n is not the staged file (digest $digest)"
+  done <<<"$listed"
+  missing=$(jq -r --argjson want "$ASSETS" '$want - [.assets[] | select(.state == "uploaded") | .name] | .[]' <<<"$rel")
+}
+
 step=${1:-${STEP:-}}
 case $step in
 hold)
@@ -98,8 +127,6 @@ hold)
   *) refuse "notes-made is '$NOTES_MADE', not true or false" ;;
   esac
   tagsha
-  releases
-  [ "$(jq length <<<"$have")" = 0 ] || refuse "a release of $TAG already exists: delete it to publish $TAG again"
   [ -s "$STAGE/notes.md" ] || refuse "the artifact holds no notes for $TAG"
   [ -f "$STAGE/assets/$CHECKSUMS" ] || refuse "the artifact holds no $CHECKSUMS"
   got=$(cd "$STAGE/assets" && find . -type f | sed 's|^\./||' | sort | jq -R . | jq -s -c .)
@@ -111,9 +138,31 @@ hold)
     [ -f "$STAGE/assets/$n" ] || continue
     [ "$(sum256 "$STAGE/assets/$n")" = "${BASH_REMATCH[1]}" ] || refuse "$n does not hold to $CHECKSUMS"
   done <"$STAGE/assets/$CHECKSUMS"
-  echo "publish: $TAG at $SHA, $(jq length <<<"$want") assets held to $CHECKSUMS; no release of $TAG yet"
+  releases
+  held="publish: $TAG at $SHA, $(jq length <<<"$want") assets held to $CHECKSUMS"
+  if [ "$(jq length <<<"$have")" = 0 ]; then
+    echo "$held; no release of $TAG yet"
+  else
+    own_draft
+    echo "$held; an earlier attempt's unfinished draft of $TAG is there, to be finished"
+  fi
   ;;
 create)
+  releases
+  if [ "$(jq length <<<"$have")" != 0 ]; then
+    tagsha
+    own_draft
+    files=()
+    while IFS= read -r n; do
+      [ -z "$n" ] || files+=("$STAGE/assets/$n")
+    done <<<"$missing"
+    if [ "${#files[@]}" != 0 ]; then
+      # --clobber replaces an asset of these names that never finished uploading.
+      got=$(gh release upload "$TAG" --repo "$REPO" --clobber "${files[@]}" 2>&1) || refuse "gh release upload $TAG failed: $got"
+    fi
+    echo "publish: $TAG, the unfinished draft finished, ${#files[@]} assets uploaded"
+    exit 0
+  fi
   flags=(--repo "$REPO" --verify-tag --title "$TAG" --notes-file "$STAGE/notes.md" --draft)
   [ "$PRERELEASE" = false ] || flags+=(--prerelease)
   files=()
