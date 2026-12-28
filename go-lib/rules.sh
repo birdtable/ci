@@ -131,6 +131,12 @@
 #                           written plain: no quotes, no ? before it, no space before its colon, and not in a {...}
 #                           mapping, its { last on the line or not; no dash alone on its line, no anchor, no alias, no tag; a [...] closes on its line. GitHub reads each of
 #                           those as the same key, and the rules here, which read text, do not.
+#   the jobs: line          in every .yml beside the file, exactly one line is `jobs:` and nothing more, no comment
+#                           either: the rules by job start there, and see no job in a file that writes it another way.
+#   the job ids             in every .yml beside the file, each line under jobs: that is indented less than four is a job's
+#                           id of a-z, 0-9 and dash, two spaces in, with nothing after its colon, and the first line
+#                           there is one. The rules by job know a job by that line alone: another job's lines would
+#                           count to the job before it, and the gate would not have to need it.
 #   the golden update       go-golden-update.yml has one job, update: contents: read at the top and nothing
 #                           else, no secret, no `git push`, no ${{ }} in a run: script, setup-go with
 #                           cache: false. The caller's code is checked out at steps.head.outputs.sha alone, the
@@ -945,6 +951,25 @@ v ~ /^[&*!]/ { bad("an anchor, an alias or a tag") }
 flow ~ /^\{/ && flow !~ /^\{[ \t]*\}$/ || flow ~ /^\[.*\{/ { bad("in a {...} mapping") }
 flow ~ /^\[/ && open(flow) { bad("in a [...] of several lines, which may hold one") }
 v ~ /^[|>][-+0-9]*[ \t]*(#.*)?$/ { block = 1 }
+END { exit broken }
+' "${wfs[@]}" || broken=1
+
+# The jobs: line, in every shared workflow: one, and plain, so that the rules by job, the next one too, start in each.
+for w in "${wfs[@]}"; do
+  n=$(grep -c '^jobs:$' "$w" || true)
+  [ "$n" = 1 ] || { echo "rules: $w: $n lines are 'jobs:' and nothing more, want one: the rules see no job under any other line"; broken=1; }
+done
+
+# The job ids, in every shared workflow: plain, so that no job is one the rules above do not see.
+awk '
+FNR == 1 { injobs = 0; first = 0 }
+/^[ \t]*(#|$)/ { next }
+/^[^ \t]/ { injobs = ($0 ~ /^jobs:/); first = injobs; next }
+!injobs { next }
+(first || $0 !~ /^    /) && $0 !~ /^  [a-z][a-z0-9-]*:$/ {
+  printf "rules: %s:%d: a job id that is not plain: write two spaces, a-z, 0-9 and dash, a colon and nothing after it; the rules see no other line as a job\n", FILENAME, FNR; broken = 1
+}
+{ first = 0 }
 END { exit broken }
 ' "${wfs[@]}" || broken=1
 

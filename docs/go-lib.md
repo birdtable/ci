@@ -185,7 +185,7 @@ as the first row says. The rest are go-lib.yml's own:
 | `cache` | `read` · `off` | `read` | A pull request reads the module and build caches and never writes them; the merge to main or the nightly is the only writer. `off` builds cold. See [the cache](#the-cache). | `cache: off` |
 | `cgo` | `true` · `false` | `false` | A library with cgo code (a C library through cgo, such as DuckDB). Every job that sets up Go sets `CGO_ENABLED=1` for its later steps, so the build, the tests and the vet compile the C code on each system; on a Windows leg whose image has no gcc, MinGW 14.2.0 is installed and put on PATH (a gcc the image keeps is used as it is). A Windows arm64 leg (`windows-11-arm`) with `cgo: true` is red with one line saying MinGW has no arm64 build here. `false` changes nothing: no toolchain is set up, and Go decides `CGO_ENABLED` as it does on the runner. Set by setup-go-lib's `cgo` input. | `cgo: true` |
 | `system-packages` | Debian package names, one a line or separated by spaces, each `name` or `name=version` | empty: none | Debian packages each Go job installs on a Linux leg before it sets up Go, with `apt-get install --no-install-recommends`, such as the GTK and WebKitGTK headers a Wails library builds against. Pin the list in the caller, never here: this workflow installs exactly what the caller names and nothing else. A name that is not a Debian package name (an option, a path, a pattern, a release suffix) is red before apt runs, and so is a failed install. macOS and Windows legs install nothing and say so. Empty changes nothing. Set by setup-go-lib's `system-packages` input. See "System packages". | `system-packages: libgtk-3-dev libwebkit2gtk-4.1-dev` |
-| `runner` | one runs-on label, `[A-Za-z0-9._-]` | `ubuntu-latest` | The Linux runner: every job that names no system of its own, the unit and race jobs, and `ubuntu-latest` wherever `os-pr`, `checks-os` or an extra check's `systems` name it, so no Linux job runs twice. A caller on a larger runner names its label, such as an 8-vCPU arm64 Linux runner for a full run on main. `changes` runs on this runner too, so a label no runner carries (a typo, a list, an expression) leaves the run queued, not red. See "Runner and legs at once". | `runner: linux-8core-arm64` |
+| `runner` | one runs-on label, `[A-Za-z0-9._-]` | `ubuntu-latest` | The Linux runner: every job that names no system of its own, the unit and race jobs, and `ubuntu-latest` wherever `os-pr`, `checks-os` or an extra check's `systems` name it, so no Linux job runs twice. A caller on a larger runner names its label, such as an 8-vCPU arm64 Linux runner for a full run on main. `changes` runs on this runner too, so a label no runner carries (a typo, a list, an expression) leaves the run queued, not red. On another label some jobs start cold: see [the cache](#the-cache) and "Runner and legs at once". | `runner: linux-8core-arm64` |
 | `max-jobs` | a whole number, 0 to 256 | `0`: no cap | The most legs of one matrix job that run at once. `1` runs them in turn and stops at the first red, as a small runner wants; above 1 the legs run that many at a time, each to its end. See "Runner and legs at once". | `max-jobs: 1` |
 | `fail-fast` | boolean | `false` | `true`: every matrix job stops at its first red leg, whatever `max-jobs` is. `false`: only `max-jobs: 1` does, as before. See "Runner and legs at once". | `fail-fast: true` |
 | `failure-log-days` | empty, or a whole number, 0 to 90 | empty: 3 in a repository that is not public, none in a public one | The days a failed test job (unit, os-leg, os-report, race, live, hunt) keeps its `go test -json` events as the artifact `go-lib-failure-…`. A public repository's run serves its artifacts to anyone, so there it keeps none and may set only 0. 0 keeps none anywhere. | `failure-log-days: 7` |
@@ -303,6 +303,10 @@ The list lives in the caller, so the library pins what it needs and go-lib holds
 A pinned version (`libwebkit2gtk-4.1-dev=2.48.1-0ubuntu0.24.04.1`) installs that version or is red.
 Each name is held to a Debian package name, with or without `=version`, so the input can pass no
 option or file to apt. The install runs `apt-get update` first and `--no-install-recommends`.
+
+The installed versions of these packages, and of every `-dev` package on the runner, are in the cache's key, so
+no job reuses a build made with other headers. After such a package changes, jobs start cold until the next
+nightly on main ([setup-go-lib](setup-go-lib.md#inputs)).
 
 Both read the system's own apt sources alone: `/etc/apt/sources.list`, and
 `sources.list.d/ubuntu.sources` or `debian.sources`. Any other list in `sources.list.d`, such as the
@@ -499,6 +503,10 @@ first test, and on a small change that step is most of the run.
   `gragas`, `extra-check` and `hunt` read `unit`'s on `ubuntu-latest` and the os leg's on any other label;
   `deps`, `api`, `build-matrix` and `live` read `unit`'s. The entry holds the modules, the test jobs' builds
   and the tools go-lib builds from source, so a job builds again only what its own flags change.
+- **On another `runner`, some jobs start cold.** An entry's key holds the system and the architecture, not the
+  label. `static`, `gragas` and `extra-check` on another label, and `hunt` when `hunt-os` names one, read the os
+  leg's entry, and the nightly writes that for Linux only when its `os` names a Linux label besides
+  `ubuntu-latest`, of the same architecture. Without one these four build cold.
 - **Two jobs start cold.** `changes`: every other job waits for it, it compiles no test, and with a large
   entry the restore takes longer than the job. On a caller with a 2 GB entry the restore took 50 s and the
   whole job, without one, 31 s (December 2026). `os-report`: the nightly writes no entry for Intel macOS
@@ -806,6 +814,10 @@ For `go-lib.yml`:
 
 - in every workflow and every action of this repository, each `uses:` is plain: `uses: <name>@<ref>` on one line,
   with no quotes and no `{...}`, and in lower case where it names `actions/`. The rules read that form alone;
+- in every workflow of this repository, exactly one line is `jobs:` and nothing more, not a comment either. The rules
+  by job start there;
+- in every workflow of this repository, each job's id is plain: two spaces, a-z, 0-9 and dash, a colon and nothing
+  after it, not a comment either. A job with another id is one no rule sees, and the gate would not have to need it;
 - in every workflow of this repository, not `go-lib.yml` alone, each `actions/checkout` step sets
   `persist-credentials: false`, so no checkout leaves the token in the clone;
 - in every workflow but `public-text.yml`, which checks out no caller's tree, the checkout of birdtable/ci

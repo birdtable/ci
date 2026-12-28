@@ -9,10 +9,10 @@ only from main's own commit on a schedule or a dispatch.
   setup-go-lib                                         setup-go-lib/save (last step)
   ────────────                                         ─────────────────────────────
   actions/setup-go (Go from go.mod, no cache of its own)  gate.sh: main? schedule or
-  paths + key: scope · OS · arch · Go · hash of           dispatch? checkout is the
-               every *.sum and tools.lock                 run's own commit? not an
+  paths + key: scope · OS · arch · (packages) · Go ·      dispatch? checkout is the
+               hash of every *.sum and tools.lock         run's own commit? not an
   actions/cache/restore (exact key, else newest of        exact hit already?
-               the same scope · OS · arch · Go)               │ yes        │ no
+               the same parts before the hash)                │ yes        │ no
   tools.sh: each tools.lock line ──► BIN on PATH              ▼            ▼
      release binary: sha256 checked before it is opened  actions/cache/save  nothing,
      build: go install pkg@version, kept in the cache                       and why
@@ -47,7 +47,10 @@ govulncheck build golang.org/x/vuln/cmd/govulncheck@v1.9.0
 
 A release line names a binary, or an archive (`.tar.gz`, `.tgz`, `.zip`) holding one file named
 for the tool. A blank line, or one whose first word starts with `#`, says nothing. A tool with
-release lines needs one for every system and architecture it runs on.
+release lines needs one for every system and architecture it runs on. A build line names a fixed
+version, `vX.Y.Z` or a pre-release or pseudo-version: `latest`, `v1`, a branch or a bare commit is red,
+since the cache would keep the first build of it. The cache keeps each built tool under its name, its
+version and a hash of its package, so a line that builds it from another package builds it anew.
 
 ## Inputs
 
@@ -65,6 +68,14 @@ release lines needs one for every system and architecture it runs on.
 
 `scope` keeps each job's builds apart: without it, a library's jobs on one system would share one
 entry, and whichever saved first would leave the others its builds alone.
+
+With `system-packages`, on Linux, the key also holds a hash of the installed versions of the packages named
+there and of every installed `-dev` package, the runner image's own among them. Go's build cache does not see
+a changed system header or pkg-config file, and would serve the build made with the old one. So the first run
+after such a package changes starts cold, until main's next run that writes the cache; the step `paths` logs
+how many packages went in, their versions and the hash. Without `system-packages` the key holds none of this.
+A library with `cgo` and no `system-packages` builds against the image's own headers (libc's), and a change
+to those is not seen: set `cache: off` for a run that must not reuse such a build.
 
 setup-go-lib/save has no inputs.
 
@@ -104,6 +115,8 @@ Each is `setup-go-lib::<message>`, and fails the step.
 | `cache is <c>, not read or off` | `cache` has another value | Set `read` or `off`. |
 | `<lock>:<n>: <name> is no tool's name` | the line's first word is not a tool name | Fix the name. |
 | `<lock>:<n>: <pkg> names no version` | a build line has no `@<version>` | Pin the version. |
+| `<lock>:<n>: <pkg> has no fixed version: vX.Y.Z, or a pre-release or pseudo-version` | a build line's version is not a full one: `latest`, `v1`, a branch, a bare commit | Name the full version; for a commit, the pseudo-version `go list -m <module>@<commit>` prints. |
+| `dpkg lists none of system-packages and no -dev package as installed, so the cache key can't hold their versions` | the install was green, and dpkg knows of none of it | Name the real packages, not a virtual one. |
 | `<lock>:<n>: go install <pkg> made no <name>` | the package builds no binary of the tool's name | Name the tool as its binary is named. |
 | `<lock>:<n>: a line is <tool> <goos> <goarch> <sha256> <url>, or <tool> build <package>@<version>` | the line has another shape | Write it in one of the two shapes. |
 | `<lock>:<n>: <want> is no sha256` | the fourth word is not 64 hex digits | Copy the sha256 from the release's checksums file. |
