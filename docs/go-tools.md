@@ -80,7 +80,8 @@ files of `tools-key-files`, by name and content:
 - another `tools-key-files` or `tools-bin` gives an entry nobody reads;
 - another `prepare`, `cgo`, `system-packages` or Node gives an entry under the right key with other content. The
   key does not hold them, so the nightly finds an exact hit and does not write it again until a pin changes.
-  A job is slower then, never wrong: `prepare` holds each tool to its pin on every run and builds what is missing.
+  A job is slower then, and never wrong as long as `prepare` holds each tool to its pin on every run and builds
+  what is missing. Nothing here checks that: on an exact hit setup-go-lib puts the folder on PATH as it is.
 
 | Input | Values | Default | What it does | Example |
 |---|---|---|---|---|
@@ -104,6 +105,10 @@ main's push writes the shared tools, <key>`. On an exact hit the steps after set
 - **A pull request that itself changes a pin.** Its key is new, a pull request never writes the cache, and its jobs
   install and build the tools until it has landed.
 - **A pull request's run in the first minutes after the push**, before the writer has ended.
+- **A re-run of an old push.** It is let through, as its event, ref and commit are its own: it runs that commit's
+  `prepare` and writes only the key of that commit's pins. It ends a newer writer that is still running, as the two
+  share a group, and the newer entry then waits for the nightly. When the old commit has today's pins and their
+  entry is missing, today's key gets what the old `prepare` made. Re-run the newest push instead.
 - **A push with a very large diff.** GitHub matches `paths` against the first 3,000 files of a push's diff. When the
   diff has more and no match is among those, the workflow does not run, and the nightly writes the entry. It always
   runs when the push has more than 1,000 commits or GitHub's diff times out.

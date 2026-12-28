@@ -64,8 +64,8 @@
 # It runs nothing from a caller's pull request: go-run is checked out at its main, which its own
 # required checks guard. It holds no secret, its token reads contents (and actions and checks, for the jobs
 # that read runs) and nothing else, and no checkout keeps a credential. setup-go-lib's cache is read
-# here and never written: the nightly's cache-write runs setup-go-lib/save, whose gate refuses
-# anything but main by schedule or dispatch, so on a pull request it saves nothing.
+# here and never written: the nightly's cache-write runs setup-go-lib/save, whose gate lets only main's
+# own schedule, dispatch and push write, so on a pull request it saves nothing.
 name: canary
 
 # ready_for_review too: content.yml runs nothing on a draft and its gate is red there, so a draft's

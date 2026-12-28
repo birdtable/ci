@@ -11,8 +11,9 @@
 #   go-proc           setup-go-lib (actions/setup-go-lib) on Linux, macOS and Windows sets go-proc up
 #                     at a pinned commit, with go-proc's tools from testdata/go-proc.tools.lock, then
 #                     builds and vets it, runs each tool, and ends with setup-go-lib/save, which
-#                     must write nothing: no run of this file is main's schedule or dispatch. The
-#                     summary gives each phase's seconds.
+#                     must write nothing: the Go cache is written by main's schedule or dispatch alone,
+#                     which no run of this file is, and the job has no shared tools, all that main's push
+#                     may write. The summary gives each phase's seconds.
 #   shared-tools      a run with no entry installs the release binaries into the shared folder and a pull
 #                     request saves nothing; a run with the entry takes the folder whole from the cache.
 #   wrong-sha         the same lock with one digit of one sha256 changed is red, for that reason.

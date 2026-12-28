@@ -295,7 +295,9 @@ runners.
 (unit on Linux, an OS leg on each `os-pr` runner, race), it builds and compiles the tests with
 `-run '^$'`, with `-race` for race, then runs `setup-go-lib/save`. Save writes only from main's own
 commit, by schedule or dispatch ([setup-go-lib.md](setup-go-lib.md)), so the canary's call and any
-other event save nothing.
+other event save nothing, but for a push to main, on which it writes the shared tools' entry. So call
+go-nightly.yml by schedule and dispatch, not from a push: with `tools-bin` set, `cache-write` would write
+that entry from a job that has also built every package. [go-tools.yml](go-tools.md) is the one for a push.
 
 An entry is found by its scope, which is the job's id when the setup step names none. So `os-leg` and
 `os-leg-macos` both name `scope: os-leg`, and `race` and `race-macos` both name `scope: race`: a macOS copy
