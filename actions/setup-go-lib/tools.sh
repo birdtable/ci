@@ -7,16 +7,18 @@
 #                                                 against the sha256 before it is opened
 #   <tool> build <package>@<version>              built from source by go install, which checks
 #                                                 the module against the Go checksum database,
-#                                                 into BUILT/<tool>@<version>, which the cache keeps
+#                                                 into BUILT/<tool>@<version>-<hash of package and
+#                                                 version>, which the cache keeps. The version is a
+#                                                 fixed one: vX.Y.Z, or a pre-release or pseudo-version
 #
 # With RELEASE_ONLY set (the shared tools folder, which the cache keeps), a build line is passed over and
 # SETUP_GO_LIB_BIN is left as it is; the release lines are read as always.
 # With PATH_ONLY set (the shared tools folder restored whole from the cache) nothing is read or installed: BIN
 # is put on PATH, and that is all.
-# A blank line, or one whose first word starts with #, says nothing. Red: a download whose sha256 is
-# not the line's, a tool with download lines but none for this system and architecture, a line of
-# another shape, a url that is not https, and an archive with no file of the tool's name or more
-# than one. A missing LOCK is no tools.
+# A blank line, or one whose first word starts with #, says nothing. Red: a build line whose
+# version is not a full one (latest, v1, a branch, a bare commit), a download whose sha256 is not the
+# line's, a tool with download lines but none for this system and architecture, a line of another shape,
+# a url that is not https, and an archive with no file of the tool's name or more than one. A missing LOCK is no tools.
 set -euo pipefail
 : "${LOCK:?}" "${BIN:?}" "${BUILT:?}"
 
@@ -50,6 +52,9 @@ trap 'rm -rf "$work"' EXIT
 # red fails the step, and leaves its reason in RED_FILE as well, for a test to read.
 red() { echo "::error title=setup-go-lib::$*"; if [ -n "${RED_FILE:-}" ]; then echo "$*" > "$RED_FILE"; fi; exit 1; }
 
+# A version go install takes as it stands: a full semantic version, a pseudo-version among them.
+fixed='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\+incompatible)?$'
+
 listed=() got=()
 n=0
 while IFS= read -r line || [ -n "$line" ]; do
@@ -66,7 +71,11 @@ while IFS= read -r line || [ -n "$line" ]; do
     pkg=${w[2]}
     version=${pkg##*@}
     if [ "$version" = "$pkg" ] || [ -z "$version" ]; then red "$LOCK:$n: $pkg names no version"; fi
-    dir="$built/$name@$version"
+    if ! [[ $version =~ $fixed ]]; then red "$LOCK:$n: $pkg has no fixed version: vX.Y.Z, or a pre-release or pseudo-version"; fi
+    # The folder holds a hash of the whole package path, so that a line that builds the tool from another package
+    # never finds the old one's build in the cache.
+    printf '%s' "$pkg" >"$work/package"
+    dir="$built/$name@$version-$(sha256 "$work/package" | cut -c1-16)"
     if [ -x "$dir/$name$exe" ]; then
       echo "$name $version: from the cache"
     else
