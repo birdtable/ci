@@ -80,6 +80,7 @@ leaves the tags pushed and the records pull request unopened. own-ci is red on a
 |---|---|---|---|
 | `tasks` | string | required | The Taskfile tasks to run, in order, one name a line. A name is letters, digits, and `:` `.` `_` `-`, and does not start with a dash. |
 | `records` | string | empty | The files the tasks wrote that the caller keeps, relative paths, one a line. Each is a path inside the repository: no `..`, no leading `/`, no `.git`, no link in the path. Empty opens no pull request. |
+| `records-tag` | string | empty | A shell pattern, such as `v*`, for a run that makes several tags: the one made tag it matches names the records branch and commit, where the text below says `<first tag>`. No match, or more than one, is red. Empty takes the first tag by name. |
 | `source` | string | the run's `github.sha` | The full commit sha the tasks run at and every tag must descend from. It must be on the remote: a branch or tag there holds it. |
 | `pr-title` | string | empty | The records pull request's title. Required when `records` is not empty; one line, 200 characters at most. |
 | `task-vars` | string | empty | Variables for every task of `tasks` and `verify-tasks`, one `NAME=value` a line, at most 16, passed to each task as `task <name> NAME=value`. `NAME` is a capital letter, then capitals, digits and `_`, and none twice. A value is `A-Z a-z 0-9 . _ / @ + , ~ -` and does not start with a dash, or is empty: no space, quote, `$`, backtick, `;` or line break. Read before the caller's code is fetched. See "Re-running one plugin". |
