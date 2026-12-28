@@ -25,10 +25,11 @@
 #                           setup-node-npm's steps.node path and key, its if exactly the five
 #                           conditions npmend names (a push of the default branch, its own run,
 #                           no exact hit), joined by && alone. go-nightly.yml likewise, but for its cache-write
-#                           job (and cache-write-macos), which saves and must, and its parts job, whose one save keeps the
-#                           test times: under go-lib-times-v1- alone, and only when the check passed,
+#                           job (and cache-write-macos), which saves and must, and its parts job, whose two saves keep the
+#                           test times: one under go-lib-times-v1- (a package) and one under
+#                           go-lib-test-times-v1- (a test), and only when the check passed,
 #                           on main's own commit by schedule or dispatch, unit, os-leg and os-leg-macos did not
-#                           fail and it wrote a time. go-release-proof.yml passes cache: off.
+#                           fail and it wrote a time of that kind. go-release-proof.yml passes cache: off.
 #                           go-release.yml gives each setup-go cache: false and each setup-node
 #                           package-manager-cache: false.
 #   the cache's scopes      in go-lib.yml and go-nightly.yml, a job that reads the cache asks for a scope that
@@ -179,18 +180,21 @@ function nonapp(s) {
   return 0
 }
 function strip(s) { sub(/[ \t]+#.*$/, "", s); return s }
-# The test times save ends: its key is go-lib-times-v1-, and its if: holds each condition, joined by && alone.
+function nokey(n) { bad(n, "job parts: a cache save whose key is neither go-lib-times-v1- nor go-lib-test-times-v1-, the test times") }
+# A test times save ends: its key is go-lib-times-v1- (timeskey times) or go-lib-test-times-v1- (tests), which no
+# other save has, and its if: holds each condition, joined by && alone, with the output of its own kind.
 function timesend(  t, need, i, miss, p, pair) {
   if (!timessave) return
-  if (!timeskey) bad(timessave, "job parts: a cache save whose key is not go-lib-times-v1-, the test times")
+  if (!timeskey) nokey(timessave)
+  else if (timeskey != "none" && timeskeys[timeskey]++) bad(timessave, "job parts: a second cache save under the key of the test times")
   t = stepif; gsub(/[ \t]+/, " ", t)
   pair = "(github.event_name == \047schedule\047 || github.event_name == \047workflow_dispatch\047)"
-  split("steps.check.outcome == \047success\047;inputs.target-repository == \047\047;inputs.target-ref == \047\047;github.ref == \047refs/heads/main\047;" pair ";needs.unit.result != \047failure\047;needs.os-leg.result != \047failure\047;needs.os-leg-macos.result != \047failure\047;steps.check.outputs.times == \047true\047", need, ";")
+  split("steps.check.outcome == \047success\047;inputs.target-repository == \047\047;inputs.target-ref == \047\047;github.ref == \047refs/heads/main\047;" pair ";needs.unit.result != \047failure\047;needs.os-leg.result != \047failure\047;needs.os-leg-macos.result != \047failure\047;steps.check.outputs." (timeskey == "tests" ? "tests" : "times") " == \047true\047", need, ";")
   for (i = 1; i in need; i++) if (!index(t, need[i])) miss = 1
   p = index(t, pair)
   if (p) t = substr(t, 1, p - 1) substr(t, p + length(pair))
   if (miss || t ~ /\|\|/ || t ~ /![^=]/) bad(timessave, "job parts: the test times are saved on another run than a passed check of main\047s own commit by schedule or dispatch, with unit, os-leg and os-leg-macos not failed and a time written")
-  timessave = 0; timeskey = 0
+  timessave = 0; timeskey = ""
 }
 # The npm save of go-lib.yml ends: the npm cache, from the setup-node-npm step (id node) of its own job, only
 # on a push of the default branch of the caller, in its own run, when setup-node-npm read no exact entry.
@@ -540,16 +544,17 @@ injobs && job != "" {
   if (code ~ /uses:[ \t]*\.\/\.\.\/\.\.\/_temp\/birdtable-ci\/actions\/test-counts[ \t]*$/) counts[job] = 1
   if (index(code, "          package-line: ${{ inputs.package-line }}") == 1) lined[job] = 1
   if (index(code, "          runner: ${{ matrix.runner }}") == 1) labelled[job] = 1
-  # The one save past cache-write: the parts job of go-nightly keeps the test times of main, for the time basis of split,
-  # under their own key, which setup-go-lib never reads.
+  # The two saves past cache-write: the parts job of go-nightly keeps the test times of main, a package and a test, for
+  # the time basis of split, each under its own key, which setup-go-lib never reads.
   # The if: of a step, its own line and the lines under it, for that save.
   if (code ~ /^      - /) { stepif = ""; inif = 0 }
   else if (inif && code ~ /^        [A-Za-z_-]+:/) inif = 0
   if (code ~ /^(      - |        )if:/) { inif = 1; stepif = code; sub(/^[ -]*if:[ \t]*/, "", stepif) }
   else if (inif) stepif = stepif " " code
   if (timessave && code ~ /^          key:/) {
-    if (code !~ /^          key:[ \t]*go-lib-times-v1-/) bad(NR, "job parts: a cache save whose key is not go-lib-times-v1-, the test times")
-    timeskey = 1
+    if (code ~ /^          key:[ \t]*go-lib-times-v1-/) timeskey = "times"
+    else if (code ~ /^          key:[ \t]*go-lib-test-times-v1-/) timeskey = "tests"
+    else { timeskey = "none"; nokey(NR) }
   }
   if (code ~ /^        id:[ \t]*node[ \t]*$/) nodeid = NR
   if (code ~ /^          node-version: \$\{\{ inputs\.node-version \}\}[ \t]*$/) nodev = 1

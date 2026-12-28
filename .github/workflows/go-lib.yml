@@ -465,7 +465,6 @@ jobs:
       e2e: ${{ steps.changes.outputs.e2e }}
       reason: ${{ steps.split.outputs.reason || steps.changes.outputs.reason }}
       ci-sha: ${{ steps.commit.outputs.sha }}
-      split: ${{ steps.split.outputs.split }}
       reached: ${{ steps.split.outputs.reached }}
       run: ${{ steps.plan.outputs.run }}
       parts-id: ${{ steps.plan.outputs.parts-id }}
@@ -632,6 +631,15 @@ jobs:
           path: ${{ runner.temp }}/go-lib-times
           key: go-lib-times-v1-${{ github.run_id }}
           restore-keys: go-lib-times-v1-
+      # Where time cuts a package into shares, its slow tests are dealt to them by their seconds on that
+      # nightly: an entry of its own, written and read by the same rules.
+      - name: main's test times, a test
+        if: inputs.cache != 'off' && contains(inputs.split, 'time')
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/go-lib-test-times
+          key: go-lib-test-times-v1-${{ github.run_id }}
+          restore-keys: go-lib-test-times-v1-
       - name: split
         id: split
         env:
@@ -649,6 +657,7 @@ jobs:
           RUN: ${{ inputs.run }}
           REASON: ${{ steps.changes.outputs.reason }}
           TIMES: ${{ runner.temp }}/go-lib-times/times.json
+          TEST_TIMES: ${{ runner.temp }}/go-lib-test-times/tests.json
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/split.sh"
       - name: plan
         id: plan

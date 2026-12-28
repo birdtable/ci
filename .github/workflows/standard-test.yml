@@ -55,6 +55,7 @@
 #                     release-proof, release, flake-hunt, module-live, golden and tagpush): every case
 #                     green, and each case's planted break red. release's offline case and
 #                     module-live's install and fetch run the runner's own go and zip, offline.
+#                     And tests/fuzz-real.sh: go-nightly's fuzz script on Go 1.27.5.
 #   content           content.yml's scripts (tests/run.sh content), green and red, with lychee,
 #                     gitleaks and hatch fetched at their pins by content/tools.sh. The page:
 #                     docs/content.md.
@@ -725,11 +726,12 @@ jobs:
   # and rules), tests/module-live (go-module-live.yml's settings, install and fetch), tests/golden
   # (go-golden-update.yml's inputs, head, tree, changed files and rules) and tests/tagpush
   # (tag-push.yml's scripts and rules). A case that runs go test runs a stub of go, so no Go is fetched
-  # here; the offline cases of release and module-live run the runner's own go and zip. Every suite
-  # runs, and the step is red when any one is.
+  # for one; the offline cases of release and module-live run the runner's own go and zip. tests/fuzz-real.sh
+  # alone fetches a Go, 1.27.5, through the runner's own. Every suite runs, and so does fuzz-real.sh after a
+  # red one, and the job is red when any one is.
   go-preset-scripts:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -742,6 +744,10 @@ jobs:
             bash tests/run.sh "$suite" || red=1
           done
           [ "$red" = 0 ]
+      - name: go-nightly's fuzz script on a real go
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: bash tests/fuzz-real.sh
 
   # content.yml's scripts (tests/run.sh content) with the tools content.yml fetches, each by
   # content/tools.sh at its pin: lychee, gitleaks, and hatch built from its module with the pinned
