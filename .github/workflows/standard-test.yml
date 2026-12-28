@@ -639,12 +639,11 @@ jobs:
           echo "${GO_SHA256}  go.tar.gz" | sha256sum -c -
           tar -xzf go.tar.gz
           echo "$RUNNER_TEMP/go/bin" >> "$GITHUB_PATH"
+          go/bin/go version
       - name: the fixtures
         env:
           GOTOOLCHAIN: local
-        run: |
-          go version
-          bash tests/run.sh changes
+        run: bash tests/run.sh changes
 
   # The suites of tests/run.sh that need bash, jq and git alone, each tests/<suite>/lib.sh: verdict's
   # (with the two drift checks of this file), test-counts', validate-sha's, tree-proof's and actions'

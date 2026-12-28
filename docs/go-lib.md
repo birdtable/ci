@@ -804,6 +804,8 @@ For `go-lib.yml`:
   here: a count that cannot be uploaded turns no job red;
 - the file's first lines point to this page;
 
+- in every workflow and every action of this repository, each `uses:` is plain: `uses: <name>@<ref>` on one line,
+  with no quotes and no `{...}`, and in lower case where it names `actions/`. The rules read that form alone;
 - in every workflow of this repository, not `go-lib.yml` alone, each `actions/checkout` step sets
   `persist-credentials: false`, so no checkout leaves the token in the clone;
 - in every workflow but `public-text.yml`, which checks out no caller's tree, the checkout of birdtable/ci
