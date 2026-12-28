@@ -844,6 +844,7 @@ jobs:
         uses: ./../../_temp/birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           json: ${{ runner.temp }}/go-lib-test.json
+          names: ${{ inputs.target-repository == '' }}
           exit-status: ${{ steps.test.outputs.status }}
           every-package: ${{ inputs.run == '' }}
           no-test-packages: ${{ inputs.no-test-packages }}
@@ -1025,6 +1026,7 @@ jobs:
         uses: ./../../_temp/birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           json: ${{ runner.temp }}/go-lib-test.json
+          names: ${{ inputs.target-repository == '' }}
           exit-status: ${{ steps.test.outputs.status }}
           every-package: ${{ inputs.run == '' }}
           no-test-packages: ${{ inputs.no-test-packages }}
@@ -1210,6 +1212,7 @@ jobs:
         uses: ./../../_temp/birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           json: ${{ runner.temp }}/go-lib-test.json
+          names: ${{ inputs.target-repository == '' }}
           exit-status: ${{ steps.test.outputs.status }}
           every-package: ${{ inputs.run == '' }}
           no-test-packages: ${{ inputs.no-test-packages }}
@@ -1378,6 +1381,7 @@ jobs:
         uses: ./../../_temp/birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           json: ${{ runner.temp }}/go-lib-test.json
+          names: ${{ inputs.target-repository == '' }}
           exit-status: ${{ steps.test.outputs.status }}
           every-package: ${{ inputs.run == '' }}
           no-test-packages: ${{ inputs.no-test-packages }}
@@ -2336,6 +2340,7 @@ jobs:
         uses: ./../../_temp/birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           json: ${{ runner.temp }}/go-lib-test.json
+          names: ${{ inputs.target-repository == '' }}
           exit-status: ${{ steps.test.outputs.status }}
           every-package: ${{ inputs.run == '' }}
           no-test-packages: ${{ inputs.no-test-packages }}
@@ -2625,6 +2630,7 @@ jobs:
         uses: ./../../_temp/birdtable-ci/actions/test-counts # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
           json: ${{ runner.temp }}/go-lib-test.json
+          names: ${{ inputs.target-repository == '' }}
           exit-status: ${{ steps.test.outputs.status }}
           every-package: ${{ inputs.run == '' }}
           no-test-packages: ${{ inputs.no-test-packages }}

@@ -63,7 +63,7 @@ for f in tests/test-counts/*.jsonl; do
   elif [ "$(grep -c -E '^(passed|failed|skipped|unfinished)=[0-9]+$' "$gho")" != 4 ]; then
     fail "test-counts/$name" "outputs: $(tr '\n' ' ' <"$gho")"
   elif [ "$want_exit" = 1 ] && { [ -z "$token" ] || [ "$(tail -1 "$out")" != "::$token::" ] ||
-    grep -q -v -E '^(tests: |allowed skip: |::warning title=test-counts::|::error title=test-counts::|::stop-commands::)' < <(head -n "$first" "$out"); }; then
+    grep -q -v -E '^(tests: |test-counts: names not listed: |allowed skip: |::warning title=test-counts::|::error title=test-counts::|::stop-commands::)' < <(head -n "$first" "$out"); }; then
     fail "test-counts/$name" "commands are not stopped around the tests' output: $(tr '\n' ' ' <"$out")"
   else
     pass "test-counts/$name"

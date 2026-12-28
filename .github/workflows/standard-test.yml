@@ -1034,6 +1034,7 @@ jobs:
           package-line: ${{ steps.in.outputs.package-line }}
           runner: ${{ steps.in.outputs.runner }}
           allowed-skips: ${{ steps.in.outputs.allowed-skips }}
+          names: true
       - name: the result and counts are the fixture's
         shell: bash
         env:
