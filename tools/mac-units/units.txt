@@ -32,7 +32,7 @@ none .github/workflows/public-text-cancel.yml .github/workflows/public-text-pr.y
 none .github/workflows/ref-against-base.yml .github/workflows/sticky-comment.yml .github/workflows/tag-push.yml
 
 # The suites of tests/run.sh, which run on Linux.
-none tests/run.sh tests/cases.sh tests/git-env.sh tests/parts-real.sh
+none tests/run.sh tests/cases.sh tests/git-env.sh tests/parts-real.sh tests/fuzz-real.sh
 none tests/actions/** tests/callers/** tests/changes/** tests/content/** tests/deadline/** tests/docs/** tests/flake-hunt/**
 none tests/git-env/** tests/go-lib/** tests/golden/** tests/mac-units/** tests/make-lib/** tests/module-live/**
 none tests/nightly/** tests/os/** tests/own-ci/** tests/proof/** tests/ref-against-base/** tests/release/**

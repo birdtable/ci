@@ -1,15 +1,20 @@
 #!/usr/bin/env bash
 # fuzz: go-nightly.yml's fuzz job. Every fuzz target of each module, one at a time, for FUZZTIME each,
-# on Linux. Its page: docs/go-nightly.md, "Jobs" and "Failure messages".
+# on Linux. Its page: docs/go-nightly.md, "Jobs", "What the fuzz job shows" and "Failure messages".
 #
 # A target is a func Fuzz<Name>(f *testing.F) in a _test.go file of a package go list names. Each runs
 # alone (go test -run '^$' -fuzz '^<Name>$'), since go test fuzzes one target at a time. A target that
-# fails is red, and go test has written its input under the package's testdata/fuzz/<Name>, which the
-# job uploads. The job stops starting targets when one more would end past its deadline (two minutes
+# fails is red. The job stops starting targets when one more would end past its deadline (two minutes
 # short of MINUTES from JOB_START); each one not reached is named in the summary, and is not red.
 #
+# What the job shows goes by VISIBILITY, the visibility of the repository the run is in. private or
+# internal: go test's whole output, as it comes, and the job uploads testdata/fuzz on a red. Anything
+# else, empty too: once a target ends, the lines of go test's output that are, whole, of a form below;
+# and on a red, whether go test saved an input.
+#
 # In (environment): MODULES (JSON list), FUZZTIME (a Go duration), MINUTES (the job's
-# timeout-minutes), JOB_START (the epoch second the job started). Run from the caller's checkout.
+# timeout-minutes), JOB_START (the epoch second the job started), VISIBILITY, and RUNNER_TEMP, which
+# holds go test's output while its target runs. Run from the caller's checkout.
 # Out: one line per target, a red line per failing target, each starting "fuzz:", and exit 1 on any.
 set -uo pipefail
 # shellcheck source=go-lib/lib.sh
@@ -18,6 +23,54 @@ set -uo pipefail
 fuzztime=${FUZZTIME:-1m}
 secs=$(dur_secs "$fuzztime") || red "fuzz: fuzztime $fuzztime is not a Go duration of h, m and s"
 deadline=$((${JOB_START:-$(date +%s)} + ${MINUTES:-60} * 60 - 120))
+
+# forms prints, as one extended regular expression, the lines shown for package $1, as go 1.27.5 prints
+# them: internal/fuzz's elapsed lines, cmd/go's result line, and testing's FAIL, PASS and warnings.
+forms() {
+  local tab=$'\t' pkg elapsed count took
+  # shellcheck disable=SC2001 # a set of characters, each kept behind a backslash
+  pkg=$(sed 's/[][\.*^$+?(){}|]/\\&/g' <<<"$1")
+  elapsed='fuzz: elapsed: ([0-9]+h)?([0-9]+m)?[0-9]+s'
+  count='(gathering baseline coverage|testing seed corpus): [0-9]+/[0-9]+ completed(, now fuzzing with [0-9]+ workers)?'
+  took='[0-9]+\.[0-9][0-9][0-9]s'
+  printf '^(%s|%s|%s|%s|%s)$' \
+    "$elapsed, ($count|minimizing|execs: [0-9]+ \\([0-9]+/sec\\)(, new interesting: [0-9]+ \\(total: [0-9]+\\))?)" \
+    "ok  $tab$pkg$tab$took( \\[no (tests to run|fuzz tests to fuzz)\\])?" \
+    "FAIL$tab$pkg($tab$took| \\[(build|setup) failed\\])" \
+    'FAIL|PASS' \
+    'testing: warning: no (tests to run|fuzz tests to fuzz)'
+}
+
+# inputs lists the files of folder $1, sorted, or nothing when there is no such folder.
+inputs() {
+  [ ! -d "$1" ] || find "$1" -type f | LC_ALL=C sort
+}
+
+# fuzz_whole fuzzes target $3 of package $2 in module $1 and shows go test's output as it comes.
+fuzz_whole() {
+  (cd "$1" && go test -run '^$' -fuzz "^$3\$" -fuzztime "$fuzztime" "$2") ||
+    bad "fuzz: $2 $3 failed: the input is above, and go test wrote it to $2's testdata/fuzz/$3"
+}
+
+# fuzz_forms fuzzes target $3 of package $2, in folder $4, in module $1, and shows the lines forms names.
+# go test writes to a file, not to a pipe: the status is go test's own, and a process it leaves behind
+# holds nothing up. The file is read as bytes, and a NUL as a byte no form has, since a grep may end a
+# line at one. A grep that fails shows nothing.
+fuzz_forms() {
+  local out status=0 before after shown saved=no
+  # An empty pattern matches every line.
+  shown=$(forms "$2")
+  [ -n "$shown" ] || red "fuzz: no forms"
+  out=$(mktemp "$RUNNER_TEMP/fuzz.XXXXXX") || red "fuzz: RUNNER_TEMP takes no file"
+  before=$(inputs "$4/testdata/fuzz/$3")
+  (cd "$1" && go test -run '^$' -fuzz "^$3\$" -fuzztime "$fuzztime" "$2") >"$out" 2>&1 || status=$?
+  after=$(inputs "$4/testdata/fuzz/$3")
+  tr '\0' '\1' <"$out" | LC_ALL=C grep -aE -e "$shown"
+  rm -f "$out"
+  [ "$status" -ne 0 ] || return 0
+  [ -z "$(LC_ALL=C comm -13 <(printf '%s\n' "$before") <(printf '%s\n' "$after"))" ] || saved=an
+  bad "fuzz: $2 $3 failed: $saved input was saved; go test's other output is not shown"
+}
 
 found=0 ran=0 missed=()
 while IFS= read -r m; do
@@ -36,8 +89,10 @@ while IFS= read -r m; do
       fi
       echo "fuzz: $pkg $name for $fuzztime"
       ran=$((ran + 1))
-      (cd "$m" && go test -run '^$' -fuzz "^$name\$" -fuzztime "$fuzztime" "$pkg") ||
-        bad "fuzz: $pkg $name failed: the input is above, and go test wrote it to $pkg's testdata/fuzz/$name"
+      case ${VISIBILITY:-} in
+      private | internal) fuzz_whole "$m" "$pkg" "$name" ;;
+      *) fuzz_forms "$m" "$pkg" "$name" "$dir" ;;
+      esac
     done
   done <<<"$listing"
 done < <(json_lines "${MODULES:-[\".\"]}")
