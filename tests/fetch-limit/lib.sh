@@ -42,21 +42,23 @@ else
 fi
 
 n=0
-# planted <case> <file> <perl program over the whole file> <text the rule must say>
+# planted <case> <file> <perl program over the whole file> <text the rule must say, or none: it stays green>
 planted() {
   local r d out status=0
   n=$((n + 1))
   r=$scratch/r$n
   mkdir -p "$r/.github"
   cp -R .github/workflows "$r/.github/"
-  for d in actions go-lib; do cp -R "$d" "$r/"; done
+  for d in actions go-lib public-text; do cp -R "$d" "$r/"; done
   perl -0777 -pi -e "$3" "$r/$2"
   if cmp -s "$2" "$r/$2"; then
     fail "$1" "the planted change changed nothing in $2"
     return
   fi
   out=$(bash tests/fetch-limit/check.sh "$r" 2>&1) || status=$?
-  if [ "$status" -eq 1 ] && grep -qF -- "$4" <<<"$out"; then
+  if [ -z "$4" ]; then
+    if [ "$status" -eq 0 ]; then pass "green: $1"; else fail "$1" "exit $status, want 0: $out"; fi
+  elif [ "$status" -eq 1 ] && grep -qF -- "$4" <<<"$out"; then
     pass "red: $1"
   else
     fail "$1" "exit $status, want 1 and '$4': $out"
@@ -81,9 +83,20 @@ planted "a run: that lifts it" $w/canary-artifacts.yml \
 planted "an action's checkout without it" actions/validate-sha/action.yml 's/\n        GIT_HTTP_LOW_SPEED_LIMIT: 1000//' \
   "actions/validate-sha/action.yml: step 2's env: GIT_HTTP_LOW_SPEED_LIMIT is not set, not 1000"
 planted "a script's fetch that lifts it" go-lib/tag-push-lib.sh 's/\z/\nGIT_HTTP_LOW_SPEED_LIMIT=0 gitauth fetch\n/' \
-  "go-lib/tag-push-lib.sh: a script turns git's low speed limit off for each push, and names it nowhere else"
+  "go-lib/tag-push-lib.sh: its text names git's low speed, and not to turn it off for a push"
 planted "a push under the limit" go-lib/tag-push-push.sh 's/GIT_HTTP_LOW_SPEED_LIMIT=0 gitauth/gitauth/' \
-  "go-lib/tag-push-push.sh: a script turns git's low speed limit off for each push"
+  "go-lib/tag-push-push.sh: a push without GIT_HTTP_LOW_SPEED_LIMIT=0 before it"
+# public-text/ has no push today: the rule finds each folder with a script, and is given no list of them.
+planted "a git push in a script" public-text/run.sh 's/\z/\ngit push origin main\n/' \
+  "public-text/run.sh: a push without GIT_HTTP_LOW_SPEED_LIMIT=0 before it"
+# shellcheck disable=SC2016 # perl's text
+planted "a git -C push in a script" public-text/run.sh 's/\z/\nif ! out=\$(git -C "\$work" push origin main); then exit 1; fi\n/' \
+  "public-text/run.sh: a push without GIT_HTTP_LOW_SPEED_LIMIT=0 before it"
+planted "a git -c push in a run:" $w/canary-artifacts.yml \
+  's/\z/\n  new:\n    runs-on: ubuntu-latest\n    steps:\n      - run: git -c a=b push origin main\n/' \
+  "jobs.new.steps.0.run: a push without GIT_HTTP_LOW_SPEED_LIMIT=0 before it"
+planted "a git push in a comment, an echo and a refuse, and one with the limit off" public-text/run.sh \
+  's/\z/\n# git push\necho "git push"\nrefuse "git push failed" # git push\nGIT_HTTP_LOW_SPEED_LIMIT=0 git push origin main\n/' ""
 
 mkdir -p "$scratch/none/.github/workflows"
 status=0

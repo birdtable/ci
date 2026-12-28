@@ -78,7 +78,8 @@ A checkout in a job of the caller's own does not get them; the same two lines in
 [`validate-sha`](validate-sha.md), which runs in the caller's job, sets them on its own checkout.
 
 `tests/fetch-limit/check.sh` is red on a workflow or an action whose checkout lacks either line, and on anything
-that sets them again. The suite beside it runs git against a server that sends nothing.
+that sets them again. In each `run:` and each `*.sh` outside `tests/` and `tools/` it is red on a push without
+`GIT_HTTP_LOW_SPEED_LIMIT=0` right before it, however the push is written. The suite beside it runs git against a server that sends nothing.
 
 ## How to override
 
