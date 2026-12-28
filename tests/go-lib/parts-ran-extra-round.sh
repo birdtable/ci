@@ -8,7 +8,7 @@ check() {
   job COUNT=2 EXTRA=1
   judge
   want_exit 1
-  want_says 'ran more than once (1): example.com/a TestTwo'
+  want_says 'ran more than once (1): example.com/a TestTwo ran 3 times for -count=2'
 }
 break_file=go-lib/part.sh
 break_from='$rounds | ceil'
