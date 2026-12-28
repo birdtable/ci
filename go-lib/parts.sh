@@ -5,11 +5,11 @@
 #
 # In (environment): UNIT_JOBS, LEG_JOBS and RACE_JOBS, the plan's unit, legs and race matrices; RECORDS,
 # the folder of the parts' records; REACHED, split's reached packages a runner, for its packed jobs; TIMES_OUT,
-# a file for each runner's test time a package.
+# a file for each runner's test time a package; TESTS_OUT, a file for each runner's test time a test.
 # Out: one line a job in the log and the job summary, with its parts' passed, failed and skipped counts
 # summed; exit 1, with an ::error line each, on a part with no record, parts that listed different
-# tests, or a test run no times or more than once. With TIMES_OUT, the output times: true when the file
-# holds a time.
+# tests, or a test run no times or more than once. With TIMES_OUT, the output times, and with TESTS_OUT, the
+# output tests: true when the file holds a time.
 set -euo pipefail
 # shellcheck source=go-lib/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -115,6 +115,21 @@ if [ -n "${TIMES_OUT:-}" ]; then
     | map({key: .[0].runner, value: ([.[].times | to_entries[]] | group_by(.key)
       | map({key: .[0].key, value: (map(.value) | add)}) | from_entries)}) | from_entries' >"$TIMES_OUT"
   if jq -e 'any(.[]; length > 0)' >/dev/null <"$TIMES_OUT"; then out times true; else out times false; fi
+fi
+
+# TESTS_OUT: runner -> ./folder -> {tests, rest}, for the shares of a package that split's time basis cuts: tests
+# holds the seconds of each top-level test of 1 s and more, rest the sum of the shorter ones. A test that more
+# than one job ran, of a package in two domains, has the mean of them.
+if [ -n "${TESTS_OUT:-}" ]; then
+  records | jq -s -c '
+    def cents: . * 100 | round / 100;
+    map(select(.kind != "race" and .tests != null)) | group_by(.runner)
+    | map({key: .[0].runner, value: ([.[].tests | to_entries[]] | group_by(.key)
+      | map({key: .[0].key, value: ([.[].value | to_entries[]] | group_by(.key)
+        | map({key: .[0].key, value: (map(.value) | add / length)})
+        | {tests: (map(select(.value >= 1) | .value |= cents) | from_entries),
+           rest: (map(select(.value < 1) | .value) | add // 0 | cents)})}) | from_entries)}) | from_entries' >"$TESTS_OUT"
+  if jq -e 'any(.[]; length > 0)' >/dev/null <"$TESTS_OUT"; then out tests true; else out tests false; fi
 fi
 
 [ -n "$lines" ] || red "parts: the plan names this job, and no test job of it is in parts"

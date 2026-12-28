@@ -16,19 +16,23 @@
 #             packages that have both), the bytes of its _test.go files (size), or 1 (packages). A
 #             package heavier than one part's share is shared between parts by a hash of each test's
 #             name (part.sh), unless the task setting runs the tests, which hands a task whole packages.
+#             By time, the package's slow tests are dealt to its shares first, by their seconds in the
+#             test times file; the hash takes the rest.
 # Only reached packages run: each domain's reached packages (domain-pkgs), or on a whole-tree run
 # every package the domains file gives that domain, listed with that system's GOOS.
 #
 # In (environment): SPLIT (settings.sh checked it), OS (the changes output os), UNIT, TEST, DOMAINS,
 # DOMAIN_PKGS, PARTS (the changes output domain-parts), DOMAINS_FILE, MODULES, TASK, RUN, REASON (the changes
-# output reason), and TIMES, the
+# output reason), TIMES, the
 # times file restored from the cache (go-nightly's parts job writes it; missing is no times): a JSON object
-# of runner -> ./folder -> seconds.
+# of runner -> ./folder -> seconds; and TEST_TIMES, the test times file, restored likewise (missing: every share is
+# by the hash alone): a JSON object of runner -> ./folder -> {tests: {name: seconds}, rest: seconds}.
 # Out ($GITHUB_OUTPUT): split, a JSON object of runner -> {by, jobs}, each job {domain (its name), pkgs
-# (./folders, space-separated; none: pkgs.sh's own), parts, shares ([{pkg, k, of}]: pkg's tests whose hash
-# gives k of of), packed (its packages are this plan's, and the parts job checks them)}; and reached,
-# a JSON object of runner -> its reached packages, for each runner with packed jobs; and reason, REASON with
-# split's own line after it when it ignored the times file.
+# (./folders, space-separated; none: pkgs.sh's own), parts, shares ([{pkg, k, of, deal}]: pkg's tests that deal,
+# a list of names for each share, the same in each of them, gives share k, and of the tests it does not name those
+# whose hash gives k of of; no deal: the hash alone), packed (its packages are this plan's, and the parts job checks
+# them)}; and reached, a JSON object of runner -> its reached packages, for each runner with packed jobs; and reason, REASON with
+# split's own line after it for each times file it ignored.
 set -euo pipefail
 here=$(dirname "${BASH_SOURCE[0]}")
 # shellcheck source=go-lib/lib.sh
@@ -36,7 +40,7 @@ here=$(dirname "${BASH_SOURCE[0]}")
 
 # go-lib's Linux runner: its runner input (RUNNER), ubuntu-latest when unset, as go-nightly leaves it.
 linux=${RUNNER:-ubuntu-latest}
-# reason is the changes reason (REASON) with split's own lines after it: the line saying a times file was
+# reason is the changes reason (REASON) with split's own lines after it: a line for each times file it
 # ignored. The changes job passes it up as its reason output.
 notes=''
 reason_out() {
@@ -62,30 +66,43 @@ domain_pkgs=${DOMAIN_PKGS:-}
 [ -n "$domain_pkgs" ] || domain_pkgs='{}'
 parts=${PARTS:-}
 [ -n "$parts" ] || parts='{}'
-# The times file is data from the cache, never code: it is taken only when it is at most times_cap bytes
-# and a JSON object of runner -> ./folder -> a non-negative finite number of seconds. Anything else is
-# ignored with a line saying why, and time weighs every package by its size.
-times='{}'
-times_cap=1048576
-times_shape='type == "object" and all(.[]; type == "object" and all(to_entries[];
-  (.key | startswith(".") and (test("\\s") | not)) and (.value | type == "number" and . >= 0 and (isinfinite | not))))'
-if [ -n "${TIMES:-}" ] && [ -f "$TIMES" ]; then
-  if [ "$(wc -c <"$TIMES" | tr -d ' ')" -gt "$times_cap" ]; then
-    why="is over $times_cap bytes"
-  elif jq -e "$times_shape" >/dev/null 2>&1 <"$TIMES"; then
-    times=$(jq -c . <"$TIMES")
-    why=
-  else
-    why="is not a JSON object of runner to ./folder to seconds"
-  fi
-  if [ -n "$why" ]; then
-    echo "go-lib: split: the times file $why, so it is ignored and time weighs by size"
-    summary "split: the times file $why, so it is ignored and time weighs by size"
-    notes="${notes}split: the times file $why, so it is ignored and time weighs by size$nl"
-  fi
-fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+# A times file is data from the cache, never code: take copies it to $5 only when it is at most times_cap bytes and
+# one JSON value of the shape $2. Any other is ignored whole, with a line saying why and what follows, $4; $5 stays {}.
+times_cap=1048576
+take() { # $1 the file, $2 its shape, a jq filter, $3 its name and what it must be, "<name>|<shape>", $4, $5
+  local why line
+  echo '{}' >"$5"
+  [ -n "$1" ] && [ -f "$1" ] || return 0
+  if [ "$(wc -c <"$1" | tr -d ' ')" -gt "$times_cap" ]; then
+    why="is over $times_cap bytes"
+  elif jq -e -s "length == 1 and (.[0] | $2)" >/dev/null 2>&1 <"$1"; then
+    jq -c . <"$1" >"$5"
+    return
+  else
+    why="is not ${3#*|}"
+  fi
+  line="split: the ${3%%|*} file $why, so it is ignored and $4"
+  echo "go-lib: $line"
+  summary "$line"
+  notes="$notes$line$nl"
+}
+# runner -> ./folder -> a non-negative finite number of seconds.
+times_shape='type == "object" and all(.[]; type == "object" and all(to_entries[];
+  (.key | startswith(".") and (test("\\s") | not)) and (.value | type == "number" and . >= 0 and (isinfinite | not))))'
+take "${TIMES:-}" "$times_shape" 'times|a JSON object of runner to ./folder to seconds' \
+  'time weighs by size' "$work/times.json"
+times=$(<"$work/times.json")
+# runner -> ./folder -> {tests: {name: seconds}, rest: seconds}. A name is only a hint (dealt, below), so a bad one
+# does not spoil the file.
+tests_shape='def secs: type == "number" and . >= 0 and (isinfinite | not);
+  type == "object" and all(.[]; type == "object" and all(to_entries[];
+    (.key | startswith(".") and (test("\\s") | not))
+    and (.value | type == "object" and keys == ["rest", "tests"] and (.rest | secs)
+      and (.tests | type == "object" and all(.[]; secs)))))'
+take "${TEST_TIMES:-}" "$tests_shape" 'test times|a JSON object of runner to ./folder to its tests and rest in seconds' \
+  'the hash alone deals the tests of a shared package' "$work/test-times.json"
 
 family() {
   if [ "$1" = "$linux" ]; then
@@ -145,12 +162,35 @@ test_bytes() {
 # lowest of equals), a share of a package to a part that holds no other share of it where one is
 # lightest. A package heavier than total/parts is shared in ceil(w / (total/parts)) shares, at most
 # parts, when $2 is true. Prints the non-empty parts, numbered again from 1.
+# The deal: with a package's test times ($tests), its slowest test goes first, each to the share with the least
+# seconds so far, from an even part of the rest each; a share weighs its part of those seconds. A name that is
+# not a plain one (Test, Fuzz or Example, then letters, digits and _) is not dealt: its test goes by the hash.
+# A deal rides in each share of its package, so it goes to a job's environment (SHARES) and to the plan's
+# (SPLIT_PLAN), and its bytes are capped: job_cap a job, which holds one share at most of a package, and plan_cap
+# a runner. The lightest tests past the cap go by the hash.
 # shellcheck disable=SC2016 # jq's own variables
 pack='
+def dealt($of; $cap): (.tests | to_entries | sort_by([-.value, .key])) as $all
+  | (.rest + ($all | map(.value) | add // 0)) as $total
+  | (reduce ($all[] | select(.key | test("\\A(Test|Fuzz|Example)[A-Za-z0-9_]*\\z"))) as $t ({used: (2 + 3 * $of), take: []};
+      if .full then . elif .used + ($t.key | utf8bytelength) + 3 > $cap then .full = true
+      else .used += ($t.key | utf8bytelength) + 3 | .take += [$t] end) | .take) as $take
+  | if $total == 0 or $take == [] then null
+    else (($total - ($take | map(.value) | add)) / $of) as $even
+      | reduce $take[] as $t ([range($of) | {load: $even, names: []}];
+          . as $s | ([range($of)] | min_by($s[.].load)) as $i | .[$i].load += $t.value | .[$i].names += [$t.key])
+      | {part: map(.load / $total), names: map(.names)}
+    end;
 ($items | map(.w) | add // 0) as $total
 | (if $total > 0 then $total / $n else 1 end) as $t
 | [$items[] | if $share and $n > 1 and $total > 0 and .w > $t
-    then (([((.w / $t) | ceil), $n] | min) as $of | . as $p | range(1; $of + 1) | {pkg: $p.pkg, w: ($p.w / $of), k: ., of: $of})
+    then .of = ([((.w / $t) | ceil), $n] | min) else . end] as $sized
+| [$sized[] | select(.of)] as $cut
+| (if $cut == [] then 0 else [$job_cap / ($cut | length), $plan_cap / ($cut | map(.of) | add)] | min | floor end) as $cap
+| [$sized[] | if .of
+    then . as $p | ($tests[0][$p.pkg] // null | if . then dealt($p.of; $cap) else null end) as $d
+      | range(1; $p.of + 1) | {pkg: $p.pkg, w: (if $d then $p.w * $d.part[. - 1] else $p.w / $p.of end), k: ., of: $p.of}
+        + (if $d then {deal: $d.names} else {} end)
     else . end]
 | sort_by([-.w, .pkg, (.k // 0)])
 | reduce .[] as $it ([range($n) | {load: 0, items: []}];
@@ -164,7 +204,24 @@ pack='
 | [to_entries[] | .key as $j | .value
     | {domain: $by, part: ($j + 1), parts: $m, weight: (.load * 100 | round / 100),
        pkgs: ([.items[].pkg] | unique | join(" ")),
-       shares: [.items[] | select(.k != null) | {pkg, k, of}], packed: true}]'
+       shares: [.items[] | select(.k != null) | {pkg, k, of} + (if .deal then {deal} else {} end)], packed: true}]'
+
+# deal_line says what the deals of the jobs $jobs hold: the tests dealt, the bytes they take, and the tests the
+# file times that went by the hash.
+# shellcheck disable=SC2016 # jq's own variables
+deal_line='
+[$jobs[].shares[] | select(.k == 1)] as $cut
+| if $cut == [] then empty else
+    ([$cut[].deal // [] | .[][]] | length) as $dealt
+  | ([$cut[] | $tests[0][.pkg].tests // {} | length] | add) as $timed
+  | [$jobs[] | [.shares[].deal // empty | tojson | utf8bytelength] | add // 0] as $bytes
+  | "\($dealt) tests of \($cut | length) shared packages dealt by their time on main, \($timed - $dealt) more by the hash; the lists take \($bytes | max) bytes in a job at most, \($bytes | add) in all"
+  end'
+
+# spec_of prints what split says of runner $1's system, nothing when it says nothing.
+spec_of() {
+  jq -c --arg f "$(family "$1")" 'if $f != "" and has($f) then .[$f] else .["*"] // empty end' <<<"$spec_all"
+}
 
 plan='{}' reach='{}'
 runners=''
@@ -173,10 +230,18 @@ for r in $(json_lines "${OS:-[]}"); do
   # ubuntu-latest in os is the Linux runner, the runner input when it names another: no second Linux leg.
   [ "$r" = "$linux" ] || [ "$r" = ubuntu-latest ] || runners="$runners$nl$r"
 done
+# The bytes the deals may take: 16000 in a job, since a Windows environment variable holds 32767 characters, and
+# 64 KiB in the plan, since one on Linux holds 131072 bytes, shared evenly by the runners split by time.
+job_cap=16000 plan_cap=65536 timed_runners=0
+while IFS= read -r r; do
+  [ -n "$r" ] || continue
+  [ "$(spec_of "$r" | jq -r '.by' | tr -d '\r')" != time ] || timed_runners=$((timed_runners + 1))
+done <<<"$runners"
+[ "$timed_runners" -le 1 ] || plan_cap=$((plan_cap / timed_runners))
 while IFS= read -r r; do
   [ -n "$r" ] || continue
   fam=$(family "$r")
-  spec=$(jq -c --arg f "$fam" 'if $f != "" and has($f) then .[$f] else .["*"] // empty end' <<<"$spec_all")
+  spec=$(spec_of "$r")
   [ -n "$spec" ] || continue
   by=$(jq -r '.by' <<<"$spec" | tr -d '\r')
   goos=''
@@ -245,7 +310,17 @@ while IFS= read -r r; do
         summary "split: $r: $timed of $(wc -l <<<"$all" | tr -d ' ') packages have a time on main; the rest weigh their size"
       fi
     fi
-    jobs=$(jq -n -c --argjson items "$items" --argjson n "$n" --argjson share "$share" --arg by "$by" "$pack")
+    echo '{}' >"$work/tests.json"
+    [ "$by" != time ] || jq -c --arg r "$r" '.[$r] // {}' <"$work/test-times.json" >"$work/tests.json"
+    jobs=$(jq -n -c --argjson items "$items" --argjson n "$n" --argjson share "$share" --arg by "$by" \
+      --slurpfile tests "$work/tests.json" --argjson job_cap "$job_cap" --argjson plan_cap "$plan_cap" "$pack")
+    if [ "$by" = time ]; then
+      line=$(jq -n -r --argjson jobs "$jobs" --slurpfile tests "$work/tests.json" "$deal_line" | tr -d '\r')
+      if [ -n "$line" ]; then
+        echo "go-lib: split: $r: $line"
+        summary "split: $r: $line"
+      fi
+    fi
     plan=$(jq -c --arg r "$r" --arg by "$by" --argjson jobs "$jobs" '.[$r] = {by: $by, jobs: $jobs}' <<<"$plan")
     # shellcheck disable=SC2086 # the packages, one a word
     reach=$(jq -c --arg r "$r" '.[$r] = ($ARGS.positional)' --args $all <<<"$reach")

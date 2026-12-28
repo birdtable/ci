@@ -12,11 +12,16 @@
 # call has room for it, when the names would pick a test of another share, or when go test -list did not
 # surely give all its tests; and when the module has no shared package.
 #
+# Of a shared package, a packed job runs the tests that split.sh dealt its share by their time on main (deal),
+# and those the deal does not name whose hash falls to its share. The deal only says which share a test is in:
+# what runs is what go test -list printed, so a dealt test that is gone is never named.
+#
 # In (environment): test.sh's, and PART and PARTS; JOB, PART_KIND (unit, os-leg, race or os-report),
 # PART_RUNNER and CI_DOMAIN name the record; CI_PARTS_JSON, where the record goes (none when empty);
 # PART_MAX, the most bytes one go test's packages and -run take (20000 on Windows, whose whole command line
 # holds 32767 characters; 100000 on any other system: Linux takes 131072 bytes in one argument).
-# Out: the events in CI_TEST_JSON; the record, {kind, runner, domain, part, parts, listed, ran, passed,
+# Out: the events in CI_TEST_JSON; the record, {kind, runner, domain, part, parts, packed, pkgs, times (seconds a
+# package), tests (seconds a top-level test of each package, the mean of its -count rounds), listed, ran, passed,
 # failed, skipped}, in CI_PARTS_JSON, for the parts job; empty=true to $GITHUB_OUTPUT when no test of
 # this part's is among the domain's reached packages, and nothing ran.
 
@@ -59,8 +64,8 @@ def put($i; $pkg; $mine; $rest):
 | ([$tests | group_by([.k, .pkg])[] | {key: "\(.[0].k) \(.[0].pkg)", value: map(.test)}] | from_entries) as $names
 | reduce ($tests | map(select(is_whole | not)) | group_by([.k, .pkg])[]) as $g ([];
     $g[0].k as $k | $g[0].pkg as $pkg
-    | ($g[0] | {pkg, k} as $p | $shares[$p.pkg | dir_of($p.k)]) as $sh
-    | [$g[] | select(if $sh then hash % $sh.of + 1 == $sh.k else part_of == $part end) | .test] as $mine
+    | ($pkg | dir_of($k)) as $dir | $shares[$dir] as $sh | ($deal[0][$dir] // {}) as $dealt
+    | [$g[] | select(if $sh then ($dealt[.test] // (hash % $sh.of + 1)) == $sh.k else part_of == $part end) | .test] as $mine
     | (($g | map(.test)) - $mine) as $rest
     | if $mine == [] then .
       elif ($mine | join("|") | utf8bytelength) + ($pkg | utf8bytelength) > $max then
@@ -106,8 +111,9 @@ def dir_of($k): $mods[$k] as $mo | ltrimstr($mo.path) | ltrimstr("/") as $rel
 # part_args sets plan_args, jq's arguments for a plan: the part and parts, the modules by number (their folder
 # and module path, so a package's ./dir can be named), split's shares and whether the job is packed. A packed
 # job (PACKED) runs every test of its packages, so it plans as part 1 of 1, but for a package split.sh shared
-# (SHARES, [{pkg, k, of}]):
-# of that one it runs the tests whose hash falls to share k of of. $1 the work folder.
+# (SHARES, [{pkg, k, of, deal}]): of that one it runs share k of of. deal, a list of test names a share, goes to
+# jq as a file, <work>/deal.json, {pkg: {test: share}}, since a Windows command line has no room for it; a name in
+# two lists is in the later share alone, and a list past of is no share's. $1 the work folder.
 part_args() {
   local work=$1 f n mods='{}' shares='{}' packed=false part=${PART:?} parts=${PARTS:?}
   for f in "$work"/*.module; do
@@ -115,17 +121,20 @@ part_args() {
     mods=$(jq -c --arg n "$n" --arg m "$(<"$f")" --arg p "$(tr -d '\r' <"$work/$n.path")" \
       '. + {($n): {m: $m, path: $p}}' <<<"$mods")
   done
+  echo '{}' >"$work/deal.json"
   if [ "${PACKED:-false}" = true ]; then
     packed=true
     part=1
     parts=1
-    if ! shares=$(jq -c 'if type == "array" then map({key: .pkg, value: {k, of}}) | from_entries else {} end' <<<"${SHARES:-[]}"); then
+    if ! shares=$(jq -c 'if type == "array" then map({key: .pkg, value: {k, of}}) | from_entries else {} end' <<<"${SHARES:-[]}") ||
+      ! jq -c 'if type == "array" then map({key: .pkg, value: ([(.deal // [])[:.of] | to_entries[]
+        | (.key + 1) as $k | .value[] | {key: ., value: $k}] | from_entries)}) | from_entries else {} end' <<<"${SHARES:-[]}" >"$work/deal.json"; then
       echo "::error title=go-lib::$JOB: the job's shares are not a list split.sh gives: ${SHARES:-}"
       return 1
     fi
   fi
   plan_args=(--argjson part "$part" --argjson parts "$parts" --argjson mods "$mods" --argjson shares "$shares"
-    --argjson packed "$packed")
+    --argjson packed "$packed" --slurpfile deal "$work/deal.json")
 }
 
 # run_parts runs this part. $1 the modules, one a line; $2... go's arguments for the run.
@@ -238,6 +247,10 @@ part_record() {
        pkgs: ([$dirs[]] | unique),
        times: ([$all[] | select(.Test == null and (.Action == "pass" or .Action == "fail") and .Elapsed != null)
          | {key: ($dirs[.Package] // .Package), value: .Elapsed}] | group_by(.key) | map({key: .[0].key, value: (map(.value) | add)}) | from_entries),
+       tests: ([$t[] | select((.Action == "pass" or .Action == "fail" or .Action == "skip") and .Elapsed != null and (.Test | contains("/") | not))
+         | {pkg: ($dirs[.Package] // .Package), test: .Test, s: .Elapsed}] | group_by([.pkg, .test])
+         | map({pkg: .[0].pkg, test: .[0].test, s: (map(.s) | add / length)}) | group_by(.pkg)
+         | map({key: .[0].pkg, value: (map({key: .test, value: .s}) | from_entries)}) | from_entries),
        listed: $plan[0].listed,
        ran: ([$t[] | select(.Action == "run" and (.Test | contains("/") | not)) | [.Package, .Test]] | unique),
        passed: ([$t[] | select(.Action == "pass")] | length), failed: ($t | ended("fail")),

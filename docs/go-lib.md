@@ -400,7 +400,7 @@ in the caller is selected the same way as the shared ones, and its own:
 
 | Output | Type | Meaning |
 |---|---|---|
-| `skip`, `full`, `test`, `static`, `docs`, `deps`, `api`, `checks`, `pkgs`, `domain-pkgs`, `domains`, `race-parts`, `os`, `targets`, `live`, `golden`, `e2e`, `reason` | as [`changes`](selection.md#outputs) | `changes`' own output, passed up as it is; `reason` gets one more line when [split](#split-a-systems-legs-on-a-basis) ignores the test times. |
+| `skip`, `full`, `test`, `static`, `docs`, `deps`, `api`, `checks`, `pkgs`, `domain-pkgs`, `domains`, `race-parts`, `os`, `targets`, `live`, `golden`, `e2e`, `reason` | as [`changes`](selection.md#outputs) | `changes`' own output, passed up as it is; `reason` gets one more line for each file of test times that [split](#split-a-systems-legs-on-a-basis) ignores. |
 | `gate` | `success` · `failure` | The joined result of every job in the call. |
 | `ci-sha` | 40 hex | The commit of this repository the run used. |
 | `proof-tree` | 40 hex, or empty | The tree a green whole-tree run proved: set when `gate` is green, `full` is true, the run is no hunt, and the event is a proof source (a push, the nightly, a dispatch, a merge-queue run, a batch: a pull request from the caller's own repository whose branch matches `batch-branch`, or a `ci:full` pull request with `proof-from-label: true`). The call uploads nothing: the caller's required job uploads `proved-tree-<tree>` through the verdict action's `proof: true` once every job it needs is green ([verdict.md](verdict.md)). Unless `macos` is `never`, it is also empty when the run had no macOS runner whose legs `gate` reads (a `macos-` or `xcode-` label in `os` that is not an Intel one, whose legs are report-only), or when `os` cannot be read; the run stays green, and the `gate` job's log says why, and for a pull request under `macos: label` that `ci:os` adds `macos-latest`. Empty in every other run, and always in the canary. |
@@ -511,6 +511,10 @@ first test, and on a small change that step is most of the run.
   The entry is data, never code: split takes it only as a JSON object of runner to `./folder` to a
   non-negative number of seconds, at most 1 MiB. Any other is ignored whole, `time` weighs by size, and a
   line in the reason output says why.
+- **The times of single tests** are one more entry, `go-lib-test-times-v1-…`, written and read by the same
+  rules: for each runner and `./folder`, `tests`, the seconds of each top-level test of 1 s and more, and
+  `rest`, the sum of the shorter ones. split deals a cut package's tests by it. A stale or missing entry, or one
+  that is ignored for its size or shape, leaves the dealing to the hash.
 
 This default is part of the design under review. Until it is confirmed it stays as stated here, and the
 `cache-write` job is built so it can be switched off in this repository without changing any caller: it has
@@ -616,6 +620,12 @@ What holds for every basis:
 - Packing takes the heaviest package first and gives it to the lightest job. A package heavier than a job's
   share is cut into shares, in jobs of their own, each running the top-level tests that a hash of package
   and test name gives it, as `parts=N` does. With `task` no package is cut: the task runs a package whole.
+- `time` deals the slow tests of a cut package first, by their seconds on main's last green nightly
+  ([the cache](#the-cache)): the slowest first, each to the share with the least so far. A share then weighs the
+  seconds it was dealt. The hash gives out the rest: a test with no time, one under 1 s, one whose name is not
+  letters, digits and `_`, and the lightest ones past the limit. The limit is on the lists of names a plan
+  carries: 16000 bytes in a job, 65536 in all. The lists only say which share a test is in. What runs is what
+  `go test -list` gives, so a test added since runs by the hash and one that is gone is not asked for.
 - A job makes one `go test` call a module where it can, so its packages build and run beside each other. With no
   shared package the call has no `-run`; with one, `-run` names the job's share of it and the whole packages'
   tests too. A whole package runs in a call with no `-run` instead when it holds a test named as one of another
@@ -627,7 +637,8 @@ What holds for every basis:
 - The `parts` job checks each system's packed jobs as one: every reached package in a job, whole once or in
   shares that cover it once; each job's record of its own packages; every listed test run once. Its line
   names the jobs, the reached packages, and the tests listed and run.
-- The `changes` job logs each job's packages, weight and shares, and a bad shape is refused there, with the
+- The `changes` job logs each job's packages, weight and shares, and for `time` how many tests it dealt, how many
+  timed ones it left to the hash, and the bytes of the lists. A bad shape is refused there, with the
   reason, before any job runs: a key that is not a system, a basis that does not exist, `parts` outside 1
   to 20, a key a basis does not take, a name that is not `[A-Za-z0-9][A-Za-z0-9._-]*`, a domain in two
   jobs or that the domains file does not have, a job named as a domain that no job holds (that domain
