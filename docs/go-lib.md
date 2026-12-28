@@ -814,6 +814,8 @@ For `go-lib.yml`:
 
 - in every workflow and every action of this repository, each `uses:` is plain: `uses: <name>@<ref>` on one line,
   with no quotes and no `{...}`, and in lower case where it names `actions/`. The rules read that form alone;
+- in every workflow of this repository, exactly one line is `jobs:` and nothing more, not a comment either. The rules
+  by job start there;
 - in every workflow of this repository, each job's id is plain: two spaces, a-z, 0-9 and dash, a colon and nothing
   after it, not a comment either. A job with another id is one no rule sees, and the gate would not have to need it;
 - in every workflow of this repository, not `go-lib.yml` alone, each `actions/checkout` step sets
