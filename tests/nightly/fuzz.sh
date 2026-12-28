@@ -11,7 +11,7 @@ case "$1" in
 list) printf "example.com/m/a\t%s/a\nexample.com/m/b\t%s/b\n" "$PWD" "$PWD" ;;
 test) echo "go $*" ; [ "$5" != "^FuzzSplit\$" ] || { echo "--- FAIL: FuzzSplit"; exit 1; } ;;
 esac'
-  run go-lib/fuzz.sh 'MODULES=["."]' FUZZTIME=30s MINUTES=60
+  run go-lib/fuzz.sh 'MODULES=["."]' FUZZTIME=30s MINUTES=60 VISIBILITY=private
   want_exit 1
   want_says "go test -run ^\$ -fuzz ^FuzzParse\$ -fuzztime 30s example.com/m/a"
   want_says "go test -run ^\$ -fuzz ^FuzzOther\$ -fuzztime 30s example.com/m/b"
@@ -25,5 +25,5 @@ esac'
   want_says 'fuzz: 0 of 3 targets fuzzed for 30m each'
 }
 break_file=go-lib/fuzz.sh
-break_from='        bad "fuzz: $pkg $name failed'
-break_to='        true "fuzz: $pkg $name failed'
+break_from='    bad "fuzz: $2 $3 failed: the input is above'
+break_to='    true "fuzz: $2 $3 failed: the input is above'
