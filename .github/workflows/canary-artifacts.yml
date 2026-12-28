@@ -24,6 +24,11 @@ on:
 
 permissions: {}
 
+env:
+  # A fetch that stalls is ended and tried again: docs/presets.md, "A fetch that stalls".
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 60
+
 jobs:
   guard:
     runs-on: ubuntu-latest

@@ -57,6 +57,29 @@ through its preset.
 A library and a system library are both `go-lib`, with every system by default. A system library is one that
 adds a domains file, a `prepare` script and `live-paths`; that is not a separate preset.
 
+## A fetch that stalls
+
+Every workflow here with an `actions/checkout` step sets `GIT_HTTP_LOW_SPEED_LIMIT: 1000` and
+`GIT_HTTP_LOW_SPEED_TIME: 60` in its top-level `env`: git gives up a transfer that stays under 1000 bytes a
+second for 60 seconds. A stalled fetch ends with `Operation too slow`, and `actions/checkout` tries it again,
+three tries in all with 10 to 20 seconds between them. A fetch that stalls three times is red after about 4
+minutes; without the limit it stands silent until it comes back or the job's own limit ends it.
+
+- **60 seconds**, because the wait for GitHub's first byte counts as slow too. The longest of 71 whole-history
+  fetches that ended well, in three finished runs, took 14.8 seconds from start to end.
+- **1000 bytes a second**, not 1, because GitHub sends 5 bytes every 5 seconds while it prepares an answer: about
+  1 byte a second, so a limit of 1 might or might not end such a wait.
+- **Not covered:** the wait for the connection itself. `git submodule update` and a fetch in a script of ours are
+  ended by the limit, but nothing tries them again.
+- **A push has the limit off** (`tag-push.yml`'s two): one cut while GitHub works on it may have landed.
+
+An `env` in a caller's workflow does not reach a workflow it calls, so a caller neither sets nor changes these.
+A checkout in a job of the caller's own does not get them; the same two lines in the caller's `env` give it them.
+[`validate-sha`](validate-sha.md), which runs in the caller's job, sets them on its own checkout.
+
+`tests/fetch-limit/check.sh` is red on a workflow or an action whose checkout lacks either line, and on anything
+that sets them again. The suite beside it runs git against a server that sends nothing.
+
 ## How to override
 
 **1. A setting.** Write it in the `with:` block of the call. Only what differs:

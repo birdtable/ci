@@ -33,7 +33,7 @@ none .github/workflows/ref-against-base.yml .github/workflows/sticky-comment.yml
 
 # The suites of tests/run.sh, which run on Linux.
 none tests/run.sh tests/cases.sh tests/git-env.sh tests/parts-real.sh
-none tests/actions/** tests/callers/** tests/changes/** tests/content/** tests/deadline/** tests/docs/** tests/flake-hunt/**
+none tests/actions/** tests/callers/** tests/changes/** tests/content/** tests/deadline/** tests/docs/** tests/fetch-limit/** tests/flake-hunt/**
 none tests/git-env/** tests/go-lib/** tests/golden/** tests/mac-units/** tests/make-lib/** tests/module-live/**
 none tests/nightly/** tests/os/** tests/own-ci/** tests/proof/** tests/ref-against-base/** tests/release/**
 none tests/release-proof/** tests/tagpush/** tests/test-counts/** tests/tree-proof/** tests/validate-sha/**

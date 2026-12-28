@@ -61,7 +61,8 @@ push)
     [ -z "$listed" ] || refuse "the tag $t already exists on the remote: $(awk 'NR == 1 {print $1}' <<<"$listed")"
     specs+=("refs/tags/$t:refs/tags/$t")
   done
-  gitauth push --atomic "$remote" "${specs[@]}" || refuse "git push of ${tags[*]} failed"
+  # With no low speed limit (docs/presets.md, "A fetch that stalls"): a push cut while GitHub works may have landed.
+  GIT_HTTP_LOW_SPEED_LIMIT=0 gitauth push --atomic "$remote" "${specs[@]}" || refuse "git push of ${tags[*]} failed"
   for t in "${tags[@]}"; do
     want=$(git rev-parse "refs/tags/$t")
     got=$(gitauth ls-remote "$remote" "refs/tags/$t" | awk '{print $1}')
