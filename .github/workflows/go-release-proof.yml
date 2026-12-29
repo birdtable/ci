@@ -66,6 +66,8 @@ on:
       extra-checks-history:
         type: string
         default: 'false'
+      # The release's tag: vX.Y.Z or vX.Y.Z-rc.N, with a module's folder before it or none. The
+      # extra-check tasks get the whole of it, folder and all, as VERSION.
       tag:
         type: string
         default: ''
