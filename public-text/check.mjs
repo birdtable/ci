@@ -1341,9 +1341,11 @@ export function run(argv, env, out = console.log, revisions = undefined) {
 
     // Each commit's own patch, read as the head diff is. What the head diff holds is not read again:
     // a line it adds to the same path is its hit already, and a path it holds is named, or not, as
-    // it is there. A merge's patch is its remerge diff: what the merge's own commit changes from the
-    // merge git would make of its parents, so a merge of the base reads none of the base's lines.
-    const key = (path, a) => `${path}\0${a.line === 0 ? "" : "+"}\0${a.text}`;
+    // it is there. A text file's line is held only by a text file's line, since a class may let by the
+    // same line in a file that is binary at the head. A merge's patch is its remerge diff: what the
+    // merge's own commit changes from the merge git would make of its parents, so a merge of the base
+    // reads none of the base's lines.
+    const key = (path, a, binary = a.binary === true) => `${path}\0${a.line === 0 ? "" : binary ? "b" : "+"}\0${a.text}`;
     const held = new Set(diff.added.map((a) => key(files[a.file], a)));
     // git log lists the newest first; the patches are read oldest first, so their hits come in the
     // order the history made them.
@@ -1353,7 +1355,9 @@ export function run(argv, env, out = console.log, revisions = undefined) {
         git("show", "--format=", ...diffFlags, "--diff-merges=remerge", c.sha),
         newBinary(c.sha, binaryPaths(git(`--attr-source=${emptyTree}`, "show", "--format=", ...numstatFlags, "--diff-merges=remerge", c.sha))),
       );
-      return { sha: c.sha, files: d.files, added: d.added.filter((a) => !held.has(key(d.files[a.file], a)) && !unread(c.sha, d, a)) };
+      // A binary file's line is held by the head diff's same line of either kind.
+      const isHeld = (a) => held.has(key(d.files[a.file], a, false)) || (a.binary && held.has(key(d.files[a.file], a)));
+      return { sha: c.sha, files: d.files, added: d.added.filter((a) => !isHeld(a) && !unread(c.sha, d, a)) };
     });
 
     // Every text gitleaks reads is gathered first and read here, in as few starts as gitleaks can be

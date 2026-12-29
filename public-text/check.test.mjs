@@ -2708,6 +2708,27 @@ test("run: binary by the new side: a text file that becomes a compiled one passe
   assert.equal(code, 0, out);
 });
 
+// What the head diff holds is not read again in a commit's patch, but a line it holds in a binary file
+// never stands in for a text file's line, which a class may let by in the one and not in the other.
+const planLine = `as ${j("g", "4.2")} says\n`;
+const inPatch = (what) => new RegExp(`^::error title=public-text [a-z]+::commit [0-9a-f]{40}, a\\.md, line 1: a ${what} id`);
+const atHead = (what, line) => new RegExp(`::a\\.md, line ${line}: a ${what} id`);
+for (const [what, before, after, want] of [
+  ["a milestone id in a text file that becomes a compiled one with the same line is a hit, in the patch alone", withId, compiled(withId.trim()), [inPatch("milestone")]],
+  ["a milestone id in a compiled file, in a commit and at the head, passes", compiled(withId.trim()), compiled(withId.trim(), "more"), []],
+  ["a milestone id in a text file, in a commit and at the head, is one hit", withId, `${withId}more\n`, [atHead("milestone", 1)]],
+  ["a plan id in a compiled file, in a commit and at the head, is one hit", compiled(planLine.trim()), compiled(planLine.trim(), "more"), [atHead("plan", 2)]],
+  ["a plan id in a text file that becomes a compiled one with the same line is two hits", planLine, compiled(planLine.trim()), [atHead("plan", 2), inPatch("plan")]],
+]) {
+  test(`run: held by the head diff: ${what}`, () => {
+    const { code, out } = check(madeOf({ "z.txt": "z\n" }, { "a.md": before }, { "a.md": after }), clean);
+    assert.equal(code, want.length === 0 ? 0 : 1, out);
+    const hits = out.split("\n").filter((l) => /: a (milestone|plan) id/.test(l));
+    assert.equal(hits.length, want.length, out);
+    want.forEach((re, i) => assert.match(hits[i], re));
+  });
+}
+
 test("run: binary by the new side: a file whose path is no UTF-8, which the check cannot name to git, is read as text", () => {
   const r = madeOf({ "z.txt": "z\n" }, { "a.bin": compiled(withId.trim()) });
   const git = (input, ...a) => execFileSync("git", ["-C", r.dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a], { input, encoding: "utf8" }).trim();
