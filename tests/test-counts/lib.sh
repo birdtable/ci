@@ -72,7 +72,11 @@ for f in tests/test-counts/*.jsonl; do
 done
 
 # The line's planted break: with the comparison gone, over-line's stream goes green.
-broken=$(mktemp)
+# The copy stands where run.sh does, beside go-lib, whose names.sh it reads.
+tree=$(mktemp -d)
+mkdir -p "$tree/actions/test-counts"
+cp -R go-lib "$tree/go-lib"
+broken=$tree/actions/test-counts/run.sh
 # shellcheck disable=SC2016 # $limit is run.sh's own text, matched as written
 sed 's/(.Elapsed \/\/ 0) > $limit/false/' actions/test-counts/run.sh >"$broken"
 if cmp -s "$broken" actions/test-counts/run.sh; then
@@ -83,7 +87,7 @@ elif JSON=tests/test-counts/over-line.jsonl PACKAGE_LINE=45 GITHUB_OUTPUT=/dev/n
 else
   fail "test-counts/line-break" "red with the comparison gone, so over-line is red for another reason"
 fi
-rm -f "$broken"
+rm -rf "$tree"
 
 echo "$fails failed"
 [ "$fails" = 0 ]

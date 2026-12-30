@@ -83,6 +83,12 @@ task_cmd() {
     return 1
   }
   echo "go-lib: $JOB: $cmd $TASK (its go test -json events go to CI_TEST_JSON)"
+  if holds_fuzz; then
+    echo "go-lib: $JOB: what the task prints is held back in this run. Run it in a checkout: task $TASK"
+    # shellcheck disable=SC2086 # cmd is a command and its arguments
+    GITHUB_STEP_SUMMARY=/dev/null $cmd "$TASK" >/dev/null 2>&1
+    return
+  fi
   # shellcheck disable=SC2086 # cmd is a command and its arguments
   $cmd "$TASK"
 }
@@ -101,8 +107,19 @@ stop_tree() {
   esac
 }
 
+# In a run that holds output back, go's stderr goes to a file first: it names no package to judge it by.
+held=
+if holds_fuzz && [ -z "${TASK:-}" ]; then
+  held=$(mktemp "${RUNNER_TEMP:-/tmp}/go-lib-stderr.XXXXXX") || held=/dev/null
+fi
 set -m
-if [ -n "${TASK:-}" ]; then run_task & else run_go & fi
+if [ -n "${TASK:-}" ]; then
+  run_task &
+elif [ -n "$held" ]; then
+  run_go 2>>"$held" &
+else
+  run_go &
+fi
 pid=$!
 timed_out=false
 while kill -0 "$pid" 2>/dev/null; do
@@ -119,11 +136,24 @@ status=$?
 [ "$status" -le 1 ] || echo "::error title=go-lib::$JOB: the test run ended with status $status, which neither go test nor go-lib answers"
 set +m
 
+# Shown only when no fuzz target is among the tests that ran; what jq cannot tell is held back.
+if [ -n "$held" ]; then
+  fuzzed=$(jq -R -n 'any(inputs | fromjson? | select(type == "object"); .Test // "" | tostring | startswith("Fuzz"))' "$CI_TEST_JSON" | tr -d '\r')
+  if [ "$fuzzed" = false ] && [ "$held" != /dev/null ]; then
+    cat "$held" >&2
+  else
+    echo "go-lib: $JOB: what go wrote to stderr is held back in this run. To see it, run the tests in a checkout."
+  fi
+  [ "$held" = /dev/null ] || rm -f "$held"
+fi
+
 if $timed_out; then
-  running=$(jq -R -n -r '[inputs | fromjson? | select(type == "object" and .Package != null and .Test == null)]
+  hold=false
+  ! holds_fuzz || hold=true
+  running=$(jq -R -n -r --argjson hold "$hold" "$name_defs"'[inputs | fromjson? | select(type == "object" and .Package != null and .Test == null)]
     | group_by(.Package)
-    | map(select(any(.Action == "start") and (any(.Action == "pass" or .Action == "fail" or .Action == "skip") | not)) | .[0].Package)
-    | join(" ")' "$CI_TEST_JSON" 2>/dev/null | tr -d '\r')
+    | map(select(any(.Action == "start") and (any(.Action == "pass" or .Action == "fail" or .Action == "skip") | not)) | .[0].Package | if $hold then pkg else . end)
+    | unique | join(" ")' "$CI_TEST_JSON" 2>/dev/null | tr -d '\r')
   summary "unit: deadline: $JOB ran out of job time (${MINUTES}m): ${running:-${CI_PKGS:-./...}}"
   red "unit: deadline: $JOB ran out of job time (${MINUTES}m): ${running:-${CI_PKGS:-./...}}"
 fi

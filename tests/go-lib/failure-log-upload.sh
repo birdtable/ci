@@ -11,6 +11,10 @@ check() {
     fail "changes does not hand on settings' failure-log-days"
   uploads=$(grep -cxF '          path: ${{ runner.temp }}/go-lib-test.json' "$wf")
   gated=$(grep -cxF "        if: failure() && needs.changes.outputs.failure-log-days != '0'" "$wf")
+  # The hunt's one is gated on the visibility too: its events hold what its log holds back.
+  hunt=$(grep -cxF "        if: failure() && needs.changes.outputs.failure-log-days != '0' && contains(fromJSON('[\"private\",\"internal\"]'), github.event.repository.visibility)" "$wf")
+  [ "$hunt" = 1 ] || fail "want the hunt's upload in a private or internal repository alone, got $hunt"
+  gated=$((gated + hunt))
   kept=$(grep -cxF '          retention-days: ${{ needs.changes.outputs.failure-log-days }}' "$wf")
   [ "$uploads" = 6 ] || fail "want 6 uploads of the test events (unit, os-leg, os-report, race, live, hunt), got $uploads"
   [ "$gated" = "$uploads" ] || fail "$uploads uploads of the test events, $gated gated on failure-log-days"

@@ -239,6 +239,8 @@ jobs:
         id: test
         env:
           CI_TEST_JSON: ${{ runner.temp }}/go-lib-test.json
+          # On the step, where no earlier step's GITHUB_ENV line reaches (docs/go-lib.md, "What a hunt shows").
+          HUNT_VISIBILITY: ${{ github.event.repository.visibility }}
           JOB: hunt ${{ matrix.runner }} ${{ matrix.shard }}
           LABEL: ${{ matrix.label }}
           TIMEOUT: ${{ matrix.timeout }}
@@ -261,6 +263,8 @@ jobs:
           json: ${{ runner.temp }}/go-lib-test.json
           names: ${{ inputs.target-repository == '' }}
           exit-status: ${{ steps.test.outputs.status }}
+          hunt: true
+          task-events: ${{ inputs.task != '' }}
           every-package: ${{ inputs.every-package }}
       - name: cleanup
         if: always() && inputs.cleanup != ''
@@ -330,6 +334,8 @@ jobs:
         id: test
         env:
           CI_TEST_JSON: ${{ runner.temp }}/go-lib-test.json
+          # On the step, where no earlier step's GITHUB_ENV line reaches (docs/go-lib.md, "What a hunt shows").
+          HUNT_VISIBILITY: ${{ github.event.repository.visibility }}
           JOB: hunt ${{ matrix.runner }} ${{ matrix.shard }}
           LABEL: ${{ matrix.label }}
           TIMEOUT: ${{ matrix.timeout }}
@@ -352,6 +358,8 @@ jobs:
           json: ${{ runner.temp }}/go-lib-test.json
           names: ${{ inputs.target-repository == '' }}
           exit-status: ${{ steps.test.outputs.status }}
+          hunt: true
+          task-events: ${{ inputs.task != '' }}
           every-package: ${{ inputs.every-package }}
       - name: cleanup
         if: always() && inputs.cleanup != ''

@@ -12,7 +12,7 @@ stub_ci() { # a copy of go-lib's tag-push scripts in $base/ci, with the content 
   sci=$base/ci slog=$base/scan.log
   rm -rf "$sci" "$slog"
   mkdir -p "$sci/go-lib" "$sci/content"
-  cp "$CI/go-lib/tag-push-leaks.sh" "$CI/go-lib/tag-push-lib.sh" "$CI/go-lib/lib.sh" "$sci/go-lib/"
+  cp "$CI/go-lib/tag-push-leaks.sh" "$CI/go-lib/tag-push-lib.sh" "$CI/go-lib/lib.sh" "$CI/go-lib/names.sh" "$sci/go-lib/"
   printf '%s\n' '#!/usr/bin/env bash' "echo tools \"\$*\" >>'$slog'" 'mkdir -p "$1/bin"' >"$sci/content/tools.sh"
   printf '%s\n' '#!/usr/bin/env bash' "echo \"scan \$BASE..\$HEAD \$SECRETS_CONFIG\${RULES_ALONE:+ rules-alone}\${TAG_OBJECT:+ tag \$TAG_OBJECT}\" >>'$slog'" \
     'if git log -p "$BASE..$HEAD" | grep -q LEAKED || { [ -n "$TAG_OBJECT" ] && git cat-file tag "$TAG_OBJECT" | grep -q LEAKED; }; then echo "leak found in $BASE..$HEAD"; exit 1; fi' >"$sci/content/secrets.sh"
