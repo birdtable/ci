@@ -62,6 +62,11 @@ on:
       nightly-vuln:
         type: string
         default: ''
+      # {"workflow": "<file>", "jobs": [<full job names>]}: jobs of that nightly that must have passed at
+      # the tag's commit. docs/go-release.md, "nightly-jobs".
+      nightly-jobs:
+        type: string
+        default: ''
       go-version-file:
         type: string
         default: go.mod
@@ -429,6 +434,16 @@ jobs:
           SHA: ${{ needs.guard.outputs.sha }}
           NIGHTLY: ${{ inputs.nightly-vuln }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-nightly.sh"
+      # nightly-jobs names jobs of the caller's nightly: the newest run of that file at the tag's commit,
+      # on main, that has completed passed each of them.
+      - name: the named jobs of the nightly passed at the tag's commit
+        if: inputs.nightly-jobs != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ needs.guard.outputs.sha }}
+          NIGHTLY_JOBS: ${{ inputs.nightly-jobs }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-nightly-jobs.sh"
       - name: report API calls
         if: always()
         env:

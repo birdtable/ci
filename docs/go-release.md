@@ -12,7 +12,9 @@ the release. The tag is released on proof, not on a new test run of the whole tr
    committed, sets `notes-command`, which writes that file alone before the notes are read.
 2. `verdict` asks [tree-proof](tree-proof.md) for the green whole-tree run of the tag's tree among
    the caller's own runs. No test runs here. With `nightly-vuln` set, it also holds the caller's
-   nightly vulnerability scan to the tag's code and module graph ([nightly-vuln](#nightly-vuln)).
+   nightly vulnerability scan to the tag's code and module graph ([nightly-vuln](#nightly-vuln)). With
+   `nightly-jobs` set, it asks that the jobs named passed in a nightly run at the tag's commit
+   ([nightly-jobs](#nightly-jobs)).
    `modules`, when `private-modules` names any, fetches the private modules with an app token
    that reads those repositories alone, revokes it, and hands the modules on without it.
 3. `engine` builds what the caller names on each system's own runner, once for each build; on a tag, a
@@ -41,9 +43,10 @@ grants `contents: write` (and `actions: read`) on its one calling job.
 ```
   v* tag ──► caller's release.yml ──► go-release.yml (contents: read, actions: read)
      guard:   settings ─► the tag (annotated) ─► validate-sha (on main) ─► notes-command ─► notes ─► guard-command
-     verdict: validate-sha ─► tree-proof (the tag's tree) ─► nightly-vuln (when set)
+     verdict: validate-sha ─► tree-proof (the tag's tree) ─► nightly-vuln (when set) ─► nightly-jobs (when set)
                 │ red: a refused setting or tag, a commit not on main, no notes, no proof,
-                │      no passing nightly scan of the tag's code and module graph
+                │      no passing nightly scan of the tag's code and module graph,
+                │      a named nightly job not passed at the tag's commit
                 ▼ green
      modules (private-modules set): app token, contents: read on those repositories
                 ─► go mod download ─► token revoked ─► artifact release-modules
@@ -71,6 +74,7 @@ grants `contents: write` (and `actions: read`) on its one calling job.
 - [An engine check before the tag](#an-engine-check-before-the-tag)
 - [Private modules](#private-modules)
 - [nightly-vuln](#nightly-vuln)
+- [nightly-jobs](#nightly-jobs)
 - [Install digests](#install-digests)
 - [Artifacts and their digests](#artifacts-and-their-digests)
 - [The commands](#the-commands)
@@ -158,6 +162,7 @@ from a branch builds, checks and proves the release, and `publish` is skipped. A
 | `notes-command` | command | empty | Writes `<notes-dir>/<version>.md` at the tag's commit, before the notes are read, for a repository whose notes are made by a tool of its own. It may write that file alone. |
 | `guard-command` | command | empty | More checks of the tag, at its commit, before anything is built. |
 | `nightly-vuln` | file name | empty | The caller's go-nightly caller, such as `long-runs.yml`: `verdict` is red unless the newest run on main whose `nightly / deps` job has ended passed it, at the tag's Go files and module files ([nightly-vuln](#nightly-vuln)). Empty reads none. |
+| `nightly-jobs` | JSON object | empty | `{"workflow": "<file>", "jobs": ["<full job name>"]}`: `verdict` is red unless each job named passed in the newest completed run of that file at the tag's commit ([nightly-jobs](#nightly-jobs)). Empty reads none. |
 | `go-version-file` | file | `go.mod` | setup-go's. |
 | `node-version` | string | empty | Sets up Node for `build` and `rebuild`, with no cache; empty sets up none. |
 | `engine-targets` | JSON list | `[]` | `{"target": "<os>_<arch>", "os": "<runner>"}` for each part built on its own system, with `"cgo": true` for a [cgo row](#cgo-rows), and `"rebuild"`, `"always"` (the default) or `"dry-run"`, for a [row built once on a tag](#rows-built-once-on-a-tag); 8 at most ([artifacts and their digests](#artifacts-and-their-digests)); `[]` runs no `engine`. |
@@ -197,7 +202,7 @@ What differs from a tag run:
 - **guard** names the run's own commit and the version `0.0.0-dry.<its first 7 characters>` (`release-guard.sh dry-run`),
   asks GitHub for no tag, and runs no notes, notes-command or guard-command. validate-sha still holds the commit to main.
 - Outputs: `sha` is main's head, checked on main and not proved; `mode` is `dry-run`; `publish` is `false`.
-- **verdict** is not asked: no whole-tree proof, no `nightly-vuln`. A dry run proves how the release builds, not that its tree is released.
+- **verdict** is not asked: no whole-tree proof, no `nightly-vuln`, no `nightly-jobs`, so a value `nightly-jobs` cannot use shows only on a tag. A dry run proves how the release builds, not that its tree is released.
 - **engine** builds every row twice, whatever the row's `rebuild` says: this is where a [row built once on a
   tag](#rows-built-once-on-a-tag) is held to the same bytes twice.
 - **engine**, **build** and **rebuild** run as for a tag otherwise, with `DRY_RUN=1` in the environment of every caller command
@@ -512,6 +517,47 @@ Each doubt is red: no such run, an older one, a Go file or module file that diff
 tree, a skipped or failed deps job, an API error. After a change to the code or the module files,
 dispatch the nightly on main before tagging. The read takes no caller command, and no command is given the token.
 
+## nightly-jobs
+
+A check that runs only at night is no part of the tree's proof. `nightly-jobs` names such jobs, and
+`verdict` is red unless each of them passed at the tag's commit:
+
+```yaml
+      nightly-jobs: '{"workflow": "long-runs.yml", "jobs": ["nightly / extra-check smoke ubuntu-latest"]}'
+```
+
+The value is one JSON object with the keys `workflow`, a workflow file's name, and `jobs`, a list that
+is not empty, of job names as GitHub shows them, each once, none empty and none with a control
+character. Any other value is red before GitHub is asked anything. `verdict` runs
+`go-lib/release-nightly-jobs.sh`, which reads, through the API, with the run's `actions: read`:
+
+1. the runs of that file on main at the tag's commit that a schedule or a dispatch started, never a
+   pull request's. There is no age limit, and a run at another commit does not count, whatever its
+   files hold. A list GitHub does not give whole (over 100 runs of one event) is red;
+2. of those, from the newest by the time it was created: a run that has not completed in its first
+   attempt is passed over. A run being run again (attempt 2 or later, not completed) is red, since it
+   had an answer and an older run must not stand in for it. The first completed run is the one read,
+   whatever its own conclusion: no older run is read in its place, though this one is red or cancelled
+   or lacks the job. A rerun of a run older than the one read changes nothing;
+3. that run's jobs, 30 a page, 300 at most ([A run's jobs](tree-proof.md#a-runs-jobs)). Each job named
+   must be there exactly once by its full name, completed, and ended `success`.
+
+It takes no new permission and no secret, and runs no caller command. A tag whose commit no nightly
+has run at is red: dispatch the nightly on main at that commit before tagging.
+
+A run that ran `deps` alone (main [not moved](go-nightly.md#when-main-has-not-moved), or
+[`scan-only`](go-nightly.md#the-scan-alone)) is refused whatever job is named: its `gate` is green and says
+nothing of the tree. So where the run read lists unit jobs, each job of the workflow that calls go-nightly
+must have one that ended, green or red; a run with no unit job at all, of a workflow that does not call
+go-nightly, is judged by the names alone. That run is refused, not passed over for an older one: a commit
+whose full nightly was green is red too, until a full night runs there, which is a dispatch on main without
+`scan-only`, or the scheduled night that tests an unmoved main again, about once a week. Once main has moved
+on, the release needs a newer commit.
+
+Name jobs of the call to go-nightly itself, not a job beside it that runs `if: always()`: when the whole call
+is skipped, there is no unit job to judge, and such a job can still be green. A call with
+`target-repository` tests another repository's tree, so its jobs must not be named.
+
 ## Install digests
 
 `install` runs the archive on each runner it names; `install-digest` also asks that those runners
@@ -630,7 +676,7 @@ caller's code only through validate-sha at the tag's commit, with `on-main: true
 | Job | Runs when | What it does |
 |---|---|---|
 | `guard` | always | `go-lib/release-settings.sh` (the settings, and the plan), `go-lib/release-guard.sh tag` (a dry run: `dry-run`; from GitHub, so a private repository needs no credential in git), validate-sha with every commit and tag, `go-lib/release-guard.sh notes-command` when `notes-command` is set, `go-lib/release-guard.sh notes`, then `guard-command`. |
-| `verdict` | `guard` is green, and the run is not a dry run | validate-sha, then tree-proof with `sha` and `tag-sha` the tag's commit, then, with `nightly-vuln` set, `go-lib/release-nightly.sh`. |
+| `verdict` | `guard` is green, and the run is not a dry run | validate-sha, then tree-proof with `sha` and `tag-sha` the tag's commit, then, with `nightly-vuln` set, `go-lib/release-nightly.sh`, then, with `nightly-jobs` set, `go-lib/release-nightly-jobs.sh`. |
 | `modules` | `verdict` is green and `private-modules` is not empty | validate-sha, setup-go with no cache, the two secrets checked passed, the app token minted (`contents: read` on `private-modules`), then `go-lib/release-modules.sh fetch`; uploads `release-modules`. |
 | `engine <pass> <target>` | `verdict` is green and `engine-targets` is not empty | setup-go with no cache, on a cgo row `go-lib/release-cgo.sh`, `engine-command` (on a `linux_*` row in `engine-image`, by `go-lib/release-container.sh`), and uploads `engine-path` as `engine-<pass>-<target>` and the pass's runner image as `runner-image-<pass>-<target>`; then, on a `darwin_*` row on a macOS runner, `go-lib/release-start.sh`. |
 | `build` | `verdict` and every `engine` are green | validate-sha with every commit and tag, setup-go (and setup-node) with no cache, the `engine-build-*` artifacts into `engine-path`, `prebuild-command`, `build-command`, `check-command`; uploads the assets and the checksums file as `release-build`. |
@@ -678,6 +724,13 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 | `go-release: nightly-vuln: refused: the nightly / deps job of run <id> (<event>) of <file> ended <conclusion>` | govulncheck found a vulnerability, or the job did not run | Read the deps job; fix the finding, land it, and tag again. |
 | `go-release: nightly-vuln: refused: run <id> (<event>) of <file> has no job named nightly / deps` | the caller's job that calls go-nightly is not named `nightly`, or `nightly-vuln` names another file | Name the job `nightly`, or name the go-nightly caller. |
 | `go-release: nightly-vuln: refused: GitHub truncated the tree of <sha>` · `reading ...: <GitHub's error>` · `the jobs of run <id> of <file> could not all be read: ...` | the tree is too large to list at once, or GitHub refused, or left a job out, or a run still going gained a job while its pages were read | Run again; report it if it repeats. |
+| `go-release: nightly-jobs: refused: nightly-jobs cannot be used: <why>` | the value is not the object [nightly-jobs](#nightly-jobs) takes | Fix the caller's `with:`. |
+| `go-release: nightly-jobs: refused: no scheduled or dispatched run of <file> on main at <sha> has completed, ...` | the nightly has not run at the tag's commit, or has not ended | Dispatch the nightly on main at that commit, or wait for it, and run the release again. |
+| `go-release: nightly-jobs: refused: run <id> (<event>) of <file> at <sha> is being run again (attempt <n>, <status>), ...` | the newest run that has had an answer is being rerun | Wait for it to end, and run the release again. |
+| `go-release: nightly-jobs: refused: run <id> (<event>) of <file> at <sha> ran no unit job to its end (<calling job>), ...` | the newest completed run ran `deps` alone (main not moved, or `scan-only`), or did not get through its unit jobs | Dispatch the nightly on main at that commit without `scan-only`, or wait for its next full night there, and run the release again. Once main has moved on, release a newer commit. |
+| `go-release: nightly-jobs: refused: run <id> (<event>) of <file> at <sha> has no job named "<job>"` · `has <n> jobs named "<job>"` | the name is not the job's full name, the run did not make it, or two jobs have it | Name the job as the run shows it. |
+| `go-release: nightly-jobs: refused: run <id> (<event>) of <file> at <sha> has the job "<job>" ended <conclusion>` · `... not completed: <status>` | the job did not succeed in the run read | Read the job; fix the finding, or dispatch the nightly again and run the release once it has passed. |
+| `go-release: nightly-jobs: refused: asking GitHub for the <event> runs of <file> ...` · `GitHub's answer for the <event> runs ... is not a whole list ...` · `reading the jobs of run <id> of <file>, page <n>, ...` · `the jobs of run <id> of <file> cannot be judged, ...` | GitHub refused, or did not give a list whole | Run again; report it if it repeats. |
 | `go-release: engine <target>: <file> has no LC_UUID load command, ...` | the program was linked with `-Wl,-no_uuid`, so macOS will not start it | Take `-Wl,-no_uuid` out of the caller's `cgo-ldflags-darwin` or `cgo-ldflags`, and out of `engine-command`'s own linker flags. |
 | `go-release: engine <target>: <file> does not start: run with --version, it was killed by signal <n>` · `ended with exit code <n>` · `was still running after 30s` | the program built, and does not run on the row's own runner | Read what it printed, above the message. With `missing LC_UUID load command`, as the row above. A program that waits when it is given `--version` must answer it, or exit. |
 | `go-release: engine <target>: <folder> holds no Mach-O executable, ...` (a warning) | `engine-path` holds no program, so none was checked | Nothing, when the engine is an archive or a library. |
@@ -815,7 +868,15 @@ or one that is not a file, a moved tag, a release that exists, an asset missing 
 mismatch read back, with nothing made public: no release, its title, not a draft, pre-release,
 notes, an asset missing or not uploaded, a tag moved after; `public` makes a release tag's draft
 public by its id and reads it back, leaves a test tag's a draft, and is red on a tag moved first,
-with nothing made public, on GitHub refusing, and on a release still a draft after) and `rules` (the file keeps its rules, and each broken copy is
+with nothing made public, on GitHub refusing, and on a release still a draft after), `step-nightly-vuln` and `step-nightly-jobs` (`verdict`
+keeps each of its two reads of the nightly: after tree-proof, on its own input), the `nightly-jobs` cases
+(`nightly-jobs-newest`, `-other-commit`, `-going-first`, `-rerun` and `-no-run`: which run is read, and red
+with none; `-absent`, `-job-twice`, `-job-ended`, `-two`, `-name-end` and `-name-quotes`: each job named is
+there once, by its whole name, and passed; `-list-not-whole`, `-jobs-not-whole` and `-page-fails`: an answer
+that is not whole is red; `-value-control`, `-value-empty-name`, `-value-extra-key`, `-value-file`,
+`-value-json`, `-value-missing-key`, `-value-no-jobs`, `-value-twice` and `-value-two`: an unusable value is
+red and asks GitHub nothing; `-deps-red`, `-deps-green`, `-two-calls` and `-call-unit`: a run that ran
+`deps` alone is red; `-unit-red`: a red unit job alone is not) and `rules` (the file keeps its rules, and each broken copy is
 red, naming the rule: among them a `publish` off the tag, one past a red `guard` (a tag off main,
 or with no notes) or a red `verdict`, one with more
 than `contents: write` or none, and a write or `release-publish.sh` in another job, a secret declared besides the two, a secret or the token
