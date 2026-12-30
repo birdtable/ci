@@ -7,8 +7,11 @@
 # a run in its first attempt that has not completed is passed over, since it has said nothing yet; a
 # run being run again (a later attempt, not completed) is red, since it had an answer and an older run
 # must not stand in for it; the first completed run is the one read, whatever its own conclusion, with
-# no older one read in its place. Each job named must be in it exactly once, by its full name,
-# completed with success. The names are data to jq, never a part of its program or of a pattern.
+# no older one read in its place. That run must have tested the commit: a night that ran deps alone has
+# a green gate and says nothing of the tree, so where it lists unit jobs, each job that calls
+# go-nightly must have one that ended, green or red. Each job named must be
+# in it exactly once, by its full name, completed with success. The names are data to jq, never a part
+# of its program or of a pattern.
 #
 # In (environment): GH_TOKEN (actions: read), REPO (owner/name), SHA (the tag's commit), NIGHTLY_JOBS
 # ({"workflow": "<file>", "jobs": ["<a job's full name>", ...]}).
@@ -86,6 +89,19 @@ case $? in
 1) refuse "reading the jobs of run $id of $file, $unread, for the jobs $named: $(asked)" ;;
 *) refuse "the jobs of run $id of $file cannot be judged, so the jobs $named were not read: $unread" ;;
 esac
+
+# A unit job, as a caller names it: "unit <domain>", or "<calling job> / unit <domain>". The last part of
+# the name alone is judged: a calling job named unit would otherwise make its gate one. A run with no
+# unit job at all is of a workflow that does not call go-nightly.
+idle=$(jq -r '
+  [ .jobs[] | .name as $name | ($name | split(" / ")) as $parts | select($parts[-1] | startswith("unit "))
+    | {call: ($parts[:-1] | join(" / ")), conclusion} ]
+  | group_by(.call)
+  | map(select(all(.[]; .conclusion != "success" and .conclusion != "failure"))
+      | .[0].call | if . == "" then "no calling job" else @json end)
+  | join(", ")' <<<"$listed") || refuse "the unit jobs of run $id of $file could not be judged, so the jobs $named were not read"
+[ -z "$idle" ] ||
+  refuse "run $id ($ev) of $file at $SHA ran no unit job to its end ($idle), so it is no full nightly and the jobs $named were not read"
 
 said=$(jq -r --argjson want "$want" '
   [ $want[] as $name | [.jobs[] | select(.name == $name)] as $found

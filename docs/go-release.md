@@ -545,6 +545,19 @@ character. Any other value is red before GitHub is asked anything. `verdict` run
 It takes no new permission and no secret, and runs no caller command. A tag whose commit no nightly
 has run at is red: dispatch the nightly on main at that commit before tagging.
 
+A run that ran `deps` alone (main [not moved](go-nightly.md#when-main-has-not-moved), or
+[`scan-only`](go-nightly.md#the-scan-alone)) is refused whatever job is named: its `gate` is green and says
+nothing of the tree. So where the run read lists unit jobs, each job of the workflow that calls go-nightly
+must have one that ended, green or red; a run with no unit job at all, of a workflow that does not call
+go-nightly, is judged by the names alone. That run is refused, not passed over for an older one: a commit
+whose full nightly was green is red too, until a full night runs there, which is a dispatch on main without
+`scan-only`, or the scheduled night that tests an unmoved main again, about once a week. Once main has moved
+on, the release needs a newer commit.
+
+Name jobs of the call to go-nightly itself, not a job beside it that runs `if: always()`: when the whole call
+is skipped, there is no unit job to judge, and such a job can still be green. A call with
+`target-repository` tests another repository's tree, so its jobs must not be named.
+
 ## Install digests
 
 `install` runs the archive on each runner it names; `install-digest` also asks that those runners
@@ -714,6 +727,7 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 | `go-release: nightly-jobs: refused: nightly-jobs cannot be used: <why>` | the value is not the object [nightly-jobs](#nightly-jobs) takes | Fix the caller's `with:`. |
 | `go-release: nightly-jobs: refused: no scheduled or dispatched run of <file> on main at <sha> has completed, ...` | the nightly has not run at the tag's commit, or has not ended | Dispatch the nightly on main at that commit, or wait for it, and run the release again. |
 | `go-release: nightly-jobs: refused: run <id> (<event>) of <file> at <sha> is being run again (attempt <n>, <status>), ...` | the newest run that has had an answer is being rerun | Wait for it to end, and run the release again. |
+| `go-release: nightly-jobs: refused: run <id> (<event>) of <file> at <sha> ran no unit job to its end (<calling job>), ...` | the newest completed run ran `deps` alone (main not moved, or `scan-only`), or did not get through its unit jobs | Dispatch the nightly on main at that commit without `scan-only`, or wait for its next full night there, and run the release again. Once main has moved on, release a newer commit. |
 | `go-release: nightly-jobs: refused: run <id> (<event>) of <file> at <sha> has no job named "<job>"` · `has <n> jobs named "<job>"` | the name is not the job's full name, the run did not make it, or two jobs have it | Name the job as the run shows it. |
 | `go-release: nightly-jobs: refused: run <id> (<event>) of <file> at <sha> has the job "<job>" ended <conclusion>` · `... not completed: <status>` | the job did not succeed in the run read | Read the job; fix the finding, or dispatch the nightly again and run the release once it has passed. |
 | `go-release: nightly-jobs: refused: asking GitHub for the <event> runs of <file> ...` · `GitHub's answer for the <event> runs ... is not a whole list ...` · `reading the jobs of run <id> of <file>, page <n>, ...` · `the jobs of run <id> of <file> cannot be judged, ...` | GitHub refused, or did not give a list whole | Run again; report it if it repeats. |
@@ -854,7 +868,15 @@ or one that is not a file, a moved tag, a release that exists, an asset missing 
 mismatch read back, with nothing made public: no release, its title, not a draft, pre-release,
 notes, an asset missing or not uploaded, a tag moved after; `public` makes a release tag's draft
 public by its id and reads it back, leaves a test tag's a draft, and is red on a tag moved first,
-with nothing made public, on GitHub refusing, and on a release still a draft after) and `rules` (the file keeps its rules, and each broken copy is
+with nothing made public, on GitHub refusing, and on a release still a draft after), `step-nightly-vuln` and `step-nightly-jobs` (`verdict`
+keeps each of its two reads of the nightly: after tree-proof, on its own input), the `nightly-jobs` cases
+(`nightly-jobs-newest`, `-other-commit`, `-going-first`, `-rerun` and `-no-run`: which run is read, and red
+with none; `-absent`, `-job-twice`, `-job-ended`, `-two`, `-name-end` and `-name-quotes`: each job named is
+there once, by its whole name, and passed; `-list-not-whole`, `-jobs-not-whole` and `-page-fails`: an answer
+that is not whole is red; `-value-control`, `-value-empty-name`, `-value-extra-key`, `-value-file`,
+`-value-json`, `-value-missing-key`, `-value-no-jobs`, `-value-twice` and `-value-two`: an unusable value is
+red and asks GitHub nothing; `-deps-red`, `-deps-green`, `-two-calls` and `-call-unit`: a run that ran
+`deps` alone is red; `-unit-red`: a red unit job alone is not) and `rules` (the file keeps its rules, and each broken copy is
 red, naming the rule: among them a `publish` off the tag, one past a red `guard` (a tag off main,
 or with no notes) or a red `verdict`, one with more
 than `contents: write` or none, and a write or `release-publish.sh` in another job, a secret declared besides the two, a secret or the token
