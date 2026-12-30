@@ -62,6 +62,19 @@ inputs:
       none and says so. Pass true only where whoever may read the run may read the tested code.
     required: false
     default: 'false'
+  hunt:
+    description: >-
+      A hunt job's own word, set by go-lib.yml and go-flake-hunt.yml alone: any word but false holds
+      output back in a repository that is neither private nor internal (docs/go-lib.md, "What a hunt
+      shows").
+    required: false
+    default: "false"
+  task-events:
+    description: >-
+      With hunt: any word but false says the events are a caller's task's, and all of their output
+      is held back.
+    required: false
+    default: "false"
 
 outputs:
   passed:
@@ -93,4 +106,7 @@ runs:
         ALLOWED_SKIPS: ${{ inputs.allowed-skips }}
         SKIPS_RECORD: ${{ inputs.skips-record }}
         NAMES: ${{ inputs.names }}
+        HUNT: ${{ inputs.hunt }}
+        HUNT_TASK: ${{ inputs.task-events }}
+        HUNT_VISIBILITY: ${{ github.event.repository.visibility }}
       run: bash "$GITHUB_ACTION_PATH/run.sh"

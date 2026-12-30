@@ -103,6 +103,8 @@ test and prints its output in one place. go-lib.yml's test jobs run it this way
 | `allowed-skips` | JSON list of `{"package", "test", "system", "why"}`, or empty | empty: every skip is red | `system` one of `linux`, `darwin`, `windows`; the names exactly as `go test -json` writes them | the repository, for a test that has nothing to run on one system | `'[{"package": "example.com/lib/x", "test": "TestUnixSocket", "system": "windows", "why": "unix sockets only"}]'` |
 | `skips-record` | a path, or empty | empty: none written | a file to write `{"ran", "skipped"}` to: this system's listed entries whose package passed, and those that skipped | go-nightly.yml, which joins them over its legs | `${{ runner.temp }}/go-lib-skips.json` |
 | `names` | `true`, anything else is `false` | `false` | `true` lists each top-level test in the log ([Find a test by name](#find-a-test-by-name)); only where whoever may read the run may read the tested code | the workflow that calls the action | `${{ inputs.target-repository == '' }}` |
+| `hunt` | a word | `false` | go-lib.yml's and go-flake-hunt.yml's hunt jobs alone, as `true`. Any word but `false` holds output back in a repository that is neither private nor internal. | `true` |
+| `task-events` | a word | `false` | With `hunt`: any word but `false` holds back the output of every package, for events a caller's task wrote. | `true` |
 | `runner` | runner label, or empty | empty | the label of the runner the tests ran on, which picks `package-line`'s entry | the job that calls the action | `${{ matrix.runner }}` |
 
 A package's time is the `Elapsed` of its own `pass` or `fail` event. At the line is green; over it is
@@ -145,6 +147,9 @@ forged stream cannot carry a line break, and with it a command, into the log. In
 The list of `names` stands between a `::stop-commands::` line and its resume line too, with a random token of its
 own, made just before the list. A name there keeps letters and digits of any script and printable ASCII. Each other
 character is `?`, and `##[` is written `## [`.
+
+A hunt of go-lib.yml or go-flake-hunt.yml holds some of that output back: [go-lib.md](go-lib.md#what-a-hunt-shows).
+Those jobs alone set the inputs `hunt` and `task-events`; for any other caller the log is as above.
 
 ## Failure messages
 

@@ -25,5 +25,7 @@ echo "{\"Action\":\"pass\",\"Package\":\"ex.com/a\"}" >>"$CI_TEST_JSON"'
   want_out status 2
 }
 break_file=go-lib/test.sh
-break_from='if [ -n "${TASK:-}" ]; then run_task & else run_go & fi'
-break_to='run_go &'
+break_from='if [ -n "${TASK:-}" ]; then
+  run_task &'
+break_to='if false; then
+  run_task &'

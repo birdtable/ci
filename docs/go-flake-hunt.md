@@ -138,6 +138,8 @@ At most one of the three may be set. With none, no job runs.
 | `hunt-macos <runner> <shard>` | the same, and a macOS system | The macOS rows of `hunt`, with its steps word for word, at most `macos-max-parallel` at once ([macOS runners](#macos-runners)). |
 | `gate` | always | Red when `plan` was not green, or when it planned jobs that were not all green, a skipped one included. Green when every hunt job was, or when no test was named. |
 
+A hunt holds some output back in a repository that is neither private nor internal: [go-lib.md](go-lib.md#what-a-hunt-shows).
+
 ## Failure messages
 
 | Message | Why | What to do |

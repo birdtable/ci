@@ -14,19 +14,31 @@ set -uo pipefail
 # shellcheck source=go-lib/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-line=$(jq -R -n -r --arg job "${JOB:-unit}" --arg label "${LABEL:-}" '
-  # open: each package whose run has printed the text and has not ended, with the duration; late: those stopped.
-  reduce (inputs | fromjson? | select(type == "object" and (.Package | type) == "string")) as $e ({open: {}, late: []};
-    if $e.Action == "output" then
+# The duration is read from a test's output. Where that output is held back, the line gives TIMEOUT instead.
+hold=false all=false
+if holds_fuzz; then
+  hold=true
+  [ -z "${TASK:-}" ] || all=true
+fi
+
+line=$(jq -R -n -r --arg job "${JOB:-unit}" --arg label "${LABEL:-}" --argjson hold "$hold" --argjson all "$all" \
+  --arg timeout "${TIMEOUT:-600s}" "$name_defs"'
+  # open: each package whose run has printed the text and has not ended, with the duration; late: those stopped;
+  # fuzz: each package with a fuzz target among its tests.
+  reduce (inputs | fromjson? | select(type == "object" and (.Package | type) == "string")) as $e ({open: {}, late: [], fuzz: {}};
+    if ($e.Test // "" | tostring | startswith("Fuzz")) then .fuzz[$e.Package] = true else . end
+    | if $e.Action == "output" then
       (($e.Output // "" | tostring | capture("panic: test timed out after (?<d>([0-9.]+(ms|us|µs|ns|h|m|s))+)")).d // null) as $d
       | if $d == null then . else .open[$e.Package] = {p: $e.Package, d: $d} end
     elif $e.Test == null and ($e.Action | IN("start", "pass", "fail", "skip")) then
       (if $e.Action | IN("start", "fail") then .late += [.open[$e.Package] // empty] else . end)
       | del(.open[$e.Package])
     else . end)
+  | .fuzz as $fuzz
   | .late + [.open[]]
   | if length == 0 then empty
-    else "unit: deadline: \($job) passed \(.[0].d) (\($label)): \(map(.p) | unique | join(" "))"
+    else (if $all or ($hold and any(.[]; $fuzz[.p])) then $timeout else .[0].d end) as $d
+    | "unit: deadline: \($job) passed \($d) (\($label)): \(map(.p | if $hold then pkg else . end) | unique | join(" "))"
     end' "${CI_TEST_JSON:?}" 2>/dev/null | tr -d '\r')
 
 if [ -n "$line" ]; then

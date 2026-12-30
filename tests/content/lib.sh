@@ -762,7 +762,7 @@ token = $token"
   # environment says.
   mkdir -p "$scratch/ci/content" "$scratch/ci/go-lib" "$scratch/tools/bin" "$scratch/records"
   cp content/secrets.sh "$scratch/ci/content/"
-  cp go-lib/leaks.sh go-lib/tag-push-leaks.sh go-lib/tag-push-lib.sh go-lib/lib.sh "$scratch/ci/go-lib/"
+  cp go-lib/leaks.sh go-lib/tag-push-leaks.sh go-lib/tag-push-lib.sh go-lib/lib.sh go-lib/names.sh "$scratch/ci/go-lib/"
   printf '#!/usr/bin/env bash\n' >"$scratch/ci/content/tools.sh"
   ln -s "$(command -v "$hatch")" "$scratch/tools/bin/hatch"
   ln -s "$(command -v "$gitleaks")" "$scratch/tools/bin/gitleaks"

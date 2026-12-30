@@ -79,6 +79,8 @@ if [ -n "${PACKAGE_LINE:-}" ]; then
   fi
 fi
 
+# shellcheck source=go-lib/names.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../../go-lib/names.sh"
 summary=${GITHUB_STEP_SUMMARY:-/dev/stdout}
 output=${GITHUB_OUTPUT:-/dev/stdout}
 
@@ -135,7 +137,7 @@ report=$(jq -s -c --argjson exempt "$exempt" --argjson limit "$limit" --argjson 
       # A package whose go test took longer than the line, with its longest time.
       slow: ([$p[] | select($limit != null and (.Action == "pass" or .Action == "fail")
                 and (.Elapsed // 0) > $limit) | {p: (.Package | shown), s: .Elapsed}]
-             | group_by(.p) | map("\(.[0].p) \(map(.s) | max) s"))
+             | group_by(.p) | map([.[0].p, (map(.s) | max)]))
     }
   # A package that failed with no failed, unfinished or unbuilt test of its own is named alone.
   | .plone = (.pfailed - ([.failed[], .unfinished[]] | map(.[0])) - .build)
@@ -149,11 +151,41 @@ if [ -n "${SKIPS_RECORD:-}" ] && [ "$allowed" != '[]' ]; then
     "$events" >"$SKIPS_RECORD"
 fi
 
+# HUNT, from the input hunt, is false for every caller but a hunt job. Any other word holds back, unless
+# HUNT_VISIBILITY, the repository's visibility, is private or internal: the output of each package with a
+# fuzz target among its tests, and of every package when HUNT_TASK, from task-events, says a caller's task
+# wrote the events.
+hold=false all=false
+if [ "${HUNT-false}" != false ]; then
+  case ${HUNT_VISIBILITY:-} in
+  private | internal) ;;
+  *)
+    hold=true
+    [ "${HUNT_TASK-false}" = false ] || all=true
+    ;;
+  esac
+fi
+# The held packages, by their names as shown in a held run.
+held=$(jq -s -c --argjson hold "$hold" --argjson all "$all" "$name_defs"'
+  if $hold | not then []
+  else [.[] | select($all or (.Test // "" | tostring | startswith("Fuzz")))
+        | (.Package // .ImportPath // "" | pkg), (.Package // "" | pkg)] | unique
+  end' "$events")
+# In a held run every package is named by pkg, and a test of a held package by ident (go-lib/names.sh):
+# a subtest's name, a fuzz seed's among them, can hold what is held back. Lists keep their lengths, so
+# the counts and red or green are those of any run.
+report=$(jq -c --argjson hold "$hold" --argjson held "$held" "$name_defs"'
+  def named: if $hold then pkg else . end;
+  def at: if $hold then .[0] |= pkg | (if .[0] | IN($held[]) then .[1] |= ident else . end) else . end;
+  (.failed, .unlisted, .unfinished, .allowed, .stale) |= map(at)
+  | (.build, .punfinished, .plone, .nopass) |= map(named)
+  | .slow |= map("\(.[0] | named) \(.[1] | if $hold and type != "number" then "?" else . end) s")' <<<"$report")
+
 field() { jq -r --arg f "$1" '.[$f]' <<<"$report"; }
 count() { jq -r --arg f "$1" '.[$f] | length' <<<"$report"; }
 # The first ten names of a list, and how many more there are.
 names() {
-  jq -r --arg f "$1" '.[$f] as $l | ($l[:10] | map(if type == "array" then .[0] + " " + .[1] else . end) | join(", "))
+  jq -r --arg f "$1" '(.[$f] | unique) as $l | ($l[:10] | map(if type == "array" then .[0] + " " + .[1] else . end) | join(", "))
     + (if ($l | length) > 10 then ", and \(($l | length) - 10) more" else "" end)' <<<"$report"
 }
 
@@ -173,7 +205,7 @@ list_tests() {
   token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
   echo "::group::tests by name"
   echo "::stop-commands::$token"
-  jq -r -s --arg system "${system:-unknown}" "$defs"'
+  jq -r -s --arg system "${system:-unknown}" --argjson hold "$hold" --argjson held "$held" "$defs$name_defs"'
     def listed: tostring | gsub("[^ -~\\p{L}\\p{N}]"; "?") | gsub("##\\["; "## [");
     map(select(.Test != null and (.Action == "run" or ended)))
     | map(select(.Test | tostring | contains("/") | not))
@@ -182,7 +214,8 @@ list_tests() {
        elif any(.[]; .Action == "fail") then "fail"
        elif any(.[]; .Action == "skip") then "skip"
        else "pass" end) as $outcome
-    | "test \($system) \($outcome) \(.[0].Package // "" | listed) \(.[0].Test | listed)"' "$events" | tr -d '\r' | awk 1 || listing=failed # awk ends a line jq left half written
+    | (.[0].Package // "" | if $hold then pkg else listed end) as $p
+    | "test \($system) \($outcome) \($p) \(.[0].Test | if $hold and ($p | IN($held[])) then ident else listed end)"' "$events" | tr -d '\r' | awk 1 || listing=failed # awk ends a line jq left half written
   echo "::$token::"
   echo "::endgroup::"
 }
@@ -245,9 +278,10 @@ jq -r --arg system "$system" '.stale[]
     echo "|---|---|---|"
     jq -r '
       def cell: gsub("[|`]"; "?");
-      (.failed[] | "| failed | `\(.[0] | cell)` | `\(.[1] | cell)` |"),
-      (.unlisted[] | "| skipped | `\(.[0] | cell)` | `\(.[1] | cell)` |"),
-      (.unfinished[] | "| never ended | `\(.[0] | cell)` | `\(.[1] | cell)` |"),
+      def shortened: unique;
+      ((.failed | shortened)[] | "| failed | `\(.[0] | cell)` | `\(.[1] | cell)` |"),
+      ((.unlisted | shortened)[] | "| skipped | `\(.[0] | cell)` | `\(.[1] | cell)` |"),
+      ((.unfinished | shortened)[] | "| never ended | `\(.[0] | cell)` | `\(.[1] | cell)` |"),
       (.build[] | "| did not build | `\(cell)` | |"),
       (.punfinished[] | "| package never ended | `\(cell)` | |"),
       (.plone[] | "| package failed | `\(cell)` | |"),
@@ -265,8 +299,11 @@ jq -r --arg system "$system" '.stale[]
 if [ "$red" = 1 ]; then
   token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
   echo "::stop-commands::$token"
-  jq -j -s --argjson plone "$(jq -c .plone <<<"$report")" "$defs"'
+  jq -j -s --argjson plone "$(jq -c .plone <<<"$report")" --argjson held "$held" --argjson hold "$hold" "$defs$name_defs"'
     def k: (.Package // "") + " " + (.Test // "");
+    # In a held run an event of no package is held too: it cannot be told whose it is.
+    def kept: ($held | length) == 0
+      or (.Package // .ImportPath // "" | . != "" and (pkg | IN($held[]) | not));
     (map(select(.Test != null))) as $t
     | ([$t[] | select(.Action == "fail" or .Action == "skip") | k] + ($t | unended(k))) as $bad
     | foreach .[] as $e ({};
@@ -275,10 +312,24 @@ if [ "$red" = 1 ]; then
         . as $timedout | $e
     | select((.Action == "output" and .Test != null and (k as $x | $bad | index($x)))
              or (.Action == "output" and .Test == null
-                 and (((.Package // "") | gsub("[^ -~]"; "?")) as $p | $plone | index($p)))
+                 and (((.Package // "") | if $hold then pkg else gsub("[^ -~]"; "?") end) as $p | $plone | index($p)))
              or (.Action == "output" and $timedout[.Package // ""])
              or .Action == "build-output")
+    | select(kept)
     | .Output // empty)' "$events" | tr -d '\r' | awk 1 # awk ends the last line, so the token below starts one
+  # One line for each held package that made the run red: how to run its tests in a checkout.
+  jq -r --argjson held "$held" --argjson all "$all" --slurpfile events "$events" "$name_defs"'
+    def name: ident | select(. != "?");
+    ([.failed[], .unlisted[], .unfinished[]]) as $bad
+    | ([$bad[] | .[0]] + .plone + .punfinished | unique) as $red
+    | $held[] | select(IN($red[])) | . as $p
+    | ([$bad[] | select(.[0] == $p) | .[1] | name]
+       + [$events[] | select((.Package // "" | pkg) == $p) | .Test // "" | tostring | select(startswith("Fuzz")) | name]
+       | unique) as $names
+    | "test-counts: the output of \($p) is held back in this run, "
+      + (if $all then "as a task wrote its events" else "as a fuzz target ran in it" end)
+      + ". Run it in a checkout: go test "
+      + (if $names == [] then "" else "-run \u0027^(\($names | join("|")))$\u0027 " end) + $p' <<<"$report"
   echo "::$token::"
   exit 1
 fi

@@ -31,6 +31,7 @@ workflow is wrong. What is not built yet is listed [at the end](#not-built-yet).
 - [parts: a domain in N jobs](#parts-a-domain-in-n-jobs)
 - [split: a system's legs on a basis](#split-a-systems-legs-on-a-basis)
 - [Variables each job hands to the repository's task](#variables-each-job-hands-to-the-repositorys-task)
+- [What a hunt shows](#what-a-hunt-shows)
 - [Failure messages, and what to do about each](#failure-messages-and-what-to-do-about-each)
 - [The workflow's own rules](#the-workflows-own-rules)
 - [Tests](#tests)
@@ -676,6 +677,35 @@ repository's.
 | `CI_TEST_JSON` | a file path | Where the job reads the `go test -json` events from. A `task` target appends its events there. |
 | `CI_JOB_DEADLINE` | RFC 3339 time | When the job's time runs out: two minutes short of `timeout-minutes` from the job's start; in an `extra-check` job, two minutes short of the entry's `timeout` from the start of the check's step. go-lib.yml stops `go test` at it; a task that runs other long steps may read it too. |
 | `CI_LINT_NEW_FROM_REV` | 40 hex, or empty | A static job's `lint-task` alone: report only findings newer than this commit, as the `golangci-lint` step would have (the base with `lint-scope: changed`, else `lint-new-from-rev`). Empty means every finding. |
+
+## What a hunt shows
+
+`hunt` here, and go-flake-hunt.yml's `hunt` and `hunt-macos`, hold some output back in a repository
+whose visibility is neither `private` nor `internal`. An empty or unknown visibility counts as public.
+No input of a workflow changes it, and every other job shows its output as before.
+
+Held back, from the log and the summary:
+
+- the output of every package in which a fuzz target ran, also one that ran its stored seeds alone;
+- with a `task`: everything the task prints, on either stream and into the job summary, and the output
+  of every package in its events;
+- what `go test` writes to stderr, when a fuzz target ran.
+
+A held test is named by its top-level name, and only when that is an identifier, else `?`; a seed's or a
+subtest's name is not shown. In such a run a package is named only when its name, the part before the
+first space, has the shape of an import path (`A-Z a-z 0-9 . _ ~ / + -`), else `?`. The list by name of
+[test-counts](test-counts.md) follows the same rules; outside a held package it lists a test as in any run.
+A deadline line gives the job's `timeout` instead of the duration go quoted. Exit statuses, package names of that shape and
+counts of tests are as in any run. The output of `prepare` and `cleanup` is shown. So are, in the log of go-flake-hunt.yml's `plan`,
+`find-task`'s stderr and a line of its output that is not a test's name.
+
+The log says that output was held back, and how to see it: run the `go test -run` line it gives, or
+`task <name>`, in a checkout. `hunt`'s failure artifact holds the events, so it is uploaded in a
+private or internal repository alone.
+
+The value comes to each step by an expression: the `test` step's own `env`, and
+[test-counts](test-counts.md)'s inputs `hunt` and `task-events`. A line an earlier step writes to
+`GITHUB_ENV` does not reach them.
 
 ## Failure messages, and what to do about each
 

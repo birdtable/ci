@@ -2611,6 +2611,8 @@ jobs:
         id: test
         env:
           CI_TEST_JSON: ${{ runner.temp }}/go-lib-test.json
+          # On the step, where no earlier step's GITHUB_ENV line reaches (docs/go-lib.md, "What a hunt shows").
+          HUNT_VISIBILITY: ${{ github.event.repository.visibility }}
           JOB: hunt
           LABEL: ${{ matrix.label }}
           TIMEOUT: ${{ matrix.timeout }}
@@ -2632,13 +2634,16 @@ jobs:
           json: ${{ runner.temp }}/go-lib-test.json
           names: ${{ inputs.target-repository == '' }}
           exit-status: ${{ steps.test.outputs.status }}
+          hunt: true
+          task-events: ${{ inputs.task != '' }}
           every-package: ${{ inputs.run == '' }}
           no-test-packages: ${{ inputs.no-test-packages }}
           allowed-skips: ${{ inputs.allowed-skips }}
       # A failed job's go test -json events, kept failure-log-days (settings: 3 in a repository that is
       # not public, none in a public one, whose run serves its artifacts to anyone).
+      # A hunt's events hold what its log holds back, so it keeps them only where its log shows all.
       - name: keep the failed run's test events
-        if: failure() && needs.changes.outputs.failure-log-days != '0'
+        if: failure() && needs.changes.outputs.failure-log-days != '0' && contains(fromJSON('["private","internal"]'), github.event.repository.visibility)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: go-lib-failure-${{ needs.changes.outputs.parts-id }}-${{ github.job }}-${{ strategy.job-index }}-${{ github.run_attempt }}

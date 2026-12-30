@@ -12,6 +12,17 @@ red() {
   exit 1
 }
 
+# shellcheck source=go-lib/names.sh
+. "$(dirname "${BASH_SOURCE[0]}")/names.sh"
+
+# holds_fuzz is true in a hunt whose repository is neither private nor internal: the run then holds back
+# output (docs/go-lib.md, "What a hunt shows"). The hunt jobs alone set HUNT_VISIBILITY, to the
+# repository's visibility; set and empty, or any other word, holds.
+holds_fuzz() {
+  [ -n "${HUNT_VISIBILITY+set}" ] || return 1
+  case $HUNT_VISIBILITY in private | internal) return 1 ;; esac
+}
+
 # bad prints a GitHub error line and the same line in the job summary, and marks the script red;
 # the script ends with exit "$failed", so every finding is printed before it fails.
 failed=0
