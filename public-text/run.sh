@@ -40,4 +40,7 @@ else
   names=(--names-list "$dir/list")
 fi
 
-TMPDIR="$work" node "$here/check.mjs" --patterns "$here/patterns.json" --repo pr --gitleaks "$RUNNER_TEMP/gitleaks/gitleaks" --exceptions "$here/exceptions.json" ${names[@]+"${names[@]}"}
+# check.mjs holds the text of the whole diff and of every commit's patch at once, so node gets a heap limit of
+# 9 GiB in place of its default, 4 GiB on the runner. The runner of a public repository has 16 GB, and what node
+# holds outside its heap, gitleaks and the system need the rest. A check that needs more dies, and the step is red.
+TMPDIR="$work" node --max-old-space-size=9216 "$here/check.mjs" --patterns "$here/patterns.json" --repo pr --gitleaks "$RUNNER_TEMP/gitleaks/gitleaks" --exceptions "$here/exceptions.json" ${names[@]+"${names[@]}"}
