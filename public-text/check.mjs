@@ -218,7 +218,8 @@ export function scanDiff(classes, diff, binary = new Set()) {
     } else if (raw.startsWith("rename to ")) {
       begin(unquote(raw.slice("rename to ".length)));
     } else if (raw.startsWith("+++ ")) {
-      const p = unquote(raw.slice(4));
+      // git ends the line with a tab when the name holds a space; a tab of the name itself is quoted.
+      const p = unquote(raw.slice(4).replace(/\t$/, ""));
       if (p !== "/dev/null") begin(p.replace(/^b\//, ""));
     } else if (raw.startsWith("@@ ")) {
       const m = raw.match(/^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
@@ -1300,10 +1301,12 @@ export function run(argv, env, out = console.log, revisions = undefined) {
     const unread = (rev, d, a) => a.line > 0 && excepted(rev, d.files[a.file]);
 
     // newBinary is those of paths whose content at rev, read from git's objects, is binary. One that
-    // cannot be read there is none of them, so its lines are read as a text file's.
+    // cannot be read there is none of them, so its lines are read as a text file's. Nor is a path that
+    // holds U+FFFD: a path that is no UTF-8 is read with it, so two files can have the one string.
     const newBinary = (rev, paths) =>
       new Set(
         [...paths].filter((path) => {
+          if (path.includes("\ufffd")) return false;
           try {
             return isBinary(execFileSync("git", ["-C", args.repo, "cat-file", "blob", `${rev}:${path}`], { maxBuffer: 1 << 30, stdio: ["ignore", "pipe", "ignore"] }));
           } catch {

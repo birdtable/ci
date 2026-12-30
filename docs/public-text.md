@@ -223,9 +223,10 @@ diff adds to a file whose new content git calls binary, in the head diff and in 
 NUL in its first 8000 bytes, at the head or at that commit. `git diff --numstat` names the files, read with the empty
 tree's attributes, so a pull request's own `.gitattributes` cannot call a text file binary; it names a
 file when either side is binary, so the check then reads the new side from git's objects. A text file that takes
-the place of a binary one is read as a text file by every class, and so is one that cannot be read.
+the place of a binary one is read as a text file by every class, and so is one that cannot be read or whose path holds U+FFFD.
 When a commit adds a line to a text file and a later one makes that file a binary one that keeps the line, the
 line is read in the first commit's patch as a text file's, so a class that also reads it in the binary file names it twice.
+The other way round, a line added while the file was binary is not read again when the file becomes text.
 `binaryLine` never applies to a text file's line, a path, the branch name, the title, the body, a
 revision, a commit's message or identities, or a `--texts` entry. `plan`, `milestone`,
 `bare-decision`, `agent` and `decision` have one. `milestone`'s lets by every such line, so a milestone id

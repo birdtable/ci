@@ -2740,6 +2740,53 @@ test("run: binary by the new side: a file whose path is no UTF-8, which the chec
   assert.match(out, /line 2: a milestone id/);
 });
 
+// A path is matched to git's list of binary files as git names it: git ends the diff's +++ line with a
+// tab when the name holds a space, and a name that is no UTF-8 is read with U+FFFD, as another can be written.
+test("run: a path with a space: a milestone id passes in a compiled file, in the head diff and in a commit's patch", () => {
+  const files = { "x y.bin": compiled(withId.trim()) };
+  for (const [place, r] of [["head diff", repo(files, "add")], ["patch", removed(files)]]) {
+    const { code, out } = check(r, clean);
+    assert.equal(code, 0, `${place}: ${out}`);
+  }
+});
+
+test("run: a path with a space: a text file beside a binary one of the same name and a tab is read as text, and named without a tab", () => {
+  const { code, out } = check(repo({ "x y": withId, "x y\t": oldBinary }, "add"), clean);
+  assert.equal(code, 1, out);
+  assert.match(out, /::x y, line 1: a milestone id/);
+});
+
+test("run: a path with a space: a hit in a text file names the path without a tab", () => {
+  for (const [place, r] of [["head diff", repo({ "x y.md": withId }, "add")], ["patch", removed({ "x y.md": withId })]]) {
+    const { code, out } = check(r, clean);
+    assert.equal(code, 1, `${place}: ${out}`);
+    assert.match(out, /x y\.md, line 1: a milestone id/, place);
+    assert.ok(!/\t|%09/.test(out), place);
+  }
+});
+
+test("run: a path with a space: a recorded exception matches it, and another content of the file is read", () => {
+  const entry = { repo: "o/r", path: "x y.md", sha256: createHash("sha256").update(withId).digest("hex"), reason: "a fixture" };
+  const env = { ...clean, GITHUB_REPOSITORY: "o/r" };
+  const ok = check(repo({ "x y.md": withId }, "add"), env, ["--exceptions", exceptionFile([entry])]);
+  assert.equal(ok.code, 0, ok.out);
+  assert.match(ok.out, /x y\.md is read as an exception/);
+  const other = check(repo({ "x y.md": `${withId}more\n` }, "add"), env, ["--exceptions", exceptionFile([entry])]);
+  assert.equal(other.code, 1, other.out);
+});
+
+test("run: binary by the new side: a text file whose path is no UTF-8, beside a binary one at the path it is read as, is read as text", () => {
+  const r = madeOf({ "z.txt": "z\n" }, { "a.md": withId, "b\ufffd.md": oldBinary });
+  const git = (input, ...a) => execFileSync("git", ["-C", r.dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a], { input, encoding: "utf8" }).trim();
+  const blob = git("", "rev-parse", `${r.head}:a.md`);
+  git("", "rm", "-q", "a.md");
+  git(Buffer.concat([Buffer.from(`100644 ${blob}\tb`), Buffer.from([0xff]), Buffer.from(".md\n")]), "update-index", "--index-info");
+  git("", "commit", "-q", "-m", "odd", "--amend");
+  const { code, out } = check({ dir: r.dir, base: r.base, head: git("", "rev-parse", "HEAD") }, clean);
+  assert.equal(code, 1, out);
+  assert.match(out, /line 1: a milestone id/);
+});
+
 for (const [name, id] of [["plan", j("g", "4.2")], ["bare-decision", j("D", "4")], ["agent", j("W", "-14")], ["decision", j("P", "D-3")]]) {
   test(`run: binary by the new side: ${name} reads a text file at a binary one's path as text, a control byte on the line too`, () => {
     const { code, out } = check(madeOf({ "a.md": oldBinary }, { "a.md": `x\x01 ${id} y\n` }), clean);
