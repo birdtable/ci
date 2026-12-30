@@ -2405,6 +2405,27 @@ test("run.sh: the folder gitleaks reads is private, outside the clone, and gone 
   assert.ok(!existsSync(join(killed.tmp, "names")), "the list is left behind by a check that was killed");
 });
 
+// The limit is read in the process that runs check.mjs, from a file node loads before it, so a flag that stands
+// in run.sh and does not reach that process is red.
+test("run.sh: check.mjs runs with a heap limit of 9216 MiB, and a check that runs out of heap is red", () => {
+  const r = repo({ "a.txt": "x\n" }, "m");
+  const before = (text) => {
+    const f = join(mkdtempSync(join(tmpdir(), "public-text-heap-")), "before.cjs");
+    writeFileSync(f, text);
+    return { out: `${f}.out`, env: { NODE_OPTIONS: `--require=${f}` } };
+  };
+  const tell = before(`require("node:fs").writeFileSync(__filename + ".out", JSON.stringify([process.argv[1], require("node:v8").getHeapStatistics().heap_size_limit]));\n`);
+  const green = runShOn(r, fakeList, tell.env);
+  assert.equal(green.code, 0, green.out);
+  const [script, limit] = JSON.parse(readFileSync(tell.out, "utf8"));
+  assert.equal(script, join(here, "check.mjs"));
+  // node counts the young generation in, so the limit it tells is a little above the flag's.
+  assert.ok(limit >= 9216 * MiB && limit < (9216 + 1024) * MiB, `the heap limit is ${Math.round(limit / MiB)} MiB`);
+  // process.abort ends node as running out of heap does: by SIGABRT, with nothing printed by the check.
+  const died = runShOn(r, fakeList, before("process.abort();\n").env);
+  assert.equal(died.code, 134, died.out);
+});
+
 test("run.sh: a head that cannot be checked out is read all the same", () => {
   const r = repo({ "a.txt": "x\n" }, "m");
   const g = (...a) => execFileSync("git", ["-C", r.dir, ...a], { encoding: "utf8", input: a[0] === "hash-object" ? "x\n" : undefined }).trim();
