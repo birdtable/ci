@@ -300,7 +300,7 @@ jobs:
           [ "$HAS_KEY" = true ] || { echo "::error title=go-release-proof::modules: private-modules is set but the secret modules-app-key is not passed: pass it by name in the caller's secrets:"; exit 1; }
       - name: the app token, contents read on the private modules' repositories alone
         id: app
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           app-id: ${{ secrets.modules-app-id }}
           private-key: ${{ secrets.modules-app-key }}
