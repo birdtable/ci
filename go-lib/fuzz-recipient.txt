@@ -1,0 +1,1 @@
+no public key yet: go-lib/fuzz-seal.sh refuses this line

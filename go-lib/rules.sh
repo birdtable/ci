@@ -81,6 +81,12 @@
 #                           other, so no file of the caller's is run there. The outputs gate and proof-tree
 #                           are those two steps' own, and no step but the one that keeps the count has
 #                           continue-on-error.
+#   the sealed inputs       in go-nightly.yml, the steps seal and "the sealed inputs" of job fuzz follow "the failing
+#                           inputs" word for word: the owner's number, the visibility public, the one path and the
+#                           artifact's name. No other line of code there names fuzz-seal, fuzz-sealed or fuzz-recipient.
+#                           go-lib/fuzz-seal.sh, beside this script, has the sha256 below, comments too. The
+#                           fuzz-recipient.txt beside it is one line, age1tagpq1 and 2005 characters of bech32,
+#                           and not age's own test key, whose private half is public.
 #   the release proof       go-release-proof.yml runs no test.sh; its proof job runs validate-sha
 #                           before tree-proof, and no job checks out the caller but through
 #                           validate-sha. go-release.yml likewise, with verdict as that job.
@@ -1061,6 +1067,60 @@ go-lib | go-nightly)
   }' "$f" || broken=1
   ;;
 esac
+
+# The sealed inputs of job fuzz: who gets the file, what goes up, and whose key it is encrypted to.
+if [ "$profile" = go-nightly ]; then
+  IFS= read -r -d '' sealed <<'STEPS'
+      - name: seal the failing inputs
+        id: seal
+        if: failure() && steps.fuzz.outputs.failed-targets != '' && github.event.repository.visibility == 'public' && github.repository_owner_id == '342701058'
+        env:
+          FAILED_TARGETS: ${{ steps.fuzz.outputs.failed-targets }}
+          REPOSITORY: ${{ inputs.target-repository || github.repository }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/fuzz-seal.sh"
+      - name: the sealed inputs
+        if: failure() && steps.seal.outcome == 'success'
+        uses: actions/upload-artifact@
+        with:
+          name: fuzz-inputs-sealed-${{ job.check_run_id }}
+          path: ${{ runner.temp }}/fuzz-sealed/fuzz-inputs.age
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+      - name: cleanup
+STEPS
+  code=$(grep -vE '^[[:space:]]*(#|$)' "$f" | sed -E 's|(actions/upload-artifact@)[^ ]+( #.*)?$|\1|')
+  job=$(awk '/^  fuzz:$/ { on = 1; next } on && /^  [^ ]/ { exit } on' <<<"$code")
+  at=$(grep -n '^  fuzz:$' "$f" | head -n 1 | cut -d: -f1)
+  case $job in *"          retention-days: 30
+$sealed"*) ;; *)
+    echo "rules: $f:${at:-1}: job fuzz: the steps that seal and upload the failing inputs are not, word for word, the two after the failing inputs"
+    broken=1
+    ;;
+  esac
+  # The run: line of the one step and the path: line of the other.
+  n=$(grep -cE 'fuzz-(seal|recipient)' <<<"$code")
+  [ "$n" = 2 ] || { echo "rules: $f:${at:-1}: $n lines name fuzz-seal, fuzz-sealed or fuzz-recipient, want the 2 of job fuzz's two steps"; broken=1; }
+
+  lib=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+  sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | cut -c1-64; }
+  seal_sum=8e3a47de91a11473f4e61ded2b3362cb80e2550302bfac74ba6de6c0bf619fe9
+  [ "$(sha256 <"$lib/fuzz-seal.sh")" = "$seal_sum" ] ||
+    { echo "rules: go-lib/fuzz-seal.sh: it is not the script whose sha256 this rule holds (docs/go-nightly.md, \"The sealed inputs\")"; broken=1; }
+  key=$(cat "$lib/fuzz-recipient.txt" 2>/dev/null; printf x)
+  key=${key%x}
+  form=ok
+  case $key in age1tagpq1*$'\n') ;; *) form= ;; esac
+  key=${key%$'\n'}
+  [ "${#key}" = 2015 ] || form=
+  case ${key#age1tagpq1} in *[!qpzry9x8gf2tvdw0s3jn54khce6mua7l]*) form= ;; esac
+  [ -n "$form" ] ||
+    { echo "rules: go-lib/fuzz-recipient.txt: it is not one line that is a public key of the kind age1tagpq1, 2015 characters"; broken=1; }
+  # The line of tests/fuzz-sealed/tagtest-recipient.txt, by its sha256.
+  test_line_sum=11404e3a4fe748d46a94d0478ed9b22a2ba75cbf62fdd70a5ef5c93e8bcf8050
+  [ "$(printf '%s\n' "$key" | sha256)" != "$test_line_sum" ] ||
+    { echo "rules: go-lib/fuzz-recipient.txt: it is age's own test key: anyone can open a file encrypted to it"; broken=1; }
+fi
 
 # The uses: lines, in every shared workflow and every action: plain, so no rule misses one by how it is written.
 dir=$(dirname "$f")
