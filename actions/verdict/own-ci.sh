@@ -286,12 +286,13 @@ report=$(jq -r --argjson exc "$excepted" --argjson std "$std" --argjson tc "$tc"
   def tag_runs:
     select(any(.jobs[]; tag_call)) | select(events | any(. == "pull_request"))
     | "\(.file): calls tag-push.yml and runs on pull_request: a call that pushes tags starts on a push, a dispatch, a schedule or a release, never on a pull request";
-  # A call of go-release.yml with the set that signs starts on a tag'\''s push, a dispatch or a schedule: no run
-  # of a pull request asks for the identity a release is signed by.
+  # A call of go-release.yml with the set that signs starts on a push, a dispatch or a schedule alone, so no
+  # event of a pull request, and none GitHub adds, asks for the identity a release is signed by.
   def signs: attested and (writes | sort) == ["attestations", "contents", "id-token"];
   def sign_runs:
-    select(any(.jobs[]; signs)) | select(events | index("pull_request"))
-    | "\(.file): calls go-release.yml with id-token: write and attestations: write and runs on pull_request: a call that can sign a release starts on a tag'\''s push, a dispatch or a schedule, never on a pull request";
+    select(any(.jobs[]; signs))
+    | ([events[] | select(IN("push", "schedule", "workflow_dispatch") | not)] | map(if test("^[a-z_]+\\z") then . else "?" end)) as $other
+    | select($other != []) | "\(.file): calls go-release.yml with id-token: write and attestations: write and runs on \($other | join(", ")): a call that can sign a release starts on a push, a schedule or by workflow_dispatch alone";
   .file as $file
   | ($file | sub("\\.ya?ml\\z"; "")) as $stem
   | ($std | .group |= (split("@FILE@") | join($stem))) as $want
