@@ -3,9 +3,10 @@
 # GITHUB_ENV, reach the container in the one step; a setting that is not set has go-release.yml's own
 # default, and one that is set, empty too, is kept; a target that is not cgo gets none of the job's own cgo
 # environment; engine-command's exit status is the check's. Refused, with no container started: no target,
-# one that is not linux, no command, a CGO that is no boolean, an image that is not by digest or is empty,
+# a darwin one, no command, a CGO that is no boolean, an image that is not by digest or is empty,
 # a cgo target of another architecture than the runner's, and an input of go-release.yml with no default. The
-# other four refusals are engine-check-*.sh, a case each. Needs yq.
+# other four refusals are engine-check-*.sh, a case each, and windows_amd64 is windows-linux-engine-check.sh.
+# Needs yq.
 default_in_file() { # $1 an input of go-release.yml -> its default, read without yq
   INPUT="$1:" awk '/^      [a-z]/ { on = $1 == ENVIRON["INPUT"] } on && $1 == "default:" { sub(/^ *default: */, ""); print }' \
     "$CI/.github/workflows/go-release.yml"
@@ -79,7 +80,7 @@ esac'
   want_exit 7
 
   refused 'engine-check: ?: no TARGET' ENGINE_COMMAND=c
-  refused 'engine-check: darwin_arm64: only a linux_* target builds in engine-image' TARGET=darwin_arm64 ENGINE_COMMAND=c
+  refused 'engine-check: darwin_arm64: only a linux_* target, or windows_amd64 with cgo, builds in a container' TARGET=darwin_arm64 ENGINE_COMMAND=c
   refused 'engine-check: linux_arm64: no ENGINE_COMMAND' TARGET=linux_arm64
   refused 'engine-check: linux_arm64: no ENGINE_COMMAND' TARGET=linux_arm64 ENGINE_COMMAND=' '
   refused "CGO is 'yes', not true or false" TARGET=linux_arm64 ENGINE_COMMAND=c CGO=yes

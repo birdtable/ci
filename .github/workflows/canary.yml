@@ -18,6 +18,8 @@
 #   engine-image  this head's go-lib/engine-check.sh, and so release-cgo.sh and release-container.sh, in
 #                 go-release's default engine-image, on amd64 and arm64: a static cgo engine built twice to
 #                 the same bytes, with system-packages
+#   engine-windows  this head's go-lib/engine-check.sh for windows_amd64 on two Linux runners, with MinGW in
+#                 go-lib/mingw.txt's image: the same bytes, which start on Windows
 #   engine-darwin this head's go-lib/release-cgo.sh and release-start.sh on macOS, at go-release's default
 #                 flags: a cgo engine built twice, in temporary folders of two lengths, to the same bytes,
 #                 which holds LC_UUID and starts; and one linked with -Wl,-no_uuid, which
@@ -758,6 +760,72 @@ jobs:
           said=$("$a")
           [ "$said" = "cgo-fixture engine" ] || { echo "::error title=canary::engine-image: $TARGET: the engine says '$said', not 'cgo-fixture engine'"; exit 1; }
 
+  # A windows_amd64 cgo row built on Linux, by engine-check.sh, and so in go-lib/mingw.txt's image with its
+  # packages fetched from Debian and installed: tests/windows-fixture, C++ threads and a mutex, built on two
+  # runner images. The command builds the same program for the runner first, and runs it there, as a caller's
+  # generator would be: the linker's flag for Windows must not reach that build.
+  engine-windows-build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./actions/setup-go-lib # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+        with:
+          working-directory: tests/windows-fixture
+          cache: off
+      - name: birdtable/ci's own files where go-lib puts them
+        run: |
+          mkdir -p "$RUNNER_TEMP/birdtable-ci"
+          cp -R .github actions go-lib "$RUNNER_TEMP/birdtable-ci/"
+      - name: the Windows program, built on Linux by engine-check.sh
+        env:
+          TARGET: windows_amd64
+          CGO: 'true'
+          ENGINE_COMMAND: |
+            mkdir -p .tools/engine
+            cd tests/windows-fixture
+            go run .
+            GOOS=windows GOARCH=amd64 CC="$CC_FOR_TARGET" CXX="$CXX_FOR_TARGET" CGO_LDFLAGS="$CGO_LDFLAGS_FOR_TARGET" \
+              go build -ldflags='-buildid= -linkmode external -extldflags -static' -o ../../.tools/engine/threads.exe .
+        run: |
+          bash "$RUNNER_TEMP/birdtable-ci/go-lib/engine-check.sh"
+          mkdir built
+          mv .tools/engine/threads.exe built/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: canary-engine-windows-${{ matrix.os }}
+          path: built/threads.exe
+          if-no-files-found: error
+          retention-days: 1
+
+  # The two builds are the same bytes, and the program starts on Windows.
+  engine-windows:
+    needs: engine-windows-build
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: canary-engine-windows-*
+          path: engines
+      - name: the same bytes from both runners, and a program that starts
+        shell: bash
+        run: |
+          a=engines/canary-engine-windows-ubuntu-latest/threads.exe b=engines/canary-engine-windows-ubuntu-22.04/threads.exe
+          sha256sum "$a" "$b"
+          cmp "$a" "$b" || { echo "::error title=canary::engine-windows: the builds on two runners differ"; exit 1; }
+          said=$("$a") || { echo "::error title=canary::engine-windows: the program exits $? on Windows: '$said'"; exit 1; }
+          [ "$said" = "windows-fixture: 4 threads counted 40000" ] || { echo "::error title=canary::engine-windows: the program says '$said'"; exit 1; }
+
   # A darwin cgo row of go-release on a macOS runner, at go-release.yml's own defaults: release-cgo.sh's
   # flags, then tests/cgo-fixture/cmd/engine built twice, the same bytes both times, and release-start.sh,
   # which go-release's engine job runs before anything is published, passes it. The second build has a
@@ -985,7 +1053,7 @@ jobs:
   # empty one leaves may-skip to decide alone.
   canary:
     if: ${{ always() }}
-    needs: [mac-units, public-text-workflow, public-text-go-run, go-lib-private, cgo, cgo-nightly, cgo-vuln, engine-image, engine-darwin, apt-sources, go-run, go-lib, go-lib-lint-task, node-prepare, userns, go-nightly, go-flake-hunt, go-flake-hunt-task, release-proof, artifacts, publish-if, golden-update, go-tools, content-workflow, content-artifact, make-lib-workflow, table]
+    needs: [mac-units, public-text-workflow, public-text-go-run, go-lib-private, cgo, cgo-nightly, cgo-vuln, engine-image, engine-windows-build, engine-windows, engine-darwin, apt-sources, go-run, go-lib, go-lib-lint-task, node-prepare, userns, go-nightly, go-flake-hunt, go-flake-hunt-task, release-proof, artifacts, publish-if, golden-update, go-tools, content-workflow, content-artifact, make-lib-workflow, table]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

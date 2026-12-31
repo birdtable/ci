@@ -685,6 +685,7 @@ jobs:
           ENGINE_COMMAND: ${{ inputs.engine-command }}
           CGO: ${{ matrix.cgo }}
           SYSTEM_PACKAGES: ${{ inputs.system-packages }}
+          ENGINE_PATH: ${{ inputs.engine-path }}
           WORKSPACE: ${{ github.workspace }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-container.sh"
       - id: engine-upload

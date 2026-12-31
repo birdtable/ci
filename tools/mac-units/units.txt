@@ -38,4 +38,4 @@ none tests/actions/** tests/callers/** tests/changes/** tests/content/** tests/d
 none tests/git-env/** tests/go-lib/** tests/golden/** tests/mac-units/** tests/make-lib/** tests/module-live/**
 none tests/nightly/** tests/npm-release/** tests/os/** tests/own-ci/** tests/proof/** tests/ref-against-base/** tests/release/**
 none tests/release-proof/** tests/tagpush/** tests/test-counts/** tests/tree-proof/** tests/validate-sha/**
-none tests/verdict/** tests/writes/** tests/cgo-vuln-fixture/** tests/hunt-task-fixture/** tests/userns-fixture/**
+none tests/verdict/** tests/writes/** tests/cgo-vuln-fixture/** tests/hunt-task-fixture/** tests/userns-fixture/** tests/windows-fixture/**
