@@ -1,0 +1,19 @@
+{
+  "why": "two packages mixed in the stream, one with a report: the other package's passed test stays out",
+  "exit": 1,
+  "says": "failed (1): example.invalid/tc/mixed TestFails",
+  "counts": "tests: 2 passed, 1 failed, 0 skipped, 0 unfinished",
+  "prints": [
+    "WARNING: DATA RACE",
+    "Write at 0x00c0000128 by goroutine 8:",
+    "      /tmp/tc/mixed/mixed_test.go:12 +0x44",
+    "      /tmp/tc/mixed/mixed_test.go:13 +0xa8"
+  ],
+  "hides": [
+    "from the other package"
+  ],
+  "break": {
+    "from": ".now = ($starts or .racing[$pk] == true)\n        | .racing[$pk] =",
+    "to": ".now = ($starts or .racing[\"\"] == true)\n        | .racing[\"\"] ="
+  }
+}
