@@ -21,7 +21,7 @@ batches() { # $1 the system, $2 the most bytes a call may take, $3... NAME=value
   local os=$1 max=$2 re
   shift 2
   rm -f "$work/calls"
-  run go-lib/test.sh RUNNER_OS="$os" PART=1 PARTS=1 PACKED=true 'SHARES=[{"pkg":"./b","k":1,"of":1}]' CI_PKGS=./b POLL=1 \
+  run go-lib/test.sh RUNNER_OS="$os" PART=1 PARTS=1 PACKED=true 'SHARES=[{"pkg":"./b","k":1,"of":1}]' CI_PKGS=./b POLL=0.1 \
     "TESTS=$work/tests" "CALLS=$work/calls" "$@"
   want_exit 0
   while IFS= read -r re; do

@@ -2,7 +2,11 @@
 # shellcheck disable=SC2329 # the want_* helpers are called by the cases this file sources
 # The case runner of go-lib's suites (tests/go-lib, tests/deadline, tests/proof, tests/os) and
 # make-lib's (tests/make-lib), and ref-against-base's (tests/ref-against-base). A suite's
-# lib.sh runs: bash tests/cases.sh <suite dir> [case]. Needs bash and jq.
+# lib.sh runs: bash tests/cases.sh <suite dir> [case | <k>/<n> [list]]. Needs bash, jq and perl.
+#
+# <k>/<n> runs one share of the suite: of its cases in byte order, the k-th and each n-th after it. So a new case
+# is in one share by itself, and the shares 1/<n> to <n>/<n> hold each case once. With list after it, the names of
+# the share's cases are printed and none runs: tests/verdict/lib.sh reads them, to hold standard-test.yml to it.
 #
 # A case is tests/<suite>/<name>.sh, sourced, and sets:
 #   check        a function that runs scripts with run and judges them with the want_* helpers
@@ -117,27 +121,47 @@ want_no_summary() {
 
 # ------------------------------------------------------------------------------------------------
 
+# The search is perl's index, a plain text search. Bash's ${s#*"$break_from"} tries every length from 0 up, so on
+# a text near the end of a file of 130 KB it took 20 to 35 seconds a case.
 break_copy() { # $1 case name -> prints the broken copy, or fails saying why
-  local dst=$tmp/broken.$1 s rest
+  local dst=$tmp/broken.$1
   cp -R "$tmp/real" "$dst"
   [ -f "$dst/$break_file" ] || { echo "the planted break's file $break_file is not in the copy"; return 1; }
-  s=$(cat "$dst/$break_file"; printf x)
-  s=${s%x}
-  case $s in *"$break_from"*) ;; *) echo "the planted break's text is not in $break_file"; return 1 ;; esac
-  rest=${s#*"$break_from"}
-  case $rest in *"$break_from"*) echo "the planted break's text is in $break_file more than once"; return 1 ;; esac
-  printf '%s' "${s%%"$break_from"*}$break_to$rest" >"$dst/$break_file"
+  # shellcheck disable=SC2016 # perl's own variables
+  perl -e '
+    my ($path, $name, $from, $to) = @ARGV;
+    open(my $in, "<:raw", $path) or do { print "the planted break'\''s file $name: $!"; exit 1 };
+    my $s = do { local $/; <$in> } // "";
+    my $at = index($s, $from);
+    if ($at < 0) { print "the planted break'\''s text is not in $name"; exit 1 }
+    if (index($s, $from, $at + length $from) >= 0) { print "the planted break'\''s text is in $name more than once"; exit 1 }
+    substr($s, $at, length $from) = $to;
+    open(my $out, ">:raw", $path) or do { print "the planted break'\''s file $name: $!"; exit 1 };
+    print $out $s;
+    close($out) or do { print "the planted break'\''s file $name: $!"; exit 1 };
+  ' "$dst/$break_file" "$break_file" "$break_from" "$break_to" || return 1
   printf '%s' "$dst"
 }
 
 cases=()
-if [ "$#" -gt 0 ]; then
+if [ "$#" -gt 0 ] && [[ $1 != */* ]]; then
   cases=("$suite_dir/$1.sh")
   [ -f "${cases[0]}" ] || { echo "no case $1" >&2; exit 1; }
 else
-  for c in "$suite_dir"/*.sh; do
-    case "$(basename "$c")" in lib.sh|common.sh|*-common.sh) ;; *) cases+=("$c") ;; esac
-  done
+  share=${1:-1/1}
+  [[ $share =~ ^[1-9][0-9]?/[1-9][0-9]?$ ]] && [ "${share%/*}" -le "${share#*/}" ] ||
+    { echo "no share $share: want <k>/<n>, with k from 1 to n and n under 100" >&2; exit 1; }
+  k=${share%/*} n=${share#*/} i=0
+  while IFS= read -r c; do
+    case "$(basename "$c")" in lib.sh|common.sh|*-common.sh) continue ;; esac
+    if [ $((i % n)) -eq $((k - 1)) ]; then cases+=("$c"); fi
+    i=$((i + 1))
+  done < <(LC_ALL=C; printf '%s\n' "$suite_dir"/*.sh)
+  [ "${#cases[@]}" -gt 0 ] || { echo "the share $share holds no case of $i" >&2; exit 1; }
+fi
+if [ "${2:-}" = list ]; then
+  for c in "${cases[@]}"; do basename "$c" .sh; done
+  exit 0
 fi
 
 red=0

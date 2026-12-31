@@ -38,7 +38,7 @@ check() {
   stub_cmd go "$go_stub"
   rm -rf "$work/rec"
   for i in 1 2; do
-    run go-lib/test.sh PART=$i PARTS=2 COUNT=2 POLL=1 PART_KIND=unit PART_RUNNER=ubuntu-latest CI_DOMAIN=all \
+    run go-lib/test.sh PART=$i PARTS=2 COUNT=2 POLL=0.1 PART_KIND=unit PART_RUNNER=ubuntu-latest CI_DOMAIN=all \
       "CI_TEST_JSON=$work/ev$i.json" "CI_PARTS_JSON=$work/rec/$i.json" "TESTS=$work/tests"
     want_exit 0
   done

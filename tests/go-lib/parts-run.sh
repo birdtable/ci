@@ -38,7 +38,7 @@ done'
 three() {
   local i
   for i in 1 2 3; do
-    run go-lib/test.sh PART=$i PARTS=3 POLL=1 PART_KIND=unit PART_RUNNER=ubuntu-latest CI_DOMAIN=all \
+    run go-lib/test.sh PART=$i PARTS=3 POLL=0.1 PART_KIND=unit PART_RUNNER=ubuntu-latest CI_DOMAIN=all \
       "CI_TEST_JSON=$work/ev$i.json" "CI_PARTS_JSON=$work/rec$i.json" "TESTS=$work/tests" "CALLS=$work/calls"
     want_exit 0
     jq -r --arg i "$i" '.ran[] | "\($i) \(.[0]) \(.[1])"' "$work/rec$i.json" | tr -d '\r' >>"$work/$1"
@@ -63,13 +63,13 @@ check() {
   [ "$(grep -v ' TestAdded$' "$work/second" | sort)" = "$(sort "$work/first")" ] ||
     fail 'a test added moved another to another part'
 
-  run go-lib/test.sh PART=1 PARTS=3 POLL=1 LISTFAIL=1 "TESTS=$work/tests" "CALLS=$work/calls"
+  run go-lib/test.sh PART=1 PARTS=3 POLL=0.1 LISTFAIL=1 "TESTS=$work/tests" "CALLS=$work/calls"
   want_exit 0
   want_out status 1
   want_says "| ::error::planted vet line"
 
   : >"$work/calls"
-  run go-lib/test.sh PART=1 PARTS=1 POLL=1 "TESTS=$work/tests" "CALLS=$work/calls"
+  run go-lib/test.sh PART=1 PARTS=1 POLL=0.1 "TESTS=$work/tests" "CALLS=$work/calls"
   want_exit 0
   [ "$(cat "$work/calls")" = 'test -json -count=1 -shuffle=on -timeout 600s ./...' ] ||
     fail "PARTS=1: want today's one call, got '$(tr '\n' '|' <"$work/calls")'"

@@ -11,7 +11,7 @@ echo stderr-$word >&2
 exit 1"
   { ev run $pa FuzzY; ev fail $pa FuzzY; } >"$work/fuzz.jsonl"
   ev run $pa TestPlain >"$work/plain.jsonl"
-  local go=(go-lib/test.sh POLL=1 HUNT_VISIBILITY=public CI_PKGS=./a CI_TEST_JSON="$work/e.jsonl")
+  local go=(go-lib/test.sh POLL=0.1 HUNT_VISIBILITY=public CI_PKGS=./a CI_TEST_JSON="$work/e.jsonl")
   put a/a_test.go 'package a'
   put go.mod 'module example.com/m'
   run "${go[@]}" EVENTS="$work/fuzz.jsonl"

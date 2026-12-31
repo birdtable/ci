@@ -22,7 +22,7 @@ check() {
   local calls line
   stub_cmd go "$go_stub"
   put named
-  run go-lib/test.sh PART=1 PARTS=1 PACKED=true 'SHARES=[]' 'CI_PKGS=./a ./b ./c ./d ./none' POLL=1 PART_MAX=30 \
+  run go-lib/test.sh PART=1 PARTS=1 PACKED=true 'SHARES=[]' 'CI_PKGS=./a ./b ./c ./d ./none' POLL=0.1 PART_MAX=30 \
     "CALLS=$work/calls" "NAMED=$work/named"
   want_exit 0
   want_says 'part 1 of 1: 4 of the 4 listed tests'

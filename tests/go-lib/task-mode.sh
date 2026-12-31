@@ -13,14 +13,14 @@ echo "task $1 CI_PKGS=$CI_PKGS CI_TEST_TIMEOUT=$CI_TEST_TIMEOUT CI_JOB_DEADLINE=
 echo "{\"Action\":\"run\",\"Package\":\"ex.com/a\",\"Test\":\"TestA\"}" >>"$CI_TEST_JSON"
 echo "{\"Action\":\"pass\",\"Package\":\"ex.com/a\",\"Test\":\"TestA\"}" >>"$CI_TEST_JSON"
 echo "{\"Action\":\"pass\",\"Package\":\"ex.com/a\"}" >>"$CI_TEST_JSON"'
-  run go-lib/test.sh TASK=ci CI_PKGS=./a TIMEOUT=900s MINUTES=20 "JOB_START=$start" POLL=1
+  run go-lib/test.sh TASK=ci CI_PKGS=./a TIMEOUT=900s MINUTES=20 "JOB_START=$start" POLL=0.1
   want_exit 0
   want_says "task ci CI_PKGS=./a CI_TEST_TIMEOUT=900s CI_JOB_DEADLINE=$deadline"
   want_out status 0
   want_not_says 'go ran'
   # The task's exit status goes to the job's test-counts step, which is red on it; test.sh is not.
   stub_cmd task 'exit 2'
-  run go-lib/test.sh TASK=ci CI_PKGS=./a TIMEOUT=900s MINUTES=20 "JOB_START=$start" POLL=1
+  run go-lib/test.sh TASK=ci CI_PKGS=./a TIMEOUT=900s MINUTES=20 "JOB_START=$start" POLL=0.1
   want_exit 0
   want_out status 2
 }

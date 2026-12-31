@@ -10,8 +10,9 @@
 # whole action on this repository's own event, which is no drain. tests/verdict/own-ci/<name>.json give
 # own-ci, or leave it out to take action.yml's default, and standard-test.yml's verdict-own-ci runs the
 # whole action with none, false and another value. Checks of that file follow: verdict-fixtures and
-# test-counts-fixtures name every fixture, verdict needs every job, every copy of a pin agrees, and every
-# suite of tests/ is run by one job.
+# test-counts-fixtures name every fixture, verdict needs every job, every copy of a pin agrees, every
+# suite of tests/ is run by one job, or in shares that are each run by one, and every case of a suite in
+# shares is in one of them.
 set -euo pipefail
 shopt -s nullglob
 cd "$(dirname "$0")/../.."
@@ -207,9 +208,11 @@ else
 fi
 
 # Every tests/<suite>/lib.sh is run by one job that verdict needs, and by one alone: no suite is left
-# unrun, and none runs twice. suite_jobs <workflow> prints "<suite> <job>" for each suite a step of a job
-# runs. The step's whole run: is one of these two, with nothing before, after or around it:
-#   run: bash tests/run.sh <suite>, with nothing before bash but one NAME=value
+# unrun, and none runs twice. A suite may be in shares instead (tests/cases.sh), 1/<n> to <n>/<n>, each run by
+# one job that verdict needs, and by one alone. suite_jobs <workflow> prints "<suite> <job>", with the share
+# after it if there is one, for each suite a step of a job runs. The step's whole run: is one of these two, with
+# nothing before, after or around it:
+#   run: bash tests/run.sh <suite>, or <suite> <k>/<n>, with nothing before bash but one NAME=value
 #   run: | and the loop of script-tests, line for line, from its red=0 to its [ "$red" = 0 ]
 # A suite does not count where its job has a continue-on-error:, whatever its value, or where its step has
 # a key other than name, id, env, timeout-minutes, run, shell: bash and an if: of always() or
@@ -219,10 +222,10 @@ fi
 # red on copies of standard-test.yml with one thing changed, and on a folder with one more suite.
 suite_jobs() {
   awk '
-    function endstep(  i, n, word) {
+    function endstep(  i, n, word, cmd) {
       if (instep && !off && runs == 1) {
-        if (run ~ /^([A-Za-z_][A-Za-z0-9_]*=("[^"]*"|[A-Za-z0-9_$.\/-]*) )?bash tests\/run\.sh [a-z-]+$/ && lines == 0) {
-          n = split(run, word, " "); kept[++m] = word[n]
+        if (run ~ /^([A-Za-z_][A-Za-z0-9_]*=("[^"]*"|[A-Za-z0-9_$.\/-]*) )?bash tests\/run\.sh [a-z-]+( [0-9]+\/[0-9]+)?$/ && lines == 0) {
+          cmd = run; sub(/^.*bash tests\/run\.sh /, "", cmd); kept[++m] = cmd
         } else if (run == "|" && lines == 5 && line[1] == "          red=0" && line[2] ~ /^          for suite in [a-z -]+; do$/ &&
           line[3] == "            bash tests/run.sh \"$suite\" || red=1" && line[4] == "          done" && line[5] == "          [ \"$red\" = 0 ]") {
           n = split(line[2], word, /[ ;]+/)
@@ -231,9 +234,9 @@ suite_jobs() {
       }
       instep = off = runs = inrun = lines = 0; run = ""
     }
-    function endjob(  i) {
+    function endjob(  i, n, word) {
       endstep()
-      if (!joboff && !alloff) for (i = 1; i <= m; i++) print kept[i], job
+      if (!joboff && !alloff) for (i = 1; i <= m; i++) { n = split(kept[i], word, " "); print word[1], job (n > 1 ? " " word[2] : "") }
       joboff = insteps = indefaults = m = 0
     }
     /^["\047]?defaults/ { alloff = 1 }
@@ -269,12 +272,49 @@ suites_wrong() {
   } | awk '
     $1 == "suite" { suite[$2] = 1 }
     $1 == "need" { need[$2] = 1 }
-    $1 == "run" && ($3 in need) { jobs[$2] = jobs[$2] (runs[$2]++ ? " and " : "") $3 }
+    $1 == "run" && ($3 in need) {
+      jobs[$2] = jobs[$2] (runs[$2]++ ? " and " : "") $3
+      if ($4 == "") { whole[$2] = 1; next }
+      split($4, kn, "/")
+      if ($2 in of && of[$2] != kn[2]) mixed[$2] = 1
+      of[$2] = kn[2]
+      by[$2, kn[1]] = by[$2, kn[1]] (dealt[$2, kn[1]]++ ? " and " : "") $3
+    }
     END {
       for (s in suite) if (!runs[s]) print s ": run by no job that verdict needs"
-      for (s in runs) if (runs[s] > 1) print s ": run by " jobs[s]
-      for (s in runs) if (!(s in suite)) print s ": run by " jobs[s] ", and no suite of tests/"
+      for (s in runs) if (runs[s] > 1 && !(s in of)) print s ": run by " jobs[s]
+      for (s in runs) if (runs[s] && !(s in suite)) print s ": run by " jobs[s] ", and no suite of tests/"
+      for (s in of) {
+        if (s in whole) { print s ": run whole and in shares, by " jobs[s]; continue }
+        if (s in mixed) { print s ": in shares of more than one number, by " jobs[s]; continue }
+        for (k = 1; k <= of[s]; k++) {
+          if (!dealt[s, k]) print s ": the share " k "/" of[s] " is run by no job that verdict needs"
+          if (dealt[s, k] > 1) print s ": the share " k "/" of[s] " is run by " by[s, k]
+        }
+      }
     }' | sort
+}
+# cases_wrong <workflow> <a repository's root> prints a line for each case of a suite in shares that is not in
+# exactly one of the shares that jobs of verdict's needs run. The cases are the suite's files that plant a break;
+# what a share holds is what tests/cases.sh lists for it, from the list it runs.
+cases_wrong() {
+  local suite share f
+  { verdict_needs "$1" | sed 's/^/need /'; suite_jobs "$1" | sed 's/^/run /'; } |
+    awk '$1 == "need" { need[$2] = 1 } $1 == "run" && $4 != "" && ($3 in need) { print $2, $4 }' >"$planted/shares"
+  cut -d' ' -f1 "$planted/shares" | sort -u | while read -r suite; do
+    {
+      grep -l '^break_file=' "$2/tests/$suite"/*.sh | while read -r f; do echo "case $(basename "$f" .sh)"; done
+      awk -v s="$suite" '$1 == s { print $2 }' "$planted/shares" | while read -r share; do
+        bash "$2/tests/$suite/lib.sh" "$share" list </dev/null 2>/dev/null | sed "s|^|in |; s|$| $share|"
+      done
+    } | awk -v s="$suite" '
+      $1 == "case" { cases[$2] = 1 }
+      $1 == "in" { held[$2] = held[$2] (n[$2]++ ? " and " : "") $3 }
+      END {
+        for (c in cases) if (!n[c]) print s ": the case " c " is in no share that is run"
+        for (c in cases) if (n[c] > 1) print s ": the case " c " is in the shares " held[c]
+      }'
+  done | sort
 }
 planted=$(mktemp -d)
 mkdir "$planted/tests"
@@ -376,13 +416,91 @@ planted_suite "a suite whose step's dash is at eight spaces, with an if: false" 
 mkdir "$planted/tests/new-suite"
 : >"$planted/tests/new-suite/lib.sh"
 planted_suite "a new suite that no job runs" "$wf" "$planted/tests" "new-suite: run by no job that verdict needs"
-rm -rf "$planted"
+
+# A suite in shares: go-lib's is, in go-lib-scripts and go-lib-scripts-2.
+second='        run: bash tests/run.sh go-lib 2/2'
+in_second() { # $1 what stands in place of the second share's run: line
+  FROM=$second TO=$1 awk '$0 == ENVIRON["FROM"] { print ENVIRON["TO"]; next } { print }' "$wf"
+}
+in_second '        run: "true"' >"$planted/share-gone.yml"
+planted_suite "a share that no job runs" "$planted/share-gone.yml" tests "go-lib: the share 2/2 is run by no job that verdict needs"
+sed '/^    needs: \[/s/, go-lib-scripts-2//' "$wf" >"$planted/share-not-needed.yml"
+planted_suite "a share whose job verdict does not need" "$planted/share-not-needed.yml" tests "go-lib: the share 2/2 is run by no job that verdict needs"
+in_second '        run: bash tests/run.sh go-lib 1/2' >"$planted/share-twice.yml"
+planted_suite "a share in two jobs" "$planted/share-twice.yml" tests "go-lib: the share 1/2 is run by go-lib-scripts and go-lib-scripts-2"
+in_second '        run: bash tests/run.sh go-lib' >"$planted/share-whole.yml"
+planted_suite "a suite run whole beside its share" "$planted/share-whole.yml" tests "go-lib: run whole and in shares, by go-lib-scripts and go-lib-scripts-2"
+in_second '        run: bash tests/run.sh go-lib 2/3' >"$planted/share-mixed.yml"
+planted_suite "shares of more than one number" "$planted/share-mixed.yml" tests "go-lib: in shares of more than one number, by go-lib-scripts and go-lib-scripts-2"
+in_second "$second list" >"$planted/share-listed.yml"
+planted_suite "a share that is listed and not run" "$planted/share-listed.yml" tests "go-lib: the share 2/2 is run by no job that verdict needs"
+
+# A small repository with a go-lib suite of five cases and the runner as it is: what each share runs.
+small=$planted/small
+mkdir -p "$small/tests/go-lib" "$small/docs"
+cp tests/run.sh tests/git-env.sh tests/cases.sh "$small/tests/"
+cp tests/go-lib/lib.sh "$small/tests/go-lib/"
+echo green >"$small/docs/colour"
+# shellcheck disable=SC2016 # the cases' own text
+echo 'colour() { grep -q green "$CI/docs/colour" || fail "not green"; }' >"$small/tests/go-lib/some-common.sh"
+for c in one two three four five; do
+  # shellcheck disable=SC2016 # the cases' own text
+  printf '%s\n' '. "$suite_dir/some-common.sh"' 'check() { colour; }' break_file=docs/colour break_from=green break_to=red >"$small/tests/go-lib/$c.sh"
+done
+ran() { # $@ run.sh's arguments after the suite: prints the cases that ran green, in one line
+  bash "$small/tests/run.sh" go-lib "$@" 2>&1 | awk '$1 == "ok" { print $2 }' | sort | tr '\n' ' '
+}
+got="$(ran 1/2)| $(ran 2/2)| $(ran)| $(ran two)"
+want='five one two | four three | five four one three two | two '
+if [ "$got" = "$want" ]; then
+  pass "two shares run each case once, and no share runs them all"
+else
+  fail "two shares run each case once, and no share runs them all" "want '$want', got '$got'"
+fi
+for share in 0/2 3/2 1/0 1/ /2 a/2 1/2/2 6/6; do
+  status=0
+  says=$(bash "$small/tests/run.sh" go-lib "$share" 2>&1) || status=$?
+  if [ "$status" = 1 ] && grep -qE "^(no share $share: |the share $share holds no case of 5$)" <<<"$says"; then
+    pass "the share $share is refused"
+  else
+    fail "the share $share is refused" "exit $status: $(tr '\n' '|' <<<"$says")"
+  fi
+done
+planted_case() { # $1 what is planted, $2 the workflow, $3 the line that must be there
+  local wrong
+  wrong=$(cases_wrong "$2" "$small")
+  if grep -qxF -- "$3" <<<"$wrong"; then
+    pass "$1 is found: $3"
+  else
+    fail "$1 is found" "want the line '$3', got: '$(tr '\n' '|' <<<"$wrong")'"
+  fi
+}
+wrong=$(cases_wrong "$wf" "$small")
+if [ -z "$wrong" ]; then
+  pass "the small suite's cases are each in one share"
+else
+  fail "the small suite's cases are each in one share" "$(tr '\n' '|' <<<"$wrong")"
+fi
+planted_case "a case of a share that no job runs" "$planted/share-gone.yml" "go-lib: the case four is in no share that is run"
+planted_case "a case in two jobs" "$planted/share-twice.yml" "go-lib: the case one is in the shares 1/2 and 1/2"
+# The runner deals the first case to no share.
+awk '{ if (sub(/i % n\)\) -eq \$\(\(k - 1\)\)/, "i % n)) -eq $((k - 1)) ] \\&\\& [ \"$i\" -gt 0")) changed = 1; print } END { exit !changed }' \
+  tests/cases.sh >"$small/tests/cases.sh" || fail "a case the runner deals to no share" "nothing was planted"
+planted_case "a case the runner deals to no share" "$wf" "go-lib: the case five is in no share that is run"
+
 wrong=$(suites_wrong "$wf" tests)
 if [ -z "$wrong" ]; then
-  pass "every suite is run by one job that verdict needs"
+  pass "every suite is run by one job that verdict needs, whole or in shares"
 else
-  fail "every suite is run by one job that verdict needs" "$(tr '\n' '|' <<<"$wrong")"
+  fail "every suite is run by one job that verdict needs, whole or in shares" "$(tr '\n' '|' <<<"$wrong")"
 fi
+wrong=$(cases_wrong "$wf" .)
+if [ -n "$(suite_jobs "$wf" | awk '$3 != ""')" ] && [ -z "$wrong" ]; then
+  pass "every case of a suite in shares is in one of them"
+else
+  fail "every case of a suite in shares is in one of them" "$(tr '\n' '|' <<<"$wrong")"
+fi
+rm -rf "$planted"
 
 echo "$fails failed"
 [ "$fails" = 0 ]

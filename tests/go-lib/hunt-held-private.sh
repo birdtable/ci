@@ -23,7 +23,7 @@ check() {
     counts HUNT=true "HUNT_VISIBILITY=$v" NAMES=true
     want_status 1
     [ "$(plain)" = "$today" ] || fail "$v: test-counts shows something else than a run that is no hunt"
-    run go-lib/test.sh TASK=hunt POLL=1 "HUNT_VISIBILITY=$v" CI_TEST_JSON="$work/t.jsonl"
+    run go-lib/test.sh TASK=hunt POLL=0.1 "HUNT_VISIBILITY=$v" CI_TEST_JSON="$work/t.jsonl"
     log_has "task-$word"
   done
 }
