@@ -68,7 +68,7 @@ fi
 echo "engine-image: pulling $ENGINE_IMAGE"
 docker pull --quiet "$ENGINE_IMAGE" >/dev/null || refuse "docker could not pull $ENGINE_IMAGE"
 id=$(docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' "$ENGINE_IMAGE") || refuse "docker cannot read $ENGINE_IMAGE's id"
-[ -z "$debs" ] || id="$id, Debian's archive of $mingw_snapshot, mingw.txt $mingw_sum"
+[ -z "$debs" ] || id="$id, Debian's archive of $mingw_snapshot${mingw_security_snapshot:+, its security archive of $mingw_security_snapshot}, mingw.txt $mingw_sum"
 echo "engine-image: $TARGET builds in $ENGINE_IMAGE ($id)"
 summary "engine-image: $TARGET builds in $ENGINE_IMAGE ($id)"
 [ -z "${GITHUB_OUTPUT:-}" ] || echo "container-id=$id" >>"$GITHUB_OUTPUT"

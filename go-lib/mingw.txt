@@ -9,11 +9,20 @@
 #   3. take the Filename and SHA256 of each package from that index, and write them here.
 # The pull request that changes a line here says that this was done.
 #
+# A package the security archive alone has is named by its path there (pool/updates/main/...), with one line
+# "security-snapshot <date>", that archive's snapshot, whose times are its own. Its sum comes the same way:
+#   1. fetch dists/trixie-security/InRelease from snapshot.debian.org/archive/debian-security at that date, and
+#      check its signature with Debian's security archive keys (debian-archive-keyring has them too): the
+#      signing keys b0cab9266e8c3929798b3eeebde6d2b9216ec7a8 (12) and 89c87acea5dd6b8e6a7068808e9f831205b4ba95 (13);
+#   2. fetch main/binary-amd64/Packages.xz beside it, and hold it to the SHA256 line InRelease has for it;
+#   3. take the Filename and SHA256 of each package from that index, and write them here.
+#
 # The sums below: Debian 13.8, InRelease of Sat, 21 Nov 2026 09:15:44 UTC, signed by the archive's signing
 # keys 4cb50190207b4758a3f73a796ed0e7b82643e131 (12) and b8e5f13176d2a7a75220028078dba3bc47ef2265 (13).
 #
 #   image <name>:<tag>@sha256:<64 hex>
 #   snapshot <the date snapshot.debian.org names the archive by>
+#   security-snapshot <that date of the security archive, when a package is its>
 #   package <sha256> <path in the archive>
 image buildpack-deps:trixie@sha256:9ee2912b56201d736f585ef31f2ded84cd003b072c500d771d754d02c7f66dcc
 snapshot 20261230T000000Z

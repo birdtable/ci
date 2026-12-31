@@ -22,7 +22,7 @@ check() {
   want_exit 1
   want_says "go-lib/mingw.txt lacks its image, its snapshot or its packages"
 
-  named=$(grep -cE '^package [0-9a-f]{64} pool/main/' "$root/go-lib/mingw.txt") || true
+  named=$(grep -cE '^package [0-9a-f]{64} pool/(updates/)?main/' "$root/go-lib/mingw.txt") || true
   [ "$named" = 7 ] || fail "go-lib/mingw.txt names $named packages, not seven"
 }
 break_file=go-lib/mingw.sh
