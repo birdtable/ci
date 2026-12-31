@@ -6,8 +6,8 @@
 #
 # The call grants contents: write, since go-release.yml's publish job asks for it and GitHub refuses
 # a call whose job asks for more than its caller grants. It grants id-token: write and attestations: write
-# too, ahead of the job to come that will ask for them, for the same reason: go-release.yml asks for neither
-# yet. No pull_request run holds a write, so this is not a leg of canary.yml: it runs on a push to main, and
+# too, for its sign job, for the same reason: the call does not set attest, so sign is skipped, and GitHub
+# asks for the grant all the same. No pull_request run holds a write, so this is not a leg of canary.yml: it runs on a push to main, and
 # by hand (gh workflow run canary-release.yml), never on a pull request. publish runs on the tag alone, after a green guard,
 # and this run is on a branch with a tag guard refuses, so nothing is written. It holds no secret,
 # and no checkout keeps a credential.
@@ -45,7 +45,7 @@ jobs:
   release-no-tag:
     name: release-no-tag, red by design
     # contents: write for publish, which never runs here: the run is not on the tag, and guard is red.
-    # id-token: write and attestations: write for a job to come: no job of go-release.yml asks for them yet.
+    # id-token: write and attestations: write for sign, which never runs here either.
     permissions:
       contents: write
       id-token: write

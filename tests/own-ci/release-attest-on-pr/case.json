@@ -1,0 +1,2 @@
+{"exit": 1, "says": "test.yml: calls go-release.yml with id-token: write and attestations: write and runs on pull_request",
+ "break": {"from": "select(events | index(\"pull_request\"))", "to": "select(false)"}}

@@ -58,8 +58,9 @@ jobs:
 ```
 
 The calling job grants `id-token: write`, since GitHub refuses a call whose job asks for more than its
-caller grants. [own-ci](own-ci.md) takes that grant on a call of this file alone, at `@main` or a 40-hex
-commit, with no other write and no `secrets:`.
+caller grants. On a call of this file [own-ci](own-ci.md) takes that grant at `@main` or a 40-hex
+commit, with no other write and no `secrets:`. The one other call it takes `id-token: write` on is
+`go-release.yml`'s, together with `contents: write` and `attestations: write`.
 
 ## Inputs
 

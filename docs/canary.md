@@ -86,11 +86,11 @@ taken only when the pull request changes a file the job reads: [macOS jobs](#mac
 | `go-flake-hunt-task` | `windows-latest`; its plan and gate as go-flake-hunt.yml places them | this head's `go-flake-hunt.yml`, called on this repository at this head with `task: hunt-fixture`, `every-package: true` and `minutes: 5`: the task runner the root `tools.lock` pins runs the root `Taskfile.yml`'s task once, its events reach test-counts, and both packages of `tests/hunt-task-fixture` have a passing test. The refused settings are the `task-*` cases of `tests/flake-hunt`. |
 | `release-proof` | `ubuntu-latest` | this head's `go-release-proof.yml` is called twice on this repository, as `release-proof-on-main` and `release-proof-off-main`, and each must be red for its own reason. At main's head, read by a `main-sha` job whatever the pull request's base is, validate-sha passes and tree-proof finds no proof, since nothing here uploads one: `proved=false` with the tree named. At the pull request's head, validate-sha refuses it: `proved=false` with no tree. The two calls are not needs of `canary`; this job is. |
 | `artifacts` | `ubuntu-latest`, `windows-latest`, `macos-latest` | how go-release.yml's jobs hand an artifact on, through [the artifacts fixture](#the-artifacts-fixture): each leg of a matrix gives the digests of its uploads in a slot of its own, and on each system this head's `go-lib/release-artifacts.sh` holds the downloads to them and unpacks them as download-artifact does; and, on Linux, a row built once goes through `rebuild`'s and `check`'s scripts. |
-| `publish-if` | `ubuntu-latest` | the `if:` of go-release.yml's `install`, `check` and `publish` as GitHub reads them, through [the publish fixture](#the-publish-fixture), called twice: as `publish-if-modules-skipped`, where `modules` and `engine` are skipped and `install`, `check` and `publish` must run (`success`, `published` `true`), and as `publish-if-check-red`, where `check` is red and `publish` must be skipped (`failure`, `published` empty). The red call is not a need of `canary`; this job is. |
+| `publish-if` | `ubuntu-latest` | the `if:` of go-release.yml's `install`, `check`, `sign` and `publish` as GitHub reads them, through [the publish fixture](#the-publish-fixture), called five times: as `publish-if-modules-skipped`, where `modules` and `engine` are skipped, no signature is asked for, and `install`, `check` and `publish` must run (`success`, `published` `true`); as `publish-if-check-red`, where `check` is red and `publish` must be skipped (`failure`, `published` empty); and, with a signature asked for, as `publish-if-sign-green`, where `publish` must run, `publish-if-sign-red`, where `sign` is red and `publish` must be skipped (`failure`, `published` empty), and `publish-if-sign-skipped`, where `sign` does not run and `publish` must be skipped too (`success`, `published` empty). The two red calls are not needs of `canary`; this job is. |
 | `golden-update` | `ubuntu-latest` | this head's `go-golden-update.yml` is called as `golden-update-refused` with `branch: refs/heads/x`, a ref's full name that its inputs step refuses before any of the caller's code is fetched, so the call must be red with an empty `artifact` and an empty `sha`. The call is not a need of `canary`; this job is. |
 | `go-tools` | `ubuntu-latest` | this head's `go-tools.yml` is called as `go-tools-refused` on the pull request's own event, and must be refused by name, as only a push to main may run it. `tools/canary/go-tools-refused.sh` reads the run: the call is red at its step `a push to main, with prepare and tools-bin`, its error says `the event is 'pull_request', not a push`, and the checkout of the caller's code and every step that uses it were skipped. `go-tools.yml` has no output, so the job's token reads the run's jobs (`actions: read`) and their annotations (`checks: read`). A write of the entry is not shown here, since no pull request may write: `standard-test`'s `shared-tools` job shows the save's on a push to main. The call is not a need of `canary`; this job is. |
 | `table` | `ubuntu-latest` | this head's `ref-against-base.yml` is called twice on this repository. As `table-head-main` it runs a command that prints a table of this tree's file counts at this head and at main, each on its own runner, and must be green: `ref-sha` is this head, `base-sha` another commit, `changed` is `true`, `ref-saved` is `true`, and the comment it uploads holds the table and a `diff` block and stops at `end`. As `table-red-command` its command prints a table with a run of four backticks, saves its fixtures and exits 3, and the call must be red: `ref-status` 3, `ref-saved` `true` (the cache kept what a red run built), and the table in a five-backtick fence. `tests/ref-against-base/canary/check.sh` reads both. The red call is not a need of `canary`; this job is. |
-| `canary` | `ubuntu-latest` | `actions/verdict` over every job above but seven calls, each judged by a job of its own that is a need: the two release-proof calls, the red publish-if call, the golden-update call, the go-tools call and the two table calls: the one check a ruleset requires, by this name. |
+| `canary` | `ubuntu-latest` | `actions/verdict` over every job above but eight calls that are red by design, each judged by a job of its own that is a need: the two release-proof calls, the two red publish-if calls, the golden-update call, the go-tools call and the two table calls: the one check a ruleset requires, by this name. |
 
 Each go-run job prints the go-run commit it ran on, as `canary: go-run at <sha>`.
 
@@ -133,12 +133,13 @@ runs: add that by hand.
 ## Inputs
 
 canary.yml has none. It is not called: it runs on this repository's pull requests. go-run is always its main.
-canary-publish-if.yml, the [publish fixture](#the-publish-fixture) canary.yml calls, has two, and
+canary-publish-if.yml, the [publish fixture](#the-publish-fixture) canary.yml calls, has three, and
 canary-artifacts.yml, the [artifacts fixture](#the-artifacts-fixture), has one, `os`:
 
 | Input | Type | Default | Notes |
 |---|---|---|---|
 | `check-red` | boolean | `false` | Turns the publish fixture's `check` red, so its `publish` must be skipped. |
+| `sign` | string | `off` | What becomes of the publish fixture's `sign`: `off`, nobody asked for a signature; `green` and `red`, it ran and passed or failed; `skipped`, a signature was asked for and `sign` did not run. Its `publish` must run after the first two alone. |
 | `dry-run` | boolean | `false` | go-release.yml's input of that name, which `check`'s `if:` reads. No call sets it. |
 | `os` | string | required | The runners of the artifacts fixture's `read` job, a JSON list. |
 
@@ -168,8 +169,10 @@ from any repository but birdtable/ci.
 `.github/workflows/canary-publish-if.yml` is go-release.yml's job graph cut to its shape: `guard` says
 `publish=true`, `verdict` is green, and `modules` and `engine` are skipped, as a call with no
 `private-modules` and no `engine-targets` skips them. `build`, `rebuild` and `os` follow, `install` needs
-`modules`, and `check` needs `engine` and is red when the call sets `check-red`. Its `install`, `check` and
-`publish` jobs have go-release.yml's `needs:` and `if:` word for word, which `go-lib/rules.sh` holds, so a
+`modules`, and `check` needs `engine` and is red when the call sets `check-red`. `sign` signs nothing: it is green, red or skipped as the call's
+`sign` says. Its `install`, `check`, `sign` and
+`publish` jobs have go-release.yml's `needs:` and `if:` word for word, but for one term more in `sign`'s
+that skips it (`inputs.sign != 'skipped'`), which `go-lib/rules.sh` holds, so a
 change to one of those is proved here on a pull request, with no tag and no write: the fixture checks
 nothing out, runs nothing but `echo`, and its token has no permission. With no status function in an `if:`,
 GitHub adds `success()`, which asks every job before it to have passed, so a skipped `modules` or `engine`
@@ -181,6 +184,8 @@ that ran shows all three.
 |---|---|---|
 | `canary::go-release's publish if: after a skipped modules: want publish run (success, published 'true')` | `publish-if` | `install`, `check` or `publish` was skipped after a skipped `modules` or `engine`: its `if:` has no `!cancelled()`, or asks for the success of a job that was skipped. Read `publish-if-modules-skipped`'s log. |
 | `canary::go-release's publish if: after a red check: want publish skipped (failure, published '')` | `publish-if` | `publish` ran past a red `check`: its `if:` no longer asks for `check`'s success. |
+| `canary::go-release's publish if: after a green sign: want publish run (success, published 'true')` | `publish-if` | a signed release would not be published: `sign` or `publish` was skipped. Read `publish-if-sign-green`'s log. |
+| `canary::go-release's publish if: after a red sign: want publish skipped (failure, published '')` · `with a signature asked for and sign skipped: want publish skipped (success, published '')` | `publish-if` | a release asked to be signed would be published unsigned: `publish`'s `if:` no longer asks for `sign`'s success, or takes a skipped `sign` without asking `guard` whether a signature was asked for. |
 
 ## The artifacts fixture
 
@@ -229,9 +234,8 @@ and no `artifact`. Nothing is built, and `publish` never runs: the run is on a b
 and guard is red.
 
 The call grants `contents: write` and `actions: read`, since GitHub refuses a call whose `publish`
-job asks for more than its caller grants. It also grants `id-token: write` and `attestations: write`, ahead
-of the job to come that will ask for them: `go-release.yml` asks for neither yet, so no job of the call
-holds them. No pull_request run holds a write, so it is not a leg of the canary: it runs on each push to main, and by hand, by whoever lands a pull request that
+job asks for more than its caller grants. It also grants `id-token: write` and `attestations: write` for the
+job `sign`, which is skipped here as `publish` is: the call does not set `attest`, and guard is red. No pull_request run holds a write, so it is not a leg of the canary: it runs on each push to main, and by hand, by whoever lands a pull request that
 changes go-release.yml, before it lands: `gh workflow run canary-release.yml --ref <branch>`. On a
 pull request, go-release.yml is held by actionlint, zizmor, `go-lib/rules.sh` and
 `bash tests/run.sh release`. It holds no secret, and no checkout keeps a credential.

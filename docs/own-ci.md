@@ -65,10 +65,12 @@ No permission asks to write, at the top or on a job, with five exceptions:
 
 - a call of `go-release.yml` may ask for `contents: write`, and nothing more; or, its path spelled
   `birdtable/ci/.github/workflows/go-release.yml` as written, for `contents: write`, `id-token: write` and
-  `attestations: write`, all three, and nothing more. The two are for a job to come, which will attest a
-  release's files by the run's own identity: `go-release.yml` asks for neither today, and a caller that
-  grants `contents: write` alone changes nothing. One of the two without the other is red, and so are the
-  two without `contents: write`;
+  `attestations: write`, all three, and nothing more. The two are for its job `sign`, which attests a
+  release's files by the run's own identity ([go-release.md](go-release.md#a-signed-release)). A call of
+  `go-release.yml` at `main` grants all three, whether or not it sets `attest`: GitHub refuses a call whose
+  job asks for more than its caller grants, a skipped job too. `contents: write` alone is for a call at a
+  commit from before `sign`. One of the two without the other is red, and so are the two without
+  `contents: write`. A file with a call that grants all three must not run on `pull_request`;
 - a call of `tag-push.yml` may ask for `contents: write` and `pull-requests: write`, and
   nothing more. The call must not run on `pull_request`:
   [tag-push.md](tag-push.md) says why, and what its concurrency block must be;
@@ -277,6 +279,7 @@ REPO=<owner>/<name> REF= bash actions/verdict/own-ci.sh
 | `<file>: <job>: calls go-release.yml at a ref that is neither main nor a 40-hex commit` | a tag or a branch, on a call that may write | Call `go-release.yml` at `@main`. |
 | `<file>: <job>: calls tag-push.yml at a ref that is neither main nor a 40-hex commit` | a tag or a branch, on a call that may write | Call `tag-push.yml` at `@main`. |
 | `<file>: calls tag-push.yml and runs on pull_request: …` | a call that pushes tags would start on a pull request | Run it on a push, a dispatch, a schedule or a release. |
+| `<file>: calls go-release.yml with id-token: write and attestations: write and runs on pull_request: …` | a call that can sign a release would start on a pull request | Run it on the tag's push, a dispatch or a schedule. |
 | `<file>: <job>: calls sticky-comment.yml at a ref that is neither main nor a 40-hex commit, or by a path not spelled birdtable/ci/.github/workflows/sticky-comment.yml` | a tag or a branch, or the path in other capitals, on a call that may write | Call `birdtable/ci/.github/workflows/sticky-comment.yml@main`. |
 | `<file>: <job>: calls npm-release.yml at a ref that is neither main nor a 40-hex commit, or by a path not spelled birdtable/ci/.github/workflows/npm-release.yml` | a tag or a branch, or the path in other capitals, on a call that may publish | Call `birdtable/ci/.github/workflows/npm-release.yml@main`. |
 | `birdtable/ci@<ref>: sticky-comment.yml: <job>: writes and has a checkout step: …` · `… has a run: step` · `… runs a local action or a container` · `… calls a workflow` · `… names an action at a ref that is not a 40-hex commit` · `… asks to write <scopes>, more than pull-requests` · `… its top-level permissions ask to write` · `… cannot read it` · `… not one workflow with jobs` | the ref called holds a `sticky-comment.yml` whose writing job could run a pull request's code, or asks more, or the check cannot read it | Call it at `@main`; red there is a fault of birdtable/ci: report it. The verdict job needs `contents: read`. |
