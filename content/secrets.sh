@@ -5,7 +5,8 @@
 #   bash content/secrets.sh <hatch> <gitleaks> <gitleaks-base.toml>
 #
 # The third is the file content/tools.sh writes beside the tools it fetches: gitleaks's own rules
-# less every allowance by path.
+# less every allowance by path, with one of ours: a whole Go checksum line in a Go checksum file is no
+# generic-api-key (gosum-allowance.toml).
 #
 # It reads the event from env: EVENT (pull_request or push), and BASE and HEAD for a pull request,
 # BEFORE and SHA for a push; and SECRETS_CONFIG, the rules file, a slash path below the repository's
@@ -14,7 +15,7 @@
 # push's, from the commit the branch was at to the one pushed (the pushed commit alone when no earlier
 # one is named). The rules are the rules file of the base a pull request goes into, or of the pushed
 # commit, so a pull request cannot loosen its own scan; with no .gitleaks.toml there, gitleaks's own
-# rules less their allowances by path (the third argument), which a rules file's useDefault takes too.
+# rules less their allowances by path, with that one of ours (the third argument), which a rules file's useDefault takes too.
 # A rules file named other than .gitleaks.toml must be there. hatch is red unless gitleaks scanned
 # what git says the range adds and the text of each of its commits (message, author, every header), reads
 # gitleaks:allow as any line, and refuses a .gitleaksignore and any path holding gitleaks.toml in what it
@@ -175,9 +176,9 @@ esac
 
 # gitleaks's own rules are gitleaks-base.toml, tools.sh's: gitleaks's default rules with every
 # allowance by path taken out, so a secret in an image, a lockfile, vendor/ or node_modules/ is found
-# like one anywhere else. Both files gitleaks reads are written outside the tree, where hatch holds
+# like one anywhere else, and one put in, for a whole Go checksum line in a Go checksum file. Both files gitleaks reads are written outside the tree, where hatch holds
 # them and a range cannot change them, and are named .toml, which gitleaks reads an [extend] path by.
-[ -f "$defaults_src" ] || refuse "$defaults_src, the rules with no allowance by path, is missing"
+[ -f "$defaults_src" ] || refuse "$defaults_src, the rules content/tools.sh writes, is missing"
 dir=$(mktemp -d "${RUNNER_TEMP:-/tmp}/secrets.XXXXXX")
 trap 'rm -rf "$dir"' EXIT
 [[ $dir =~ ^[A-Za-z0-9._/-]+$ ]] || refuse "the rules folder $dir holds a character a TOML string would have to escape"
@@ -185,7 +186,7 @@ defaults="$dir/defaults.toml"
 cp "$defaults_src" "$defaults"
 
 # The base's rules file is the rules, and its `[extend] useDefault = true` is rewritten to an [extend]
-# path naming that copy: gitleaks's own rules come in without their path allowances, and the
+# path naming that copy: gitleaks's own rules come in as that copy holds them, and the
 # repository's own allowances, by path too, apply as written. What could take the defaults some other
 # way is refused, as hatch refuses a rules file in the tree: outside comment lines, any \u, \U or \x
 # (an escape can spell a key), the word extend in any letter case but on a line that is exactly
@@ -223,10 +224,10 @@ if [ -n "$listing" ]; then
 	rules="$dir/rules.toml"
 	read_rules "$rules_at" "$rules"
 	args+=(--config "$rules")
-	echo "secrets: $range, with the rules of $config at $rules_at, whose useDefault takes gitleaks's own rules less their allowances by path"
+	echo "secrets: $range, with the rules of $config at $rules_at, whose useDefault takes gitleaks's own rules less their allowances by path, with one for a whole Go checksum line"
 else
 	args+=(--config "$defaults")
-	echo "secrets: $range, with gitleaks's own rules less their allowances by path: there is no .gitleaks.toml at $rules_at"
+	echo "secrets: $range, with gitleaks's own rules less their allowances by path, with one for a whole Go checksum line: there is no .gitleaks.toml at $rules_at"
 fi
 # New rules this script or gitleaks could not read would leave every later range red, once they are the base's.
 [ -z "$rules_change" ] || read_rules "$to" "$dir/next.toml"

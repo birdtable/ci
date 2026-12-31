@@ -7,7 +7,8 @@
 #
 # gitleaks also writes <dir>/gitleaks-base.toml, the rules content/secrets.sh scans with: gitleaks's
 # own config/gitleaks.toml at the pinned tag, refused unless its sha256 is GITLEAKS_RULES_SHA256,
-# less every allowance by path (gitleaks-base.awk). It is fetched, not kept here, as the file holds
+# less every allowance by path, and with one of ours for a whole Go checksum line in a Go checksum file
+# (gitleaks-base.awk, gosum-allowance.toml). It is fetched, not kept here, as the file holds
 # lines a scan of this repository's text would take for a home folder and a key. Moving the gitleaks
 # pin moves this one: take the new tag's config/gitleaks.toml's sha256. It moves tools/gitleaks.mod and
 # tools/gitleaks.sum too, the module pin hatch leak builds its gitleaks from at a push of this repository:
@@ -82,13 +83,14 @@ for tool in "$@"; do
 		bin/gitleaks version
 		fetch "https://raw.githubusercontent.com/gitleaks/gitleaks/v${GITLEAKS_VERSION}/config/gitleaks.toml" \
 			"$GITLEAKS_RULES_SHA256" gitleaks-default.toml
-		awk -f "$here/gitleaks-base.awk" gitleaks-default.toml >gitleaks-base.toml
-		# The rules are all there, and no paths list is left outside a comment.
+		awk -f "$here/gitleaks-base.awk" "$here/gosum-allowance.toml" gitleaks-default.toml >gitleaks-base.toml ||
+			refuse "gitleaks-base.toml could not be written from gitleaks's own config: the reason is above"
+		# The rules are all there, and no paths list is left outside a comment but the checksum line's, by its exact text.
 		[ "$(grep -c '^\[\[rules\]\]$' gitleaks-base.toml)" = "$(grep -c '^\[\[rules\]\]$' gitleaks-default.toml)" ] ||
 			refuse "gitleaks-base.toml lost rules gitleaks's own config holds"
-		! awk '!/^#/ && /paths/ { found = 1 } END { exit !found }' gitleaks-base.toml ||
-			refuse "gitleaks-base.toml still holds an allowance by path"
-		echo "gitleaks-base.toml: gitleaks v$GITLEAKS_VERSION's own rules, less every allowance by path"
+		awk -f "$here/gitleaks-base-check.awk" "$here/gosum-allowance.toml" gitleaks-base.toml ||
+			refuse "gitleaks-base.toml does not hold the checksum line's allowance by path and no other: the reason is above"
+		echo "gitleaks-base.toml: gitleaks v$GITLEAKS_VERSION's own rules, less every allowance by path, with one for a whole Go checksum line in a Go checksum file"
 		;;
 	hatch)
 		case $(uname -s)/$(uname -m) in
