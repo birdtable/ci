@@ -6,7 +6,9 @@
 # The program is run as <program> --version, in an empty folder, with no input. Its environment is PATH, which
 # is %SystemRoot%\System32 and %SystemRoot% and nothing else, SystemRoot, and USERPROFILE, TEMP and TMP, one empty
 # folder: no secret, no token, and none of the folders a runner's own PATH has, whose MinGW holds the DLLs a program
-# may lack. It is not confined: it has the reach engine-command has in its own job, as the runner's user. It did not
+# may lack. That folder is in the account's own temporary folder, not below RUNNER_TEMP, whose drive other accounts
+# may change: release-start-windows.ps1 says how it is made, judged and removed. A program is not started, and the job
+# is red, when another account can change the folder or a name above it. It is not confined: it has the reach engine-command has in its own job, as the runner's user. It did not
 # start when Windows refused to run it, when it was still running after START_SECONDS, or when it ended with a
 # Windows error code, 0xC0000000 and up: 0xC0000135 is a DLL that is not there. Any other exit code, 0 or not,
 # counts as started: a program need not know --version. A program that ends itself with a negative number reads as
@@ -54,17 +56,25 @@ is_program() {
 
 start() { # $1 the program, $2 its name in the messages
   local dir said how='' code
-  if ! dir=$(mktemp -d "$tmp/run.XXXXXX") || ! mkdir "$dir/home" "$dir/work"; then red "$name: no temporary folder"; fi
+  if ! dir=$(mktemp -d "$tmp/run.XXXXXX") || ! mkdir "$dir/work"; then red "$name: no temporary folder"; fi
   # By its path: no other powershell on the runner's PATH is meant.
   said=$("$(cygpath -S)/WindowsPowerShell/v1.0/powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned \
     -File "$(cygpath -w "$(dirname "${BASH_SOURCE[0]}")/release-start-windows.ps1")" \
-    -Program "$(cygpath -w "$1")" -Work "$(cygpath -w "$dir/work")" -Folder "$(cygpath -w "$dir/home")" \
+    -Program "$(cygpath -w "$1")" -Work "$(cygpath -w "$dir/work")" \
     -Log "$(cygpath -w "$dir/log")" -Seconds "$secs" </dev/null 2>"$dir/error") || said="failed: $said"
   said=${said//$'\r'/}
+  # What the .ps1 says beside its answer: the profile folder, and that it could not be removed.
+  if [ -f "$dir/error" ]; then
+    tr -d '\r' <"$dir/error" | sed -n 's/^profile: /  profile: /p' | cut -c1-300
+    tr -d '\r' <"$dir/error" | sed -n "s/^warning: /::warning title=go-lib::$name: /p" | cut -c1-400
+  fi
   # The program's own output, marked as its own: a line that starts with :: is no workflow command here, and the runner
   # ends a line at a \r too.
   [ ! -f "$dir/log" ] || tr -d '\r' <"$dir/log" | head -n 20 | cut -c1-300 | sed 's/^/  | /'
-  if [[ $said =~ ^exit\ (0x[0-9A-F]{8})$ ]]; then
+  if [[ $said =~ ^unsafe\ ([^[:cntrl:]]+)$ ]]; then
+    bad "$name: $2 was not started: its profile folder is not safe from other accounts: ${BASH_REMATCH[1]}"
+    return
+  elif [[ $said =~ ^exit\ (0x[0-9A-F]{8})$ ]]; then
     code=${BASH_REMATCH[1]}
     if ((code >= 0xC0000000)); then
       how="ended with the Windows error code $code"
@@ -79,7 +89,7 @@ start() { # $1 the program, $2 its name in the messages
   elif [[ $said =~ ^refused\ ([0-9]+)$ ]]; then
     how="was refused by Windows, with error ${BASH_REMATCH[1]}"
   else
-    # No answer of the three forms is no proof of a start.
+    # No answer of the four forms is no proof of a start.
     head -n 20 "$dir/error" | cut -c1-300 | sed 's/^/  | /'
     red "$name: $2 could not be run: release-start-windows.ps1 gave no answer; see the lines above"
   fi

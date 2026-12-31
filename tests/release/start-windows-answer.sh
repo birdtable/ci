@@ -1,5 +1,5 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2119,SC2154
-# release-start-windows.sh: only an answer of the three forms counts. None, a PowerShell that failed, more lines
+# release-start-windows.sh: only an answer of the four forms counts. None, a PowerShell that failed, more lines
 # than one or a short code is red, never a start. What the program printed is shown as its own, and decides nothing: an
 # answer in it is not read, and a line of it that starts with :: is no workflow command.
 # shellcheck source=tests/release/start-windows-common.sh
@@ -8,7 +8,8 @@ check() {
   local body
   pe engine/engine.exe "$program"
   for body in ':' 'echo "exit 0x00000000"; exit 1' 'echo "exit 0x00000000"; echo "exit 0x00000000"' 'echo "exit 0x0"' \
-    'echo "exit 0"' 'echo "a line and exit 0x00000000"' 'echo "refused"'; do
+    'echo "exit 0"' 'echo "a line and exit 0x00000000"' 'echo "refused"' \
+    'echo "unsafe"' 'echo "unsafe C:\ is open"; echo "exit 0x00000000"'; do
     system "$body"
     start_windows
     want_exit 1
