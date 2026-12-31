@@ -13,7 +13,8 @@
 # Out: passed, failed, skipped and unfinished counts to $GITHUB_OUTPUT; the counts and a table of
 # every test or package that made it red to $GITHUB_STEP_SUMMARY (each is stdout when unset); one
 # line a top-level test to the log, with NAMES; the output of each test that made it red, of a package
-# that failed with no failed test, and of a package from its timeout's panic on, to the log, read as
+# that failed with no failed test, of a package from its timeout's panic on, and each race detector's
+# report whole, to the log, read as
 # text alone; and exit 1 with ::error lines when red.
 #
 # Red on: a failed test or package, a skipped test ALLOWED_SKIPS does not name here, a build failure, a test that started more often
@@ -294,7 +295,11 @@ jq -r --arg system "$system" '.stale[]
 # Each failed, skipped or unfinished test's own output, and each build failure's, in the log. A
 # timeout's panic, which lists the running tests, can be filed under a test that has ended, so a
 # package's output is printed from that line on, whichever test it is under. The panic is looked for
-# anywhere in an output: go test -json joins it to a line a test left with no end. Each event is printed once,
+# anywhere in an output: go test -json joins it to a line a test left with no end. The race detector writes
+# to stderr from any goroutine, so a report is filed under whichever test wrote last, or under none: a
+# package's output is printed from a report's WARNING: DATA RACE to its closing line of =, or to the
+# package's end when it has none. Only the warning starts a report: its opening and closing lines look
+# the same. The state is each package's own, as their events mix in the stream. Each event is printed once,
 # with workflow commands stopped, so a line a test prints cannot act as one.
 if [ "$red" = 1 ]; then
   token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
@@ -306,14 +311,20 @@ if [ "$red" = 1 ]; then
       or (.Package // .ImportPath // "" | . != "" and (pkg | IN($held[]) | not));
     (map(select(.Test != null))) as $t
     | ([$t[] | select(.Action == "fail" or .Action == "skip") | k] + ($t | unended(k))) as $bad
-    | foreach .[] as $e ({};
-        if $e.Action == "output" and ($e.Output // "" | tostring | contains("panic: test timed out after "))
-        then .[$e.Package // ""] = true else . end;
-        . as $timedout | $e
+    | foreach .[] as $e ({timedout: {}, racing: {}};
+        ($e.Package // "") as $pk
+        | (if $e.Action == "output" then $e.Output // "" | tostring else "" end) as $o
+        | ($o | contains("WARNING: DATA RACE")) as $starts
+        | if $o | contains("panic: test timed out after ") then .timedout[$pk] = true else . end
+        # now: this event is part of a report, its closing line included.
+        | .now = ($starts or .racing[$pk] == true)
+        | .racing[$pk] = (.now and ($starts or ($o | contains("==================") | not)));
+        . as $state | $e
     | select((.Action == "output" and .Test != null and (k as $x | $bad | index($x)))
              or (.Action == "output" and .Test == null
                  and (((.Package // "") | if $hold then pkg else gsub("[^ -~]"; "?") end) as $p | $plone | index($p)))
-             or (.Action == "output" and $timedout[.Package // ""])
+             or (.Action == "output" and $state.timedout[.Package // ""])
+             or (.Action == "output" and $state.now)
              or .Action == "build-output")
     | select(kept)
     | .Output // empty)' "$events" | tr -d '\r' | awk 1 # awk ends the last line, so the token below starts one

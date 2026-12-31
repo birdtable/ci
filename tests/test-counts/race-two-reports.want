@@ -1,0 +1,21 @@
+{
+  "why": "two reports one after the other under a passed test: both whole, and what it prints after the second stays out",
+  "exit": 1,
+  "says": "failed (1): example.invalid/tc/twice TestFails",
+  "counts": "tests: 1 passed, 1 failed, 0 skipped, 0 unfinished",
+  "prints": [
+    "Write at 0x00c0000128 by goroutine 8:",
+    "      /tmp/tc/twice/twice_test.go:12 +0x44",
+    "      /tmp/tc/twice/twice_test.go:13 +0xa8",
+    "Write at 0x00c0000228 by goroutine 8:",
+    "      /tmp/tc/twice/twice_test.go:22 +0x44",
+    "      /tmp/tc/twice/twice_test.go:23 +0xa8"
+  ],
+  "hides": [
+    "after the reports"
+  ],
+  "break": {
+    "from": "($starts or ($o | contains(\"==================\") | not))",
+    "to": "true"
+  }
+}
