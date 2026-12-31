@@ -20,6 +20,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 
 public static class ReleaseStart {
@@ -57,6 +58,9 @@ public static class ReleaseStart {
     foreach (KeyValuePair<string, string> v in env) info.EnvironmentVariables[v.Key] = v.Value;
     MemoryStream kept = new MemoryStream();
     string answer;
+    // .NET Framework opens the program's input with the console's encoding, and writes that one's byte order mark to
+    // it at once: on a console set to UTF-8, three bytes where there is to be no input. This is UTF-8 without one.
+    if (Console.InputEncoding.GetPreamble().Length > 0) Console.InputEncoding = new UTF8Encoding(false);
     using (Process p = new Process()) {
       p.StartInfo = info;
       try { p.Start(); } catch (Win32Exception e) { return "refused " + e.NativeErrorCode; }

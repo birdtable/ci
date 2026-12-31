@@ -15,7 +15,9 @@
 set -euo pipefail
 work=$RUNNER_TEMP/start-windows
 mkdir -p "$work"
-no() { echo "::error title=canary::engine-windows: $*"; exit 1; }
+# no names a fault and goes on, so that one run shows them all; the last lines make the job red for any.
+faults=0
+no() { echo "::error title=canary::engine-windows: $*"; faults=$((faults + 1)); }
 
 # starts runs the script $1 over the folder $2 and keeps what it says in said, and its exit status in status.
 starts() {
@@ -109,4 +111,5 @@ starts "$script" "$work/endless" 5
 want 1 'endless.exe does not start: run with --version, it was still running after 5s'
 left=$(MSYS2_ARG_CONV_EXCL='*' tasklist.exe /FI 'IMAGENAME eq endless.exe')
 ! grep -qi 'endless\.exe' <<<"$left" || no "endless.exe still runs: $left"
+[ "$faults" = 0 ] || { echo "engine-windows: $faults faults"; exit 1; }
 echo "engine-windows: each program is judged as it must be"
