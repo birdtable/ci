@@ -1,0 +1,234 @@
+# npm-release: a release's npm packages, packed from its tag and published by npm's trusted publishing,
+# with no stored secret. A caller's release workflow calls it once the tag's GitHub release is public.
+# Its page: docs/npm-release.md, with every input, job and failure message, and a caller's file.
+#
+# guard refuses a tag that is not a public release at the run's own commit, and ends green, with nothing
+# packed, on a release candidate or a test tag. pack runs the caller's pack-command with a token that reads
+# and nothing more, and hands on the archives it made. publish is the one job with id-token: write, in the
+# caller's environment: it holds the archives to the digest pack gave, then runs the caller's
+# publish-command. It sets up nothing, restores no cache and installs nothing of its own.
+#
+# npm checks the calling workflow's file name and the environment, not this file's commit: what this
+# repository's main holds that day is what publishes, unless the caller names a commit.
+name: npm-release
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: the release's tag, vX.Y.Z, which the run is on; empty on a dry run alone
+        required: false
+        type: string
+        default: ''
+      pack-command:
+        description: the caller's command that writes the packages, each a .tgz, to $RUNNER_TEMP/<archives>; run by bash from the root of the tag's checkout
+        required: true
+        type: string
+      publish-command:
+        description: the caller's command that publishes what $RUNNER_TEMP/<archives> holds; run by bash from the root of the tag's checkout, beside the right to publish
+        required: true
+        type: string
+      archives:
+        description: the folder under $RUNNER_TEMP that pack-command writes and publish-command reads, one plain name
+        required: false
+        type: string
+        default: npm-archives
+      environment:
+        description: the environment of the publish job, which npm's trust entry names
+        required: false
+        type: string
+        default: npm
+      go-version-file:
+        description: the file that names the Go set up for pack-command; empty sets up none
+        required: false
+        type: string
+        default: go.mod
+      dry-run:
+        description: packs the run's own commit and publishes nothing; it needs no tag
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+# A fetch that stalls is ended and tried again: docs/presets.md, "A fetch that stalls".
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 60
+
+jobs:
+  # The inputs, then the tag and its release. Nothing of the caller's is checked out or run.
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.guard.outputs.sha }}
+      pack: ${{ steps.guard.outputs.pack }}
+      publish: ${{ steps.guard.outputs.publish }}
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: move go-lib out of the caller's tree
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: count API calls
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" start
+      - name: the inputs, then the tag and its public release
+        id: guard
+        env:
+          TAG: ${{ inputs.tag }}
+          PACK_COMMAND: ${{ inputs.pack-command }}
+          PUBLISH_COMMAND: ${{ inputs.publish-command }}
+          ARCHIVES: ${{ inputs.archives }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          DRY_RUN: ${{ inputs.dry-run && 'true' || 'false' }}
+          REPO: ${{ github.repository }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          GIT_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/npm-release.sh" guard
+      - name: report API calls
+        if: always()
+        env:
+          JOB: guard
+        run: |
+          [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
+      - name: keep the API call count
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-calls-${{ job.check_run_id }}
+          path: ${{ runner.temp }}/api-calls-out/count
+          if-no-files-found: ignore
+          retention-days: 1
+
+  # The caller's pack-command at the commit guard named. No cache is restored or saved: what is packed is
+  # made from the tag's own checkout.
+  pack:
+    needs: guard
+    if: ${{ needs.guard.outputs.pack == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      digest: ${{ steps.archives.outputs.artifact-digest }}
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: move go-lib out of the caller's tree
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: check out the commit guard named
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.guard.outputs.sha }}
+          persist-credentials: false
+      - name: set up Go
+        if: ${{ inputs.go-version-file != '' }}
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ${{ inputs.go-version-file }}
+          cache: false
+      - name: pack-command, and what it packed
+        env:
+          PACK_COMMAND: ${{ inputs.pack-command }}
+          ARCHIVES: ${{ inputs.archives }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/npm-release.sh" pack
+      # The folder as it is, its hidden files too, so that publish has what the step above read.
+      - name: hand the archives on
+        id: archives
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-release-${{ inputs.archives }}
+          path: ${{ runner.temp }}/${{ inputs.archives }}
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  # The one job with the right to publish: id-token: write, in the caller's environment, on GitHub's own
+  # runner, as npm asks. Nothing is set up, restored or installed here, and no step is given a token.
+  publish:
+    needs: [guard, pack]
+    if: ${{ needs.guard.outputs.publish == 'true' && !inputs.dry-run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: move go-lib out of the caller's tree
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: check out the commit guard named
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.guard.outputs.sha }}
+          persist-credentials: false
+      - name: fetch the archives as they were uploaded
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-release-${{ inputs.archives }}
+          path: ${{ runner.temp }}/artifacts/archives
+          skip-decompress: true
+      - name: hold them to the digest pack gave
+        env:
+          NAME: npm-release-${{ inputs.archives }}
+          DIGEST: ${{ needs.pack.outputs.digest }}
+          FROM: ${{ runner.temp }}/artifacts/archives
+          TO: ${{ runner.temp }}/${{ inputs.archives }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-artifacts.sh" one
+      - name: publish-command
+        env:
+          PUBLISH_COMMAND: ${{ inputs.publish-command }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/npm-release.sh" publish

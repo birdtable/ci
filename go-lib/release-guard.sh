@@ -28,6 +28,8 @@
 set -uo pipefail
 # shellcheck source=go-lib/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+# shellcheck source=go-lib/release-tag-lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/release-tag-lib.sh"
 
 refuse() { red "go-release: guard: refused: $*"; }
 
@@ -76,22 +78,8 @@ dry-run)
   summary "guard: a dry run: publish is skipped"
   ;;
 tag)
-  mode=release
-  ver=$TAG
-  case $TAG in *-ci-test | *-ci-test.*)
-    mode='test'
-    ver=${TAG%%-ci-test*}
-    ;;
-  esac
-  [[ $ver =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] && [[ ${TAG#"$ver"} =~ ^(-ci-test(\.[0-9]+)?)?$ ]] ||
-    refuse "$TAG is not vX.Y.Z or vX.Y.Z-rc.N (a test tag: vX.Y.Z-ci-test)"
-  prerelease=false
-  case $ver in *-rc.*) prerelease=true ;; esac
-  ref=$(gh api "repos/$REPO/git/ref/tags/$TAG" 2>&1) || refuse "GitHub has no tag $TAG in $REPO: $ref"
-  type=$(jq -r '.object.type // empty' <<<"$ref" 2>/dev/null)
-  [ "$type" = tag ] || refuse "$TAG is a lightweight tag: a release is an annotated tag (git tag -a)"
-  sha=$(gh api "repos/$REPO/commits/refs/tags/$TAG" --jq .sha 2>&1) || refuse "GitHub names no commit for $TAG: $sha"
-  [[ $sha =~ ^[0-9a-f]{40}$ ]] || refuse "GitHub names no commit for $TAG: '$sha'"
+  tag_form "$TAG"
+  tag_commit "$REPO" "$TAG"
   out sha "$sha"
   out version "$ver"
   out mode "$mode"

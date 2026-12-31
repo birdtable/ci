@@ -137,6 +137,7 @@ what a thin caller is.
 | `go-release.yml` | Builds a Go program's release from a tag. | [go-release](docs/go-release.md) |
 | `go-module-live.yml` | Checks a published tag the way a user fetches it. | [go-module-live](docs/go-module-live.md) |
 | `tag-push.yml` | Runs a caller's tasks and pushes the tags they made. | [tag-push](docs/tag-push.md) |
+| `npm-release.yml` | Packs a release's npm packages and publishes them, with no stored secret. | [npm-release](docs/npm-release.md) |
 | `actions/changes` | Reads the diff and names the jobs and packages that run. | [selection](docs/selection.md) |
 | `actions/verdict` | One red or green for a whole run. | [verdict](docs/verdict.md) |
 | `actions/setup-go-lib` | Sets up Go and restores the caches for a Go job. | [setup-go-lib](docs/setup-go-lib.md) |

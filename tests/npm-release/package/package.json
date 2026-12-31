@@ -1,0 +1,8 @@
+{
+  "name": "birdtable-ci-canary",
+  "version": "0.0.0",
+  "description": "What canary-release.yml's dry run of npm-release.yml packs. It is never published.",
+  "private": true,
+  "license": "UNLICENSED",
+  "files": ["index.js"]
+}
