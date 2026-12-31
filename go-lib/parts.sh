@@ -123,12 +123,13 @@ taken='map(select(.kind == "unit" or .kind == "os-leg")) | group_by(.runner) | m
 
 # keep writes the file $1: the entry the run restored there, with each runner of $2 put in place of its old
 # times. An entry that is not one JSON object is left out. $3 is the output that says a runner was put in,
-# which the save reads, since hashFiles sees no file outside the workspace.
+# which the save reads, since hashFiles sees no file outside the workspace. Both entries reach jq on stdin: one
+# argument holds 128 KiB on Linux, and an entry is up to 1 MiB.
 keep() {
   local old
   old=$([ ! -f "$1" ] || jq -c -s 'if length == 1 and (.[0] | type) == "object" then .[0] else {} end' "$1" 2>/dev/null) || old=
   [ -n "$old" ] || old='{}'
-  jq -c --argjson old "$old" '$old + .' <<<"$2" >"$1"
+  printf '%s\n%s\n' "$old" "$2" | jq -c -s '.[0] + .[1]' >"$1"
   if jq -e 'any(.[]; length > 0)' >/dev/null <<<"$2"; then out "$3" true; else out "$3" false; fi
 }
 
