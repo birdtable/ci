@@ -809,7 +809,8 @@ if [ "$profile" = go-tools ]; then
 fi
 
 # The macOS chain, in go-nightly.yml: one night holds at most macos-max-parallel macOS runners at once,
-# across all its jobs. The macOS rows run in the chain's jobs alone, one job after another, each capped:
+# across all its jobs. The macOS rows run in the chain's jobs alone, one job after another, each capped (os-report,
+# the Intel legs, at 1):
 # the first needs changes alone, each other [changes, the one before] and runs unless the night is
 # cancelled (the plan rule above holds that if:). os-leg, race, extra-check and cache-write read the
 # other rows; their -macos copies run their steps word for word, with their name (the check name),
@@ -837,7 +838,9 @@ if [ "$profile" = go-nightly ]; then
       if (needs[j] != want) bad(line[j], "job " j ": needs is not " substr(want, 12) ", its place in the macOS chain " chainlist)
       if (i > 1 && index(ifs[j], "    if: ${{ !cancelled() && ") != 1)
         bad(line[j], "job " j ": its if: does not start with !cancelled(), so a failed or skipped " chain[i - 1] " would skip it")
-      if (mp[j] != "      max-parallel: ${{ fromJSON(needs.changes.outputs.max-parallel) }}")
+      if (j == "os-report") {
+        if (mp[j] != "      max-parallel: 1") bad(line[j], "job " j ": strategy.max-parallel is not 1, one Intel Mac at a time")
+      } else if (mp[j] != "      max-parallel: ${{ fromJSON(needs.changes.outputs.max-parallel) }}")
         bad(line[j], "job " j ": strategy.max-parallel is not the plan\047s max-parallel")
     }
     split("os-leg:legs race:race extra-check:extra cache-write:cache deps-leg:vuln", src, " ")

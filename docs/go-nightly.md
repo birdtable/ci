@@ -32,6 +32,7 @@ own token.
 - [Outputs](#outputs)
 - [Jobs](#jobs)
 - [What the fuzz job shows](#what-the-fuzz-job-shows)
+- [The Intel legs](#the-intel-legs)
 - [The cache](#the-cache)
 - [Failure messages](#failure-messages)
 - [The workflow's own rules](#the-workflows-own-rules)
@@ -108,7 +109,8 @@ matches all of these:
 - it ran this repository's own code, at this same commit;
 - its unit jobs finished, green or red.
 
-That run tested this commit already. An unmoved night runs deps alone, so the vulnerability scan
+That run tested this commit already. An unmoved night runs deps alone (with the Intel legs, when it is
+their [day](#the-intel-legs)), so the vulnerability scan
 still runs every day. It names no proof tree. Its green says nothing of the tree, so the caller's
 report passes `moved` to nightly-report, which writes nothing on the standing issue for it: a red
 night's issue stays open until a night tests a moved main.
@@ -145,7 +147,7 @@ differ or are the nightly's own:
 | Input | Type | Default | Notes |
 |---|---|---|---|
 | `os-pr` | JSON list | `["ubuntu-latest", "windows-latest"]` | The pull request's runners; the night runs these and `os-extra`. |
-| `os-extra` | JSON list | `["macos-latest", "macos-15-intel", "ubuntu-24.04-arm", "windows-11-arm"]` | The night's other runners. An Intel macOS runner's legs are report-only (`os-report`). |
+| `os-extra` | JSON list | `["macos-latest", "macos-15-intel", "ubuntu-24.04-arm", "windows-11-arm"]` | The night's other runners. An Intel macOS runner's legs are report-only (`os-report`) and run [once a week](#the-intel-legs). |
 | `split` | JSON object | `''` | As go-lib.yml's ([split](go-lib.md#split-a-systems-legs-on-a-basis)), over the night's runners. |
 | `fuzztime` | Go duration or `off` | `1m` | How long each fuzz target runs. `off` runs no fuzz. |
 | `fuzz-minutes` | whole number, 10 to 180 | `60` | The `fuzz` job's limit in minutes, set-up included. No target starts that would end past it. Raise it when the summary names targets not reached. |
@@ -174,6 +176,8 @@ differ or are the nightly's own:
 | `fetch-depth` | number of commits, `0` for all | `1` | As go-lib.yml's: a library whose tests read history or tags sets `0`, for each checkout of the caller. |
 | `deadline-scale` | number | `1` | As go-lib.yml's. |
 | `count` | `1`, `2` or `3` | `1` | Each test runs this many times in a shuffled order (`go test -shuffle=on -count=N`). `test-timeout` covers all N runs of a package, so raise it with `count`. Not with `task`: a task runs its own tests, so `count` above 1 with a `task` is refused. |
+| `intel-day` | `sunday` to `saturday`, or `every` | `sunday` | The day, by the UTC date, whose scheduled night runs the [Intel legs](#the-intel-legs); `every` is each scheduled night. Any other word is refused. |
+| `intel-now` | boolean | `false` | Runs the Intel legs in this run, whatever the event and the day. A caller wires it to an input of its own dispatch when it wants one. |
 | `macos-max-parallel` | number, 1 or more | `2` | At most this many macOS runners in one night at once, across all its jobs, so a night of many domains leaves the organization's other macOS runners to other work ([macOS runners](#macos-runners)). `0` is refused. |
 | `live-tags` | comma-separated tags | `live` | As go-lib.yml's. |
 
@@ -298,7 +302,7 @@ night holds at once, across all its jobs. The rest wait their turn, and the orga
 runners stay free for other work. A night with many macOS jobs takes longer.
 
 `strategy.max-parallel` bounds one job, so the night runs its macOS rows in a chain of jobs, one job after
-another, each capped at `macos-max-parallel`:
+another, each capped at `macos-max-parallel` (`os-report` at 1, whatever that says):
 
 1. `deps-leg-macos`
 2. `cache-write-macos`
@@ -321,6 +325,26 @@ runners.
   cap, and refuses a job outside the chain that reads a list with macOS rows whole.
 - **Who checks what:** `gate` judges the chain's jobs as it judged their sources. `parts` checks
   `os-leg-macos` and `race-macos` with the rest.
+
+## The Intel legs
+
+An Intel macOS runner's legs (`os-report`) are reports: they never fail the night, and `gate` does not read
+them. They take the organization's Macs for long, so they don't run every night.
+
+- **A schedule** runs them on one day of the week, `intel-day` (`sunday`), by the UTC date when `changes`
+  runs. On that day they run whether main has moved or not, since a library whose main moved and was
+  tested on another day would be unmoved on theirs; `scan-only` still runs none. The output `moved` and all
+  else about an unmoved night stay as they are.
+- **A dispatch, the canary's call and any other event** run none, unless `intel-now` is true.
+- **One Mac at a time:** `os-report` has `max-parallel: 1`.
+- **On the other runs** the Intel runners are out of the output `os`, which says what the run tested on, and
+  the `changes` job's summary says which legs were left out and which day they run. Under `race: all` an
+  Intel runner stays: it has `race` legs, which `gate` reads, and those run on every night main has moved.
+
+A night whose only macOS runner is an Intel one tests no macOS on the other six days. Nothing turns red:
+such a night proves no tree on any day, and `unused-skips` counts no `os-report` leg.
+
+**What it costs:** a break on Intel Macs alone can stay unseen for up to a week.
 
 ## The cache
 

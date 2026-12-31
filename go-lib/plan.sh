@@ -10,6 +10,7 @@
 # an object of domain -> its number of parts); COUNT (go-nightly's count: 1 to 3); EVENT (github.event_name);
 # and go-nightly.yml's NIGHTLY
 # (true in its plan alone), MOVED (moved.sh's answer), SCAN_ONLY, FUZZTIME (a Go duration, or off) and
+# INTEL (runners.sh's intel: false takes no Intel legs, true takes them on an unmoved main too); and
 # FUZZ_MINUTES (the fuzz job's timeout-minutes, 60 when unset; settings.sh checked it); and
 # CHECKS, the changes output checks, read for the extra-checks entries that name paths; and GRAGAS (the
 # setting: off, advisory or blocking).
@@ -140,6 +141,8 @@ if $test_on; then
     # ubuntu-latest in os is the Linux runner, the runner input when it names another: no second Linux leg.
     { [ "$r" = "$linux" ] || [ "$r" = ubuntu-latest ]; } && continue
     if is_intel_macos "$r"; then
+      # A nightly that takes no Intel legs (runners.sh) has the runner here for race: all alone.
+      [ "${INTEL:-true}" = true ] || continue
       report="$report$(legs_of "$r")$nl"
       summary "os: $r is report-only: its legs run in os-report and are printed, and gate does not read them"
       echo "go-lib: os: $r is report-only"
@@ -254,13 +257,17 @@ if [ "${NIGHTLY:-false}" = true ]; then
       | with_entries(select(.key | IN("unit", "os-leg", "race", "parts", "live", "extra-check", "fuzz", "deps", "cache-write")))' <<<"$run")
   if [ "${MOVED:-true}" != true ]; then
     run=$(jq -c 'map_values(false) | .deps = true' <<<"$run")
-    unit='' legs='' report='' race='' static='' tgt='' live='' extra='' fuzz='' cache=''
+    unit='' legs='' race='' static='' tgt='' live='' extra='' fuzz='' cache=''
+    # The Intel legs' day comes once a week, so they run on it whether main has moved or not.
+    also=''
+    [ "${INTEL:-}" = true ] && [ "${SCAN_ONLY:-false}" != true ] || report=''
+    [ -z "$report" ] || also=', and the Intel legs, whose run this is'
     if [ "${SCAN_ONLY:-false}" = true ]; then
       summary "plan: scan-only: the vulnerability scan alone"
       echo "go-lib: plan: scan-only: deps alone"
     else
-      summary "plan: main has not moved since the last night that tested it: the vulnerability scan alone"
-      echo "go-lib: plan: main has not moved: deps alone"
+      summary "plan: main has not moved since the last night that tested it: the vulnerability scan alone$also"
+      echo "go-lib: plan: main has not moved: deps alone$also"
     fi
   fi
   # macos-max-parallel: one night holds at most that many macOS runners at once, across all its jobs,

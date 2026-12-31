@@ -3,7 +3,7 @@
 # the caller's file.
 #
 # The whole tree, every night main has moved: unit on Linux and an os-leg on every other runner of
-# os-pr and os-extra (an Intel macOS runner's legs report-only, in os-report), race over every
+# os-pr and os-extra (an Intel macOS runner's legs report-only, in os-report, once a week: intel-day), race over every
 # package, go test's shuffle, each fuzz target for fuzztime, and the live tests. deps, with the
 # vulnerability scan, runs every night, moved or not, and its conclusion is the vuln output.
 # cache-write is the one job here that writes the cache, and setup-go-lib/save writes only from
@@ -126,6 +126,12 @@ on:
         type: string
         default: '1'
       # At most this many macOS runners in one night at once, across all its jobs (docs/go-nightly.md, "macOS runners").
+      intel-day:
+        type: string
+        default: sunday
+      intel-now:
+        type: boolean
+        default: false
       macos-max-parallel:
         type: number
         default: 2
@@ -299,10 +305,11 @@ jobs:
         env:
           OS_PR: ${{ inputs.os-pr }}
           OS_EXTRA: ${{ inputs.os-extra }}
-        run: |
-          os=$(jq -n -c --argjson a "$OS_PR" --argjson b "$OS_EXTRA" 'reduce ($a + $b)[] as $r ([]; if index([$r]) then . else . + [$r] end)')
-          echo "go-lib: runners $os"
-          echo "os=$os" >> "$GITHUB_OUTPUT"
+          INTEL_DAY: ${{ inputs.intel-day }}
+          INTEL_NOW: ${{ inputs.intel-now }}
+          EVENT: ${{ inputs.target-repository != '' && 'workflow_dispatch' || github.event_name }}
+          RACE: ${{ inputs.race }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/runners.sh"
       - name: set up Go, the cache (read) and the tools
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha
         with:
@@ -381,6 +388,7 @@ jobs:
           MOVED: ${{ steps.moved.outputs.moved }}
           SCAN_ONLY: ${{ inputs.scan-only }}
           MACOS_MAX_PARALLEL: ${{ inputs.macos-max-parallel }}
+          INTEL: ${{ steps.runners.outputs.intel }}
           VULN_CGO: ${{ inputs.cgo }}
           VULN_GOOS: ${{ inputs.vuln-goos }}
           FUZZTIME: ${{ inputs.fuzztime }}
@@ -962,7 +970,7 @@ jobs:
 
   # An Intel macOS runner's legs: run and printed, never read by gate, which does not need this job,
   # and never failing the call (continue-on-error). The last of the macOS chain (docs/go-nightly.md,
-  # "macOS runners"): after extra-check-macos, at most macos-max-parallel at once.
+  # "macOS runners"): after extra-check-macos, one Mac at a time, on the runs runners.sh gives the Intel legs.
   os-report:
     name: os-report ${{ matrix.runner }} ${{ matrix.domain }}${{ (matrix.parts > 1) && format(' {0}/{1}', matrix.part, matrix.parts) || '' }}
     needs: [changes, extra-check-macos]
@@ -970,7 +978,7 @@ jobs:
     continue-on-error: true
     strategy:
       fail-fast: false
-      max-parallel: ${{ fromJSON(needs.changes.outputs.max-parallel) }}
+      max-parallel: 1
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.report) }}
     runs-on: ${{ matrix.runner }}
