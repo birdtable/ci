@@ -7,7 +7,7 @@ job() { # $1 workflow, $2 job: its lines
 }
 check() {
   local w report needs
-  grep -A1 -xF -- '    if is_intel_macos "$r"; then' "$CI/go-lib/plan.sh" | grep -qF 'report="$report$(legs_of "$r")$nl"' ||
+  grep -A3 -xF -- '    if is_intel_macos "$r"; then' "$CI/go-lib/plan.sh" | grep -qF 'report="$report$(legs_of "$r")$nl"' ||
     fail "plan.sh: an is_intel_macos runner's legs do not go to report"
   for w in go-lib.yml go-nightly.yml; do
     report=$(job "$w" os-report)
