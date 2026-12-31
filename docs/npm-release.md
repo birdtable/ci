@@ -44,7 +44,7 @@ jobs:
       workflow-paths: '[".github/workflows/test.yml"]'
       build-command: goreleaser release --clean --skip=publish
   # The packages, once the release is public. npm's trust entry names this file, release.yml, and the
-  # environment npm. id-token: write is granted here and nowhere else.
+  # environment npm, which takes v* tags alone. id-token: write is granted here and nowhere else.
   npm:
     needs: release
     permissions:
@@ -69,7 +69,7 @@ commit, with no other write and no `secrets:`.
 | `pack-command` | string | required | Run by bash from the root of the tag's checkout. It makes the folder `$RUNNER_TEMP/<archives>` and writes each package there as a `.tgz`. |
 | `publish-command` | string | required | Run by bash from the root of the tag's checkout, beside the right to publish. It publishes what `$RUNNER_TEMP/<archives>` holds. |
 | `archives` | string | `npm-archives` | The folder's name, of `A-Z a-z 0-9 . _ -`. Not `.` or `..`, and not `birdtable-ci`, `artifacts`, `api-calls` or `api-calls-out`, which this workflow's own files take. |
-| `environment` | string | `npm` | The environment `publish` runs in, which npm's trust entry names. Not empty. |
+| `environment` | string | `npm` | The environment `publish` runs in, which npm's trust entry names. Not empty. It must take `v*` tags alone ([the steps](#before-the-trust-entry-is-made)). |
 | `go-version-file` | string | `go.mod` | The file that names the Go set up for `pack-command`. Empty sets up none. |
 | `dry-run` | boolean | `false` | Packs the run's own commit and publishes nothing. It needs no tag. |
 
@@ -88,6 +88,21 @@ GitHub token, and no checkout keeps one. `publish` may ask GitHub for the run's 
 **A dry run** (`dry-run: true`) takes the run's own commit and asks GitHub nothing. `pack` runs, and
 `publish` is skipped.
 
+## Before the trust entry is made
+
+In this order, in the caller's repository and then on npm:
+
+1. **Protect the `v*` tags:** a tag ruleset says who may make, move or delete one.
+2. **Make the environment** (`npm`, or the one `environment` names) **and limit it to those tags.** Under its
+   deployment branches and tags, choose selected ones, with the one rule `v*`, of type tag, and no branch.
+3. **Make the trust entry on npm,** naming the repository, the calling workflow's file and that environment.
+
+Step 2 is what keeps a branch from publishing. npm checks the repository, the calling file's name and the
+environment, not the ref. Without the limit, whoever can push a branch could change the calling file there, ask
+for `id-token: write` in that environment, and publish with no tag and no `guard`. The limit is as strong as the
+rule on who may make a `v*` tag, which is why step 1 comes first. An entry that names no environment is not
+held by the limit.
+
 ## What to know before the first tag
 
 - **What publishes is what birdtable/ci's main holds that day.** npm checks the **calling** workflow's file
@@ -96,7 +111,8 @@ GitHub token, and no checkout keeps one. `publish` may ask GitHub for the run's 
   fetch each tool it needs by digest.
 - **npm and Node are the caller's to bring:** npm 11.5.1 or later and Node 22.14.0 or later (read on npm's
   page).
-- **The environment is the caller's to make.** It needs no reviewer: the tag is the decision.
+- **The environment is the caller's to make,** and it must take `v*` tags alone
+  ([the steps](#before-the-trust-entry-is-made)). With that limit it needs no reviewer: the tag is the decision.
 - **A rerun after a half-done publish is the caller's script's to handle.** npm takes a version once, so the
   script asks which versions are there and publishes the rest.
 - **No run of birdtable/ci's shows the publishing itself.** Only a caller's first real tag does. The canary
@@ -146,8 +162,8 @@ start `go-release: artifacts:`.
 
 `tests/npm-release/rules.sh` holds the file's text: `id-token: write` stands in `publish` alone, `guard` and
 `pack` hold no more than `contents: read`, `publish` runs on `ubuntu-latest` in the environment named, with
-no setup action, cache or install, `pack` has no cache, no step that runs a caller's command is given a
-token, no script reads `${{ }}`, and no secret is read.
+no setup action, cache or install, `pack` has no cache, no step after `guard`'s is given a token, no `env:` of
+a job or of the file holds one, no script reads `${{ }}`, and no secret is read.
 
 ## Tests
 

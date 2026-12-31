@@ -2,13 +2,16 @@
 # npm-release.yml's own text: the file as it is keeps the rules below, and a copy that gives id-token: write
 # at the top or to a job but publish, gives pack more than contents: read, sets up, restores or installs in
 # publish, runs publish elsewhere than on ubuntu-latest or in no environment, puts a cache in pack, hands a
-# token to a step that runs a command, reads a secret, or puts ${{ }} in a run: script is red, naming the rule.
+# token to a step after guard's or puts one in a job's own env: or the file's, by its name or by its value,
+# reads a secret, or puts ${{ }} in a run: script is red, naming the rule.
 wf=.github/workflows/npm-release.yml
 yq_=${YQ:-yq}
 rules() { # $1 the workflow: one line per broken rule
   "$yq_" -o=json -I=0 '.' "$1" | jq -r '
     def uses_all: [.steps[].uses // empty | sub("@.*"; "")];
     def cached: any(uses_all[]; test("cache")) or any(.steps[].with // {}; .cache != null and .cache != false);
+    def token_read: [.. | strings] | any(test("github\\s*(\\.|\\[\\s*.)\\s*token|GITHUB_TOKEN|toJSON\\(\\s*github\\s*\\)"; "i"));
+    def token_env: .env // {} | token_read or (objects | keys | any(test("TOKEN"; "i")));
     (if .permissions != {"contents": "read"} then "the top permissions are not contents: read alone" else empty end),
     (.jobs | to_entries[] | select(.key != "publish" and (.value | has("permissions"))) | "job \(.key) sets its own permissions"),
     (if (.jobs | keys) != ["guard", "pack", "publish"] then "the jobs are not guard, pack and publish" else empty end),
@@ -27,9 +30,10 @@ rules() { # $1 the workflow: one line per broken rule
     (.jobs | to_entries[] | .key as $job | .value.steps[]
       | (select((.run // "") | contains("${{")) | "job \($job): a run: script reads ${{ }}"),
         (select((.uses // "") | startswith("actions/checkout@")) | select(.with["persist-credentials"] != false) | "job \($job): a checkout without persist-credentials: false"),
-        (select($job != "guard") | select([.env // {}, .with // {} | .. | strings] | any(test("github\\.token|GITHUB_TOKEN"))) | "job \($job): a step is given a token"),
+        (select($job != "guard") | select([.env // {}, .with // {}] | token_read) | "job \($job): a step is given a token"),
         (select($job != "guard") | select(.env // {} | has("GH_TOKEN")) | "job \($job): a step is given GH_TOKEN")),
-    (if .env // {} | keys | any(test("TOKEN")) then "a token is in the top env" else empty end),
+    (.jobs | to_entries[] | select(.value | token_env) | "job \(.key): its own env: holds a token"),
+    (if token_env then "a token is in the top env" else empty end),
     (if [.. | strings] | any(test("\\$\\{\\{[^}]*secrets")) then "a secret is read" else empty end),
     (if .on.workflow_call | has("secrets") then "it takes a secret" else empty end)'
 }
@@ -66,6 +70,10 @@ check() {
   red_with '      - name: set up Go' $'      - uses: actions/cache@v0\n      - name: set up Go' 'pack has a cache' "$job"
   red_with '          PACK_COMMAND: ${{ inputs.pack-command }}' $'          PACK_COMMAND: ${{ inputs.pack-command }}\n          GH_TOKEN: x' 'job pack: a step is given GH_TOKEN' "$job"
   red_with '          PUBLISH_COMMAND: ${{ inputs.publish-command }}' $'          PUBLISH_COMMAND: ${{ inputs.publish-command }}\n          T: ${{ github.token }}' 'job publish: a step is given a token' "$last"
+  red_with "$line" "$line"$'\n    env:\n      T: ${{ github.token }}' "job publish: its own env: holds a token" "$last"
+  red_with "$line" "$line"$'\n    env:\n      GH_TOKEN: x' "job pack: its own env: holds a token" "$job"
+  red_with $'\nenv:\n' $'\nenv:\n  T: ${{ GitHub[\'token\'] }}\n' 'a token is in the top env'
+  red_with $'\nenv:\n' $'\nenv:\n  GH_TOKEN: x\n' 'a token is in the top env'
   red_with '" publish' '" publish ${{ inputs.tag }}' 'job publish: a run: script reads ${{ }}' "$last"
   red_with $'          persist-credentials: false\n' '' 'job publish: a checkout without persist-credentials: false' "$last"
   red_with '${{ inputs.tag }}' '${{ secrets.NPM }}' 'a secret is read'

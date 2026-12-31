@@ -31,7 +31,7 @@ jobs:
       workflow-paths: '[".github/workflows/test.yml"]'
       build-command: goreleaser release --clean --skip=publish
   # The packages, once the release is public. npm's trust entry names this file, release.yml, and the
-  # environment npm. id-token: write is granted here and nowhere else.
+  # environment npm, which takes v* tags alone. id-token: write is granted here and nowhere else.
   npm:
     needs: release
     permissions:
