@@ -522,7 +522,7 @@ first test, and on a small change that step is most of the run.
   non-negative number of seconds, at most 1 MiB. Any other is ignored whole, `time` weighs by size, and a
   line in the reason output says why.
 - **The times of single tests** are one more entry, `go-lib-test-times-v1-…`, written and read by the same
-  rules: for each runner and `./folder`, `tests`, the seconds of each top-level test of 1 s and more, and
+  rules: for each runner and `./folder`, `tests`, the seconds of each top-level test of 1 s and more, its parallel subtests' included, and
   `rest`, the sum of the shorter ones. split deals a cut package's tests by it. A stale or missing entry, or one
   that is ignored for its size or shape, leaves the dealing to the hash.
 
