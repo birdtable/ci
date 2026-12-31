@@ -105,7 +105,7 @@ check() {
   want_says 'FROM and TO each name a folder'
   hold all FROM=down
   want_exit 1
-  want_says "release-artifacts.sh takes one, engine, runner-image or install-digest, not 'all'"
+  want_says "release-artifacts.sh takes one, engine, runner-image, start or install-digest, not 'all'"
 }
 break_file=go-lib/release-artifacts.sh
 break_from='[ -n "$known" ] || refuse'

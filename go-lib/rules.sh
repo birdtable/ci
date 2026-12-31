@@ -93,7 +93,7 @@
 #                           before tree-proof, and no job checks out the caller but through
 #                           validate-sha. go-release.yml likewise, with verdict as that job.
 #   the release             go-release.yml's needs are verdict: guard; modules: guard, verdict;
-#                           engine: guard, verdict, modules; build and rebuild: guard, verdict,
+#                           engine: guard, verdict, modules; start: guard, engine; build and rebuild: guard, verdict,
 #                           engine, modules; install: guard, build, modules; os: guard, verdict, modules;
 #                           check: guard, engine, build, rebuild, install, os; publish:
 #                           guard, verdict, check. A run: script reads no ${{ }}: each input and
@@ -120,6 +120,12 @@
 #                           It refuses an engine that is uploaded already, so build and rebuild keep
 #                           their if: word for word: engine green, or skipped when no engine was planned.
 #                           No CI run goes through that wiring before a caller's release or dry run.
+#   the Windows start       go-release.yml's start job is, word for word but for its comments and the commits of its
+#                           actions, what startwant() below holds: a dry run alone, on windows-latest, with the engine
+#                           job's first four steps, build's engine held to its digest, and release-start-windows.sh
+#                           given TARGET and ENGINE alone, after which there are the API call count's two steps and no
+#                           other. So it checks out nothing of the caller's, uploads nothing that another job reads, and
+#                           cannot pass a red start by. No job needs it: each job's needs are pinned above.
 #   the release's check     go-release.yml's check job runs, once each and in this order, release-check.sh, the
 #                           download of install-digest-*, release-artifacts.sh install-digest, release-digest.sh
 #                           compare and the upload of the release. The first and the last have no if:, the three
@@ -315,6 +321,23 @@ function heldstep(ak, nt,  keys, low, i, pre, rest, id) {
     if (id == "" || !index(uploadids[job], " " id " ")) bad(stepline, "job " job ": uploads an artifact whose digest is no output of the job")
   }
 }
+# The start job, but for its first four steps, which are those of the engine job.
+function startwant() {
+  return "    name: start ${{ matrix.target }}\n    needs: [guard, engine]\n" \
+    "    if: ${{ !cancelled() && inputs.dry-run && needs.engine.result == \047success\047 && fromJSON(needs.guard.outputs.run).start }}\n" \
+    "    strategy:\n      fail-fast: false\n      matrix:\n        include: ${{ fromJSON(needs.guard.outputs.start) }}\n" \
+    "    runs-on: windows-latest\n    timeout-minutes: 10\n    steps:\n" \
+    "      - name: this row\047s engine, from build\047s pass\n        uses: actions/download-artifact@\n        with:\n" \
+    "          name: engine-build-${{ matrix.target }}\n          path: ${{ runner.temp }}/artifacts/engine\n          skip-decompress: true\n" \
+    "      - name: the engine, held to the digest its engine job gave\n        env:\n" heldenv["start:engine-build-${{ matrix.target }}"] \
+    "          FROM: ${{ runner.temp }}/artifacts/engine\n          TO: ${{ runner.temp }}/engine\n" \
+    "        run: bash \"$RUNNER_TEMP/birdtable-ci/go-lib/release-artifacts.sh\" start\n" \
+    "      - name: the Windows program starts\n        env:\n          TARGET: ${{ matrix.target }}\n          ENGINE: ${{ runner.temp }}/engine\n" \
+    "        run: bash \"$RUNNER_TEMP/birdtable-ci/go-lib/release-start-windows.sh\"\n" \
+    "      - name: report API calls\n        if: always()\n        env:\n          JOB: start\n        run: |\n" \
+    "          [ -f \"$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh\" ] && bash \"$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh\" report || true\n" \
+    akwant
+}
 # The check job: each of its five steps that keep a wrong release back is counted when it is written as it must be.
 function checkstep(ak,  keys, digestif, n) {
   keys = stepkeys(steptext); sub(/^name /, "", keys)
@@ -337,6 +360,11 @@ function endstep(  nt, ak, st) {
   if ((index(steptext, "name: keep the API call count") || index(steptext, "name: api-calls-")) && ak != akwant) bad(stepline, "job " job ": the step that keeps the API call count is not if: always(), continue-on-error: true and the upload of api-calls-${{ job.check_run_id }}, word for word; without continue-on-error a count that cannot be uploaded turns the job red")
   if (coe && ak != akwant) bad(coe, coemsg())
   if (profile == "go-release" && job == "check") checkstep(ak)
+  if (profile == "go-release" && steps && (job == "start" || job == "engine" && steps <= 4)) {
+    st = steptext; sub(/uses: actions\/[a-z-]+@[^ \n]+/, "&\001", st); sub(/@[^ \n@]+\001/, "@", st)
+    if (steps <= 4) firstfour[job] = firstfour[job] st
+    else startsteps = startsteps st
+  }
   st = stepif; gsub(/[ \t]+/, " ", st); sub(/^ /, "", st); sub(/ $/, "", st)
   if (profile == "go-release") heldstep(ak, st)
   if (steptext ~ /(\n        |      - )uses:[^\n]*\/actions\/test-counts[ \t]*\n/ && !index(steptext, "\n          names: ${{ inputs.target-repository == \047\047 }}\n")) bad(stepline, "job " job ": its test-counts step does not have names: ${{ inputs.target-repository == \047\047 }}, which lists the tests by name but where another repository is tested")
@@ -400,11 +428,12 @@ BEGIN {
   tpverif = "needs.make.result == \047success\047 && needs.push.result == \047success\047 && inputs.verify-tasks != \047\047"
   readonly = profile == "go-lib" || profile == "go-flake-hunt" || gd || gt || tp
   proofjob = profile == "go-release" ? "verdict" : "proof"
-  split("guard|verdict|modules|engine|build|rebuild|install|os|check|publish", relorder, "|")
+  split("guard|verdict|modules|engine|start|build|rebuild|install|os|check|publish", relorder, "|")
   relneeds["guard"] = ""
   relneeds["verdict"] = "guard"
   relneeds["modules"] = "[guard, verdict]"
   relneeds["engine"] = "[guard, verdict, modules]"
+  relneeds["start"] = "[guard, engine]"
   relneeds["build"] = "[guard, verdict, engine, modules]"
   relneeds["rebuild"] = "[guard, verdict, engine, modules]"
   relneeds["install"] = "[guard, build, modules]"
@@ -423,6 +452,7 @@ BEGIN {
   heldrows("build:engine-build-*", "engine", "engine", "          PASS: build\n")
   heldrows("rebuild:engine-*", "engine", "engine", "          PASS: rebuild\n")
   heldrows("check:engine-*", "engine", "engine", "          PASS: both\n")
+  heldrows("start:engine-build-${{ matrix.target }}", "start", "engine", "          TARGET: ${{ matrix.target }}\n")
   heldrows("runner-image-*", "runner-image", "engine", "")
   heldrows("install-digest-*", "install-digest", "install", "")
   # The ids of the uploads whose digests are outputs of their job, and those outputs, word for word.
@@ -684,7 +714,11 @@ END {
     if (!treeproof) bad(jobline[proofjob] + 0, "job " proofjob " does not run tree-proof")
     if (validate && treeproof && validate > treeproof) bad(treeproof, "job " proofjob " runs tree-proof before validate-sha")
   }
-  if (profile == "go-release") for (i = 1; i in relorder; i++) if (!(relorder[i] in jobline)) bad(1, "no job " relorder[i] "; the release has ten jobs")
+  if (profile == "go-release") for (i = 1; i in relorder; i++) if (!(relorder[i] in jobline)) bad(1, "no job " relorder[i] "; the release has eleven jobs")
+  if (profile == "go-release" && ("start" in jobline)) {
+    if (firstfour["start"] != firstfour["engine"]) bad(jobline["start"], "job start: its first four steps are not those of job engine")
+    if (jobhead["start"] startsteps != startwant()) bad(jobline["start"], "job start: is not, word for word, a dry run\047s job on windows-latest that holds build\047s engine to its digest, runs release-start-windows.sh given TARGET and ENGINE alone, and after it does nothing but count its API calls")
+  }
   if (app && mints != 1) bad(jobline["modules"] + 0, "job modules does not mint the app token once")
   if (app && mints == 1 && !(scoperead && scoperepos && scopeowner)) bad(jobline["modules"], "job modules: the app token is not contents: read on the repositories of private-modules, of the caller organization")
   if (app) for (j = 1; j <= 2; j++) { vj = j == 1 ? "guard" : "modules"; if ((profile == "go-lib" || profile == "go-release-proof") && vj == "guard") continue; if (!vis[vj]) bad(jobline[vj] + 0, "job " vj " does not pass VISIBILITY: ${{ github.event.repository.visibility }}, which refuses private-modules in a repository that is not private") }

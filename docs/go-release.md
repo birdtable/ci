@@ -18,7 +18,8 @@ the release. The tag is released on proof, not on a new test run of the whole tr
    `modules`, when `private-modules` names any, fetches the private modules with an app token
    that reads those repositories alone, revokes it, and hands the modules on without it.
 3. `engine` builds what the caller names on each system's own runner, once for each build; on a tag, a
-   row [built once](#rows-built-once-on-a-tag) has the one for `build` alone.
+   row [built once](#rows-built-once-on-a-tag) has the one for `build` alone. In a dry run, `start` then [starts on
+   Windows](#a-windows-program-must-start) what a Windows row built on Linux.
 4. `build` and `rebuild` each build the release on a runner of their own; `build` checks what it
    made. For a row built once, `rebuild` packs the engine `build` packs.
 5. `install` runs what `build` made on each runner named; `os` runs the caller's tests on each
@@ -52,6 +53,7 @@ grants `contents: write` (and `actions: read`) on its one calling job.
                 ─► go mod download ─► token revoked ─► artifact release-modules
                 ▼ green, or skipped
      engine <pass> <target>   (each target twice: build, rebuild; a row built once on a tag: build alone)
+                │ a dry run: start <target>, on Windows, for a windows_* row built on another system
                 ▼
      build ─► install <os>          rebuild          os <os>
                 ▼ all green (install and os: or not asked for; a dry run: build and rebuild)
@@ -166,7 +168,7 @@ from a branch builds, checks and proves the release, and `publish` is skipped. A
 | `nightly-jobs` | JSON object | empty | `{"workflow": "<file>", "jobs": ["<full job name>"]}`: `verdict` is red unless each job named passed in the newest completed run of that file at the tag's commit ([nightly-jobs](#nightly-jobs)). Empty reads none. |
 | `go-version-file` | file | `go.mod` | setup-go's. |
 | `node-version` | string | empty | Sets up Node for `build` and `rebuild`, with no cache; empty sets up none. |
-| `engine-targets` | JSON list | `[]` | `{"target": "<os>_<arch>", "os": "<runner>"}` for each part built on its own system, with `"cgo": true` for a [cgo row](#cgo-rows) (`windows_amd64` may be [built on Linux](#a-windows-row-built-on-linux) in a dry run), and `"rebuild"`, `"always"` (the default) or `"dry-run"`, for a [row built once on a tag](#rows-built-once-on-a-tag); 8 at most ([artifacts and their digests](#artifacts-and-their-digests)); `[]` runs no `engine`. |
+| `engine-targets` | JSON list | `[]` | `{"target": "<os>_<arch>", "os": "<runner>"}` for each part built on its own system, with `"cgo": true` for a [cgo row](#cgo-rows) (`windows_amd64` may be [built on Linux](#a-windows-row-built-on-linux)), and `"rebuild"`, `"always"` (the default) or `"dry-run"`, for a [row built once on a tag](#rows-built-once-on-a-tag); 8 at most ([artifacts and their digests](#artifacts-and-their-digests)); `[]` runs no `engine`. |
 | `engine-command` | command | empty | Builds one target into `engine-path`. |
 | `engine-path` | folder | `.tools/engine` | What `engine` uploads, and where `build` and `rebuild` put their pass's engines. |
 | `engine-image` | image by digest | `buildpack-deps:jammy@sha256:7b73…6a18` | The container every `linux_*` row of `engine-targets` builds in, so both passes link the same toolchain and libc: [engine-image](#engine-image). `''` builds on the runner. A [Windows row built on Linux](#a-windows-row-built-on-linux) has an image of its own. |
@@ -209,6 +211,8 @@ What differs from a tag run:
 - **engine**, **build** and **rebuild** run as for a tag otherwise, with `DRY_RUN=1` in the environment of every caller command
   and `VERSION` the snapshot version. `GORELEASER_CURRENT_TAG` is empty, so a command that runs GoReleaser
   passes `--snapshot` when `DRY_RUN` is set, and sets its snapshot version template from `VERSION`: GoReleaser names a snapshot from its own template, and **install**'s archive names (`{version}`) match only when the two agree. **install** and **os** run as asked, with `{version}` the snapshot version.
+- **start** runs here alone: a Windows program that was built on Linux is started on Windows ([a Windows program must
+  start](#a-windows-program-must-start)). A red one makes the dry run red, and stops no other job.
 - **check** compares the two builds' checksums files as for a tag, stages no notes, and uploads `release-dry-run` for 3 days.
 - **publish** is skipped: guard's `publish` is `false`.
 
@@ -341,6 +345,32 @@ another architecture than its runner's is held to its `LC_UUID` and not started,
 `engine-path` with no Mach-O executable in it, an archive or a library alone, is a warning. A darwin row
 that is cross-compiled on a Linux runner is not checked.
 
+### A Windows program must start
+
+A `windows_*` row whose runner is not a Windows one cannot start what it builds. In a [dry run](#a-dry-run) the job
+`start` does: on `windows-latest` it takes the engine of `build`'s pass, held to the digest its job gave, and
+`go-lib/release-start-windows.sh` runs each program (an `.exe` by its header, whatever its name) in it with `--version`,
+in an empty folder and with no input.
+
+- **Its environment** is `PATH`, `SystemRoot`, and `USERPROFILE`, `TEMP` and `TMP`, which name one empty folder. `PATH` is
+  `%SystemRoot%\System32` and `%SystemRoot%` and nothing else: a hosted runner's own `PATH` has a MinGW on it, whose DLLs
+  would hide that a program lacks them. There is no secret and no token in it.
+- **It did not start** when Windows refused to run it, when it was still running after 30 seconds, or when it ended with a
+  Windows error code, `0xC0000000` and up. `0xC0000135` is a DLL that is not there. The code is read whole, all 32
+  bits. Any other exit code counts as started: a program need not know `--version`. One that ends itself with a negative
+  number reads as not started, since Windows has one number for both.
+- **A `windows_arm64` program** is not started, since that runner is x64, and the log and the summary say so. An
+  `engine-path` with no program in it is a warning.
+- **The program is not confined.** It has the reach `engine-command` has: it runs as the runner's user, and could read the
+  job's token, which can only read. The job checks out nothing of the caller's, and its
+  start is its last act but for the API call count: it uploads nothing that another job reads.
+
+**On a tag nothing starts it.** `check` names the row in the log and the summary:
+`check: engine windows_amd64: built on Linux, not started on Windows here; the nightly dry run starts it`. So give a
+release such a row only when a dry run of yours runs every night, and read that run before you tag. go-release.yml cannot
+see your schedule, so it does not check this. No job waits for `start`, so a red one leaves `check`'s comparison to be
+read, and makes the dry run red.
+
 ## engine-image
 
 A `linux_*` row of `engine-targets` (cgo or not: a static link takes the libc's `libc.a` too) runs
@@ -396,8 +426,9 @@ with MinGW, in a container, so its two passes have one C and C++ toolchain whate
 
     engine-targets: '[{"target": "windows_amd64", "os": "ubuntu-latest", "cgo": true}]'
 
-**For a dry run alone, so far.** Nothing starts the program on Windows before it is published, so `guard` refuses
-the row on a tag. A `windows-*` runner is a tag's.
+**No run of a tag starts the program on Windows:** the dry run does, and `check` says so on a tag ([a Windows program must
+start](#a-windows-program-must-start)). A row on a `windows-*` runner is not started by go-release at all, in a dry run or on
+a tag: its `engine-command` can start it.
 
 - **The toolchain** is `go-lib/mingw.txt`: the image by its digest (Debian 13), and Debian's own MinGW packages (gcc and
   g++ 14.2, with posix threads, for the UCRT), each by its path and its sha256. Neither `engine-image` nor
@@ -734,6 +765,7 @@ caller's code only through validate-sha at the tag's commit, with `on-main: true
 | `verdict` | `guard` is green, and the run is not a dry run | validate-sha, then tree-proof with `sha` and `tag-sha` the tag's commit, then, with `nightly-vuln` set, `go-lib/release-nightly.sh`, then, with `nightly-jobs` set, `go-lib/release-nightly-jobs.sh`. |
 | `modules` | `verdict` is green and `private-modules` is not empty | validate-sha, setup-go with no cache, the two secrets checked passed, the app token minted (`contents: read` on `private-modules`), then `go-lib/release-modules.sh fetch`; uploads `release-modules`. |
 | `engine <pass> <target>` | `verdict` is green and `engine-targets` is not empty | setup-go with no cache, on a cgo row `go-lib/release-cgo.sh`, `engine-command` (on a `linux_*` row in `engine-image`, by `go-lib/release-container.sh`), and uploads `engine-path` as `engine-<pass>-<target>` and the pass's runner image as `runner-image-<pass>-<target>`; then, on a `darwin_*` row on a macOS runner, `go-lib/release-start.sh`. |
+| `start <target>` | the run is a dry run, every `engine` is green, and a `windows_*` row's runner is not a Windows one | on `windows-latest`: `engine-build-<target>`, held to its digest, then `go-lib/release-start-windows.sh` ([a Windows program must start](#a-windows-program-must-start)). No job needs it. |
 | `build` | `verdict` and every `engine` are green | validate-sha with every commit and tag, setup-go (and setup-node) with no cache, the `engine-build-*` artifacts into `engine-path`, `prebuild-command`, `build-command`, `check-command`; uploads the assets and the checksums file as `release-build`. |
 | `rebuild` | as `build` | the same on a runner of its own, with no `check-command`, and with the `engine-rebuild-*` artifacts in `engine-path`, but `engine-build-<target>` for a row [built once](#rows-built-once-on-a-tag) (it downloads every `engine-*`); uploads the checksums file as `release-rebuild`. |
 | `install <os>` | `build` is green and `install` is not empty | `release-build` into `dist`, then `install-command` with the matrix's `ARCHIVE`; on a runner of `install-digest`, `go-lib/release-digest.sh record` and the digest uploaded as `install-digest-<os>`. |
@@ -786,7 +818,10 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 | `go-release: nightly-jobs: refused: run <id> (<event>) of <file> at <sha> has no job named "<job>"` · `has <n> jobs named "<job>"` | the name is not the job's full name, the run did not make it, or two jobs have it | Name the job as the run shows it. |
 | `go-release: nightly-jobs: refused: run <id> (<event>) of <file> at <sha> has the job "<job>" ended <conclusion>` · `... not completed: <status>` | the job did not succeed in the run read | Read the job; fix the finding, or dispatch the nightly again and run the release once it has passed. |
 | `go-release: nightly-jobs: refused: asking GitHub for the <event> runs of <file> ...` · `GitHub's answer for the <event> runs ... is not a whole list ...` · `reading the jobs of run <id> of <file>, page <n>, ...` · `the jobs of run <id> of <file> cannot be judged, ...` | GitHub refused, or did not give a list whole | Run again; report it if it repeats. |
-| `go-release: refused: engine-targets: windows_amd64 with cgo on <os> builds on Linux, which is for a dry run alone: ...` | a tag would publish a program that nothing has started on Windows | Give the row a `windows-*` runner for a tag ([a Windows row built on Linux](#a-windows-row-built-on-linux)). |
+| `go-release: start <target>: <file> does not start: run with --version, it ended with the Windows error code <code>` · `was still running after 30s` · `was refused by Windows, with error <n>` | the program was built on another system, and does not run on Windows | Read what it printed, above the message. `0xC0000135` is a DLL that is not there: link with `-static`, or put the DLL beside the program. A program that waits when it is given `--version` must answer it, or exit. |
+| `go-release: start <target>: <file> could not be run: release-start-windows.ps1 gave no answer; ...` | PowerShell failed on the runner, so nothing is known of the program | Read the lines above it, and run the job again; report it if it repeats. |
+| `go-release: start <target>: START_SECONDS '<value>' is not a number of seconds from 1 to 9999` · `the target is not a windows_* one` · `the engine's folder '<folder>' is not a folder` · `no temporary folder` | the job gave the script what it cannot use, or the runner's disk is full | Run the job again; report it if it repeats. |
+| `go-release: start <target>: the engine holds no Windows program, so nothing was started` (a warning) | `engine-path` holds no program | Nothing, when the engine is an archive or a DLL. |
 | `go-release: engine-image: windows_amd64: neither deb.debian.org nor snapshot.debian.org gave <package>, ...` | Debian's servers did not answer | Run it again later. |
 | `go-release: engine-image: windows_amd64: <server> gave <package> with the sha256 <sum>, not <sum>, ...` | the server's file is not the one `go-lib/mingw.txt` holds | Report it; nothing was installed. |
 | `go-release: engine-image: windows_amd64: engine-path holds no Windows x64 program: ...` | `engine-command` built for the runner, or for another folder | Set `GOOS`, `GOARCH`, `CC` and `CXX` on its build for Windows. |
@@ -865,9 +900,13 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 - `build` and `rebuild` keep their `if:` word for word, each in it `engine` green, or skipped when no
   engine was planned: `engine` uploads an engine before it can refuse it, so this condition is what keeps
   a refused one out of the release;
-- the ten jobs are `guard`, `verdict`, `modules`, `engine`, `build`, `rebuild`, `install`, `os`,
+- `start` is what the rule holds, word for word: a dry run alone, on `windows-latest`, `engine`'s first four steps, the
+  engine held to its digest, `go-lib/release-start-windows.sh` given `TARGET` and `ENGINE` alone, and after it the two
+  steps of the API call count and nothing else. So it checks out nothing of the caller's, and uploads nothing that `check`,
+  `build` or `publish` reads;
+- the eleven jobs are `guard`, `verdict`, `modules`, `engine`, `start`, `build`, `rebuild`, `install`, `os`,
   `check` and `publish`, and their needs are: `verdict` needs `guard`; `modules` `[guard, verdict]`;
-  `engine` `[guard, verdict, modules]`; `build` and `rebuild` `[guard, verdict, engine, modules]`;
+  `engine` `[guard, verdict, modules]`; `start` `[guard, engine]`; `build` and `rebuild` `[guard, verdict, engine, modules]`;
   `install` `[guard, build, modules]`; `os` `[guard, verdict, modules]`; `check`
   `[guard, engine, build, rebuild, install, os]`; `publish` `[guard, verdict, check]`;
 - each download keeps its zip (`skip-decompress: true`, and a `path:` of its own under
@@ -899,7 +938,7 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 
 ## Tests
 
-`tests/release` holds the cases of [a Windows row built on Linux](#a-windows-row-built-on-linux): `settings-windows-linux-tag` (refused on a tag), `settings-windows-linux` (which rows have MinGW's image), `cgo-windows-linux` (its flags, and the runners and containers it refuses), and `windows-linux` and `windows-linux-*`, which run `release-container.sh` with `docker` stubbed by a script that runs what the container would: the record; no token among the container's variables; no apt with `system-packages` set; another sha256; servers that do not answer; no Windows program, or one that cannot be read; a DLL of MinGW's that is not there; each protection missing; another thread model, C library or image; a bad `mingw.txt`; and `engine-check.sh` for the row. `tests/go-lib`'s `mingw-look` and `mingw-look-*` run `mingw-look.sh` over planted answers: nothing newer, a newer package in the release, one in the security archive alone, a newer image, no answer and an answer that cannot be read. canary's `engine-windows-build` and `engine-windows` run it for real ([canary.md](canary.md)). It holds `cgo` (a cgo row's environment per system, the runner it must run on, and a real
+`tests/release` holds the cases of [a Windows row built on Linux](#a-windows-row-built-on-linux): `settings-windows-linux-tag` (built on a tag, and in the job `start`'s matrix in a dry run alone), `check-elsewhere` (what `check` says of it on a tag), `artifacts-start` (the engine `start` takes, held to its digest), `rules-start` (the job `start` as the workflow rules hold it), `start-windows-exit`, `start-windows-running`, `start-windows-answer` and `start-windows-programs` (`release-start-windows.sh` with PowerShell stubbed: a Windows error code, a program still running, no answer that can be read, and which files are programs), `settings-windows-linux` (which rows have MinGW's image), `cgo-windows-linux` (its flags, and the runners and containers it refuses), and `windows-linux` and `windows-linux-*`, which run `release-container.sh` with `docker` stubbed by a script that runs what the container would: the record; no token among the container's variables; no apt with `system-packages` set; another sha256; servers that do not answer; no Windows program, or one that cannot be read; a DLL of MinGW's that is not there; each protection missing; another thread model, C library or image; a bad `mingw.txt`; and `engine-check.sh` for the row. `tests/go-lib`'s `mingw-look` and `mingw-look-*` run `mingw-look.sh` over planted answers: nothing newer, a newer package in the release, one in the security archive alone, a newer image, no answer and an answer that cannot be read. canary's `engine-windows-build` and `engine-windows` run it for real, and `engine-windows` starts programs of each kind on Windows, one that lacks a DLL and one that never ends among them ([canary.md](canary.md)). It holds `cgo` (a cgo row's environment per system, the runner it must run on, and a real
 program built in two folders to the same bytes, which loses `-buildid=` when its build passes its own
 `-ldflags`; go-release.yml's own default adds no darwin linker flag; `ENGINE_BUILD_ID` on darwin is the
 same in two checkouts of one tree and another for another tree, version, target or flag, and empty elsewhere), `engine-check` (`engine-check.sh` with `docker` and `go` stubbed: a cgo target's flags reach the container in one step, an unset setting has go-release.yml's default and one set empty is empty, a target without cgo gets none of the job's own cgo environment, and `engine-command`'s exit status is the check's; refused: no target or a darwin one, no command, an image that is empty or not by digest, another architecture's runner, and an input with no default; it needs `yq`), `start-uuid`, `start-signal`,
