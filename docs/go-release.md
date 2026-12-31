@@ -13,8 +13,8 @@ the release. The tag is released on proof, not on a new test run of the whole tr
 2. `verdict` asks [tree-proof](tree-proof.md) for the green whole-tree run of the tag's tree among
    the caller's own runs. No test runs here. With `nightly-vuln` set, it also holds the caller's
    nightly vulnerability scan to the tag's code and module graph ([nightly-vuln](#nightly-vuln)). With
-   `nightly-jobs` set, it asks that the jobs named passed in a nightly run at the tag's commit
-   ([nightly-jobs](#nightly-jobs)).
+   `nightly-jobs` set, it asks that the jobs named passed in a nightly run at the tag's commit, or in
+   the newest full night on main where the value says so ([nightly-jobs](#nightly-jobs)).
    `modules`, when `private-modules` names any, fetches the private modules with an app token
    that reads those repositories alone, revokes it, and hands the modules on without it.
 3. `engine` builds what the caller names on each system's own runner, once for each build; on a tag, a
@@ -165,7 +165,7 @@ from a branch builds, checks and proves the release, and `publish` is skipped. A
 | `notes-command` | command | empty | Writes `<notes-dir>/<version>.md` at the tag's commit, before the notes are read, for a repository whose notes are made by a tool of its own. It may write that file alone. |
 | `guard-command` | command | empty | More checks of the tag, at its commit, before anything is built. |
 | `nightly-vuln` | file name | empty | The caller's go-nightly caller, such as `long-runs.yml`: `verdict` is red unless the newest run on main whose `nightly / deps` job has ended passed it, at the tag's Go files and module files ([nightly-vuln](#nightly-vuln)). Empty reads none. |
-| `nightly-jobs` | JSON object | empty | `{"workflow": "<file>", "jobs": ["<full job name>"]}`: `verdict` is red unless each job named passed in the newest completed run of that file at the tag's commit ([nightly-jobs](#nightly-jobs)). Empty reads none. |
+| `nightly-jobs` | JSON object | empty | `{"workflow": "<file>", "jobs": ["<full job name>"]}`: `verdict` is red unless each job named passed in the newest completed run of that file at the tag's commit. With `"night": "newest"` in it, the newest full night on main may answer instead, two days old at most and in the tag's history ([nightly-jobs](#nightly-jobs)). Empty reads none. |
 | `go-version-file` | file | `go.mod` | setup-go's. |
 | `node-version` | string | empty | Sets up Node for `build` and `rebuild`, with no cache; empty sets up none. |
 | `engine-targets` | JSON list | `[]` | `{"target": "<os>_<arch>", "os": "<runner>"}` for each part built on its own system, with `"cgo": true` for a [cgo row](#cgo-rows) (`windows_amd64` may be [built on Linux](#a-windows-row-built-on-linux)), and `"rebuild"`, `"always"` (the default) or `"dry-run"`, for a [row built once on a tag](#rows-built-once-on-a-tag); 8 at most ([artifacts and their digests](#artifacts-and-their-digests)); `[]` runs no `engine`. |
@@ -615,7 +615,8 @@ A check that runs only at night is no part of the tree's proof. `nightly-jobs` n
 
 The value is one JSON object with the keys `workflow`, a workflow file's name, and `jobs`, a list that
 is not empty, of job names as GitHub shows them, each once, none empty and none with a control
-character. Any other value is red before GitHub is asked anything. `verdict` runs
+character. It may have one key more, `night`, whose one value is `"newest"`
+([The newest night](#the-newest-night)); what follows here is the rule without it. Any other value is red before GitHub is asked anything. `verdict` runs
 `go-lib/release-nightly-jobs.sh`, which reads, through the API, with the run's `actions: read`:
 
 1. the runs of that file on main at the tag's commit that a schedule or a dispatch started, never a
@@ -644,6 +645,44 @@ on, the release needs a newer commit.
 Name jobs of the call to go-nightly itself, not a job beside it that runs `if: always()`: when the whole call
 is skipped, there is no unit job to judge, and such a job can still be green. A call with
 `target-repository` tests another repository's tree, so its jobs must not be named.
+
+### The newest night
+
+With `"night": "newest"` the jobs may come from the newest full night on main, so a release does not wait
+for a night of its own:
+
+```yaml
+      nightly-jobs: '{"workflow": "long-runs.yml", "night": "newest", "jobs": ["nightly / extra-check smoke ubuntu-latest"]}'
+```
+
+It holds for every job in the list. The runs are walked from the newest, as above, with these differences:
+
+1. a quiet night is passed over: a completed run that lists unit jobs, all of them skipped, with the
+   `gate` of each job that calls go-nightly green. A night on a main that has not moved and the scan alone
+   look so. But a job named may stand beside that call and run in a quiet night too: one that the night lists
+   and that ended neither `success` nor `skipped` makes the tag red. Nothing else is passed over but a first
+   attempt that has not completed;
+2. the runs at the tag's commit come first. If a full night ran there, the newest one is judged, whatever
+   its age;
+3. if none did, the newest full night on main is judged. It must have been created two days ago at most,
+   and its commit must be in the history of the tag's commit, which GitHub's compare answers with the run's
+   `contents: read`. A rerun keeps the time its run was created, so it makes no night younger;
+4. the night judged is the only one: when it is too old, outside the tag's history, red in a job named,
+   cancelled or being run again, the tag is red, and no older night is read in its place. A cancelled night
+   is red even when the jobs named had passed. A run whose units were all skipped and whose `gate` is red
+   is no quiet night, and is red;
+5. each walk is of the newest 30 runs, at the tag's commit and then on main. When none of 30 is a full
+   night that has completed, the tag is red, and no older run is looked for.
+
+Each job named is then judged as without the key. A refusal says which night was read, its commit, its age
+and what to do.
+
+What this gives up:
+
+- What came to main after that night has not been through these jobs when it is released. The next night
+  finds it.
+- The night's jobs are the ones its own commit defined, not the tag's.
+- A job newly named, renamed or split makes a tag wait for the first night that has it.
 
 ## Install digests
 
@@ -818,6 +857,11 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 | `go-release: nightly-jobs: refused: run <id> (<event>) of <file> at <sha> ran no unit job to its end (<calling job>), ...` | the newest completed run ran `deps` alone (main not moved, or `scan-only`), or did not get through its unit jobs | Dispatch the nightly on main at that commit without `scan-only`, or wait for its next full night there, and run the release again. Once main has moved on, release a newer commit. |
 | `go-release: nightly-jobs: refused: run <id> (<event>) of <file> at <sha> has no job named "<job>"` · `has <n> jobs named "<job>"` | the name is not the job's full name, the run did not make it, or two jobs have it | Name the job as the run shows it. |
 | `go-release: nightly-jobs: refused: run <id> (<event>) of <file> at <sha> has the job "<job>" ended <conclusion>` · `... not completed: <status>` | the job did not succeed in the run read | Read the job; fix the finding, or dispatch the nightly again and run the release once it has passed. |
+| `go-release: nightly-jobs: refused: the newest full night of <file> on main, run <id> (<event>), was created more than two days ago, ...` | with `"night": "newest"`: no full night has run on main lately; quiet nights after it do not count | Dispatch a full night on main, not the scan alone, and release once it is green. |
+| `go-release: nightly-jobs: refused: the newest full night of <file> on main, run <id> (<event>), ran at <sha>, which is not in the history of the tag's commit <sha>, ...` | with `"night": "newest"`: the tag is older than the night, or beside it | Release a commit that has the night's commit in its history. |
+| `go-release: nightly-jobs: refused: run <id> (<event>) of <file> at <sha> was cancelled, ...` | with `"night": "newest"`: the newest full night was cancelled | Run its jobs again, or dispatch a full night on main, and release once it is green. |
+| `go-release: nightly-jobs: refused: no scheduled or dispatched run of <file> on main is a full night that has completed, ...` · `none of the newest 30 runs of <file> on main is a full night that has completed, ...` | with `"night": "newest"`: every run read was quiet or had not completed | Dispatch a full night on main, or wait for the one going, and release once it is green. |
+| `go-release: nightly-jobs: refused: whether <sha> is in the history of <sha> could not be read, ...` · `run <id> (<event>) of <file> names no commit, ...` · `was created at a time that cannot be read, ...` | with `"night": "newest"`: GitHub refused, or its answer is not one this check knows | Run again; report it if it repeats. |
 | `go-release: nightly-jobs: refused: asking GitHub for the <event> runs of <file> ...` · `GitHub's answer for the <event> runs ... is not a whole list ...` · `reading the jobs of run <id> of <file>, page <n>, ...` · `the jobs of run <id> of <file> cannot be judged, ...` | GitHub refused, or did not give a list whole | Run again; report it if it repeats. |
 | `go-release: start <target>: <file> does not start: run with --version, it ended with the Windows error code <code>` · `was still running after 30s` · `was refused by Windows, with error <n>` | the program was built on another system, and does not run on Windows | Read what it printed, above the message. `0xC0000135` is a DLL that is not there: link with `-static`, or put the DLL beside the program. A program that waits when it is given `--version` must answer it, or exit. |
 | `go-release: start <target>: <file> could not be run: release-start-windows.ps1 gave no answer; ...` | PowerShell failed on the runner, so nothing is known of the program | Read the lines above it, and run the job again; report it if it repeats. |
@@ -977,7 +1021,13 @@ there once, by its whole name, and passed; `-list-not-whole`, `-jobs-not-whole` 
 that is not whole is red; `-value-control`, `-value-empty-name`, `-value-extra-key`, `-value-file`,
 `-value-json`, `-value-missing-key`, `-value-no-jobs`, `-value-twice` and `-value-two`: an unusable value is
 red and asks GitHub nothing; `-deps-red`, `-deps-green`, `-two-calls` and `-call-unit`: a run that ran
-`deps` alone is red; `-unit-red`: a red unit job alone is not) and `rules` (the file keeps its rules, and each broken copy is
+`deps` alone is red; `-unit-red`: a red unit job alone is not), the `nightly-jobs-night` cases, of
+`"night": "newest"` (`-older-commit`, `-own-commit`, `-quiet-schedule`, `-quiet-start`, `-scan-alone` and `-going`: which
+night is read; `-old`, `-old-quiet`, `-red`, `-cancelled`, `-none`, `-history`, `-rerun`, `-gate-red`,
+`-half`, `-start-skipped`, `-quiet-start-red` and `-limit`: a night that refuses the tag, with no older one read in its place;
+`-list-not-whole`, `-history-unread` and `-unnamed`: an answer that cannot be judged is red; `-value`:
+another value of `night` is red and asks GitHub nothing; `-says`: a refusal names the night, its commit,
+its age and what to do) and `rules` (the file keeps its rules, and each broken copy is
 red, naming the rule: among them a `publish` off the tag, one past a red `guard` (a tag off main,
 or with no notes) or a red `verdict`, one with more
 than `contents: write` or none, and a write or `release-publish.sh` in another job, a secret declared besides the two, a secret or the token
