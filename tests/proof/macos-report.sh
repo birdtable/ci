@@ -6,8 +6,12 @@ job() { # $1 workflow, $2 job: its lines
   awk -v want="  $2:" '/^  [a-z0-9_-]+:$/ { on = ($0 == want) } on' "$CI/.github/workflows/$1"
 }
 check() {
-  local w report needs
-  grep -A3 -xF -- '    if is_intel_macos "$r"; then' "$CI/go-lib/plan.sh" | grep -qF 'report="$report$(legs_of "$r")$nl"' ||
+  local w report needs want
+  # Between the branch and the report line stand comments and the INTEL guard alone: no other way out.
+  want='    if is_intel_macos "$r"; then
+      [ "${INTEL:-true}" = true ] || continue
+      report="$report$(legs_of "$r")$nl"'
+  [ "$(grep -A3 -xF -- '    if is_intel_macos "$r"; then' "$CI/go-lib/plan.sh" | grep -v '^ *#')" = "$want" ] ||
     fail "plan.sh: an is_intel_macos runner's legs do not go to report"
   for w in go-lib.yml go-nightly.yml; do
     report=$(job "$w" os-report)
