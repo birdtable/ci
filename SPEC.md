@@ -302,7 +302,8 @@ These are rules, and each shared workflow's tests hold them:
   secret, and neither a checkout nor a command of the caller's, so nothing of the caller's runs beside that
   right. `publish`, which holds neither scope, checks each file against the attestation before anything is
   public. The go-release rules are red on either scope in another job or at the top, and on a `sign` that
-  is not that job word for word; own-ci is red when a file whose call grants them runs on `pull_request`.
+  is not that job word for word; own-ci is red when a file whose call grants them runs on
+  anything but `push`, `schedule` and `workflow_dispatch`.
 - **The other write is tag-push.yml's, in two jobs.** `push` sets `contents: write` and nothing else, and
   pushes `refs/tags/<tag>` for the tags `make` bundled, once their digest, their place at or past the source
   and the remote's lack of them are checked; `records-pr` sets `contents: write` and `pull-requests: write`

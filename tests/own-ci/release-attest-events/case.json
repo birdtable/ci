@@ -1,0 +1,2 @@
+{"says": "own-ci: green",
+ "break": {"from": "select(IN(\"push\", \"schedule\", \"workflow_dispatch\") | not)", "to": "select(IN(\"schedule\", \"workflow_dispatch\") | not)"}}

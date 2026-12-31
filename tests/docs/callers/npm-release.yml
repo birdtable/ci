@@ -24,6 +24,8 @@ jobs:
   release:
     permissions:
       contents: write
+      id-token: write
+      attestations: write
       actions: read
     uses: birdtable/ci/.github/workflows/go-release.yml@main
     with:
@@ -31,7 +33,8 @@ jobs:
       workflow-paths: '[".github/workflows/test.yml"]'
       build-command: goreleaser release --clean --skip=publish
   # The packages, once the release is public. npm's trust entry names this file, release.yml, and the
-  # environment npm, which takes v* tags alone. id-token: write is granted here and nowhere else.
+  # environment npm, which takes v* tags alone. This job's id-token: write is for npm; the release job's
+  # is for go-release.yml's sign job, which has no environment.
   npm:
     needs: release
     permissions:
