@@ -659,7 +659,9 @@ It holds for every job in the list. The runs are walked from the newest, as abov
 
 1. a quiet night is passed over: a completed run that lists unit jobs, all of them skipped, with the
    `gate` of each job that calls go-nightly green. A night on a main that has not moved and the scan alone
-   look so. Nothing else is passed over but a first attempt that has not completed;
+   look so. But a job named may stand beside that call and run in a quiet night too: one that the night lists
+   and that ended neither `success` nor `skipped` makes the tag red. Nothing else is passed over but a first
+   attempt that has not completed;
 2. the runs at the tag's commit come first. If a full night ran there, the newest one is judged, whatever
    its age;
 3. if none did, the newest full night on main is judged. It must have been created two days ago at most,
@@ -1020,9 +1022,9 @@ that is not whole is red; `-value-control`, `-value-empty-name`, `-value-extra-k
 `-value-json`, `-value-missing-key`, `-value-no-jobs`, `-value-twice` and `-value-two`: an unusable value is
 red and asks GitHub nothing; `-deps-red`, `-deps-green`, `-two-calls` and `-call-unit`: a run that ran
 `deps` alone is red; `-unit-red`: a red unit job alone is not), the `nightly-jobs-night` cases, of
-`"night": "newest"` (`-older-commit`, `-own-commit`, `-quiet-schedule`, `-scan-alone` and `-going`: which
+`"night": "newest"` (`-older-commit`, `-own-commit`, `-quiet-schedule`, `-quiet-start`, `-scan-alone` and `-going`: which
 night is read; `-old`, `-old-quiet`, `-red`, `-cancelled`, `-none`, `-history`, `-rerun`, `-gate-red`,
-`-half`, `-start-skipped` and `-limit`: a night that refuses the tag, with no older one read in its place;
+`-half`, `-start-skipped`, `-quiet-start-red` and `-limit`: a night that refuses the tag, with no older one read in its place;
 `-list-not-whole`, `-history-unread` and `-unnamed`: an answer that cannot be judged is red; `-value`:
 another value of `night` is red and asks GitHub nothing; `-says`: a refusal names the night, its commit,
 its age and what to do) and `rules` (the file keeps its rules, and each broken copy is

@@ -16,7 +16,8 @@
 #
 # With "night": "newest" that walk differs in this alone. A quiet night is passed over too: a completed
 # run that lists unit jobs, all of them skipped, with the gate of each job that calls go-nightly green. A
-# main that has not moved and the scan alone both look so. When no run at the tag's commit is left, the
+# main that has not moved and the scan alone both look so. A job named that it lists must have ended success
+# or skipped there: any other end is the newest word on that job, and is red. When no run at the tag's commit is left, the
 # newest runs on main are walked in the same way, whatever their commit, and the first one not passed
 # over is judged: it must have been created within two days of NOW, and its commit must be in the history
 # of the tag's. A full night that was cancelled is red, whatever its named jobs did. No older night is
@@ -70,6 +71,7 @@ night=$(jq -r '.night // "commit"' <<<"$NIGHTLY_JOBS")
 WALK=30
 again='Run the release again, and report it if it repeats'
 full="dispatch a full night of $file on main, not the scan alone, and when it is green release a commit that has that night's commit in its history"
+mend="Run its jobs that did not pass again, and the release once they are green; or $full"
 none_read() {
   [ "$night" = newest ] || return 0
   about='No night was judged' todo=$again
@@ -179,6 +181,13 @@ while :; do
         | [$jobs[] | select(.name == $gate)] | length == 1 and .[0].conclusion == "success"))' <<<"$units"$'\n'"$listed") ||
     refuse "whether run $id of $file is a quiet night could not be judged, so the jobs $named were not read"
   if [ "$quiet" = true ]; then
+    # A job named may stand beside the call to go-nightly and run in a quiet night too.
+    ill=$(jq -r --argjson want "$want" '
+      [ .jobs[] | select((.name | IN($want[])) and .conclusion != "success" and .conclusion != "skipped")
+        | "has the job \(.name | @json) ended \(.conclusion)" ] | first // ""' <<<"$listed") ||
+      refuse "the jobs of run $id of $file could not be judged against $named"
+    todo=$mend
+    [ -z "$ill" ] || refuse "run $id ($ev) of $file at $commit $ill"
     echo "go-release: nightly-jobs: passed over run $id ($ev) of $file, $at, at $commit: it ran no unit job, and its gate is green"
     passed+="${passed:+,}$id"
     none_read
@@ -195,7 +204,7 @@ while :; do
     [ "$has" = yes ] ||
       refuse "the newest full night of $file on main, run $id ($ev), ran at $commit, which is not in the history of the tag's commit $SHA, so the jobs $named were not read"
   fi
-  todo="Run its jobs that did not pass again, and the release once they are green; or $full"
+  todo=$mend
   [ "$ended" != cancelled ] || refuse "run $id ($ev) of $file at $commit was cancelled, so the jobs $named were not read"
   break
 done
