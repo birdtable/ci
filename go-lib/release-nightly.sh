@@ -20,6 +20,8 @@
 set -uo pipefail
 # shellcheck source=go-lib/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+# shellcheck source=go-lib/release-nights.sh
+. "$(dirname "${BASH_SOURCE[0]}")/release-nights.sh"
 
 refuse() {
   summary "- nightly-vuln: red: $*"
@@ -28,7 +30,6 @@ refuse() {
 
 : "${REPO:?}" "${SHA:?}" "${NIGHTLY:?}"
 [[ $NIGHTLY =~ ^[A-Za-z0-9._-]+\.ya?ml$ ]] || refuse "nightly-vuln '$NIGHTLY' is not a workflow file's name, such as long-runs.yml"
-now=${NOW:-$(date -u +%s)}
 
 # The newest PAGE runs of each event. A full page hides older runs, so no run older than a full page's
 # oldest is read: the hidden ones may be newer.
@@ -63,8 +64,9 @@ found=''
 while read -r id at ev status; do
   [ -n "$id" ] || continue
   [[ -z $floor || ! $at < $floor ]] || break
-  began=$(jq -n -r --arg at "$at" '$at | fromdateiso8601') || refuse "run $id of $NIGHTLY began at '$at', which is not a time"
-  [ $((now - began)) -le 172800 ] ||
+  night_age "$at" || refuse "run $id of $NIGHTLY began at '$at', which is not a time"
+  # shellcheck disable=SC2154 # night_age sets age
+  [ "$age" -le "$night_max" ] ||
     refuse "the newest run of $NIGHTLY on main left to read, run $id ($ev), began $at, more than two days ago"
   read_deps "$id"
   jobs=$(awk '$1 == "deps"' <<<"$listed")

@@ -65,7 +65,8 @@ on:
         type: string
         default: ''
       # {"workflow": "<file>", "jobs": [<full job names>]}: jobs of that nightly that must have passed at
-      # the tag's commit. docs/go-release.md, "nightly-jobs".
+      # the tag's commit, or, with "night": "newest" beside them, in the newest full night on main, two days
+      # old at most and in the tag's history. docs/go-release.md, "nightly-jobs".
       nightly-jobs:
         type: string
         default: ''
@@ -438,7 +439,8 @@ jobs:
           NIGHTLY: ${{ inputs.nightly-vuln }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-nightly.sh"
       # nightly-jobs names jobs of the caller's nightly: the newest run of that file at the tag's commit,
-      # on main, that has completed passed each of them.
+      # on main, that has completed passed each of them. With "night": "newest" in the value, the newest full
+      # night on main may answer for it.
       - name: the named jobs of the nightly passed at the tag's commit
         if: inputs.nightly-jobs != ''
         env:
