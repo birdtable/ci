@@ -225,8 +225,9 @@ and no `artifact`. Nothing is built, and `publish` never runs: the run is on a b
 and guard is red.
 
 The call grants `contents: write` and `actions: read`, since GitHub refuses a call whose `publish`
-job asks for more than its caller grants. No pull_request run holds `contents: write`, so it is not
-a leg of the canary: it runs on each push to main, and by hand, by whoever lands a pull request that
+job asks for more than its caller grants. It also grants `id-token: write` and `attestations: write`, ahead
+of the job to come that will ask for them: `go-release.yml` asks for neither yet, so no job of the call
+holds them. No pull_request run holds a write, so it is not a leg of the canary: it runs on each push to main, and by hand, by whoever lands a pull request that
 changes go-release.yml, before it lands: `gh workflow run canary-release.yml --ref <branch>`. On a
 pull request, go-release.yml is held by actionlint, zizmor, `go-lib/rules.sh` and
 `bash tests/run.sh release`. It holds no secret, and no checkout keeps a credential.
