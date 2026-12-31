@@ -101,5 +101,5 @@ container() { # $@ NAME=value over a windows_amd64 row's own, on a tag, in a che
   runs=$((runs + 1))
   mkdir -p "$work/$runs"
   run go-lib/release-container.sh TARGET=windows_amd64 CGO=true RUNNER_OS=Linux ENGINE_IMAGE="$image" \
-    ENGINE_PATH=.tools/engine ENGINE_COMMAND="$(built windows/app.exe)" WORKSPACE="$work/$runs" VERSION=1.2.3 DRY_RUN= "$@"
+    ENGINE_PATH=.tools/engine ENGINE_COMMAND="$(built windows/app.exe)" WORKSPACE="$work/$runs" VERSION=1.2.3 DRY_RUN= SYSTEM_PACKAGES= "$@"
 }

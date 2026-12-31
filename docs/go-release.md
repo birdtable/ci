@@ -424,8 +424,10 @@ the row on a tag. A `windows-*` runner is a tag's.
   is red when
   - none of them is a Windows x64 program;
   - one asks for `libstdc++-6.dll`, `libgcc_s_seh-1.dll` or `libwinpthread-1.dll`, MinGW's own, which no Windows has, and that
-    DLL does not lie beside it: link with `-static`, or put it there. No other DLL is judged;
-  - a program's header lacks `HIGH_ENTROPY_VA`, `DYNAMIC_BASE` or `NX_COMPAT`, which MinGW's linker sets by itself.
+    DLL does not lie beside it: link with `-static`, or put it there. No other DLL is judged, and one
+    that a program loads later (delay-loaded, or by its own code) may not be found here;
+  - a program's header lacks `HIGH_ENTROPY_VA`, `DYNAMIC_BASE` or `NX_COMPAT`, which MinGW's linker sets by itself. A DLL's
+    header is not asked for them.
 - **The record** of each pass, `runner-image-<pass>-windows_amd64`, also names the date of Debian's archive and the sha256
   of `go-lib/mingw.txt`.
 
