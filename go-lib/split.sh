@@ -158,6 +158,19 @@ test_bytes() {
   done
 }
 
+# instead prints, for a system split by time that main's times say nothing of, what it was split by in their place:
+# $1 the runner, $2 whether a package's tests are shared.
+instead() {
+  local what='' line
+  jq -e --arg r "$1" '.[$r] // {} | length > 0' >/dev/null <"$work/times.json" || what='its packages weigh their size'
+  if [ "$2" = true ] && ! jq -e --arg r "$1" '.[$r] // {} | length > 0' >/dev/null <"$work/test-times.json"; then
+    what="${what:+$what, and }the hash deals the tests of a package it cuts"
+  fi
+  [ -n "$what" ] || return 0
+  line="split: $1: split by time, and no entry of main's test times was found for it: $what"
+  echo "go-lib: $line"
+  summary "$line"
+}
 # pack lays weighted packages, {pkg, w}, in $1 parts: heaviest first, each to the lightest part (the
 # lowest of equals), a share of a package to a part that holds no other share of it where one is
 # lightest. A package heavier than total/parts is shared in ceil(w / (total/parts)) shares, at most
@@ -299,6 +312,7 @@ while IFS= read -r r; do
     n=$(jq -r '.parts' <<<"$spec" | tr -d '\r')
     share=true
     [ -z "${TASK:-}" ] || share=false
+    [ "$by" != time ] || instead "$r" "$share"
     if [ "$by" = packages ]; then
       items=$(jq -R -s -c 'split("\n") | map(select(length > 0) | {pkg: ., w: 1})' <<<"$all")
     else

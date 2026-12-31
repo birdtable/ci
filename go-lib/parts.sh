@@ -5,11 +5,12 @@
 #
 # In (environment): UNIT_JOBS, LEG_JOBS and RACE_JOBS, the plan's unit, legs and race matrices; RECORDS,
 # the folder of the parts' records; REACHED, split's reached packages a runner, for its packed jobs; TIMES_OUT,
-# a file for each runner's test time a package; TESTS_OUT, a file for each runner's test time a test.
+# a file for each runner's test time a package; TESTS_OUT, a file for each runner's test time a test. A file
+# of TIMES_OUT or TESTS_OUT that exists is main's last entry: a runner not taken keeps its times in it.
 # Out: one line a job in the log and the job summary, with its parts' passed, failed and skipped counts
 # summed; exit 1, with an ::error line each, on a part with no record, parts that listed different
 # tests, or a test run no times or more than once. With TIMES_OUT, the output times, and with TESTS_OUT, the
-# output tests: true when the file holds a time.
+# output tests: true when a time of this run's went into the file.
 set -euo pipefail
 # shellcheck source=go-lib/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -114,29 +115,50 @@ packed=$(records | jq -r -s --argjson unit "${UNIT_JOBS:-[]}" --argjson legs "${
 [ -z "$packed" ] || lines="${lines:+$lines
 }$packed"
 
+# A runner's times are taken only when every unit and os-leg job of it that left a record passed
+# (job-state.sh writes each job's state); a record with no state did not. taken is those records, and
+# $runners their runners.
+# shellcheck disable=SC2016 # jq's own variables
+taken='map(select(.kind == "unit" or .kind == "os-leg")) | group_by(.runner) | map(select(all(.[]; .state == "success")))'
+
+# keep writes the file $1: the entry the run restored there, with each runner of $2 put in place of its old
+# times. An entry that is not one JSON object is left out. $3 is the output that says a runner was put in,
+# which the save reads, since hashFiles sees no file outside the workspace. Both entries reach jq on stdin: one
+# argument holds 128 KiB on Linux, and an entry is up to 1 MiB.
+keep() {
+  local old
+  old=$([ ! -f "$1" ] || jq -c -s 'if length == 1 and (.[0] | type) == "object" then .[0] else {} end' "$1" 2>/dev/null) || old=
+  [ -n "$old" ] || old='{}'
+  printf '%s\n%s\n' "$old" "$2" | jq -c -s '.[0] + .[1]' >"$1"
+  if jq -e 'any(.[]; length > 0)' >/dev/null <<<"$2"; then out "$3" true; else out "$3" false; fi
+}
+
 # TIMES_OUT: each runner's test time a package, summed over its jobs, for split's time basis on a later run.
-# The output times is true when it holds a time: the save reads it, since hashFiles sees no file outside
-# the workspace, and TIMES_OUT is in the runner's temp folder.
 if [ -n "${TIMES_OUT:-}" ]; then
-  records | jq -s -c 'map(select(.kind != "race" and .times != null)) | group_by(.runner)
-    | map({key: .[0].runner, value: ([.[].times | to_entries[]] | group_by(.key)
-      | map({key: .[0].key, value: (map(.value) | add)}) | from_entries)}) | from_entries' >"$TIMES_OUT"
-  if jq -e 'any(.[]; length > 0)' >/dev/null <"$TIMES_OUT"; then out times true; else out times false; fi
+  new=$(records | jq -s -c "$taken"' | map({key: .[0].runner, value: ([.[] | .times // {} | to_entries[]] | group_by(.key)
+      | map({key: .[0].key, value: (map(.value) | add)}) | from_entries)}) | map(select(.value != {})) | from_entries')
+  keep "$TIMES_OUT" "$new" times
+  left=$(records | jq -r -s 'map(select(.kind == "unit" or .kind == "os-leg")) | group_by(.runner)
+    | map(select(any(.[]; .state != "success")) | .[0].runner | tostring | gsub("[^ -~]"; "?")) | join(", ")' | tr -d '\r')
+  if [ -n "$left" ]; then
+    echo "parts: test times not taken, a job of the runner did not pass: $left"
+    summary "parts: test times not taken, a job of the runner did not pass: $left"
+  fi
 fi
 
 # TESTS_OUT: runner -> ./folder -> {tests, rest}, for the shares of a package that split's time basis cuts: tests
 # holds the seconds of each top-level test of 1 s and more, rest the sum of the shorter ones. A test that more
 # than one job ran, of a package in two domains, has the mean of them.
 if [ -n "${TESTS_OUT:-}" ]; then
-  records | jq -s -c '
+  new=$(records | jq -s -c '
     def cents: . * 100 | round / 100;
-    map(select(.kind != "race" and .tests != null)) | group_by(.runner)
-    | map({key: .[0].runner, value: ([.[].tests | to_entries[]] | group_by(.key)
+    '"$taken"'
+    | map({key: .[0].runner, value: ([.[] | .tests // {} | to_entries[]] | group_by(.key)
       | map({key: .[0].key, value: ([.[].value | to_entries[]] | group_by(.key)
         | map({key: .[0].key, value: (map(.value) | add / length)})
         | {tests: (map(select(.value >= 1) | .value |= cents) | from_entries),
-           rest: (map(select(.value < 1) | .value) | add // 0 | cents)})}) | from_entries)}) | from_entries' >"$TESTS_OUT"
-  if jq -e 'any(.[]; length > 0)' >/dev/null <"$TESTS_OUT"; then out tests true; else out tests false; fi
+           rest: (map(select(.value < 1) | .value) | add // 0 | cents)})}) | from_entries)}) | map(select(.value != {})) | from_entries')
+  keep "$TESTS_OUT" "$new" tests
 fi
 
 [ -n "$lines" ] || red "parts: the plan names this job, and no test job of it is in parts"

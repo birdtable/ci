@@ -38,17 +38,16 @@ check() {
   want_exit 1
   want_says 'job parts: a cache save whose key is neither go-lib-times-v1- nor go-lib-test-times-v1-, the test times'
 
-  # The save runs only on a passed check of main's own commit by schedule or dispatch, unit, os-leg and
-  # os-leg-macos not failed, and a time written (the check's output: hashFiles sees nothing in the runner's temp folder).
-  local cond=("&& needs.unit.result != 'failure' && needs.os-leg.result != 'failure'|&& needs.os-leg.result != 'failure'"
-    "&& github.ref == 'refs/heads/main'||| github.ref == 'refs/heads/main'"
-    "&& needs.os-leg-macos.result != 'failure'|"
+  # The save runs only on a passed check of main's own commit by schedule or dispatch, and a time of a passed
+  # runner written (the check's output: hashFiles sees nothing in the runner's temp folder).
+  local cond=("&& github.ref == 'refs/heads/main'||| github.ref == 'refs/heads/main'"
+    "steps.check.outcome == 'success' && |"
     "&& steps.check.outputs.times == 'true'|&& hashFiles(format('{0}/go-lib-times/times.json', runner.temp)) != ''") c
   for c in "${cond[@]}"; do
     mutate "${c%%|*}" "${c#*|}" timesif.yml
     rules timesif.yml
     want_exit 1
-    want_says "job parts: the test times are saved on another run than a passed check of main's own commit by schedule or dispatch, with unit, os-leg and os-leg-macos not failed and a time written"
+    want_says "job parts: the test times are saved on another run than a passed check of main's own commit by schedule or dispatch, with a time of a passed runner written"
   done
 
   mutate '      - name: write the cache

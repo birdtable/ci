@@ -32,6 +32,7 @@ own token.
 - [Outputs](#outputs)
 - [Jobs](#jobs)
 - [What the fuzz job shows](#what-the-fuzz-job-shows)
+- [The Intel legs](#the-intel-legs)
 - [The cache](#the-cache)
 - [Failure messages](#failure-messages)
 - [The workflow's own rules](#the-workflows-own-rules)
@@ -108,7 +109,8 @@ matches all of these:
 - it ran this repository's own code, at this same commit;
 - its unit jobs finished, green or red.
 
-That run tested this commit already. An unmoved night runs deps alone, so the vulnerability scan
+That run tested this commit already. An unmoved night runs deps alone (with the Intel legs, when it is
+their [day](#the-intel-legs)), so the vulnerability scan
 still runs every day. It names no proof tree. Its green says nothing of the tree, so the caller's
 report passes `moved` to nightly-report, which writes nothing on the standing issue for it: a red
 night's issue stays open until a night tests a moved main.
@@ -145,7 +147,7 @@ differ or are the nightly's own:
 | Input | Type | Default | Notes |
 |---|---|---|---|
 | `os-pr` | JSON list | `["ubuntu-latest", "windows-latest"]` | The pull request's runners; the night runs these and `os-extra`. |
-| `os-extra` | JSON list | `["macos-latest", "macos-15-intel", "ubuntu-24.04-arm", "windows-11-arm"]` | The night's other runners. An Intel macOS runner's legs are report-only (`os-report`). |
+| `os-extra` | JSON list | `["macos-latest", "macos-15-intel", "ubuntu-24.04-arm", "windows-11-arm"]` | The night's other runners. An Intel macOS runner's legs are report-only (`os-report`) and run [once a week](#the-intel-legs). |
 | `split` | JSON object | `''` | As go-lib.yml's ([split](go-lib.md#split-a-systems-legs-on-a-basis)), over the night's runners. |
 | `fuzztime` | Go duration or `off` | `1m` | How long each fuzz target runs. `off` runs no fuzz. |
 | `fuzz-minutes` | whole number, 10 to 180 | `60` | The `fuzz` job's limit in minutes, set-up included. No target starts that would end past it. Raise it when the summary names targets not reached. |
@@ -174,6 +176,8 @@ differ or are the nightly's own:
 | `fetch-depth` | number of commits, `0` for all | `1` | As go-lib.yml's: a library whose tests read history or tags sets `0`, for each checkout of the caller. |
 | `deadline-scale` | number | `1` | As go-lib.yml's. |
 | `count` | `1`, `2` or `3` | `1` | Each test runs this many times in a shuffled order (`go test -shuffle=on -count=N`). `test-timeout` covers all N runs of a package, so raise it with `count`. Not with `task`: a task runs its own tests, so `count` above 1 with a `task` is refused. |
+| `intel-day` | `sunday` to `saturday`, or `every` | `sunday` | The day, by the UTC date, whose scheduled night runs the [Intel legs](#the-intel-legs); `every` is each scheduled night of a moved main. Any other word is refused. |
+| `intel-now` | boolean | `false` | Runs the Intel legs in this run, whatever the event and the day. A caller wires it to an input of its own dispatch when it wants one. |
 | `macos-max-parallel` | number, 1 or more | `2` | At most this many macOS runners in one night at once, across all its jobs, so a night of many domains leaves the organization's other macOS runners to other work ([macOS runners](#macos-runners)). `0` is refused. |
 | `live-tags` | comma-separated tags | `live` | As go-lib.yml's. |
 
@@ -298,7 +302,7 @@ night holds at once, across all its jobs. The rest wait their turn, and the orga
 runners stay free for other work. A night with many macOS jobs takes longer.
 
 `strategy.max-parallel` bounds one job, so the night runs its macOS rows in a chain of jobs, one job after
-another, each capped at `macos-max-parallel`:
+another, each capped at `macos-max-parallel` (`os-report` at 1, whatever that says):
 
 1. `deps-leg-macos`
 2. `cache-write-macos`
@@ -321,6 +325,27 @@ runners.
   cap, and refuses a job outside the chain that reads a list with macOS rows whole.
 - **Who checks what:** `gate` judges the chain's jobs as it judged their sources. `parts` checks
   `os-leg-macos` and `race-macos` with the rest.
+
+## The Intel legs
+
+An Intel macOS runner's legs (`os-report`) are reports: they never fail the night, and `gate` does not read
+them. They take the organization's Macs for long, so they don't run every night.
+
+- **A schedule** runs them on one day of the week, `intel-day` (`sunday`), by the UTC date when `changes`
+  runs. On that day they run whether main has moved or not, since a library whose main moved and was
+  tested on another day would be unmoved on theirs; `scan-only` still runs none. The output `moved` and all
+  else about an unmoved night stay as they are. With `intel-day: every` an unmoved main runs none on a
+  schedule, since the day comes again the next night.
+- **A dispatch, the canary's call and any other event** run none, unless `intel-now` is true.
+- **One Mac at a time:** `os-report` has `max-parallel: 1`.
+- **On the other runs** the Intel runners are out of the output `os`, which says what the run tested on, and
+  the `changes` job's summary says which legs were left out and which day they run. Under `race: all` an
+  Intel runner stays: it has `race` legs, which `gate` reads, and those run on every night main has moved.
+
+A night whose only macOS runner is an Intel one tests no macOS on the other six days. Nothing turns red:
+such a night proves no tree on any day, and `unused-skips` counts no `os-report` leg.
+
+**What it costs:** a break on Intel Macs alone can stay unseen for up to a week.
 
 ## The cache
 
@@ -355,7 +380,7 @@ legs read the entry too, and no pull request read so far has an Intel leg. The s
 a tool one of its tests builds (449 s), would not be in the entry: `cache-write` builds the packages and their
 tests, not what a test builds as it runs.
 
-The `parts` job writes one more entry, `go-lib-times-v1-<run>-<attempt>`: each runner's test time a package, summed over its parts, from main's own commit by schedule or dispatch when the unit and os-leg jobs did not fail and the check wrote a time (its output `times`: `hashFiles` sees no file in the runner's temp folder). It is not setup-go-lib's key, so no test job reads it; the `changes` job of go-lib.yml and of this workflow reads the newest for [split](go-lib.md#split-a-systems-legs-on-a-basis)'s `time` basis. On the same terms, with the output `tests`, it writes `go-lib-test-times-v1-<run>-<attempt>`: each runner's seconds of every top-level test of 1 s and more, a package, and the sum of the shorter ones, by which `time` deals the tests of a package it cuts. A test that two domains ran has the mean. `go-lib/rules.sh` holds every other save to `cache-write`.
+The `parts` job writes one more entry, `go-lib-times-v1-<run>-<attempt>`: each runner's test time a package, summed over its parts, from main's own commit by schedule or dispatch when the check passed. It is kept a runner: a runner whose every unit and os-leg job passed gets this run's times, whatever the other systems, race, fuzz and the extra checks did; any other keeps the times of main's last entry, which `parts` restores first, or is not in the entry when that has none. Each unit and os-leg job writes its own state into its record as its last step, and a job with no parts uploads a record only when it did not pass, or on a re-run. Not seen: a job with no parts that ended before go-lib was checked out, or whose record could not be uploaded; its runner's times are then taken from its other jobs. The save runs when a time of this run went into the entry (the check's output `times`: `hashFiles` sees no file in the runner's temp folder), so a run in which no runner passed saves nothing. It is not setup-go-lib's key, so no test job reads it; the `changes` job of go-lib.yml and of this workflow reads the newest for [split](go-lib.md#split-a-systems-legs-on-a-basis)'s `time` basis. On the same terms, with the output `tests`, it writes `go-lib-test-times-v1-<run>-<attempt>`: each runner's seconds of every top-level test of 1 s and more, a package, and the sum of the shorter ones, by which `time` deals the tests of a package it cuts. A test that two domains ran has the mean. `go-lib/rules.sh` holds every other save to `cache-write`.
 
 ## Failure messages
 
@@ -391,6 +416,8 @@ with these differences:
 - a cache save is allowed in `cache-write` and `cache-write-macos`, which must save with `setup-go-lib/save`,
   and in `parts`, whose two saves keep the test times, each under its own key and on a passed check of main's
   own commit ([The cache](#the-cache));
+- each unit and os-leg job writes its state into its record, and uploads it, as its last steps before the
+  API calls' report, which decides whose times those saves take;
 - a job that reads the cache asks for a scope that `go-lib/plan.sh` gives `cache-write`, or is on the rule's
   list of jobs that start cold ([The cache](#the-cache)). A name on that list whose scope is written, or that
   reads no cache, is red too;

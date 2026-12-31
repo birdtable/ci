@@ -27,10 +27,10 @@ check() {
 
   # The last match of each condition is the second save's.
   local cond=("&& steps.check.outputs.tests == 'true'|" "&& steps.check.outputs.tests == 'true'|&& steps.check.outputs.times == 'true'"
-    "&& needs.os-leg-macos.result != 'failure'|" "&& steps.check.outputs.tests == 'true'||| steps.check.outputs.tests == 'true'") c
+    "&& github.ref == 'refs/heads/main'|" "&& steps.check.outputs.tests == 'true'||| steps.check.outputs.tests == 'true'") c
   for c in "${cond[@]}"; do
     mutate "${c%%|*}" "${c#*|}" if.yml
-    rules if.yml "the test times are saved on another run than a passed check of main's own commit by schedule or dispatch, with unit, os-leg and os-leg-macos not failed and a time written"
+    rules if.yml "the test times are saved on another run than a passed check of main's own commit by schedule or dispatch, with a time of a passed runner written"
   done
 }
 break_file=go-lib/rules.sh

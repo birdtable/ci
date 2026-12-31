@@ -29,8 +29,10 @@
 #                           job (and cache-write-macos), which saves and must, and its parts job, whose two saves keep the
 #                           test times: one under go-lib-times-v1- (a package) and one under
 #                           go-lib-test-times-v1- (a test), and only when the check passed,
-#                           on main's own commit by schedule or dispatch, unit, os-leg and os-leg-macos did not
-#                           fail and it wrote a time of that kind. go-release-proof.yml passes cache: off.
+#                           on main's own commit by schedule or dispatch, and it put a runner's time of that
+#                           kind in. Which runners' times are taken, parts.sh reads from each record's state,
+#                           which unit, os-leg and os-leg-macos write and upload as their last steps before
+#                           the API calls' report, word for word. go-release-proof.yml passes cache: off.
 #                           go-release.yml gives each setup-go cache: false and each setup-node
 #                           package-manager-cache: false.
 #   the cache's scopes      in go-lib.yml and go-nightly.yml, a job that reads the cache asks for a scope that
@@ -211,13 +213,29 @@ function timesend(  t, need, i, miss, p, pair) {
   else if (timeskey != "none" && timeskeys[timeskey]++) bad(timessave, "job parts: a second cache save under the key of the test times")
   t = stepif; gsub(/[ \t]+/, " ", t)
   pair = "(github.event_name == \047schedule\047 || github.event_name == \047workflow_dispatch\047)"
-  split("steps.check.outcome == \047success\047;inputs.target-repository == \047\047;inputs.target-ref == \047\047;github.ref == \047refs/heads/main\047;" pair ";needs.unit.result != \047failure\047;needs.os-leg.result != \047failure\047;needs.os-leg-macos.result != \047failure\047;steps.check.outputs." (timeskey == "tests" ? "tests" : "times") " == \047true\047", need, ";")
+  split("steps.check.outcome == \047success\047;inputs.target-repository == \047\047;inputs.target-ref == \047\047;github.ref == \047refs/heads/main\047;" pair ";steps.check.outputs." (timeskey == "tests" ? "tests" : "times") " == \047true\047", need, ";")
   for (i = 1; i in need; i++) if (!index(t, need[i])) miss = 1
   p = index(t, pair)
   if (p) t = substr(t, 1, p - 1) substr(t, p + length(pair))
-  if (miss || t ~ /\|\|/ || t ~ /![^=]/) bad(timessave, "job parts: the test times are saved on another run than a passed check of main\047s own commit by schedule or dispatch, with unit, os-leg and os-leg-macos not failed and a time written")
+  if (miss || t ~ /\|\|/ || t ~ /![^=]/) bad(timessave, "job parts: the test times are saved on another run than a passed check of main\047s own commit by schedule or dispatch, with a time of a passed runner written")
   timessave = 0; timeskey = ""
 }
+# A step of unit, os-leg or os-leg-macos ends, in go-nightly.yml: the job\047s state goes into its record after
+# every step that can turn the job red, and the record is uploaded next. Only the two API call steps follow,
+# neither of which can. held is 1 after the state step, 2 after the upload, and -1 once said.
+function statestep(  t, kind, name, cond, st, up, report) {
+  kind = job == "unit" ? "unit" : "os-leg"
+  name = kind "-${{ matrix.runner }}-${{ matrix.domain }}-${{ matrix.part }}"
+  cond = "        if: always() && (matrix.parts || job.status != \047success\047 || github.run_attempt != \0471\047)\n"
+  st = "      - name: the job\047s state, in its record\n" cond "        env:\n          STATE: ${{ job.status }}\n          PART_KIND: " kind "\n          PART_RUNNER: ${{ matrix.runner }}\n          RECORD: ${{ runner.temp }}/go-lib-parts/" name ".json\n        run: bash \"$RUNNER_TEMP/birdtable-ci/go-lib/job-state.sh\"\n"
+  up = "      - name: keep this part\047s record\n" cond "        uses: actions/upload-artifact@\n        with:\n          name: go-lib-parts-${{ needs.changes.outputs.parts-id }}-" name "\n          path: ${{ runner.temp }}/go-lib-parts/\n          if-no-files-found: ignore\n          retention-days: 1\n          overwrite: true\n"
+  t = steptext; sub(/actions\/upload-artifact@[^ \n]+/, "actions/upload-artifact@", t)
+  report = index(t, "      - name: report API calls\n") == 1 && t ~ /\|\| true\n$/
+  if (!held[job] && t == st) held[job] = 1
+  else if (held[job] == 1 && t == up) held[job] = 2
+  else if (held[job] == 1 || (held[job] == 2 && t != akwant && !report)) { bad(stepline, statemsg()); held[job] = -1 }
+}
+function statemsg() { return "job " job ": the job\047s state is not written into its record and uploaded as its last steps before the API calls\047 report, word for word, so the times of a runner with a red job could be taken" }
 # The npm save of go-lib.yml ends: the npm cache, from the setup-node-npm step (id node) of its own job, only
 # on a push of the default branch of the caller, in its own run, when setup-node-npm read no exact entry.
 # The if: is those five conditions joined by && and nothing else.
@@ -311,6 +329,7 @@ function checkstep(ak,  keys, digestif, n) {
 }
 function endstep(  nt, ak, st) {
   timesend()
+  if (profile == "go-nightly" && (job == "unit" || job == "os-leg" || job == "os-leg-macos")) statestep()
   # The step that keeps the API call count, known by its name or its artifact, is that step word for word (the
   # commit of upload-artifact aside). In go-release.yml it alone has continue-on-error: any other step that
   # has it is red, one that takes its name or its artifact too.
@@ -647,6 +666,7 @@ END {
   if (!header) bad(1, "the header does not point to docs/" profile ".md")
   if (perms != 1 || !permok) bad(permline + 0, readonly ? "permissions is not contents: read, once, at the top" : "permissions is not contents: read and actions: read, once, at the top")
   if (!readonly && !actionsok) bad(permline + 0, "permissions does not hold actions: read, which the runs lookup needs")
+  if (profile == "go-nightly") for (i = split("unit os-leg os-leg-macos", sj, " "); i > 0; i--) { job = sj[i]; if (job in jobline && (!held[job] || held[job] == 1)) bad(jobline[job], statemsg()) }
   if (profile == "go-nightly" && !record) bad(jobline["deps"] + 0, "job deps does not upload the artifact vuln-<vuln-sha>, which a release reads")
   if (profile == "go-nightly" && !saves["cache-write"]) bad(jobline["cache-write"] + 0, "job cache-write does not write the cache with setup-go-lib/save")
   if (profile == "go-nightly" && ("cache-write-macos" in jobline) && !saves["cache-write-macos"]) bad(jobline["cache-write-macos"], "job cache-write-macos does not write the cache with setup-go-lib/save")
@@ -789,7 +809,8 @@ if [ "$profile" = go-tools ]; then
 fi
 
 # The macOS chain, in go-nightly.yml: one night holds at most macos-max-parallel macOS runners at once,
-# across all its jobs. The macOS rows run in the chain's jobs alone, one job after another, each capped:
+# across all its jobs. The macOS rows run in the chain's jobs alone, one job after another, each capped (os-report,
+# the Intel legs, at 1):
 # the first needs changes alone, each other [changes, the one before] and runs unless the night is
 # cancelled (the plan rule above holds that if:). os-leg, race, extra-check and cache-write read the
 # other rows; their -macos copies run their steps word for word, with their name (the check name),
@@ -817,7 +838,9 @@ if [ "$profile" = go-nightly ]; then
       if (needs[j] != want) bad(line[j], "job " j ": needs is not " substr(want, 12) ", its place in the macOS chain " chainlist)
       if (i > 1 && index(ifs[j], "    if: ${{ !cancelled() && ") != 1)
         bad(line[j], "job " j ": its if: does not start with !cancelled(), so a failed or skipped " chain[i - 1] " would skip it")
-      if (mp[j] != "      max-parallel: ${{ fromJSON(needs.changes.outputs.max-parallel) }}")
+      if (j == "os-report") {
+        if (mp[j] != "      max-parallel: 1") bad(line[j], "job " j ": strategy.max-parallel is not 1, one Intel Mac at a time")
+      } else if (mp[j] != "      max-parallel: ${{ fromJSON(needs.changes.outputs.max-parallel) }}")
         bad(line[j], "job " j ": strategy.max-parallel is not the plan\047s max-parallel")
     }
     split("os-leg:legs race:race extra-check:extra cache-write:cache deps-leg:vuln", src, " ")
