@@ -143,13 +143,13 @@ int main() {
   for (const char *n : {"USERPROFILE", "TEMP", "TMP"}) printf("%s=%s\n", n, getenv(n));
   std::string home = getenv("USERPROFILE");
   WIN32_FIND_DATAA f;
-  HANDLE h = FindFirstFileA((home + "\\*").c_str(), &f);
+  HANDLE h = FindFirstFileA((home + "\\\\*").c_str(), &f);
   int held = -2; // "." and ".."
   if (h != INVALID_HANDLE_VALUE) do held++; while (FindNextFileA(h, &f));
   printf("holds %d\n", held);
   fflush(stdout);
-  system(("mklink /J \"" + home + "\\out\" \"" + R"($kept)" + "\" >nul").c_str());
-  printf("linked %d\n", (int)(GetFileAttributesA((home + "\\out\\file").c_str()) != INVALID_FILE_ATTRIBUTES));
+  system(("mklink /J \"" + home + "\\\\out\" \"" + R"($kept)" + "\" >nul").c_str());
+  printf("linked %d\n", (int)(GetFileAttributesA((home + "\\\\out\\\\file").c_str()) != INVALID_FILE_ATTRIBUTES));
 }
 CPP
 g++ -O1 -static -o "$work/home/home.exe" "$work/home/home.cpp"
