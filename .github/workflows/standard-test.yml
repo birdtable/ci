@@ -52,10 +52,11 @@
 #   go-lib-scripts    go-lib's scripts (tests/run.sh go-lib, deadline, proof and os): every case green,
 #                     and each case's planted break red. And tests/parts-real.sh: parts=N on the
 #                     runner's own go.
-#   go-preset-scripts  the scripts of the other Go presets and of tag-push.yml (tests/run.sh nightly,
-#                     release-proof, release, flake-hunt, module-live, golden and tagpush): every case
-#                     green, and each case's planted break red. release's offline case and
-#                     module-live's install and fetch run the runner's own go and zip, offline.
+#   go-preset-scripts  the scripts of the other Go presets, of tag-push.yml and of npm-release.yml
+#                     (tests/run.sh nightly, release-proof, release, flake-hunt, module-live, golden,
+#                     tagpush and npm-release): every case green, and each case's planted break red.
+#                     release's offline case and module-live's install and fetch run the runner's
+#                     own go and zip, offline.
 #                     And tests/fuzz-real.sh: go-nightly's fuzz script on Go 1.27.5, and tests/hunt-real.sh:
 #                     what a hunt shows, on the same Go.
 #   content           content.yml's scripts (tests/run.sh content), green and red, with lychee,
@@ -742,9 +743,9 @@ jobs:
   # tests/nightly (go-nightly.yml's scripts and rules), tests/release-proof (go-release-proof.yml's),
   # tests/release (go-release.yml's scripts and rules), tests/flake-hunt (go-flake-hunt.yml's plan, gate
   # and rules), tests/module-live (go-module-live.yml's settings, install and fetch), tests/golden
-  # (go-golden-update.yml's inputs, head, tree, changed files and rules) and tests/tagpush
-  # (tag-push.yml's scripts and rules). A case that runs go test runs a stub of go, so no Go is fetched
-  # for one; the offline cases of release and module-live run the runner's own go and zip. tests/fuzz-real.sh
+  # (go-golden-update.yml's inputs, head, tree, changed files and rules), tests/tagpush
+  # (tag-push.yml's scripts and rules) and tests/npm-release (npm-release.yml's script and rules).
+  # A case that runs go test runs a stub of go, so no Go is fetched for one; the offline cases of release and module-live run the runner's own go and zip. tests/fuzz-real.sh
   # alone fetches a Go, 1.27.5, through the runner's own. Every suite runs, and so does fuzz-real.sh after a
   # red one, and the job is red when any one is.
   go-preset-scripts:
@@ -758,7 +759,7 @@ jobs:
         shell: bash
         run: |
           red=0
-          for suite in nightly release-proof release flake-hunt module-live golden tagpush; do
+          for suite in nightly release-proof release flake-hunt module-live golden tagpush npm-release; do
             bash tests/run.sh "$suite" || red=1
           done
           [ "$red" = 0 ]

@@ -1,0 +1,2 @@
+{"exit": 1, "says": "test.yml: npm: calls npm-release.yml at a ref that is neither main nor a 40-hex commit, or by a path not spelled birdtable/ci/.github/workflows/npm-release.yml",
+ "break": {"from": "(npmrelease | not)", "to": "false"}}

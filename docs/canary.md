@@ -50,7 +50,7 @@ first, before any caller picks it up at `@main`.
 
 The shared units callers use are public-text, setup-go-lib, `go-lib.yml`, `go-nightly.yml`,
 `go-flake-hunt.yml`, `go-release-proof.yml`, `go-golden-update.yml`, `go-tools.yml`, `go-release.yml`, content.yml,
-make-lib.yml, `ref-against-base.yml` and `sticky-comment.yml`. The callers are go-run, and this repository itself: content.yml checks it as a content
+make-lib.yml, `ref-against-base.yml`, `sticky-comment.yml` and `npm-release.yml`. The callers are go-run, and this repository itself: content.yml checks it as a content
 repository's pull request is checked, go-flake-hunt.yml runs a task of its root Taskfile.yml, make-lib.yml runs its root Makefile's targets, and the release
 proof and the release run on its commits. Each new caller or shared workflow becomes a job here, and a
 need of the `canary` job.
@@ -261,6 +261,19 @@ Before a pull request that changes sticky-comment.yml lands, run it on the branc
 |---|---|---|
 | `canary-release::no pull request for <sha>: dispatch with -f pr=<number>` | `sticky-pr` | The commit belongs to no pull request: dispatch with one. |
 | `canary-release::sticky-comment: <what>` | `sticky` | One expectation above is broken: read `sticky-body`'s, `sticky-artifact`'s or `sticky-no-body`'s log, and the pull request's comments. |
+
+## canary-release: npm-release
+
+`npm-release.yml`'s call must grant `id-token: write`, and no workflow a pull request starts here may, so it is
+called by canary-release too, on a push to main and by hand. `npm-dry-run` calls the head's file with
+`dry-run: true`: `guard` takes the run's commit, `pack` packs the small package of `tests/npm-release/package`
+with plain `npm pack`, and `publish` is skipped. Its `publish-command` is `exit 1`. The `npm` job is red unless
+the call is green and the one archive was handed on. It does not show the publishing: only a caller's first
+real tag does ([npm-release](npm-release.md#what-to-know-before-the-first-tag)).
+
+| Message | Job | What to do |
+|---|---|---|
+| `canary-release::npm-release on a dry run: want success, and birdtable-ci-canary-0.0.0.tgz alone packed` | `npm` | npm-release.yml refused a dry run, packed something else, or GitHub refused the file: read `npm-dry-run`'s log. |
 
 ## The private canary
 

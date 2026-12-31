@@ -1,0 +1,2 @@
+{"exit": 1, "says": "test.yml: npm: asks to write: contents, id-token",
+ "break": {"from": "npmrelease and $w == [\"id-token\"]", "to": "npmrelease"}}

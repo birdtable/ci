@@ -7,13 +7,13 @@
 # is a permission to write, but for a call of go-release.yml (contents), a call of tag-push.yml
 # (contents, pull-requests), which never runs on a pull_request, a call of sticky-comment.yml
 # (pull-requests), whose file at the ref called is read and is red when a job of it that writes checks
-# out, runs a script or asks more, and the nightly's report job (issues, actions). Every call and action
-# of birdtable/ci is at main, exactly as written, or at a 40-hex commit of main; any other ref is red
-# (SPEC section 9 says what protects main). The two jobs hold no other key (an env: would reach the
-# action's shell), a file has no env: or defaults:, states its permissions, and has the standard
-# concurrency block of concurrency.yml, named for the file. No expression reads a secret, but those a
-# call's secrets: may pass, each held to its value. A test caller (a call of go-lib.yml or
-# content.yml) has the on: and if:s of test-caller.yml, but in a private repository (PRIVATE=true) and in
+# out, runs a script or asks more, a call of npm-release.yml (id-token), and the nightly's report job
+# (issues, actions). Every call and action of birdtable/ci is at main, exactly as written, or at a
+# 40-hex commit of main; any other ref is red (SPEC section 9 says what protects main). The two
+# jobs hold no other key (an env: would reach the action's shell), a file has no env: or defaults:,
+# states its permissions, and has the standard concurrency block of concurrency.yml, named for the file.
+# No expression reads a secret, but those a call's secrets: may pass, each held to its value.
+# A test caller (a call of go-lib.yml or content.yml) has the on: and if:s of test-caller.yml, but in a private repository (PRIVATE=true) and in
 # a file of content.yml calls run by dispatch alone, and a long run starts on a schedule or by dispatch
 # alone. An on: that still has labeled is taken too, and a verdict step's other-label: is red on every
 # caller. Red too on anything it cannot read.
@@ -170,6 +170,9 @@ report=$(jq -r --argjson exc "$excepted" --argjson std "$std" --argjson tc "$tc"
   # nothing more, and the file it names is read at the ref called below.
   # Its path as written: GitHub runs a path case and all, and the file judged below is this one.
   def sticky: (.uses // "") | tostring | test("^birdtable/ci/\\.github/workflows/sticky-comment\\.yml" + at);
+  # npm-release.yml publishes to npm by the run'\''s own identity: it may ask id-token: write and nothing
+  # more that writes. Its path as written too, since GitHub runs a path case and all.
+  def npmrelease: (.uses // "") | tostring | test("^birdtable/ci/\\.github/workflows/npm-release\\.yml" + at);
   # go-lib.yml takes them too, for its private-modules, as go-release.yml does.
   def lib: uses | test("^birdtable/ci/\\.github/workflows/go-lib\\.yml" + at);
   # Each is held to its value, from one app'\''s pair: birdtable'\''s own, or the one docs/private-callers.md
@@ -210,6 +213,8 @@ report=$(jq -r --argjson exc "$excepted" --argjson std "$std" --argjson tc "$tc"
         "calls tag-push.yml at a ref that is neither main nor a 40-hex commit"
       elif (uses | startswith("birdtable/ci/.github/workflows/sticky-comment.yml@")) and (sticky | not) then
         "calls sticky-comment.yml at a ref that is neither main nor a 40-hex commit, or by a path not spelled birdtable/ci/.github/workflows/sticky-comment.yml"
+      elif (uses | startswith("birdtable/ci/.github/workflows/npm-release.yml@")) and (npmrelease | not) then
+        "calls npm-release.yml at a ref that is neither main nor a 40-hex commit, or by a path not spelled birdtable/ci/.github/workflows/npm-release.yml"
       # GitHub reads a ref case and all: main is read as written, not lowercased as the path is.
       elif uses | test("^[^@]+" + at) | not then
         "calls birdtable/ci at a ref that is neither main nor a 40-hex commit"
@@ -235,6 +240,7 @@ report=$(jq -r --argjson exc "$excepted" --argjson std "$std" --argjson tc "$tc"
       elif release and $w == ["contents"] then empty
       elif tagpush and ($w - ["contents", "pull-requests"]) == [] then empty
       elif sticky and $w == ["pull-requests"] then empty
+      elif npmrelease and $w == ["id-token"] then empty
       elif steps_all("^birdtable/ci/actions/nightly-report" + at) and ($w - ["issues", "actions"]) == [] then empty
       else "asks to write: \($w | join(", "))"
       end;

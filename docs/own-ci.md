@@ -61,7 +61,7 @@ already does, which it drops; something the standard lacks and more than one rep
 becomes an input in birdtable/ci; or the product's own test, which belongs in its Taskfile or its
 tests and runs through the standard.
 
-No permission asks to write, at the top or on a job, with four exceptions:
+No permission asks to write, at the top or on a job, with five exceptions:
 
 - a call of `go-release.yml` may ask for `contents: write`, and nothing more;
 - a call of `tag-push.yml` may ask for `contents: write` and `pull-requests: write`, and
@@ -76,6 +76,9 @@ No permission asks to write, at the top or on a job, with four exceptions:
   than `pull-requests`, has a checkout step, a `run:` step, a local action or a container, calls a
   workflow, or names an action at anything but a 40-hex commit: a job that writes a pull request reads
   none of its code, and posts its body as text ([sticky-comment.md](sticky-comment.md));
+- a call of `npm-release.yml`, its path spelled `birdtable/ci/.github/workflows/npm-release.yml` as
+  written, may ask for `id-token: write`, and nothing more: npm takes the run's identity in place of a stored
+  secret ([npm-release.md](npm-release.md)). It takes no `secrets:`;
 - the nightly report's job may ask for `issues: write` and `actions: write`.
 
 ## The concurrency block
@@ -270,6 +273,7 @@ REPO=<owner>/<name> REF= bash actions/verdict/own-ci.sh
 | `<file>: <job>: calls tag-push.yml at a ref that is neither main nor a 40-hex commit` | a tag or a branch, on a call that may write | Call `tag-push.yml` at `@main`. |
 | `<file>: calls tag-push.yml and runs on pull_request: …` | a call that pushes tags would start on a pull request | Run it on a push, a dispatch, a schedule or a release. |
 | `<file>: <job>: calls sticky-comment.yml at a ref that is neither main nor a 40-hex commit, or by a path not spelled birdtable/ci/.github/workflows/sticky-comment.yml` | a tag or a branch, or the path in other capitals, on a call that may write | Call `birdtable/ci/.github/workflows/sticky-comment.yml@main`. |
+| `<file>: <job>: calls npm-release.yml at a ref that is neither main nor a 40-hex commit, or by a path not spelled birdtable/ci/.github/workflows/npm-release.yml` | a tag or a branch, or the path in other capitals, on a call that may publish | Call `birdtable/ci/.github/workflows/npm-release.yml@main`. |
 | `birdtable/ci@<ref>: sticky-comment.yml: <job>: writes and has a checkout step: …` · `… has a run: step` · `… runs a local action or a container` · `… calls a workflow` · `… names an action at a ref that is not a 40-hex commit` · `… asks to write <scopes>, more than pull-requests` · `… its top-level permissions ask to write` · `… cannot read it` · `… not one workflow with jobs` | the ref called holds a `sticky-comment.yml` whose writing job could run a pull request's code, or asks more, or the check cannot read it | Call it at `@main`; red there is a fault of birdtable/ci: report it. The verdict job needs `contents: read`. |
 | `<file>: <job>: passes secrets:, and only go-release.yml and go-lib.yml take them: modules-app-id and modules-app-key, from secrets.MODULES_APP_ID and secrets.MODULES_APP_KEY or from secrets.BIRDTABLE_APP_ID and secrets.BIRDTABLE_APP_KEY, and public-text.yml takes names from secrets.PUBLIC_TEXT_NAMES` | `secrets: inherit`, another name, another secret under an allowed name, or secrets on another call | Take it out, or pass only those two, from one pair, on the `go-release.yml` or `go-lib.yml` call; `public-text.yml` takes `names: ${{ secrets.PUBLIC_TEXT_NAMES }}` and no other. |
 | `<file>: <place>: an expression reads a secret, and a caller reads one only in the secrets: of a call that takes it` | a `with:`, an `if:` or another value names the `secrets` context; `<place>` is its path, as `jobs.verdict.steps[0].with.needs` | Take it out. For the run's own token, write `github.token`. |
@@ -285,7 +289,7 @@ REPO=<owner>/<name> REF= bash actions/verdict/own-ci.sh
 | `cannot read the test caller's shape, …` · `the test caller's shape, …, lacks …` · `PRIVATE is …` | `test-caller.yml` is missing beside `own-ci.sh`, or broken | Run the verdict action at `@main`. |
 | `<file>: <job>: sets a job-level concurrency:, …` | a run on main, a `drain-*` batch or a tag could be cancelled | Delete the job's `concurrency:`; the file's top-level block is its only one. |
 | `cannot read the standard concurrency block, …` · `the standard concurrency block, …, has no group named for its file` | `concurrency.yml` is missing beside `own-ci.sh`, or broken | Run the verdict action at `@main`. |
-| `<file>: <job>: asks to write: <scopes>` · `<file>: the top-level permissions ask to write: <scopes>` | a permission beyond the four above | Take it out; for a release, call `go-release.yml`, for tags, `tag-push.yml`, and for a pull request's comment, `sticky-comment.yml`. |
+| `<file>: <job>: asks to write: <scopes>` · `<file>: the top-level permissions ask to write: <scopes>` | a permission beyond the five above | Take it out; for a release, call `go-release.yml`, for tags, `tag-push.yml`, for a pull request's comment, `sticky-comment.yml`, and for npm packages, `npm-release.yml`. |
 | `cannot read the workflows of <repository>: the job needs contents: read` | the token cannot read the files | Give the verdict job `contents: read`. |
 | a warning, `<file>: <job>: secrets-range: false turns the secrets scan off` · `<file>: <job>: secrets-config: <path> is the rules file of the secrets scan, …` · `… cannot be read here` | the call sets the secrets scan ([above](#the-secrets-scans-settings)); the run is not red for it | Nothing, when it is meant. A change of it needs a reviewer's verdict. |
 | `yq is not on PATH: run the verdict job on ubuntu-latest` | the runner has no `yq` | Run the verdict job on `ubuntu-latest`. |
