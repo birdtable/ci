@@ -389,6 +389,92 @@ token = $token"
     expect "secrets-lockfile-all ($rules)" 0 "" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
   done
 
+  # A whole Go checksum line in a Go checksum file is no generic-api-key (content/gosum-allowance.toml), and
+  # nothing else is let by. gosum_set holds the whole set of findings, each <path>:<rule>:<line>, to the ones
+  # wanted, so a finding lost and one too many are both red. Real checksum lines whose module path holds auth
+  # or api, which the rule reads as a key, are built from their fields, so this file holds none whole; each
+  # key is made here. The lines other/go.sum wants are two other rules', aws-access-token's in a module path.
+  gosum_set() { # gosum_set <case> <base> <head> <findings wanted, sorted, one a line, or empty>
+    local out status=0 got
+    out=$(cd "$r" && RUNNER_TEMP="$scratch" EVENT=pull_request BASE="$2" HEAD="$3" bash "$sec" "$hatch" "$gitleaks" "$base_rules" 2>&1) || status=$?
+    got=$(grep -oE ':[^ :]+:[a-z-]+:[0-9]+' <<<"$out" | cut -c2- | LC_ALL=C sort -u) || true
+    if [ "$got" != "$4" ]; then fail "content/$1" "found '$(tr '\n' ' ' <<<"$got")', want '$(tr '\n' ' ' <<<"$4")': $(tail -c 600 <<<"$out" | tr '\n' ' ')"
+    elif { [ -z "$4" ] && [ "$status" != 0 ]; } || { [ -n "$4" ] && [ "$status" = 0 ]; }; then fail "content/$1" "exit $status: $(tail -c 600 <<<"$out" | tr '\n' ' ')"
+    else pass "content/$1"; fi
+  }
+  sum() { printf '%s %s h1:%s' "$1" "$2" "$3"; }
+  auth1=$(sum golang.org/x/oauth2 v0.37.0 "JUlcxA8oAtauLfiH8FX2/FkAWHAdi0QtGCGc+hofE98=")
+  auth2=$(sum cloud.google.com/go/auth v0.24.0 "UYMbF8otPZnLAkNJ5/LYQYOq0ARcJS1P4JqTeMKbCYU=")
+  api=$(sum google.golang.org/api v0.126.0 "q4GJq+cAdMAC7XP7njvQ4tvohGLiSlytuL4BQxbIZ+o=")
+  gomod=$(sum golang.org/x/oauth2 v0.37.0/go.mod "IxwZNxUULJmpBFf9K/9NTMSIfZZuvuTy1gGxhigP/58=")
+  key=$(for i in 1 2 3; do printf 'content gosum fixture %s' "$i" | git hash-object --stdin; done | tr -d '\n' | cut -c1-40 | tr 0-9a-f 'gH7jK2mNpQ4rStV9')
+  id="AK""IA$(printf 'content gosum id' | git hash-object --stdin | cut -c1-16 | tr 0-9a-f 'A2B3C4D5E6F7GHIJ')"
+  name="api""_key"
+  keyline="$name = \"$key\""
+  hash=${auth1##*h1:}
+  # A key and its name in base64, as long as a checksum: gitleaks decodes it, and the decoded line is no
+  # checksum line. These 22 characters of the key are over the rule's entropy floor of 3.5; its first 22 are not.
+  coded=$(printf '%s="%s"' "$name" "${key:18:22}" | base64)
+  if [ "${#key}" = 40 ] && [ "${#id}" = 20 ] && [ "${#coded}" = 44 ]; then pass content/secrets-gosum-made; else fail content/secrets-gosum-made "the made-up values are ${#key}, ${#id} and ${#coded} characters, not 40, 20 and 44"; fi
+  for rules in none useDefault own; do
+    new_repo
+    printf 'base\n' >"$r/a.txt"
+    case $rules in
+    useDefault) printf '[extend]\nuseDefault = true\n' >"$r/.gitleaks.toml" ;;
+    # A repository's own global allowance, and its own allowance on the same rule.
+    own) printf "[extend]\nuseDefault = true\n\n[allowlist]\nregexes = ['''own-fixture''']\n\n[[rules]]\nid = \"generic-api-key\"\n[[rules.allowlists]]\nregexes = ['''own-other-fixture''']\n" >"$r/.gitleaks.toml" ;;
+    esac
+    commit base
+    base=$c
+    # Green: a checksum line first, in the middle and last, and alone with no newline at its end.
+    mkdir -p "$r/mod" "$r/tools" "$r/one"
+    for p in go.sum go.work.sum mod/go.sum tools/hatch.sum; do printf '%s\n' "$auth1" "$gomod" "$api" "$auth2" >"$r/$p"; done
+    printf '%s' "$auth1" >"$r/one/go.sum"
+    commit sums
+    gosum_set "secrets-gosum-green ($rules)" "$base" "$c" ""
+    # Red, in a checksum file: a key on a line of its own, before and after a checksum on its line, after a
+    # lone carriage return, in the module field and the version field, and in the checksum's place, encoded; a
+    # last line with no newline; and another rule's secrets.
+    git -C "$r" reset -q --hard "$base"
+    mkdir -p "$r/own" "$r/before" "$r/after" "$r/cr" "$r/module" "$r/version" "$r/coded" "$r/last" "$r/other"
+    printf '%s\n' "$keyline" "$auth1" "$keyline" "$auth2" "$keyline" >"$r/own/go.sum"
+    printf '%s %s\n' "$keyline" "$auth1" >"$r/before/go.sum"
+    printf '%s %s\n' "$auth1" "$keyline" >"$r/after/go.sum"
+    printf '%s\r%s\n' "$auth1" "$keyline" >"$r/cr/go.sum"
+    printf '%s\n' "$(sum "$name=$key" v0 "$hash")" >"$r/module/go.sum"
+    printf '%s\n' "$(sum example.com/m "v0.1.0:$name=$key" "$hash")" >"$r/version/go.sum"
+    printf '%s\n' "$(sum example.com/m v0.1.0 "$coded")" >"$r/coded/go.sum"
+    printf '%s\n%s' "$auth1" "$keyline" >"$r/last/go.sum"
+    printf '%s\n' "$(sum "example.com/$id" v1.0.0 "$hash")" "token = \"$token\"" >"$r/other/go.sum"
+    commit keys
+    gosum_set "secrets-gosum-keys ($rules)" "$base" "$c" "after/go.sum:generic-api-key:1
+before/go.sum:generic-api-key:1
+coded/go.sum:generic-api-key:1
+cr/go.sum:generic-api-key:1
+last/go.sum:generic-api-key:2
+module/go.sum:generic-api-key:1
+other/go.sum:aws-access-token:1
+other/go.sum:github-pat:2
+own/go.sum:generic-api-key:1
+own/go.sum:generic-api-key:3
+own/go.sum:generic-api-key:5
+version/go.sum:generic-api-key:1"
+    # Red, for the path: the same checksum lines in a file that is no Go checksum file.
+    git -C "$r" reset -q --hard "$base"
+    mkdir -p "$r/docs" "$r/tools/a" "$r/x/tools"
+    for p in docs/x.sum go.sum.txt sums.go tools/a/x.sum x/tools/hatch.sum xgo.sum; do printf '%s\n' "$auth1" "$api" "$auth2" >"$r/$p"; done
+    commit paths
+    gosum_set "secrets-gosum-paths ($rules)" "$base" "$c" "$(for p in docs/x.sum go.sum.txt sums.go tools/a/x.sum x/tools/hatch.sum xgo.sum; do printf "$p:generic-api-key:%s\n" 1 2 3; done)"
+  done
+  # Red: the same line in a commit's message, which is no file.
+  new_repo
+  printf 'a\n' >"$r/a.txt"
+  commit base
+  base=$c
+  printf 'b\n' >"$r/a.txt"
+  commit "$auth1"
+  expect secrets-gosum-message red "rule generic-api-key in commit $c" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+
   # What could take gitleaks's own rules other than by `[extend] useDefault = true` is refused: an
   # [extend] path, a dotted or inline extend key, a key spelled with an escape, and a key hidden
   # behind a lone carriage return in a comment line.
@@ -845,23 +931,103 @@ token = $token"
 fi
 
 # gitleaks-base.toml is gitleaks's own config/gitleaks.toml, as tools.sh fetched it beside, with lines
-# only taken out: every rule still there, and no allowance by path left outside a comment.
+# taken out and one entry put in: every rule still there, and no allowance by path left outside a comment
+# but that entry's. The entry is written here from public-text's two expressions, so the copy in
+# content/gosum-allowance.toml is red when either differs from them by a character.
 default_rules="$(dirname "${base_rules:-.}")/gitleaks-default.toml"
+gosum_path=$(sed -n 's,^export const gosumPath = /\(.*\)/;$,\1,p' public-text/check.mjs)
+gosum_line=$(sed -n "s,^regexes = \\['''\\(.*\\)'''\\]\$,\\1,p" public-text/gitleaks-gosum.toml)
+{
+  printf '%s\n' '[[rules.allowlists]]' 'description = "one whole Go checksum line in a go.sum, go.work.sum or tools .sum file"' 'condition = "AND"' 'regexTarget = "line"'
+  printf "%s = ['''%s''']\n" paths "$gosum_path" regexes "$gosum_line"
+} >"$scratch/gosum.want"
+grep -v '^#' content/gosum-allowance.toml >"$scratch/gosum.got" || true
+if [ -n "$gosum_path" ] && [ -n "$gosum_line" ] && cmp -s "$scratch/gosum.want" "$scratch/gosum.got"; then pass content/secrets-gosum-same
+else fail content/secrets-gosum-same "content/gosum-allowance.toml is not public-text's path and line under one AND: $(diff "$scratch/gosum.want" "$scratch/gosum.got" | tr '\n' ' ')"; fi
+
+# base_less <rules>: the rules less that entry, taken out once, by its exact text, under generic-api-key alone.
+base_less() {
+  awk 'FNR == NR { want = want $0 "\n"; wants++; next }
+    { line[++n] = $0 }
+    END {
+      for (i = 1; i <= n; i++) {
+        if (line[i] == "[[rules]]") id = ""
+        if (line[i] ~ /^id = /) id = line[i]
+        text = ""
+        if (!done && id == "id = \"generic-api-key\"") for (j = i; j < i + wants; j++) text = text line[j] "\n"
+        if (text == want && line[i + wants] ~ /^(\[.*)?$/) { done = 1; i += wants - 1 } else print line[i]
+      }
+    }' "$scratch/gosum.want" "$1"
+}
+# The three guards, each green (0) on rules that hold that entry and no other: tools.sh's own, that no line but
+# it is added to gitleaks's, and that no allowance by path but it is left.
+guard_tools() { awk -f content/gitleaks-base-check.awk content/gosum-allowance.toml "$1"; }
+guard_deletions() {
+  base_less "$1" >"$scratch/less"
+  # diff to a file: diff is 1 when the two differ, which they do, and grep -q on a pipe can end it early.
+  diff "$default_rules" "$scratch/less" >"$scratch/base.diff" || true
+  ! grep -q '^>' "$scratch/base.diff"
+}
+guard_paths() {
+  base_less "$1" >"$scratch/less"
+  ! awk '!/^#/ && /paths/ { found = 1 } END { exit !found }' "$scratch/less"
+}
 if [ -z "$base_rules" ] || [ ! -f "$base_rules" ] || [ ! -f "$default_rules" ]; then
   fail content/secrets-base "no gitleaks-base.toml with gitleaks-default.toml beside it: run content/tools.sh <dir> gitleaks"
 else
-  # diff to a file: diff is 1 when the two differ, which they do, and grep -q on a pipe can end it early.
-  diff "$default_rules" "$base_rules" >"$scratch/base.diff" || true
-  if grep -q '^>' "$scratch/base.diff"; then
-    fail content/secrets-base-deletions "gitleaks-base.toml holds a line gitleaks's own rules do not"
-  else pass content/secrets-base-deletions; fi
+  if guard_tools "$base_rules" >/dev/null; then pass content/secrets-base-check; else fail content/secrets-base-check "$(guard_tools "$base_rules" | tr '\n' ' ')"; fi
+  if guard_deletions "$base_rules"; then pass content/secrets-base-deletions
+  else fail content/secrets-base-deletions "gitleaks-base.toml holds a line gitleaks's own rules do not, other than the checksum line's allowance"; fi
   if [ "$(grep -c '^\[\[rules\]\]$' "$base_rules")" = "$(grep -c '^\[\[rules\]\]$' "$default_rules")" ] && [ "$(grep -c '^\[\[rules\]\]$' "$base_rules")" -gt 0 ]; then
     pass content/secrets-base-all-rules
   else fail content/secrets-base-all-rules "gitleaks-base.toml does not hold each of gitleaks's own rules"; fi
-  if awk '!/^#/ && /paths/ { found = 1 } END { exit !found }' "$base_rules"; then
-    fail content/secrets-base-no-paths "gitleaks-base.toml holds a paths allowance"
-  else pass content/secrets-base-no-paths; fi
+  if guard_paths "$base_rules"; then pass content/secrets-base-no-paths
+  else fail content/secrets-base-no-paths "gitleaks-base.toml holds a paths allowance other than the checksum line's"; fi
+
+  # Each guard is red on the entry with a second one beside it, with its condition gone, with one more path in
+  # its list, with one more line in it, and under another rule. want is that entry as one string.
+  base_break() { # base_break <case> <awk program over the rules, want the entry, less the rules without it>
+    awk -v wantfile="$scratch/gosum.want" 'BEGIN { while ((getline l < wantfile) > 0) want = want l "\n" } '"$2" "$3" >"$scratch/broken.toml"
+    if cmp -s "$scratch/broken.toml" "$base_rules"; then fail "content/secrets-base-broken ($1)" "the break changed nothing"; return; fi
+    local g
+    for g in guard_tools guard_deletions guard_paths; do
+      if "$g" "$scratch/broken.toml" >/dev/null; then fail "content/secrets-base-broken ($1, $g)" "green on rules that hold it"
+      else pass "content/secrets-base-broken ($1, $g)"; fi
+    done
+  }
+  base_less "$base_rules" >"$scratch/without.toml"
+  second="[[rules.allowlists]]\\npaths = ['''second''']"
+  base_break second-entry '{ print } /^regexes = .*h1:/ { print "'"$second"'" }' "$base_rules"
+  base_break no-condition '/^condition = "AND"$/ { next } { print }' "$base_rules"
+  base_break second-path "/^paths = / { sub(/'''\\]\$/, \"''', '''second''']\") } { print }" "$base_rules"
+  base_break second-line "{ print } /^regexes = .*h1:/ { print \"paths = ['''second''']\" }" "$base_rules"
+  base_break other-rule '/^\[\[rules\]\]$/ && ++n == 2 { printf "%s\n", want } { print }' "$scratch/without.toml"
+  # An entry that is gone or there twice is red in tools.sh's guard.
+  for g in without twice; do
+    if [ "$g" = twice ]; then awk -v wantfile="$scratch/gosum.want" 'BEGIN { while ((getline l < wantfile) > 0) want = want l "\n" } { print } /^regexes = .*h1:/ { printf "%s", want }' "$base_rules" >"$scratch/twice.toml"; fi
+    if guard_tools "$scratch/$g.toml" >/dev/null; then fail "content/secrets-base-check ($g)" "green"; else pass "content/secrets-base-check ($g)"; fi
+  done
+
+  # gitleaks-base.awk writes nothing and is red when generic-api-key is not there exactly once, with an
+  # allowance to put the entry before, or the entry is not given.
+  base_refused() { # base_refused <case> <allowance> <gitleaks's rules>
+    local status=0
+    awk -f content/gitleaks-base.awk "$2" "$3" >"$scratch/refused.toml" 2>"$scratch/refused.err" || status=$?
+    if [ "$status" != 0 ] && [ ! -s "$scratch/refused.toml" ] && grep -qF 'no rules written' "$scratch/refused.err"; then pass "content/secrets-base-refused ($1)"
+    else fail "content/secrets-base-refused ($1)" "exit $status, $(wc -l <"$scratch/refused.toml") lines written"; fi
+  }
+  sed 's/^id = "generic-api-key"$/id = "another"/' "$default_rules" >"$scratch/d-none.toml"
+  { cat "$default_rules"; printf '\n[[rules]]\nid = "generic-api-key"\nregex = "x"\n'; } >"$scratch/d-twice.toml"
+  printf '[[rules]]\nid = "generic-api-key"\nregex = "x"\n\n[[rules]]\nid = "b"\nregex = "y"\n[[rules.allowlists]]\nregexes = ["z"]\n' >"$scratch/d-bare.toml"
+  printf '# a comment\n' >"$scratch/none.toml"
+  base_refused no-rule content/gosum-allowance.toml "$scratch/d-none.toml"
+  base_refused two-rules content/gosum-allowance.toml "$scratch/d-twice.toml"
+  base_refused no-place content/gosum-allowance.toml "$scratch/d-bare.toml"
+  base_refused no-entry "$scratch/none.toml" "$default_rules"
 fi
+# tools.sh writes the rules by the one script and holds them to the other, each red when it is.
+if [ "$(grep -c '^		awk -f "$here/gitleaks-base.*\.awk" "$here/gosum-allowance.toml" .*||$' content/tools.sh)" = 2 ]; then pass content/secrets-base-tools
+else fail content/secrets-base-tools "content/tools.sh does not run gitleaks-base.awk and gitleaks-base-check.awk, each with a refusal"; fi
 
 # ---------------------------------------------------------------------------------------------------
 # plan.sh: secrets runs on every change, even when changes says skip; only secrets-range turns it off.

@@ -1,0 +1,24 @@
+# content/gosum-allowance.toml: the one allowance gitleaks-base.toml holds that gitleaks's own rules do not,
+# and the only one there that names a path. gitleaks-base.awk puts the lines below that are no comment
+# under the rule generic-api-key, and gitleaks-base-check.awk admits them there, by their exact text, and
+# nothing else that names a path.
+#
+# What it allows: a generic-api-key finding, and no other rule's, when both hold (condition = "AND"):
+# the file is a Go checksum file (go.sum or go.work.sum in any folder, or tools/<name>.sum), and the line
+# is one whole Go checksum line and nothing else. A module path that holds a word such as auth or api puts
+# that word, a colon and the base64 checksum on one line, which generic-api-key reads as a key and its
+# value. Any other text on the line, a key on a line of its own, and the same line in any other file are
+# still red. Neither the module nor the version may hold an equals sign, a colon or a quote, so no name and
+# value fit in either. What stays unseen is a value written in the checksum's own place, as 43 base64
+# characters and an equals sign after h1:, which no rule can tell from a checksum.
+#
+# Without its condition gitleaks reads an entry as OR, and would pass over the whole file. The two
+# expressions are public-text's, character for character: gosumPath in public-text/check.mjs, and the
+# regexes of public-text/gitleaks-gosum.toml, whose comment says how the line is anchored. The content
+# suite is red when either differs.
+[[rules.allowlists]]
+description = "one whole Go checksum line in a go.sum, go.work.sum or tools .sum file"
+condition = "AND"
+regexTarget = "line"
+paths = ['''(?:^|\/)go\.(?:work\.)?sum$|^tools\/[^/]+\.sum$''']
+regexes = ['''^\n?[A-Za-z0-9._~+/-]+ v[A-Za-z0-9.+-]+(?:/go\.mod)? h1:[A-Za-z0-9+/]{43}=$''']

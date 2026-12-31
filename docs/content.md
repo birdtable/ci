@@ -131,7 +131,7 @@ and the caller's `verdict` then needs `[ci, checkers]`, with `may-skip: '["check
 | `changes` | the pull request is not a draft | Reads the diff, and decides which checks run. | `ubuntu-latest` |
 | `validate` | `skip` is false | Checks the repository out at the commit under test, with its whole history; runs `prepare`, then `validate`. `CI_BASE` is the commit the change is read against (a pull request's base, a push's earlier commit, or empty) and `CI_FULL` whether `changes` ran everything. | `ubuntu-latest`, `validate-minutes` (30) |
 | `links` | `skip` is false and `links` is true | lychee 0.24.2, `--offline --include-fragments`, over every Markdown file git tracks, each given as `./<path>` after `--`. A web link is not followed; a relative link must name a file that exists, and an anchor a heading or id in it. | `ubuntu-latest`, 10 minutes |
-| `secrets` | `secrets-range` is true, on every change, whatever `changes` answered | hatch v0.28.1's `secrets --range` with gitleaks 8.30.1, over what a pull request's commits add to files and over each commit's own text (its message, author and other headers), from its base to its head, or a push's from the earlier commit to the pushed one (the pushed commit alone when no earlier one is named). The rules are the rules file (`secrets-config`, `.gitleaks.toml` by default) of the base the pull request goes into, or gitleaks's own less their allowances by path (`gitleaks-base.toml`, which `content/tools.sh` writes) when there is no `.gitleaks.toml`. | `ubuntu-latest`, 15 minutes |
+| `secrets` | `secrets-range` is true, on every change, whatever `changes` answered | hatch v0.28.1's `secrets --range` with gitleaks 8.30.1, over what a pull request's commits add to files and over each commit's own text (its message, author and other headers), from its base to its head, or a push's from the earlier commit to the pushed one (the pushed commit alone when no earlier one is named). The rules are the rules file (`secrets-config`, `.gitleaks.toml` by default) of the base the pull request goes into, or gitleaks's own less their allowances by path, with one for a whole Go checksum line (`gitleaks-base.toml`, which `content/tools.sh` writes), when there is no `.gitleaks.toml`. | `ubuntu-latest`, 15 minutes |
 | `extra-check <task> ubuntu-latest` | `extra-checks` names a task, and `skip` is false (an entry with `paths`: a changed file matches one, `skip` or not) | The repository at the commit under test, the task runner from `tools.lock`, `prepare`, then the task, which has the entry's `timeout` in minutes (at most 10, default 10); the job has 10 more for its set-up. | `ubuntu-latest` |
 | `js <leg>` | `js` names the leg, `skip` is false, and `changes` switched the leg's check on (a leg of a run that is not narrowed always runs) | The repository at the commit under test with its whole history, the Node the setting's `node-version-file` names and the npm cache restored, by [setup-node-npm](setup-node-npm.md), then the leg ([js](#js)); the job's minutes are the setting's `timeout`. | `ubuntu-latest` |
 | `gate` | always | `actions/verdict` over the six: red unless each is green, or skipped where `changes` ordered it. On a draft, red with a message. | `ubuntu-latest`, 5 minutes |
@@ -219,20 +219,32 @@ make-lib.yml has no such setting: there an administrator lands the first over th
 `.gitleaks.toml`, is named by the caller's own verdict in a warning and in its summary
 ([own-ci.md](own-ci.md#the-secrets-scans-settings)).
 
-**No allowance by path but the repository's own.** gitleaks's own rules skip some paths unread:
+**No allowance by path but the repository's own, and one for a Go checksum line.** gitleaks's own rules skip some paths unread:
 images, documents and binaries by extension, `go.mod` and `go.sum`, lockfiles, `vendor/` and
 `node_modules/`. A secret there is as public as anywhere else, so the scan's defaults are
 `gitleaks-base.toml`, which `content/tools.sh` writes beside the tools it fetches: gitleaks's own
 `config/gitleaks.toml` at the pinned version, refused unless its sha256 is the pinned one, with every
-allowance by path taken out by `content/gitleaks-base.awk`, and nothing else changed. It is fetched, not
+allowance by path taken out by `content/gitleaks-base.awk`, [one](#gosum) put in, and nothing else changed. It is fetched, not
 kept here, as its own patterns read as secrets to a scan of this repository's text. They are the
 rules with no `.gitleaks.toml`, and a
 `.gitleaks.toml`'s `[extend] useDefault = true` takes them in place of gitleaks's own. A real
-`go.sum` or npm lockfile passes on its lines alone; a false positive is answered by an allowance on
+`go.sum` passes by that one allowance, and a real npm lockfile on its lines alone; any other false positive is answered by an allowance on
 the rule or on the matched text, in the repository's `.gitleaks.toml`. An allowance by path that file
 names itself still applies. Any other way to take rules in is refused, as hatch refuses a rules file
 in the tree: outside comment lines, an `[extend]` table holding anything but `useDefault = true` or
 `false`, the word `extend` on any line but one that is exactly `[extend]`, and `\u`, `\U` or `\x`.
+
+<a id="gosum"></a>**A whole Go checksum line in a Go checksum file is no key.** A module path that holds a word such as
+`auth` or `api` puts that word and the checksum on one line, which the rule `generic-api-key` reads as a key
+and its value. `content/gosum-allowance.toml` is the one allowance put in for it, on that rule alone, and
+both must hold: the file is a `go.sum` or `go.work.sum` in any folder, or `tools/<name>.sum`, and the line is
+one whole checksum line, `<module> <version> h1:<checksum>`, with nothing before or after it. These are still
+red: a key on a line of its own in a `go.sum`, or on a checksum's line; one in the module or the version, as
+`name=value`; a checksum line in any other file, or in a commit's message; and another rule's secret in a
+`go.sum`. Not seen: a value written in the checksum's own place in the checksum's own form, which no rule can
+tell from a checksum. End the file with a newline, as `go` does: a last line without one can be red. A
+`.gitleaks.toml` with `useDefault = true` has the allowance too, beside its own; one without it has only
+what it names itself.
 
 ## What it needs from the caller
 
@@ -437,8 +449,8 @@ go-lib.yml. With neither set a run is as before.
 | a warning, `the secrets rules change here, in <path>, ...` | `secrets` | Nothing is wrong with the scan. The range changes the rules file alone: land it only on a reviewer's verdict that names the file. |
 | `secrets-config '<path>' ...`, `secrets-config is empty: ...` | `secrets` | The caller's `secrets-config` is no slash path below the top: name the file from the root, or leave the setting out for `.gitleaks.toml`. |
 | `the rules file <path> is not at <sha>: ...`, `... is no regular file at <sha> ...`, `... is under <folder>, which <sha> holds as no folder ...` | `secrets` | The base has no regular file at the name `secrets-config` gives, or reaches it through a link. Land the rules file first, as a regular file, under a name that is not `.gitleaks.toml`. |
-| `the rules file <path> at <sha> is refused, line <n>: ...` | `secrets` | The base's rules take rules some way other than `[extend] useDefault = true`: see "No allowance by path but the repository's own" above. Reword the line. When `<sha>` is the range's head, that is the fix; when it is the base, no pull request can pass here until that line is gone from the base ([the way out](#rules-unreadable)). |
-| a finding in an image, a lockfile, `vendor/` or `node_modules/` | `secrets` | gitleaks's own rules skipped that path; this scan does not. Revoke a real secret. For a false positive, add an allowance on the rule or the matched text to `.gitleaks.toml`, not a path. |
+| `the rules file <path> at <sha> is refused, line <n>: ...` | `secrets` | The base's rules take rules some way other than `[extend] useDefault = true`: see "No allowance by path but the repository's own, and one for a Go checksum line" above. Reword the line. When `<sha>` is the range's head, that is the fix; when it is the base, no pull request can pass here until that line is gone from the base ([the way out](#rules-unreadable)). |
+| a finding in an image, a lockfile, `vendor/` or `node_modules/` | `secrets` | gitleaks's own rules skipped that path; this scan does not, but for [a whole Go checksum line](#gosum) in a Go checksum file. Revoke a real secret. For a false positive, add an allowance on the rule or the matched text to `.gitleaks.toml`, not a path. |
 | `tools.sh: ...` | `links`, `secrets` | A download did not match its pin, or failed: re-run, and if it stays, report it. Never move a pin to make it pass. |
 | `a draft pull request runs public-text alone, and nothing here: ...` | `gate` | Mark the pull request ready for review. |
 | `❌ <job> → 🔴 failure` (verdict) | `gate` | Read that job's log. |
@@ -467,6 +479,14 @@ go-lib.yml. With neither set a run is as before.
     same history with clean messages is green; a token in a file past hatch's size cap is red. A token in a change to
     `CHANGELOG.md` alone is caught. An event it does not take, a short sha and a commit not in the
     clone are refused;
+  - a whole Go checksum line green in each Go checksum file, with no rules file at the base, with one that
+    takes the defaults, and with one that has its own allowance on the same rule; and red, each by its rule and
+    line: a key beside, before, after or inside a checksum line, another rule's secret there, and the same
+    checksum lines in a file of another name and in a commit's message;
+  - `gitleaks-base.toml` holding each of gitleaks's own rules, no line they do not but that one allowance, and
+    no other allowance by path; each guard red on a second one, on that one with its condition gone, with one more
+    path, and under another rule; the allowance's two expressions the same as public-text's; and no rules
+    written when the rule it goes under is not there exactly once;
   - plan.sh ordering `secrets` when `changes` says skip, and leaving it out only by `secrets-range`;
   - tools.sh refusing a pin it cannot match: lychee's archive by its sha256, and hatch's module by
     its sum, with nothing unpacked or built;
