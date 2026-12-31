@@ -5,9 +5,10 @@
 # Its page: docs/canary.md.
 #
 # The call grants contents: write, since go-release.yml's publish job asks for it and GitHub refuses
-# a call whose job asks for more than its caller grants. No pull_request run holds contents: write,
-# so this is not a leg of canary.yml: it runs on a push to main, and by hand (gh workflow run
-# canary-release.yml), never on a pull request. publish runs on the tag alone, after a green guard,
+# a call whose job asks for more than its caller grants. It grants id-token: write and attestations: write
+# too, ahead of the job to come that will ask for them, for the same reason: go-release.yml asks for neither
+# yet. No pull_request run holds a write, so this is not a leg of canary.yml: it runs on a push to main, and
+# by hand (gh workflow run canary-release.yml), never on a pull request. publish runs on the tag alone, after a green guard,
 # and this run is on a branch with a tag guard refuses, so nothing is written. It holds no secret,
 # and no checkout keeps a credential.
 # It also calls this head's tag-push.yml on a source no repository has: red at make, nothing pushed.
@@ -39,13 +40,16 @@ permissions:
   contents: read
 
 jobs:
-  # This head's go-release.yml, red by design: GitHub names no commit for the tag. It is the one
-  # job here that grants a write, and the job below is the check.
+  # This head's go-release.yml, red by design: GitHub names no commit for the tag. The job below is the
+  # check.
   release-no-tag:
     name: release-no-tag, red by design
     # contents: write for publish, which never runs here: the run is not on the tag, and guard is red.
+    # id-token: write and attestations: write for a job to come: no job of go-release.yml asks for them yet.
     permissions:
       contents: write
+      id-token: write
+      attestations: write
       actions: read
     uses: ./.github/workflows/go-release.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
     with:

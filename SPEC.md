@@ -326,7 +326,7 @@ These are rules, and each shared workflow's tests hold them:
   with its anchors and aliases expanded) grants no write anywhere: no scope at
   `write` in its top level or a job, and no `write-all`. A pull request that edits a workflow runs its own
   edit, so a write there would be in the hands of the pull request's head. canary-release.yml, which grants
-  go-release.yml `contents: write` and tag-push.yml `contents: write` and `pull-requests: write` and npm-release.yml `id-token: write`, runs on a push to main and by hand alone. `tests/writes/check.sh` holds
+  go-release.yml `contents: write`, `id-token: write` and `attestations: write`, tag-push.yml `contents: write` and `pull-requests: write` and npm-release.yml `id-token: write`, runs on a push to main and by hand alone. `tests/writes/check.sh` holds
   the rule, in standard-test's `writes` job.
 - **Anything else that writes stays in the caller.** That covers creating a tag. A shared action that writes runs as a step of the caller's own job, with the
   caller's token, and is called at `@main` or a full 40-hex commit; its first step checks the ref it was
