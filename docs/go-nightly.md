@@ -228,7 +228,7 @@ Without `cgo`, or with `vuln-goos` empty, `deps` scans in its own job and no leg
 | `parts` | moved, and a domain has `parts=N` | As go-lib.yml's: a domain a `domains-file` line gives `parts=N` runs in N jobs on each of its unit, os-leg and race jobs, and this job checks that between them they ran every test once ([go-lib.md](go-lib.md#parts-a-domain-in-n-jobs)). With `count`, a test that ran N times in its part counts once. It checks a system's [split](go-lib.md#split-a-systems-legs-on-a-basis) jobs as one, and on a green night of main by schedule or dispatch keeps each runner's test time a package for split's `time` basis. |
 | `live` | moved, and live tests exist | The live tests. |
 | `extra-check <task> <runner>` | moved, and `extra-checks` names a task | Each task of `extra-checks` on each of its systems, as in go-lib.yml (the checkout, Go and tools, the cache read, `prepare`, the task under the entry's `timeout`, `cleanup`). An unmoved main runs none. |
-| `fuzz` | moved, and `fuzztime` is not `off` | Each `Fuzz<Name>` target of each module, alone, for `fuzztime`, on Linux. What it shows and uploads goes by the repository's visibility ([what the fuzz job shows](#what-the-fuzz-job-shows)). Targets the job's limit, `fuzz-minutes`, would cut are named in the summary, not red. |
+| `fuzz` | moved, and `fuzztime` is not `off` | Each `Fuzz<Name>` target of each module, alone, for `fuzztime`, on Linux. What it shows and uploads goes by the repository's visibility and owner ([what the fuzz job shows](#what-the-fuzz-job-shows)). Targets the job's limit, `fuzz-minutes`, would cut are named in the summary, not red. |
 | `deps leg <goos>` | every night, with `cgo: true` and `vuln-goos` | govulncheck of each module for one system, on its runner, with cgo on ([a module that needs cgo](#a-module-that-needs-cgo)). |
 | `deps` | every night | Checksums, tidiness and govulncheck of each module, once for each system of `vuln-goos` (with `cgo: true`, by joining the legs' results); outputs `vuln` and `vuln-sha`. |
 | `cache-write` | moved | Warms and writes the cache entry each pull request's test job reads ([the cache](#the-cache)). |
@@ -244,6 +244,7 @@ changes it.
 | go test's output, stdout and stderr | all of it, as it comes | once the target ends, the lines that are, whole, of a form below |
 | the red line | names the target and the folder go test wrote the input to | names the target, and says whether go test saved an input |
 | the artifact `fuzz-inputs` | the modules' `testdata/fuzz` folders, on a red | none |
+| the artifact `fuzz-inputs-sealed-<check run id>` | none | in a public repository of birdtable's, on a red of a target: [the sealed inputs](#the-sealed-inputs); in any other, none |
 
 The forms, `<pkg>` being the target's own package:
 
@@ -256,6 +257,38 @@ The forms, `<pkg>` being the target's own package:
 
 In both, a target is red by go test's own exit status, and what `go list` prints is shown. `go-lib/fuzz.sh`
 holds the forms, as Go 1.27.5 prints them: a line another Go words differently is not shown.
+
+### The sealed inputs
+
+When a target fails in a public repository that birdtable owns, the job uploads one file, `fuzz-inputs.age`, as
+the artifact `fuzz-inputs-sealed-<check run id>`, kept 14 days. It is encrypted with [age](https://age-encryption.org)
+to the public key in `go-lib/fuzz-recipient.txt`, and has the same size, 8392353 bytes, whether go test saved an
+input or not. The holder of the private key opens it. The log gains the two steps' own lines: their settings, among
+them how many targets failed, what the upload prints, and one line that says the file was made. None tells more of
+an input than the failing target's own lines do.
+
+Inside is a tar, filled with zeros to 8388608 bytes:
+
+- `manifest.json`: `repository` and `commit`, the ones fuzzed, and `inputs`, a list. Each entry has a failing
+  target's `package` and `target`, and a `state`: `saved`, with go test's `name` for the input and the `file` it is
+  here; `too large`, with its `name`, for an input that did not fit and is left out whole; or `no input`;
+- `0001.input`, `0002.input` and so on: each saved input, whole. Only regular files that go test added to the
+  target's own `testdata/fuzz` folder while it ran are taken.
+
+`go-lib/fuzz-seal.sh` makes the file, with age 1.4.0 at a sha256 the script holds. If any part fails, nothing is
+uploaded and the script prints one line, always the same.
+
+`go-lib/rules.sh` holds the script whole, by its sha256. After a change to the script, its comments too, read the
+change for what it does with the key and the inputs, then compute the sum again and put it in `seal_sum` there:
+
+    sha256sum go-lib/fuzz-seal.sh
+
+On macOS it is `shasum -a 256`.
+
+A repository of another owner gets no such file, and the same log: the step runs only for the owner whose number is
+in the workflow, and no input, secret or variable names another owner or key. A fork of this repository can put its
+own owner's number in `go-nightly.yml` and in `go-lib/rules.sh`, and its own key, of the kind `age1tagpq1`, in
+`go-lib/fuzz-recipient.txt`.
 
 ## macOS runners
 
@@ -340,6 +373,7 @@ nightly adds:
 | `fuzz: <pkg> <Name> failed: the input is above, and go test wrote it to <pkg>'s testdata/fuzz/<Name>` | a fuzz target failed, in a private or internal repository | Download `fuzz-inputs`, add the input to the package's `testdata/fuzz`, fix the code. |
 | `fuzz: <pkg> <Name> failed: an input was saved; go test's other output is not shown` | a fuzz target failed on an input go test found, in any other repository | Run the target in a checkout: `go test -run '^$' -fuzz '^<Name>$' -fuzztime <time> <pkg>`, with a longer time than the night's if it stays green. It prints the failure and writes the input to the package's `testdata/fuzz/<Name>`. Fix the code, and add the input with the fix. |
 | `fuzz: <pkg> <Name> failed: no input was saved; go test's other output is not shown` | the same, and go test wrote no input: the package does not build, a seed or an input already in `testdata/fuzz` fails, or the run itself failed | Run `go test -run '^<Name>$' <pkg>` in a checkout, which builds the package and runs the seeds; if it is green, run the target as above. |
+| `fuzz: the inputs could not be sealed, and none is uploaded` | in a public repository of birdtable's, a target failed and [the sealed file](#the-sealed-inputs) was not made: age could not be fetched, or a check of the script failed | Run the target in a checkout, as for the target's own line above. Run the job again if the fetch may have failed; report it if it stays. |
 | `fuzz: no forms` | in a repository that is not private or internal, the script could not make the forms it shows lines by, so it stopped before the target | Run the job again; report it if it stays. |
 | `fuzz: module <m>: go list failed, as above` | the module does not list | Read the log above. |
 | `deps: govulncheck: module <m>: the findings are above` · `… GOOS=<goos>: the findings are above` | a known vulnerability is reachable | Update the dependency, or the Go version. |
@@ -360,6 +394,9 @@ with these differences:
 - a job that reads the cache asks for a scope that `go-lib/plan.sh` gives `cache-write`, or is on the rule's
   list of jobs that start cold ([The cache](#the-cache)). A name on that list whose scope is written, or that
   reads no cache, is red too;
+- the `fuzz` job's two steps that seal and upload the failing inputs are held word for word, no other line names their
+  script, file or key, the script has the sha256 the rule holds, and `go-lib/fuzz-recipient.txt` is one line, a
+  public key of the kind `age1tagpq1` that is not age's own test key ([The sealed inputs](#the-sealed-inputs));
 - `gate` needs `changes`, `unit`, `os-leg`, `race`, `live`, `fuzz`, `deps-leg`, `deps` and `cache-write`,
   and the macOS chain's jobs;
 - the file's first lines point to this page.
@@ -376,7 +413,9 @@ takes it from a run of the library's nightly workflow on main, started by schedu
 holds `vuln` to `success`.
 
 `tests/nightly` holds the nightly's cases, each green on the repository and red under its planted
-break: `moved`, `moved-pages`, `moved-page-fails`, `moved-not-whole`, `plan`, `fuzz`, `fuzz-forms`, `fuzz-no-forms`, `fuzz-stderr`, `fuzz-status`, `fuzz-saved`, `fuzz-same-red`, `fuzz-visibility`, `fuzz-upload`, `settings`, `vuln`, `unmoved-proof`, `rules`, `cache-scopes`, `vuln-record`, `plan-vuln-legs`, `settings-vuln-cgo`, `settings-fuzz-minutes`, `plan-fuzz-minutes`, `rules-proof-in-gate`, `rules-proof-env`, `rules-test-times`, `extra-systems`, `scan-only`, `scan-only-proof`, `scan-only-next`, `scan-only-refused` and `scan-first`:
+break: `moved`, `moved-pages`, `moved-page-fails`, `moved-not-whole`, `plan`, `fuzz`, `fuzz-forms`, `fuzz-no-forms`, `fuzz-stderr`, `fuzz-status`, `fuzz-saved`, `fuzz-same-red`, `fuzz-visibility`, `fuzz-upload`, `fuzz-notes`, `fuzz-seal`, `fuzz-seal-room`, `fuzz-seal-fails`, `fuzz-seal-size`, `fuzz-seal-sum`, `fuzz-seal-key`, `fuzz-seal-links`, `fuzz-seal-notes`, `fuzz-seal-unread`, `fuzz-seal-cut-note`, `fuzz-seal-when`, `rules-fuzz-sealed`, `rules-fuzz-script`, `rules-fuzz-key`, `rules-fuzz-test-key`, `settings`, `vuln`, `unmoved-proof`, `rules`, `cache-scopes`, `vuln-record`, `plan-vuln-legs`, `settings-vuln-cgo`, `settings-fuzz-minutes`, `plan-fuzz-minutes`, `rules-proof-in-gate`, `rules-proof-env`, `rules-test-times`, `extra-systems`, `scan-only`, `scan-only-proof`, `scan-only-next`, `scan-only-refused` and `scan-first`:
 `bash tests/run.sh nightly`. standard-test runs them, and `tests/fuzz-real.sh`, which runs `go-lib/fuzz.sh` with
-Go 1.27.5 on a small module whose targets fail. The canary calls go-nightly.yml on go-run's
+Go 1.27.5 on a small module whose targets fail. Its jobs `fuzz-sealed` and `fuzz-sealed-opened` run
+`tests/fuzz-sealed-real.sh`: a failing input is sealed and uploaded, and the next job opens the artifact with a key
+made for the run, finds the input in it, and finds it neither in the first job's log nor in another artifact. The canary calls go-nightly.yml on go-run's
 main ([canary.md](canary.md)).
