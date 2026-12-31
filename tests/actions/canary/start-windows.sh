@@ -83,7 +83,7 @@ int main() {
   puts(s.c_str());
 }
 CPP
-asks=$(objdump -p "$work/lacks/lacks.exe" | sed -n 's/^[[:space:]]*DLL Name: //p')
+asks=$(objdump -p "$work/lacks/lacks.exe" | tr -d '\r' | sed -n 's/^[[:space:]]*DLL Name: //p')
 echo "it asks for: ${asks//$'\n'/ }"
 grep -qxE 'libstdc\+\+-6\.dll|libgcc_s_seh-1\.dll|libwinpthread-1\.dll' <<<"$asks" || no "lacks.exe asks for no DLL of MinGW's, so it proves nothing"
 out=$("$work/lacks/lacks.exe") || no "the control: lacks.exe does not start under the runner's whole PATH, so its refusal proves nothing"
