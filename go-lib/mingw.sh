@@ -6,14 +6,15 @@
 # The script that sources it sources lib.sh first, and has a function refuse, which prints its message
 # after the script's own first words and exits 1.
 
-# mingw_read reads go-lib/mingw.txt: the container image, the date of Debian's archive, the packages, each
-# "<sha256> <path>", and the sha256 of the file itself. A line it does not know is refused, and nothing is
-# taken from the file then.
+# mingw_read reads go-lib/mingw.txt: the container image, the date of Debian's archive, the date of its
+# security archive when the file names one, the packages, each "<sha256> <path>", and the sha256 of the file
+# itself. A path under pool/updates/ is the security archive's, any other the main one's, and the first needs
+# that archive's date. A line it does not know is refused, and nothing is taken from the file then.
 # shellcheck disable=SC2034 # the scripts that source this file read them
 mingw_read() {
   local file line sha='[0-9a-f]{64}' name='[a-z0-9][a-z0-9.+-]*'
   file=$(dirname "${BASH_SOURCE[0]}")/mingw.txt
-  mingw_image='' mingw_snapshot='' mingw_packages=()
+  mingw_image='' mingw_snapshot='' mingw_security_snapshot='' mingw_packages=()
   [ -f "$file" ] || refuse "go-lib/mingw.txt is not there"
   while IFS= read -r line || [ -n "$line" ]; do
     case $line in '' | '#'*) continue ;; esac
@@ -21,7 +22,9 @@ mingw_read() {
       mingw_image=${BASH_REMATCH[1]}
     elif [ -z "$mingw_snapshot" ] && [[ $line =~ ^snapshot\ ([0-9]{8}T[0-9]{6}Z)$ ]]; then
       mingw_snapshot=${BASH_REMATCH[1]}
-    elif [[ $line =~ ^package\ ($sha\ pool/main/$name/$name/${name}_[A-Za-z0-9.+~-]+_(amd64|all)\.deb)$ ]]; then
+    elif [ -z "$mingw_security_snapshot" ] && [[ $line =~ ^security-snapshot\ ([0-9]{8}T[0-9]{6}Z)$ ]]; then
+      mingw_security_snapshot=${BASH_REMATCH[1]}
+    elif [[ $line =~ ^package\ ($sha\ pool/(updates/)?main/$name/$name/${name}_[A-Za-z0-9.+~-]+_(amd64|all)\.deb)$ ]]; then
       mingw_packages+=("${BASH_REMATCH[1]}")
     else
       refuse "go-lib/mingw.txt holds a line that is no image, snapshot or package, or a second image or snapshot: '$line'"
@@ -29,6 +32,8 @@ mingw_read() {
   done <"$file"
   [ -n "$mingw_image" ] && [ -n "$mingw_snapshot" ] && [ "${#mingw_packages[@]}" -gt 0 ] ||
     refuse "go-lib/mingw.txt lacks its image, its snapshot or its packages"
+  [ -n "$mingw_security_snapshot" ] || [[ " ${mingw_packages[*]} " != *" pool/updates/"* ]] ||
+    refuse "go-lib/mingw.txt names a package of the security archive and no security-snapshot, the date to ask that archive by"
   mingw_sum=$(sha256_of "$file") || refuse "go-lib/mingw.txt has no sha256"
 }
 
@@ -37,13 +42,17 @@ sha256_of() { # $1 a file
 }
 
 # mingw_download fetches each package into a folder and holds it to its sha256: from deb.debian.org, then
-# from snapshot.debian.org, which keeps what the first no longer has. Three rounds at most, and 3 minutes for
-# all the packages together. A file with another sha256 ends it at once, and no other version is ever taken.
+# from snapshot.debian.org, which keeps what the first no longer has, each in the archive the package's path is
+# of and in no other. Three rounds at most, and 3 minutes for all the packages together. A file with another sha256 ends it at once, and no other version is ever taken.
 mingw_download() { # $1 the folder
   local entry sum path file site got left round started=$SECONDS
-  local sites=(https://deb.debian.org/debian "https://snapshot.debian.org/archive/debian/$mingw_snapshot")
+  local sites
   for entry in "${mingw_packages[@]}"; do
     sum=${entry%% *} path=${entry#* }
+    case $path in
+    pool/updates/*) sites=(https://deb.debian.org/debian-security "https://snapshot.debian.org/archive/debian-security/$mingw_security_snapshot") ;;
+    *) sites=(https://deb.debian.org/debian "https://snapshot.debian.org/archive/debian/$mingw_snapshot") ;;
+    esac
     file=$1/${path##*/}
     got=
     for round in 1 2 3; do

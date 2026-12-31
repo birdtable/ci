@@ -431,10 +431,11 @@ start](#a-windows-program-must-start)). A row on a `windows-*` runner is not sta
 a tag: its `engine-command` can start it.
 
 - **The toolchain** is `go-lib/mingw.txt`: the image by its digest (Debian 13), and Debian's own MinGW packages (gcc and
-  g++ 14.2, with posix threads, for the UCRT), each by its path and its sha256. Neither `engine-image` nor
+  g++ 14.2, with posix threads, for the UCRT), each by its path and its sha256. A package is Debian's main archive's, or, by a path under `pool/updates/`, its
+  security archive's, with that archive's date in a `security-snapshot` line. Neither `engine-image` nor
   `system-packages` reaches this row: nothing is installed by apt, and the log says so when `system-packages` is set.
 - **How a package gets in.** The runner downloads each from `deb.debian.org`, or from `snapshot.debian.org` when the first
-  does not give it, in three rounds and 3 minutes at most. One whose sha256 is not the file's is red at once, and no
+  does not give it, each in the package's own archive alone (`debian` or `debian-security`), in three rounds and 3 minutes at most. One whose sha256 is not the file's is red at once, and no
   other version is ever taken. Root then installs them in the container with `dpkg -i`, which asks no server and is
   red on a library the image lacks.
 - **Where the sums come from:** Debian's signature, not a download. The archive's `InRelease` is checked with
@@ -459,7 +460,7 @@ a tag: its `engine-command` can start it.
     that a program loads later (delay-loaded, or by its own code) may not be found here;
   - a program's header lacks `HIGH_ENTROPY_VA`, `DYNAMIC_BASE` or `NX_COMPAT`, which MinGW's linker sets by itself. A DLL's
     header is not asked for them.
-- **The record** of each pass, `runner-image-<pass>-windows_amd64`, also names the date of Debian's archive and the sha256
+- **The record** of each pass, `runner-image-<pass>-windows_amd64`, also names the date of Debian's archive, its security archive's when `mingw.txt` has one, and the sha256
   of `go-lib/mingw.txt`.
 - **A look each week for something newer.** `.github/workflows/mingw-look.yml` (Mondays, and by hand) runs
   `go-lib/mingw-look.sh`, which reads `go-lib/mingw.txt` and asks whether Debian 13 (its release with
@@ -468,8 +469,8 @@ a tag: its `engine-command` can start it.
   Debian's advisory where one names it, or the two digests. An answer that cannot be had or read is red too, with its
   reason. It writes nothing, and turns no caller's run and no pull request red.
 - **At a red.** For something newer, renew `go-lib/mingw.txt` in a pull request: the image's digest, and the
-  packages by the three steps the file has. `go-lib/mingw.sh` downloads from Debian's main archive alone: a version that
-  so far is in the security archive alone needs a change there too. Until then the run is red each week. For an answer that could not be had,
+  packages by the three steps the file has. A version that the security archive alone has is named by its path there, with
+  its date, as the file says. Until then the run is red each week. For an answer that could not be had,
   run the workflow again; one that cannot be read twice is a fault of the script.
 
 ## An engine check before the tag
@@ -938,7 +939,7 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 
 ## Tests
 
-`tests/release` holds the cases of [a Windows row built on Linux](#a-windows-row-built-on-linux): `settings-windows-linux-tag` (built on a tag, and in the job `start`'s matrix in a dry run alone), `check-elsewhere` (what `check` says of it on a tag), `artifacts-start` (the engine `start` takes, held to its digest), `rules-start` (the job `start` as the workflow rules hold it), `start-windows-exit`, `start-windows-running`, `start-windows-answer` and `start-windows-programs` (`release-start-windows.sh` with PowerShell stubbed: a Windows error code, a program still running, no answer that can be read, and which files are programs), `settings-windows-linux` (which rows have MinGW's image), `cgo-windows-linux` (its flags, and the runners and containers it refuses), and `windows-linux` and `windows-linux-*`, which run `release-container.sh` with `docker` stubbed by a script that runs what the container would: the record; no token among the container's variables; no apt with `system-packages` set; another sha256; servers that do not answer; no Windows program, or one that cannot be read; a DLL of MinGW's that is not there; each protection missing; another thread model, C library or image; a bad `mingw.txt`; and `engine-check.sh` for the row. `tests/go-lib`'s `mingw-look` and `mingw-look-*` run `mingw-look.sh` over planted answers: nothing newer, a newer package in the release, one in the security archive alone, a newer image, no answer and an answer that cannot be read. canary's `engine-windows-build` and `engine-windows` run it for real, and `engine-windows` starts programs of each kind on Windows, one that lacks a DLL and one that never ends among them ([canary.md](canary.md)). It holds `cgo` (a cgo row's environment per system, the runner it must run on, and a real
+`tests/release` holds the cases of [a Windows row built on Linux](#a-windows-row-built-on-linux): `settings-windows-linux-tag` (built on a tag, and in the job `start`'s matrix in a dry run alone), `check-elsewhere` (what `check` says of it on a tag), `artifacts-start` (the engine `start` takes, held to its digest), `rules-start` (the job `start` as the workflow rules hold it), `start-windows-exit`, `start-windows-running`, `start-windows-answer` and `start-windows-programs` (`release-start-windows.sh` with PowerShell stubbed: a Windows error code, a program still running, no answer that can be read, and which files are programs), `settings-windows-linux` (which rows have MinGW's image), `cgo-windows-linux` (its flags, and the runners and containers it refuses), and `windows-linux` and `windows-linux-*`, which run `release-container.sh` with `docker` stubbed by a script that runs what the container would: the record; no token among the container's variables; no apt with `system-packages` set; another sha256; servers that do not answer; no Windows program, or one that cannot be read; a DLL of MinGW's that is not there; each protection missing; another thread model, C library or image; a bad `mingw.txt`; and `engine-check.sh` for the row; of `windows-linux-security*`: a package of the security archive is taken from it alone, a wrong sum there, its path without its date, and a main package never asked for there. `tests/go-lib`'s `mingw-look` and `mingw-look-*` run `mingw-look.sh` over planted answers: nothing newer, a newer package in the release, one in the security archive alone, a newer image, no answer and an answer that cannot be read. canary's `engine-windows-build` and `engine-windows` run it for real, and `engine-windows` starts programs of each kind on Windows, one that lacks a DLL and one that never ends among them ([canary.md](canary.md)). It holds `cgo` (a cgo row's environment per system, the runner it must run on, and a real
 program built in two folders to the same bytes, which loses `-buildid=` when its build passes its own
 `-ldflags`; go-release.yml's own default adds no darwin linker flag; `ENGINE_BUILD_ID` on darwin is the
 same in two checkouts of one tree and another for another tree, version, target or flag, and empty elsewhere), `engine-check` (`engine-check.sh` with `docker` and `go` stubbed: a cgo target's flags reach the container in one step, an unset setting has go-release.yml's default and one set empty is empty, a target without cgo gets none of the job's own cgo environment, and `engine-command`'s exit status is the check's; refused: no target or a darwin one, no command, an image that is empty or not by digest, another architecture's runner, and an input with no default; it needs `yq`), `start-uuid`, `start-signal`,
