@@ -529,16 +529,6 @@ jobs:
           CI_DOMAIN: ${{ matrix.domain }}
           CI_FULL: ${{ needs.changes.outputs.full }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/test.sh"
-      # A part's record of what it listed and ran, for the parts job.
-      - name: keep this part's record
-        if: always() && matrix.parts
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: go-lib-parts-${{ needs.changes.outputs.parts-id }}-unit-${{ matrix.runner }}-${{ matrix.domain }}-${{ matrix.part }}
-          path: ${{ runner.temp }}/go-lib-parts/
-          if-no-files-found: ignore
-          retention-days: 1
-          overwrite: true
       # The counts over the events: red on a failed, skipped or unfinished test, a package with no
       # passing test (not on a hunt, which runs chosen tests, nor one no-test-packages names), and a
       # non-zero exit with every package green.
@@ -567,6 +557,25 @@ jobs:
         env:
           CLEANUP: ${{ inputs.cleanup }}
         run: bash "$CLEANUP"
+      # A part's record of what it listed and ran, with the job's state, for the parts job. After every step that
+      # can turn the job red. A job with no parts keeps one only when it did not pass, or on a re-run.
+      - name: the job's state, in its record
+        if: always() && (matrix.parts || job.status != 'success' || github.run_attempt != '1')
+        env:
+          STATE: ${{ job.status }}
+          PART_KIND: unit
+          PART_RUNNER: ${{ matrix.runner }}
+          RECORD: ${{ runner.temp }}/go-lib-parts/unit-${{ matrix.runner }}-${{ matrix.domain }}-${{ matrix.part }}.json
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/job-state.sh"
+      - name: keep this part's record
+        if: always() && (matrix.parts || job.status != 'success' || github.run_attempt != '1')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-lib-parts-${{ needs.changes.outputs.parts-id }}-unit-${{ matrix.runner }}-${{ matrix.domain }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/go-lib-parts/
+          if-no-files-found: ignore
+          retention-days: 1
+          overwrite: true
       - name: report API calls
         if: always()
         env:
@@ -696,16 +705,6 @@ jobs:
           CI_DOMAIN: ${{ matrix.domain }}
           CI_FULL: ${{ needs.changes.outputs.full }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/test.sh"
-      # A part's record of what it listed and ran, for the parts job.
-      - name: keep this part's record
-        if: always() && matrix.parts
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: go-lib-parts-${{ needs.changes.outputs.parts-id }}-os-leg-${{ matrix.runner }}-${{ matrix.domain }}-${{ matrix.part }}
-          path: ${{ runner.temp }}/go-lib-parts/
-          if-no-files-found: ignore
-          retention-days: 1
-          overwrite: true
       # The counts over the events: red on a failed, skipped or unfinished test, a package with no
       # passing test (not on a hunt, which runs chosen tests, nor one no-test-packages names), and a
       # non-zero exit with every package green.
@@ -741,6 +740,25 @@ jobs:
         env:
           CLEANUP: ${{ inputs.cleanup }}
         run: bash "$CLEANUP"
+      # A part's record of what it listed and ran, with the job's state, for the parts job. After every step that
+      # can turn the job red. A job with no parts keeps one only when it did not pass, or on a re-run.
+      - name: the job's state, in its record
+        if: always() && (matrix.parts || job.status != 'success' || github.run_attempt != '1')
+        env:
+          STATE: ${{ job.status }}
+          PART_KIND: os-leg
+          PART_RUNNER: ${{ matrix.runner }}
+          RECORD: ${{ runner.temp }}/go-lib-parts/os-leg-${{ matrix.runner }}-${{ matrix.domain }}-${{ matrix.part }}.json
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/job-state.sh"
+      - name: keep this part's record
+        if: always() && (matrix.parts || job.status != 'success' || github.run_attempt != '1')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-lib-parts-${{ needs.changes.outputs.parts-id }}-os-leg-${{ matrix.runner }}-${{ matrix.domain }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/go-lib-parts/
+          if-no-files-found: ignore
+          retention-days: 1
+          overwrite: true
       - name: report API calls
         if: always()
         env:
@@ -872,16 +890,6 @@ jobs:
           CI_DOMAIN: ${{ matrix.domain }}
           CI_FULL: ${{ needs.changes.outputs.full }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/test.sh"
-      # A part's record of what it listed and ran, for the parts job.
-      - name: keep this part's record
-        if: always() && matrix.parts
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: go-lib-parts-${{ needs.changes.outputs.parts-id }}-os-leg-${{ matrix.runner }}-${{ matrix.domain }}-${{ matrix.part }}
-          path: ${{ runner.temp }}/go-lib-parts/
-          if-no-files-found: ignore
-          retention-days: 1
-          overwrite: true
       # The counts over the events: red on a failed, skipped or unfinished test, a package with no
       # passing test (not on a hunt, which runs chosen tests, nor one no-test-packages names), and a
       # non-zero exit with every package green.
@@ -917,6 +925,25 @@ jobs:
         env:
           CLEANUP: ${{ inputs.cleanup }}
         run: bash "$CLEANUP"
+      # A part's record of what it listed and ran, with the job's state, for the parts job. After every step that
+      # can turn the job red. A job with no parts keeps one only when it did not pass, or on a re-run.
+      - name: the job's state, in its record
+        if: always() && (matrix.parts || job.status != 'success' || github.run_attempt != '1')
+        env:
+          STATE: ${{ job.status }}
+          PART_KIND: os-leg
+          PART_RUNNER: ${{ matrix.runner }}
+          RECORD: ${{ runner.temp }}/go-lib-parts/os-leg-${{ matrix.runner }}-${{ matrix.domain }}-${{ matrix.part }}.json
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/job-state.sh"
+      - name: keep this part's record
+        if: always() && (matrix.parts || job.status != 'success' || github.run_attempt != '1')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-lib-parts-${{ needs.changes.outputs.parts-id }}-os-leg-${{ matrix.runner }}-${{ matrix.domain }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/go-lib-parts/
+          if-no-files-found: ignore
+          retention-days: 1
+          overwrite: true
       - name: report API calls
         if: always()
         env:
@@ -2482,6 +2509,21 @@ jobs:
           pattern: go-lib-parts-${{ needs.changes.outputs.parts-id }}-*
           merge-multiple: true
           path: ${{ runner.temp }}/go-lib-parts
+      # The entries of main's last night: a runner that did not pass keeps the times it had there.
+      - name: main's test times, to keep a runner's own
+        if: github.ref == 'refs/heads/main' && inputs.cache != 'off'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/go-lib-times
+          key: go-lib-times-v1-${{ github.run_id }}
+          restore-keys: go-lib-times-v1-
+      - name: main's test times, a test, to keep a runner's own
+        if: github.ref == 'refs/heads/main' && inputs.cache != 'off'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/go-lib-test-times
+          key: go-lib-test-times-v1-${{ github.run_id }}
+          restore-keys: go-lib-test-times-v1-
       - name: every test ran once
         id: check
         env:
@@ -2495,14 +2537,14 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/go-lib-times" "$RUNNER_TEMP/go-lib-test-times"
           bash "$RUNNER_TEMP/birdtable-ci/go-lib/parts.sh"
-      # A green nightly of main's own commit, on a schedule or a dispatch, keeps each runner's test time
-      # a package for split's time basis (go-lib and this workflow read it).
+      # A nightly of main's own commit, on a schedule or a dispatch, whose check passed keeps each runner's test
+      # time a package for split's time basis (go-lib and this workflow read it): new for a runner whose unit and
+      # os-leg jobs passed, and as it was for the others (parts.sh).
       - name: keep main's test times
         if: >-
           steps.check.outcome == 'success' && inputs.cache != 'off' && inputs.target-repository == ''
           && inputs.target-ref == '' && github.ref == 'refs/heads/main'
           && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-          && needs.unit.result != 'failure' && needs.os-leg.result != 'failure' && needs.os-leg-macos.result != 'failure'
           && steps.check.outputs.times == 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -2514,7 +2556,6 @@ jobs:
           steps.check.outcome == 'success' && inputs.cache != 'off' && inputs.target-repository == ''
           && inputs.target-ref == '' && github.ref == 'refs/heads/main'
           && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-          && needs.unit.result != 'failure' && needs.os-leg.result != 'failure' && needs.os-leg-macos.result != 'failure'
           && steps.check.outputs.tests == 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

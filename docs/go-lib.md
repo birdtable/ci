@@ -514,8 +514,9 @@ first test, and on a small change that step is most of the run.
   ([why](go-nightly.md#the-cache)).
 - `cache: off` builds cold, for a library that suspects its cache.
 - **Test times** for [split](#split-a-systems-legs-on-a-basis)'s `time` basis are a separate entry,
-  `go-lib-times-v1-…`: the nightly's `parts` job writes each runner's test time a package from a green run
-  of main by schedule or dispatch, and the `changes` job reads the newest when a system splits by `time`. A
+  `go-lib-times-v1-…`: the nightly's `parts` job writes each runner's test time a package from a run
+  of main by schedule or dispatch, new for a runner whose own jobs passed
+  ([which](go-nightly.md#the-cache)), and the `changes` job reads the newest when a system splits by `time`. A
   stale or missing entry only makes the jobs less even; the `parts` job still checks that every test ran once.
   The entry is data, never code: split takes it only as a JSON object of runner to `./folder` to a
   non-negative number of seconds, at most 1 MiB. Any other is ignored whole, `time` weighs by size, and a

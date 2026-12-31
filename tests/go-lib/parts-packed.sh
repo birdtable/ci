@@ -8,7 +8,7 @@
 record() { # $1 part, $2 its packages (JSON), $3... tests it ran, as pkg:test
   local i=$1 pkgs=$2
   shift 2
-  put "rec/$i.json" "$(jq -n -c --argjson part "$i" --argjson pkgs "$pkgs" '{kind: "os-leg", runner: "macos-latest",
+  put "rec/$i.json" "$(jq -n -c --argjson part "$i" --argjson pkgs "$pkgs" '{kind: "os-leg", state: "success", runner: "macos-latest",
     domain: "size", part: $part, parts: 2, packed: true, pkgs: $pkgs,
     times: ($pkgs | map({key: ., value: 2}) | from_entries),
     listed: ([["x/a","TestA"],["x/b","TestB"],["x/b","TestC"]] | map(select("./" + (.[0] | ltrimstr("x/")) as $d | $pkgs | index([$d]))))

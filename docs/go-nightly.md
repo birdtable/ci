@@ -355,7 +355,7 @@ legs read the entry too, and no pull request read so far has an Intel leg. The s
 a tool one of its tests builds (449 s), would not be in the entry: `cache-write` builds the packages and their
 tests, not what a test builds as it runs.
 
-The `parts` job writes one more entry, `go-lib-times-v1-<run>-<attempt>`: each runner's test time a package, summed over its parts, from main's own commit by schedule or dispatch when the unit and os-leg jobs did not fail and the check wrote a time (its output `times`: `hashFiles` sees no file in the runner's temp folder). It is not setup-go-lib's key, so no test job reads it; the `changes` job of go-lib.yml and of this workflow reads the newest for [split](go-lib.md#split-a-systems-legs-on-a-basis)'s `time` basis. On the same terms, with the output `tests`, it writes `go-lib-test-times-v1-<run>-<attempt>`: each runner's seconds of every top-level test of 1 s and more, a package, and the sum of the shorter ones, by which `time` deals the tests of a package it cuts. A test that two domains ran has the mean. `go-lib/rules.sh` holds every other save to `cache-write`.
+The `parts` job writes one more entry, `go-lib-times-v1-<run>-<attempt>`: each runner's test time a package, summed over its parts, from main's own commit by schedule or dispatch when the check passed. It is kept a runner: a runner whose every unit and os-leg job passed gets this run's times, whatever the other systems, race, fuzz and the extra checks did; any other keeps the times of main's last entry, which `parts` restores first, or is not in the entry when that has none. Each unit and os-leg job writes its own state into its record as its last step, and a job with no parts uploads a record only when it did not pass, or on a re-run. Not seen: a job with no parts that ended before go-lib was checked out, or whose record could not be uploaded; its runner's times are then taken from its other jobs. The save runs when a time of this run went into the entry (the check's output `times`: `hashFiles` sees no file in the runner's temp folder), so a run in which no runner passed saves nothing. It is not setup-go-lib's key, so no test job reads it; the `changes` job of go-lib.yml and of this workflow reads the newest for [split](go-lib.md#split-a-systems-legs-on-a-basis)'s `time` basis. On the same terms, with the output `tests`, it writes `go-lib-test-times-v1-<run>-<attempt>`: each runner's seconds of every top-level test of 1 s and more, a package, and the sum of the shorter ones, by which `time` deals the tests of a package it cuts. A test that two domains ran has the mean. `go-lib/rules.sh` holds every other save to `cache-write`.
 
 ## Failure messages
 
@@ -391,6 +391,8 @@ with these differences:
 - a cache save is allowed in `cache-write` and `cache-write-macos`, which must save with `setup-go-lib/save`,
   and in `parts`, whose two saves keep the test times, each under its own key and on a passed check of main's
   own commit ([The cache](#the-cache));
+- each unit and os-leg job writes its state into its record, and uploads it, as its last steps before the
+  API calls' report, which decides whose times those saves take;
 - a job that reads the cache asks for a scope that `go-lib/plan.sh` gives `cache-write`, or is on the rule's
   list of jobs that start cold ([The cache](#the-cache)). A name on that list whose scope is written, or that
   reads no cache, is red too;
