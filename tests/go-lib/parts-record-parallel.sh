@@ -38,7 +38,7 @@ ev pass "" 5'
 check() {
   put a/a_test.go 'package a'
   stub_cmd go "$go_stub"
-  run go-lib/test.sh PART=1 PARTS=1 PACKED=true 'SHARES=[]' COUNT=2 POLL=1 PART_KIND=os-leg PART_RUNNER=macos-latest \
+  run go-lib/test.sh PART=1 PARTS=1 PACKED=true 'SHARES=[]' COUNT=2 POLL=0.1 PART_KIND=os-leg PART_RUNNER=macos-latest \
     CI_DOMAIN=time CI_PKGS=./a "CI_TEST_JSON=$work/ev.json" "CI_PARTS_JSON=$work/rec/1.json"
   want_exit 0
   jq -e '.tests == {"./a": {TestT: 102}}' >/dev/null "$work/rec/1.json" ||

@@ -25,7 +25,7 @@ check() {
     ev start "$odd" ''
     ev output "$odd" '' 'panic: test timed out after 1s'
   } >"$work/p.jsonl"
-  run go-lib/test.sh TASK=hunt POLL=1 HUNT_VISIBILITY=public CI_TEST_JSON="$work/t.jsonl"
+  run go-lib/test.sh TASK=hunt POLL=0.1 HUNT_VISIBILITY=public CI_TEST_JSON="$work/t.jsonl"
   no_word
   log_has 'unit: deadline: unit passed 600s (): ?'
 }

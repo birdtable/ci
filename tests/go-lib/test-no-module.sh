@@ -3,13 +3,13 @@
 # test.sh is red, and says why, when it runs no module: no module has a package to run, or jq does
 # not read the module list, whose own message is shown.
 check() {
-  run go-lib/test.sh 'MODULES=[]' TIMEOUT=600s POLL=1
+  run go-lib/test.sh 'MODULES=[]' TIMEOUT=600s POLL=0.1
   want_exit 0
   want_out status 1
   want_says 'no module had a package to test'
 
   stub_cmd jq 'echo "jq: this jq does not run" >&2; exit 2'
-  run go-lib/test.sh 'MODULES=["."]' TIMEOUT=600s POLL=1
+  run go-lib/test.sh 'MODULES=["."]' TIMEOUT=600s POLL=0.1
   want_out status 1
   want_says 'jq: this jq does not run'
   want_says 'so no test ran'

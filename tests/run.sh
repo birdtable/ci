@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The fixtures of this repository's actions: `bash tests/run.sh` runs every suite, `bash tests/run.sh
-# changes` one, `bash tests/run.sh changes <case>` one case. Each suite is tests/<suite>/lib.sh, which
+# changes` one, `bash tests/run.sh changes <case>` one case. `bash tests/run.sh go-lib 1/2` runs one of
+# two shares of a suite that tests/cases.sh runs. Each suite is tests/<suite>/lib.sh, which
 # runs its cases and exits non-zero when one is red. No framework: a case is a bash file.
 set -euo pipefail
 

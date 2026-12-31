@@ -25,7 +25,7 @@ done'
 leg='[{"runner":"macos-latest","domain":"size","part":1,"parts":1,"packed":true,"pkgs":"./a ./c","shares":[]}]'
 
 round() { # $1... NAME=value more: the one packed job, then the parts check on its record
-  run go-lib/test.sh PART=1 PARTS=1 PACKED=true 'SHARES=[]' POLL=1 PART_KIND=os-leg PART_RUNNER=macos-latest \
+  run go-lib/test.sh PART=1 PARTS=1 PACKED=true 'SHARES=[]' POLL=0.1 PART_KIND=os-leg PART_RUNNER=macos-latest \
     CI_DOMAIN=size 'CI_PKGS=./a ./c' "CI_TEST_JSON=$work/ev.json" "CI_PARTS_JSON=$work/rec/1.json" "TESTS=$work/tests" "$@"
   want_exit 0
   run go-lib/parts.sh "RECORDS=$work/rec" "LEG_JOBS=$leg" 'REACHED={"macos-latest":["./a","./c"]}' "TIMES_OUT=$work/times.json"

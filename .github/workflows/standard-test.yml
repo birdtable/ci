@@ -49,9 +49,10 @@
 #                     And mac-units' over tools/mac-units and the workflows it reads (tests/mac-units).
 #                     fetch-limit's: every checkout here is under git's low speed limit, and git gives up a
 #                     server that sends nothing (tests/fetch-limit).
-#   go-lib-scripts    go-lib's scripts (tests/run.sh go-lib, deadline, proof and os): every case green,
-#                     and each case's planted break red. And tests/parts-real.sh: parts=N on the
-#                     runner's own go.
+#   go-lib-scripts    go-lib's scripts (tests/run.sh deadline, proof and os, and one half of go-lib's cases):
+#                     every case green, and each case's planted break red. And tests/parts-real.sh:
+#                     parts=N on the runner's own go.
+#   go-lib-scripts-2  the other half of go-lib's cases (tests/run.sh go-lib 2/2).
 #   go-preset-scripts  the scripts of the other Go presets, of tag-push.yml and of npm-release.yml
 #                     (tests/run.sh nightly, release-proof, release, flake-hunt, module-live, golden,
 #                     tagpush and npm-release): every case green, and each case's planted break red.
@@ -723,8 +724,9 @@ jobs:
   # tests/go-lib (counts, settings, plan, gate, the cache, the budget and the workflow's own rules),
   # tests/deadline, tests/proof and tests/os. A case that runs go test runs a stub of go, so no Go is
   # fetched here; tests/parts-real.sh alone runs the runner's own. Every suite runs, and so does
-  # parts-real.sh after a red one, and the job is red when any one is. tests/verdict/lib.sh reads the
-  # suites a job runs from this loop's exact form.
+  # parts-real.sh after a red one, and the job is red when any one is. tests/go-lib is in two shares, one here
+  # and one in go-lib-scripts-2: tests/cases.sh deals each case to one of them. tests/verdict/lib.sh reads the
+  # suites and the shares a job runs from the exact form of these steps, and is red on a case in no share.
   go-lib-scripts:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -732,11 +734,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: tests/run.sh, each suite
+      - name: tests/run.sh go-lib, the first share
+        shell: bash
+        run: bash tests/run.sh go-lib 1/2
+      - name: tests/run.sh, each other suite
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
           red=0
-          for suite in go-lib deadline proof os; do
+          for suite in deadline proof os; do
             bash tests/run.sh "$suite" || red=1
           done
           [ "$red" = 0 ]
@@ -744,6 +750,18 @@ jobs:
         if: ${{ !cancelled() }}
         shell: bash
         run: bash tests/parts-real.sh
+
+  # The second share of tests/go-lib: see go-lib-scripts.
+  go-lib-scripts-2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: tests/run.sh go-lib, the second share
+        shell: bash
+        run: bash tests/run.sh go-lib 2/2
 
   # The scripts of the other Go presets, each suite's cases green and each case's planted break red:
   # tests/nightly (go-nightly.yml's scripts and rules), tests/release-proof (go-release-proof.yml's),
@@ -1233,7 +1251,7 @@ jobs:
   # may be skipped. tests/verdict/lib.sh checks that needs names every job.
   verdict:
     if: ${{ always() }}
-    needs: [mac-units, public-text-test, go-proc, shared-tools, wrong-sha, other-sha, actionlint, shellcheck, zizmor, writes, changes, script-tests, content, docs, verdict-fixtures, verdict-planted, verdict-own-ci, test-counts-fixtures, validate-sha, tree-proof, go-lib-scripts, go-preset-scripts, fuzz-sealed, fuzz-sealed-opened]
+    needs: [mac-units, public-text-test, go-proc, shared-tools, wrong-sha, other-sha, actionlint, shellcheck, zizmor, writes, changes, script-tests, content, docs, verdict-fixtures, verdict-planted, verdict-own-ci, test-counts-fixtures, validate-sha, tree-proof, go-lib-scripts, go-lib-scripts-2, go-preset-scripts, fuzz-sealed, fuzz-sealed-opened]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
