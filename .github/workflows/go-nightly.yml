@@ -2637,7 +2637,8 @@ jobs:
       # Past a green gate and the listed skips, the tree a green night proved, as the proof-tree output: never
       # on an unmoved main, which tested nothing. The gate's answer is given before a file of the caller's is
       # here, and none of them is run: git reads the tree's id. Nothing is uploaded: the caller's required job
-      # does that, through the verdict action's proof: true, once every job it needs is green.
+      # does that, through the verdict action's proof: true, once every job it needs is green. The tree's id
+      # is in the commit, so the checkout writes .github and the root's files alone.
       - name: check out the caller
         if: needs.changes.outputs.full == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -2645,6 +2646,7 @@ jobs:
           repository: ${{ inputs.target-repository || github.repository }}
           ref: ${{ inputs.target-ref || github.sha }}
           fetch-depth: ${{ inputs.fetch-depth }}
+          sparse-checkout: .github
           persist-credentials: false
       - name: proof
         id: proof
