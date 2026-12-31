@@ -7,7 +7,8 @@
 # In (environment): OS_PR and OS_EXTRA (JSON lists), INTEL_DAY (sunday to saturday, or every), INTEL_NOW (true
 # takes them whatever the event and the day), EVENT (github.event_name; a canary's call gives
 # workflow_dispatch), RACE (the setting: all also races each runner) and TODAY (the day's name in lower case,
-# else the UTC date's).
+# else the UTC date's) and MOVED (moved.sh's answer: every takes none on an unmoved main, whose next night
+# comes soon; a named day, which comes once a week, takes them).
 # Out ($GITHUB_OUTPUT): os, the runners the run tests on: a run with no Intel legs leaves the Intel runners out,
 # unless race is all; and intel, true when the run takes the Intel legs.
 set -euo pipefail
@@ -23,7 +24,7 @@ today=${TODAY:-$(LC_ALL=C date -u +%A | tr '[:upper:]' '[:lower:]')}
 intel=false
 if [ "${INTEL_NOW:-false}" = true ]; then
   intel=true
-elif [ "${EVENT:-}" = schedule ] && { [ "$day" = every ] || [ "$day" = "$today" ]; }; then
+elif [ "${EVENT:-}" = schedule ] && { [ "$day" = "$today" ] || { [ "$day" = every ] && [ "${MOVED:-true}" = true ]; }; }; then
   intel=true
 fi
 
@@ -36,7 +37,7 @@ if [ "$intel" != true ]; then
   done < <(jq -r '.[]' <<<"$os" | tr -d '\r')
   if [ -n "$left" ]; then
     when="on ${day}'s schedule"
-    [ "$day" != every ] || when='on each schedule'
+    [ "$day" != every ] || when='on each schedule of a moved main'
     line="os: the Intel legs of $left are left out of this run: they run $when (UTC, intel-day), or with intel-now"
     echo "go-lib: $line"
     summary "$line"

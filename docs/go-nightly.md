@@ -176,7 +176,7 @@ differ or are the nightly's own:
 | `fetch-depth` | number of commits, `0` for all | `1` | As go-lib.yml's: a library whose tests read history or tags sets `0`, for each checkout of the caller. |
 | `deadline-scale` | number | `1` | As go-lib.yml's. |
 | `count` | `1`, `2` or `3` | `1` | Each test runs this many times in a shuffled order (`go test -shuffle=on -count=N`). `test-timeout` covers all N runs of a package, so raise it with `count`. Not with `task`: a task runs its own tests, so `count` above 1 with a `task` is refused. |
-| `intel-day` | `sunday` to `saturday`, or `every` | `sunday` | The day, by the UTC date, whose scheduled night runs the [Intel legs](#the-intel-legs); `every` is each scheduled night. Any other word is refused. |
+| `intel-day` | `sunday` to `saturday`, or `every` | `sunday` | The day, by the UTC date, whose scheduled night runs the [Intel legs](#the-intel-legs); `every` is each scheduled night of a moved main. Any other word is refused. |
 | `intel-now` | boolean | `false` | Runs the Intel legs in this run, whatever the event and the day. A caller wires it to an input of its own dispatch when it wants one. |
 | `macos-max-parallel` | number, 1 or more | `2` | At most this many macOS runners in one night at once, across all its jobs, so a night of many domains leaves the organization's other macOS runners to other work ([macOS runners](#macos-runners)). `0` is refused. |
 | `live-tags` | comma-separated tags | `live` | As go-lib.yml's. |
@@ -334,7 +334,8 @@ them. They take the organization's Macs for long, so they don't run every night.
 - **A schedule** runs them on one day of the week, `intel-day` (`sunday`), by the UTC date when `changes`
   runs. On that day they run whether main has moved or not, since a library whose main moved and was
   tested on another day would be unmoved on theirs; `scan-only` still runs none. The output `moved` and all
-  else about an unmoved night stay as they are.
+  else about an unmoved night stay as they are. With `intel-day: every` an unmoved main runs none on a
+  schedule, since the day comes again the next night.
 - **A dispatch, the canary's call and any other event** run none, unless `intel-now` is true.
 - **One Mac at a time:** `os-report` has `max-parallel: 1`.
 - **On the other runs** the Intel runners are out of the output `os`, which says what the run tested on, and

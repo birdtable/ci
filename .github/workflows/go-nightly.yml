@@ -125,13 +125,13 @@ on:
       count:
         type: string
         default: '1'
-      # At most this many macOS runners in one night at once, across all its jobs (docs/go-nightly.md, "macOS runners").
       intel-day:
         type: string
         default: sunday
       intel-now:
         type: boolean
         default: false
+      # At most this many macOS runners in one night at once, across all its jobs (docs/go-nightly.md, "macOS runners").
       macos-max-parallel:
         type: number
         default: 2
@@ -309,6 +309,7 @@ jobs:
           INTEL_NOW: ${{ inputs.intel-now }}
           EVENT: ${{ inputs.target-repository != '' && 'workflow_dispatch' || github.event_name }}
           RACE: ${{ inputs.race }}
+          MOVED: ${{ steps.moved.outputs.moved }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/runners.sh"
       - name: set up Go, the cache (read) and the tools
         uses: ./../../_temp/birdtable-ci/actions/setup-go-lib # zizmor: ignore[self-repository] go-lib's own checkout, at job.workflow_sha

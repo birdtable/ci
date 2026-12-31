@@ -53,5 +53,5 @@ check() {
   done
 }
 break_file=go-lib/runners.sh
-break_from='{ [ "$day" = every ] || [ "$day" = "$today" ]; }'
+break_from='{ [ "$day" = "$today" ] || { [ "$day" = every ] && [ "${MOVED:-true}" = true ]; }; }'
 break_to='true'

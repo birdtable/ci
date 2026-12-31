@@ -158,10 +158,6 @@ test_bytes() {
   done
 }
 
-# pack lays weighted packages, {pkg, w}, in $1 parts: heaviest first, each to the lightest part (the
-# lowest of equals), a share of a package to a part that holds no other share of it where one is
-# lightest. A package heavier than total/parts is shared in ceil(w / (total/parts)) shares, at most
-# parts, when $2 is true. Prints the non-empty parts, numbered again from 1.
 # instead prints, for a system split by time that main's times say nothing of, what it was split by in their place:
 # $1 the runner, $2 whether a package's tests are shared.
 instead() {
@@ -175,6 +171,10 @@ instead() {
   echo "go-lib: $line"
   summary "$line"
 }
+# pack lays weighted packages, {pkg, w}, in $1 parts: heaviest first, each to the lightest part (the
+# lowest of equals), a share of a package to a part that holds no other share of it where one is
+# lightest. A package heavier than total/parts is shared in ceil(w / (total/parts)) shares, at most
+# parts, when $2 is true. Prints the non-empty parts, numbered again from 1.
 # The deal: with a package's test times ($tests), its slowest test goes first, each to the share with the least
 # seconds so far, from an even part of the rest each; a share weighs its part of those seconds. A name that is
 # not a plain one (Test, Fuzz or Example, then letters, digits and _) is not dealt: its test goes by the hash.
