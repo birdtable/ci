@@ -473,7 +473,7 @@ version/go.sum:generic-api-key:1"
   base=$c
   printf 'b\n' >"$r/a.txt"
   commit "$auth1"
-  expect content/secrets-gosum-message red "rule generic-api-key in commit $c" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  expect secrets-gosum-message red "rule generic-api-key in commit $c" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
 
   # What could take gitleaks's own rules other than by `[extend] useDefault = true` is refused: an
   # [extend] path, a dotted or inline extend key, a key spelled with an escape, and a key hidden
