@@ -1,0 +1,22 @@
+{"Time":"2026-12-31T10:00:00.001000+01:00","Action":"start","Package":"example.invalid/tc/passed"}
+{"Time":"2026-12-31T10:00:00.002000+01:00","Action":"run","Package":"example.invalid/tc/passed","Test":"TestPasses"}
+{"Time":"2026-12-31T10:00:00.003000+01:00","Action":"output","Package":"example.invalid/tc/passed","Test":"TestPasses","Output":"=== RUN   TestPasses\n"}
+{"Time":"2026-12-31T10:00:00.004000+01:00","Action":"output","Package":"example.invalid/tc/passed","Test":"TestPasses","Output":"==================\n"}
+{"Time":"2026-12-31T10:00:00.005000+01:00","Action":"output","Package":"example.invalid/tc/passed","Test":"TestPasses","Output":"WARNING: DATA RACE\n"}
+{"Time":"2026-12-31T10:00:00.006000+01:00","Action":"output","Package":"example.invalid/tc/passed","Test":"TestPasses","Output":"Write at 0x00c0000128 by goroutine 8:\n"}
+{"Time":"2026-12-31T10:00:00.007000+01:00","Action":"output","Package":"example.invalid/tc/passed","Test":"TestPasses","Output":"  example.invalid/tc/passed.TestWrites.func1()\n"}
+{"Time":"2026-12-31T10:00:00.008000+01:00","Action":"output","Package":"example.invalid/tc/passed","Test":"TestPasses","Output":"      /tmp/tc/passed/passed_test.go:12 +0x44\n"}
+{"Time":"2026-12-31T10:00:00.009000+01:00","Action":"output","Package":"example.invalid/tc/passed","Test":"TestPasses","Output":"\n"}
+{"Time":"2026-12-31T10:00:00.010000+01:00","Action":"output","Package":"example.invalid/tc/passed","Test":"TestPasses","Output":"Previous write at 0x00c0000128 by goroutine 7:\n"}
+{"Time":"2026-12-31T10:00:00.011000+01:00","Action":"output","Package":"example.invalid/tc/passed","Test":"TestPasses","Output":"  example.invalid/tc/passed.TestWrites()\n"}
+{"Time":"2026-12-31T10:00:00.012000+01:00","Action":"output","Package":"example.invalid/tc/passed","Test":"TestPasses","Output":"      /tmp/tc/passed/passed_test.go:13 +0xa8\n"}
+{"Time":"2026-12-31T10:00:00.013000+01:00","Action":"output","Package":"example.invalid/tc/passed","Test":"TestPasses","Output":"==================\n"}
+{"Time":"2026-12-31T10:00:00.014000+01:00","Action":"output","Package":"example.invalid/tc/passed","Test":"TestPasses","Output":"--- PASS: TestPasses (0.00s)\n"}
+{"Time":"2026-12-31T10:00:00.015000+01:00","Action":"pass","Package":"example.invalid/tc/passed","Test":"TestPasses","Elapsed":0}
+{"Time":"2026-12-31T10:00:00.016000+01:00","Action":"run","Package":"example.invalid/tc/passed","Test":"TestFails"}
+{"Time":"2026-12-31T10:00:00.017000+01:00","Action":"output","Package":"example.invalid/tc/passed","Test":"TestFails","Output":"=== RUN   TestFails\n"}
+{"Time":"2026-12-31T10:00:00.018000+01:00","Action":"output","Package":"example.invalid/tc/passed","Test":"TestFails","Output":"    a_test.go:9: wrong\n"}
+{"Time":"2026-12-31T10:00:00.019000+01:00","Action":"output","Package":"example.invalid/tc/passed","Test":"TestFails","Output":"--- FAIL: TestFails (0.00s)\n"}
+{"Time":"2026-12-31T10:00:00.020000+01:00","Action":"fail","Package":"example.invalid/tc/passed","Test":"TestFails","Elapsed":0}
+{"Time":"2026-12-31T10:00:00.021000+01:00","Action":"output","Package":"example.invalid/tc/passed","Output":"FAIL\texample.invalid/tc/passed\t0.412s\n"}
+{"Time":"2026-12-31T10:00:00.022000+01:00","Action":"fail","Package":"example.invalid/tc/passed","Elapsed":0}

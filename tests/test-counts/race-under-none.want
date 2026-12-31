@@ -1,0 +1,17 @@
+{
+  "why": "a race report filed under no test, its warning and closing line joined to lines left with no end",
+  "exit": 1,
+  "says": "failed (1): example.invalid/tc/none TestFails",
+  "counts": "tests: 1 passed, 1 failed, 0 skipped, 0 unfinished",
+  "prints": [
+    "> WARNING: DATA RACE",
+    "Write at 0x00c0000128 by goroutine 8:",
+    "      /tmp/tc/none/none_test.go:12 +0x44",
+    "      /tmp/tc/none/none_test.go:13 +0xa8",
+    "> =================="
+  ],
+  "break": {
+    "from": "contains(\"WARNING: DATA RACE\")",
+    "to": "startswith(\"WARNING: DATA RACE\")"
+  }
+}

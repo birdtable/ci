@@ -1,0 +1,17 @@
+{
+  "why": "a race report with no closing line, the process dead: printed to the end of the package's output",
+  "exit": 1,
+  "says": "failed (1): example.invalid/tc/open TestFails",
+  "counts": "tests: 1 passed, 1 failed, 0 skipped, 0 unfinished",
+  "prints": [
+    "WARNING: DATA RACE",
+    "Write at 0x00c0000128 by goroutine 8:",
+    "      /tmp/tc/open/open_test.go:12 +0x44",
+    "      /tmp/tc/open/open_test.go:13 +0xa8",
+    "    a_test.go:30: the last words"
+  ],
+  "break": {
+    "from": ".now = ($starts or .racing[$pk] == true)",
+    "to": ".now = $starts"
+  }
+}
