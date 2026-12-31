@@ -63,7 +63,12 @@ tests and runs through the standard.
 
 No permission asks to write, at the top or on a job, with five exceptions:
 
-- a call of `go-release.yml` may ask for `contents: write`, and nothing more;
+- a call of `go-release.yml` may ask for `contents: write`, and nothing more; or, its path spelled
+  `birdtable/ci/.github/workflows/go-release.yml` as written, for `contents: write`, `id-token: write` and
+  `attestations: write`, all three, and nothing more. The two are for a job to come, which will attest a
+  release's files by the run's own identity: `go-release.yml` asks for neither today, and a caller that
+  grants `contents: write` alone changes nothing. One of the two without the other is red, and so are the
+  two without `contents: write`;
 - a call of `tag-push.yml` may ask for `contents: write` and `pull-requests: write`, and
   nothing more. The call must not run on `pull_request`:
   [tag-push.md](tag-push.md) says why, and what its concurrency block must be;
@@ -289,7 +294,7 @@ REPO=<owner>/<name> REF= bash actions/verdict/own-ci.sh
 | `cannot read the test caller's shape, …` · `the test caller's shape, …, lacks …` · `PRIVATE is …` | `test-caller.yml` is missing beside `own-ci.sh`, or broken | Run the verdict action at `@main`. |
 | `<file>: <job>: sets a job-level concurrency:, …` | a run on main, a `drain-*` batch or a tag could be cancelled | Delete the job's `concurrency:`; the file's top-level block is its only one. |
 | `cannot read the standard concurrency block, …` · `the standard concurrency block, …, has no group named for its file` | `concurrency.yml` is missing beside `own-ci.sh`, or broken | Run the verdict action at `@main`. |
-| `<file>: <job>: asks to write: <scopes>` · `<file>: the top-level permissions ask to write: <scopes>` | a permission beyond the five above | Take it out; for a release, call `go-release.yml`, for tags, `tag-push.yml`, for a pull request's comment, `sticky-comment.yml`, and for npm packages, `npm-release.yml`. |
+| `<file>: <job>: asks to write: <scopes>` · `<file>: the top-level permissions ask to write: <scopes>` | a permission beyond the five above; on a call of `go-release.yml`, one of `id-token` and `attestations` without the other or without `contents`, or the path in other capitals | Take it out; for a release, call `go-release.yml` with one of its two sets, for tags, `tag-push.yml`, for a pull request's comment, `sticky-comment.yml`, and for npm packages, `npm-release.yml`. |
 | `cannot read the workflows of <repository>: the job needs contents: read` | the token cannot read the files | Give the verdict job `contents: read`. |
 | a warning, `<file>: <job>: secrets-range: false turns the secrets scan off` · `<file>: <job>: secrets-config: <path> is the rules file of the secrets scan, …` · `… cannot be read here` | the call sets the secrets scan ([above](#the-secrets-scans-settings)); the run is not red for it | Nothing, when it is meant. A change of it needs a reviewer's verdict. |
 | `yq is not on PATH: run the verdict job on ubuntu-latest` | the runner has no `yq` | Run the verdict job on `ubuntu-latest`. |

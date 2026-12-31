@@ -1,0 +1,7 @@
+{
+  "says": "own-ci: green",
+  "break": {
+    "from": "attested and ($w | sort) == [\"attestations\", \"contents\", \"id-token\"]",
+    "to": "false"
+  }
+}

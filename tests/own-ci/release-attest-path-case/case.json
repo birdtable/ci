@@ -1,0 +1,8 @@
+{
+  "exit": 1,
+  "says": "test.yml: release: asks to write: contents, id-token, attestations",
+  "break": {
+    "from": "def attested: (.uses // \"\") | tostring | test(",
+    "to": "def attested: (.uses // \"\") | tostring | ascii_downcase | test("
+  }
+}

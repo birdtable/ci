@@ -1,0 +1,8 @@
+{
+  "exit": 1,
+  "says": "test.yml: release: asks to write: contents, id-token, attestations",
+  "break": {
+    "from": "def attested: (.uses // \"\") | tostring | test(\"^birdtable/ci/\\\\.github/workflows/go-release",
+    "to": "def attested: (.uses // \"\") | tostring | test(\"^birdtable/ci/\\\\.github/workflows/go-[a-z]+"
+  }
+}

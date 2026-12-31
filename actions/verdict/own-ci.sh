@@ -4,9 +4,9 @@
 # Every job of every file in .github/workflows is a call (a job-level uses: of
 # birdtable/ci/.github/workflows/) or one of the standard's two jobs, whose steps are each a uses: of
 # birdtable/ci/actions/verdict or actions/nightly-report. Anything with steps of its own is red. So
-# is a permission to write, but for a call of go-release.yml (contents), a call of tag-push.yml
-# (contents, pull-requests), which never runs on a pull_request, a call of sticky-comment.yml
-# (pull-requests), whose file at the ref called is read and is red when a job of it that writes checks
+# is a permission to write, but for a call of go-release.yml (contents alone, or the three contents,
+# id-token and attestations), a call of tag-push.yml (contents, pull-requests), which never runs on a
+# pull_request, a call of sticky-comment.yml (pull-requests), whose file at the ref called is read and is red when a job of it that writes checks
 # out, runs a script or asks more, a call of npm-release.yml (id-token), and the nightly's report job
 # (issues, actions). Every call and action of birdtable/ci is at main, exactly as written, or at a
 # 40-hex commit of main; any other ref is red (SPEC section 9 says what protects main). The two
@@ -173,6 +173,9 @@ report=$(jq -r --argjson exc "$excepted" --argjson std "$std" --argjson tc "$tc"
   # npm-release.yml publishes to npm by the run'\''s own identity: it may ask id-token: write and nothing
   # more that writes. Its path as written too, since GitHub runs a path case and all.
   def npmrelease: (.uses // "") | tostring | test("^birdtable/ci/\\.github/workflows/npm-release\\.yml" + at);
+  # A call of go-release.yml may ask for a second set, contents, id-token and attestations, all three and
+  # nothing more: a job to come attests a release'\''s files by the run'\''s own identity. Its path as written too.
+  def attested: (.uses // "") | tostring | test("^birdtable/ci/\\.github/workflows/go-release\\.yml" + at);
   # go-lib.yml takes them too, for its private-modules, as go-release.yml does.
   def lib: uses | test("^birdtable/ci/\\.github/workflows/go-lib\\.yml" + at);
   # Each is held to its value, from one app'\''s pair: birdtable'\''s own, or the one docs/private-callers.md
@@ -238,6 +241,7 @@ report=$(jq -r --argjson exc "$excepted" --argjson std "$std" --argjson tc "$tc"
     writes as $w
     | if $w == [] then empty
       elif release and $w == ["contents"] then empty
+      elif attested and ($w | sort) == ["attestations", "contents", "id-token"] then empty
       elif tagpush and ($w - ["contents", "pull-requests"]) == [] then empty
       elif sticky and $w == ["pull-requests"] then empty
       elif npmrelease and $w == ["id-token"] then empty
