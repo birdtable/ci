@@ -8,7 +8,8 @@
 # DIST), CHECKSUMS (a file name inside DIST); INSTALL (JSON list of {os, archive}, an archive holding
 # {version} for the tag without its v), INSTALL_COMMAND, INSTALL_DIGEST (JSON list of install's runners);
 # OS (JSON list of runner labels), OS_COMMAND, OS_TIMEOUT_MINUTES; PRIVATE_MODULES (JSON list of
-# repository names), VISIBILITY (the repository's: private-modules needs private).
+# repository names), VISIBILITY (the repository's: private-modules needs private, attest public); ATTEST
+# (true or false: the release's files are to be signed).
 # Out: run={"modules", "engine", "start", "install", "os", "digest"}, engine (a row for each pass of each target; a target
 # built once has its build row alone, with "once": true; the build row of a windows_* target whose runner is not
 # a windows-* one has "elsewhere": true), start (in a dry run, a row for each of those), install (each row with archive filled
@@ -128,6 +129,16 @@ oses=$(jq length <<<"$OS")
 
 why=$(private_modules_refusal "${PRIVATE_MODULES:-}") || refuse "$why"
 modules=$(jq length <<<"$PRIVATE_MODULES")
+# attest: a public repository's signature is checked by anyone from GitHub's public record of them. In
+# any other repository it is refused, in a dry run too, so that no tag is the first to say so.
+case ${ATTEST:-false} in
+true)
+  [ "${VISIBILITY:-}" = public ] ||
+    refuse "attest is set, but the repository is '${VISIBILITY:-}', not public: only a public repository's release is signed"
+  ;;
+false) ;;
+*) refuse "attest is '$ATTEST', not true or false" ;;
+esac
 # The modules job uploads their source as a run artifact, which a public repository's run serves to anyone.
 [ "$modules" -eq 0 ] || [ "${VISIBILITY:-}" = private ] ||
   refuse "private-modules is set, but the repository is '${VISIBILITY:-}', not private: the modules' copy is a run artifact, and a public repository's run serves its artifacts to anyone"

@@ -5,7 +5,7 @@
 # birdtable/ci/.github/workflows/) or one of the standard's two jobs, whose steps are each a uses: of
 # birdtable/ci/actions/verdict or actions/nightly-report. Anything with steps of its own is red. So
 # is a permission to write, but for a call of go-release.yml (contents alone, or the three contents,
-# id-token and attestations), a call of tag-push.yml (contents, pull-requests), which never runs on a
+# id-token and attestations, in a file that never runs on a pull_request), a call of tag-push.yml (contents, pull-requests), which never runs on a
 # pull_request, a call of sticky-comment.yml (pull-requests), whose file at the ref called is read and is red when a job of it that writes checks
 # out, runs a script or asks more, a call of npm-release.yml (id-token), and the nightly's report job
 # (issues, actions). Every call and action of birdtable/ci is at main, exactly as written, or at a
@@ -174,7 +174,7 @@ report=$(jq -r --argjson exc "$excepted" --argjson std "$std" --argjson tc "$tc"
   # more that writes. Its path as written too, since GitHub runs a path case and all.
   def npmrelease: (.uses // "") | tostring | test("^birdtable/ci/\\.github/workflows/npm-release\\.yml" + at);
   # A call of go-release.yml may ask for a second set, contents, id-token and attestations, all three and
-  # nothing more: a job to come attests a release'\''s files by the run'\''s own identity. Its path as written too.
+  # nothing more: its job sign attests a release'\''s files by the run'\''s own identity. Its path as written too.
   def attested: (.uses // "") | tostring | test("^birdtable/ci/\\.github/workflows/go-release\\.yml" + at);
   # go-lib.yml takes them too, for its private-modules, as go-release.yml does.
   def lib: uses | test("^birdtable/ci/\\.github/workflows/go-lib\\.yml" + at);
@@ -286,6 +286,12 @@ report=$(jq -r --argjson exc "$excepted" --argjson std "$std" --argjson tc "$tc"
   def tag_runs:
     select(any(.jobs[]; tag_call)) | select(events | any(. == "pull_request"))
     | "\(.file): calls tag-push.yml and runs on pull_request: a call that pushes tags starts on a push, a dispatch, a schedule or a release, never on a pull request";
+  # A call of go-release.yml with the set that signs starts on a tag'\''s push, a dispatch or a schedule: no run
+  # of a pull request asks for the identity a release is signed by.
+  def signs: attested and (writes | sort) == ["attestations", "contents", "id-token"];
+  def sign_runs:
+    select(any(.jobs[]; signs)) | select(events | index("pull_request"))
+    | "\(.file): calls go-release.yml with id-token: write and attestations: write and runs on pull_request: a call that can sign a release starts on a tag'\''s push, a dispatch or a schedule, never on a pull request";
   .file as $file
   | ($file | sub("\\.ya?ml\\z"; "")) as $stem
   | ($std | .group |= (split("@FILE@") | join($stem))) as $want
@@ -300,6 +306,7 @@ report=$(jq -r --argjson exc "$excepted" --argjson std "$std" --argjson tc "$tc"
     shape,
     long_runs,
     tag_runs,
+    sign_runs,
     (select(events | any(. == "pull_request_target" or . == "workflow_run")) |
       "\($file): runs on pull_request_target or workflow_run, which would run a fork'\''s change with the repository'\''s token"),
     ([secret_reads, secret_keys] | unique[] | "\($file): \(place): an expression reads a secret, and a caller reads one only in the secrets: of a call that takes it"),

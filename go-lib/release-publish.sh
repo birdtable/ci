@@ -7,8 +7,9 @@
 #            wrote it: then guard wrote it at that commit, and check's artifact carries it), the tag
 #            still names that commit, the artifact
 #            holds the assets check staged (by name, and each held to the checksums file) and notes,
-#            the mode and pre-release are ones guard gives, and no release of the tag exists, but for
-#            this run's own unfinished draft (own_draft).
+#            the mode and pre-release are ones guard gives, each file is signed where a signature was
+#            asked for (signed_by), and no release of the tag exists, but for this run's own unfinished
+#            draft (own_draft).
 #   create   gh release create, at the tag (--verify-tag: it never makes a tag), titled the tag,
 #            with the notes, always as a draft, which no one but the repository's writers sees; a
 #            pre-release for vX.Y.Z-rc.N. Where an earlier attempt left its unfinished draft, only
@@ -24,7 +25,12 @@
 # In (environment): TAG, REPO, GH_TOKEN, SHA (the commit verdict proved), VERSION, MODE and
 # PRERELEASE (guard's), NOTES_DIR, NOTES_MADE (true when the caller's notes-command wrote the notes in
 # guard), STAGE (check's artifact: assets/ and notes.md), ASSETS (check's JSON list of the files
-# under assets/), CHECKSUMS.
+# under assets/), CHECKSUMS; ATTEST (true or false: the caller asked for a signature) and BUNDLE (the
+# attestation file sign made); hold alone: SIGNER (the one workflow whose signature counts,
+# <owner>/<repository>/.github/workflows/<file>) and SIGNER_SHA (the commit it ran at).
+#
+# With ATTEST true, a release's tag (MODE release) needs BUNDLE in every step, whatever the job's if:
+# says, and the release holds it under one name, attestation.json. A test tag's draft is not signed.
 set -uo pipefail
 # shellcheck source=go-lib/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -40,6 +46,49 @@ tagsha() {
   local s
   s=$(gh api "repos/$REPO/commits/refs/tags/$TAG" --jq .sha 2>&1) || refuse "GitHub names no commit for $TAG: $s"
   [ "$s" = "$SHA" ] || refuse "$TAG is at $s, not $SHA, the commit verdict proved: the tag moved"
+}
+
+# asked reads ATTEST: sets signed (true when this release must hold a signature) and WANTED, the JSON
+# list of the files the release is to hold. Refuses a signature asked for and not there.
+bundle_name=attestation.json
+asked() {
+  signed=false WANTED=$ASSETS
+  case ${ATTEST:-} in
+  true) [ "$MODE" != release ] || signed=true ;;
+  false) ;;
+  *) refuse "attest is '${ATTEST:-}', not true or false" ;;
+  esac
+  [ "$signed" = true ] || return 0
+  [ -f "${BUNDLE:-}" ] && [ -s "$BUNDLE" ] ||
+    refuse "attest asked for a signature on $TAG's files and there is none: nothing is published unsigned"
+  WANTED=$(jq -c --arg n "$bundle_name" 'if type == "array" and index($n) == null then . + [$n] else error("no") end' <<<"$ASSETS" 2>/dev/null) ||
+    refuse "check's assets is not a JSON list of names without $bundle_name, the signature's own: '$ASSETS'"
+}
+
+# staged prints where file $1 of the release is on this runner.
+staged() {
+  if [ "$signed" = true ] && [ "$1" = "$bundle_name" ]; then printf '%s' "$BUNDLE"; else printf '%s' "$STAGE/assets/$1"; fi
+}
+
+# signed_by refuses file $1 of the stage unless BUNDLE holds a signature of these bytes, made on a
+# GitHub-hosted runner by the workflow SIGNER at SIGNER_SHA, for this repository at this tag and SHA.
+# gh checks the signature and each of those. Some versions of gh take --signer-workflow as the start
+# of the signer's name, so the name in the certificate is compared here too, whole: SIGNER, an @, and a
+# ref or a commit, and nothing else.
+signed_by() {
+  local got err
+  err=$(mktemp) || refuse "no temporary file"
+  got=$(gh attestation verify "$STAGE/assets/$1" --bundle "$BUNDLE" --repo "$REPO" \
+    --signer-workflow "$SIGNER" --signer-digest "$SIGNER_SHA" \
+    --source-ref "refs/tags/$TAG" --source-digest "$SHA" \
+    --deny-self-hosted-runners --format json 2>"$err" </dev/null) ||
+    refuse "$1 is not signed by $SIGNER at $SIGNER_SHA for $REPO, $TAG at $SHA: $(tr '\n' ' ' <"$err" | cut -c1-600)"
+  rm -f "$err"
+  jq -e --arg s "https://github.com/$SIGNER@" 'type == "array" and length > 0
+    and all(.[]; .verificationResult.signature.certificate.subjectAlternativeName
+      | type == "string" and startswith($s) and (.[($s | length):] | test("\\A(refs/[^@\\s]+|[0-9a-f]{40})\\z")))' \
+    >/dev/null 2>&1 <<<"$got" ||
+    refuse "$1 is signed by $(jq -c '[.[].verificationResult.signature.certificate.subjectAlternativeName]' <<<"$got" 2>/dev/null || echo 'no one gh names'), not by $SIGNER"
 }
 
 # releases sets have to every release of the tag, drafts with them (the token writes, so it sees
@@ -67,7 +116,7 @@ release_is() {
   [ "$(jq -r '.body // ""' <<<"$rel" | tr -d '\r')" = "$(cat "$STAGE/notes.md")" ] ||
     refuse "the release of $TAG does not hold the notes check staged"
   names=$(jq -c '[.assets[].name] | sort' <<<"$rel")
-  want=$(jq -c 'sort' <<<"$ASSETS")
+  want=$(jq -c 'sort' <<<"$WANTED")
   [ "$names" = "$want" ] || refuse "the release of $TAG holds $names, not the $want check staged"
   left=$(jq -r '[.assets[] | select(.state != "uploaded") | .name] | join(", ")' <<<"$rel")
   [ -z "$left" ] || refuse "the release of $TAG holds assets not uploaded: $left"
@@ -82,9 +131,10 @@ existing() { refuse "a release of $TAG already exists$1: delete it to publish $T
 # publish what check staged left unfinished: never public, its title, pre-release and notes the
 # staged ones, every asset it lists a staged one, and every uploaded one with the staged file's
 # content, by GitHub's digest. The caller has checked that the tag is still at SHA. Else refused.
-# Sets missing, the staged assets the draft does not hold uploaded.
+# The signature alone may differ: a second attempt signs anew, and its bytes are never the first's. The
+# one this run checked then replaces it. Sets missing, the files the draft does not hold uploaded.
 own_draft() {
-  local rel n state digest listed
+  local rel n state digest listed stale=
   [ "$(jq length <<<"$have")" = 1 ] || existing ", more than one"
   rel=$(jq -c '.[0]' <<<"$have")
   [ "$(jq -r '.draft == true and .published_at == null' <<<"$rel")" = true ] || existing ""
@@ -95,14 +145,21 @@ own_draft() {
   listed=$(jq -r '.assets[] | [.name, .state, .digest // "none"] | @tsv' <<<"$rel")
   while IFS=$'\t' read -r n state digest; do
     [ -n "$n" ] || continue
-    jq -e --arg n "$n" 'index($n) != null' <<<"$ASSETS" >/dev/null || existing ", a draft with $n, which check did not stage"
+    jq -e --arg n "$n" 'index($n) != null' <<<"$WANTED" >/dev/null || existing ", a draft with $n, which check did not stage"
     [ "$state" = uploaded ] || continue
-    [ "$digest" = "sha256:$(sum256 "$STAGE/assets/$n")" ] || existing ", a draft whose $n is not the staged file (digest $digest)"
+    [ "$digest" != "sha256:$(sum256 "$(staged "$n")")" ] || continue
+    if [ "$signed" = true ] && [ "$n" = "$bundle_name" ]; then
+      stale=$n
+      continue
+    fi
+    existing ", a draft whose $n is not the staged file (digest $digest)"
   done <<<"$listed"
-  missing=$(jq -r --argjson want "$ASSETS" '$want - [.assets[] | select(.state == "uploaded") | .name] | .[]' <<<"$rel")
+  missing=$(jq -r --argjson want "$WANTED" --arg stale "$stale" \
+    '$want - [.assets[] | select(.state == "uploaded" and .name != $stale) | .name] | .[]' <<<"$rel")
 }
 
 step=${1:-${STEP:-}}
+case $step in hold | create | read | public) asked ;; esac
 case $step in
 hold)
   case $MODE in release | test) ;; *) refuse "mode is '$MODE', not release or test" ;; esac
@@ -138,8 +195,14 @@ hold)
     [ -f "$STAGE/assets/$n" ] || continue
     [ "$(sum256 "$STAGE/assets/$n")" = "${BASH_REMATCH[1]}" ] || refuse "$n does not hold to $CHECKSUMS"
   done <"$STAGE/assets/$CHECKSUMS"
-  releases
   held="publish: $TAG at $SHA, $(jq length <<<"$want") assets held to $CHECKSUMS"
+  if [ "$signed" = true ]; then
+    [[ ${SIGNER:-} =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/\.github/workflows/[A-Za-z0-9_.-]+$ ]] || refuse "no workflow to hold the signature to: '${SIGNER:-}'"
+    [[ ${SIGNER_SHA:-} =~ ^[0-9a-f]{40}$ ]] || refuse "no commit to hold the signature's workflow to: '${SIGNER_SHA:-}'"
+    while IFS= read -r n; do signed_by "$n"; done < <(jq -r '.[]' <<<"$want")
+    held="$held, each signed by $SIGNER at $SIGNER_SHA"
+  fi
+  releases
   if [ "$(jq length <<<"$have")" = 0 ]; then
     echo "$held; no release of $TAG yet"
   else
@@ -154,10 +217,11 @@ create)
     own_draft
     files=()
     while IFS= read -r n; do
-      [ -z "$n" ] || files+=("$STAGE/assets/$n")
+      [ -z "$n" ] || files+=("$(staged "$n")")
     done <<<"$missing"
     if [ "${#files[@]}" != 0 ]; then
-      # --clobber replaces an asset of these names that never finished uploading.
+      # --clobber replaces an asset of these names that never finished uploading, and an earlier attempt's
+      # signature.
       got=$(gh release upload "$TAG" --repo "$REPO" --clobber "${files[@]}" 2>&1) || refuse "gh release upload $TAG failed: $got"
     fi
     echo "publish: $TAG, the unfinished draft finished, ${#files[@]} assets uploaded"
@@ -167,6 +231,7 @@ create)
   [ "$PRERELEASE" = false ] || flags+=(--prerelease)
   files=()
   for f in "$STAGE"/assets/*; do files+=("$f"); done
+  [ "$signed" = false ] || files+=("$BUNDLE")
   got=$(gh release create "$TAG" "${flags[@]}" "${files[@]}" 2>&1) || refuse "gh release create $TAG failed: $got"
   echo "publish: $TAG created as a draft, ${#files[@]} assets"
   ;;
@@ -189,7 +254,7 @@ public)
   got=$(gh api -X PATCH "repos/$REPO/releases/$id" -F draft=false 2>&1) || refuse "making the release of $TAG public failed: $got"
   release_is false
   out url "$(jq -r '.html_url // ""' <<<"$rel")"
-  summary "publish: $TAG released at $SHA: pre-release $PRERELEASE, $(jq length <<<"$ASSETS") assets"
+  summary "publish: $TAG released at $SHA: pre-release $PRERELEASE, $(jq length <<<"$WANTED") assets$([ "$signed" = false ] || printf ', signed')"
   ;;
 *)
   red "go-release: publish: no step '$step': hold, create, read or public"

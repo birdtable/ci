@@ -67,7 +67,7 @@ draft() { # this run's own draft with the assets named, each uploaded with the s
 }
 pub() { # $1 step, $2... NAME=value over the defaults
   run go-lib/release-publish.sh "STEP=$1" TAG=v1.4.0 REPO=birdtable/skein GH_TOKEN=t "SHA=$sha" VERSION=v1.4.0 \
-    MODE=release PRERELEASE=false STAGE=stage "ASSETS=$assets" CHECKSUMS=checksums.txt NOTES_DIR=.changes "${@:2}"
+    MODE=release PRERELEASE=false ATTEST=false STAGE=stage "ASSETS=$assets" CHECKSUMS=checksums.txt NOTES_DIR=.changes "${@:2}"
 }
 check() {
   # hold

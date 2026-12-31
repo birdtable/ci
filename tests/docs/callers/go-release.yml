@@ -22,10 +22,13 @@ permissions:
   actions: read
 jobs:
   # The one calling job, and the one grant of contents: write: go-release.yml's publish job takes it,
-  # on the tag alone, after a green verdict.
+  # on the tag alone, after a green verdict. id-token and attestations are for its sign job, which runs
+  # where attest is set alone; GitHub asks for the grant of a skipped job too.
   release:
     permissions:
       contents: write
+      id-token: write
+      attestations: write
       actions: read
     uses: birdtable/ci/.github/workflows/go-release.yml@main
     with:

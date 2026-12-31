@@ -28,18 +28,23 @@ the release. The tag is released on proof, not on a new test run of the whole tr
    says nothing, and uploads the assets and the notes as one artifact.
 7. `publish` creates the release from that artifact as a draft, reads it back, and only then
    makes it public and reads it back again: only when the run is on the tag itself, and `guard`,
-   `verdict` and `check` are green. A wrong release is never public.
+   `verdict` and `check` are green. A wrong release is never public. Where the caller sets `attest`, a job
+   before it signs the release's files, and `publish` checks each signature first ([a signed
+   release](#a-signed-release)).
 
 A `publish` job cut while it uploads can leave its draft behind. Re-run the failed job: it finishes
 that draft and no other release. The draft must never have been public, hold the title, notes and
 pre-release flag the run staged, and list no asset but the staged ones, each uploaded one with the
 staged file's content by GitHub's digest. What it lacks is uploaded; nothing else of it is touched.
 
-`publish` is the one job here that writes, and the only one in the shared workflows: it sets
-`contents: write` and nothing else, its token is GITHUB_TOKEN, and it reads no other secret. No
+`publish` is the one job here that writes to the repository: it sets
+`contents: write` and nothing else, its token is GITHUB_TOKEN, and it reads no other secret. `sign` sets
+`contents: read`, `id-token: write` and `attestations: write` and nothing else, and runs only where `attest` is set. No
 job writes a cache or a tag. The one secret a caller passes is the app of `private-modules`, which `modules` alone
 reads ([private modules](#private-modules)). A job may not ask for more than its caller grants, so the caller
-grants `contents: write` (and `actions: read`) on its one calling job.
+grants `contents: write`, `id-token: write` and `attestations: write` (and `actions: read`) on its one calling
+job, whether or not it sets `attest`: GitHub asks for the grant of a skipped job too, and a call without it
+does not start.
 
 ```
   v* tag ──► caller's release.yml ──► go-release.yml (contents: read, actions: read)
@@ -58,9 +63,11 @@ grants `contents: write` (and `actions: read`) on its one calling job.
      build ─► install <os>          rebuild          os <os>
                 ▼ all green (install and os: or not asked for; a dry run: build and rebuild)
      check: the two checksums files the same ─► artifact release-<tag>: assets/, notes.md
-                ▼ all green, and the run is on the tag (else skipped)
+                ▼ all green, attest set, and the run is on a release's tag (else skipped)
+     sign (id-token: write, attestations: write): assets/ signed ─► artifact release-attestation
+                ▼ green, or skipped with attest not set; and the run is on the tag (else skipped)
      publish (contents: write): sha on main, its notes file, the tag still at sha, no release
-                yet, assets held to checksums
+                yet, assets held to checksums, and to their signatures where attest is set
                 ─► gh release create --draft ─► read back: title, draft, pre-release, notes, assets
                 ─► made public by its id ─► read back again, not a draft (a test tag stays a draft)
 ```
@@ -118,10 +125,13 @@ permissions:
   actions: read
 jobs:
   # The one calling job, and the one grant of contents: write: go-release.yml's publish job takes it,
-  # on the tag alone, after a green verdict.
+  # on the tag alone, after a green verdict. id-token and attestations are for its sign job, which runs
+  # where attest is set alone; GitHub asks for the grant of a skipped job too.
   release:
     permissions:
       contents: write
+      id-token: write
+      attestations: write
       actions: read
     uses: birdtable/ci/.github/workflows/go-release.yml@main
     with:
@@ -193,6 +203,37 @@ from a branch builds, checks and proves the release, and `publish` is skipped. A
 | `os-timeout-minutes` | number | `60` | The `os` job's timeout. |
 | `prepare` | a repository-relative path, or empty | empty: none | The caller's prepare script, run in each `os` job at the tag's commit before `os-command` (with Node first when `node-version` names a release), as go-lib.yml runs it before the tests: a package that embeds a file only `prepare` writes builds there. `build` and `rebuild` keep `prebuild-command`. |
 | `private-modules` | JSON list | `[]` | The repositories of the caller's organization whose private modules `go.mod` requires, by name (`["corelib"]`): [private modules](#private-modules). `[]` runs no `modules`, and no job reads a secret. |
+| `attest` | boolean | `false` | Signs the files of a release's tag, and publishes none unsigned: [a signed release](#a-signed-release). For a public repository alone. |
+
+## A signed release
+
+With `attest: true`, the job `sign` signs every asset and the checksums file on a release's tag, by
+`actions/attest`: one attestation that says these bytes came from a run of go-release.yml, at that commit
+of birdtable/ci, for this repository, this tag and this commit. It is stored with the repository's
+attestations, and `publish` puts the same file in the release as `attestation.json`. The checksums file does not
+name it, since it is made after the sums.
+
+`sign` has no environment, no cache, no secret, and neither a checkout nor a command of the caller's. It takes the
+files `check` staged by the digest `check` gave.
+
+`publish` holds neither of `sign`'s two scopes. Before it creates anything it takes the attestation by the digest
+`sign` gave, and checks each asset and the checksums file with `gh attestation verify`: the file's bytes, the
+repository, the workflow that signed, that workflow's own commit, `refs/tags/<tag>` and the tag's commit. It then
+compares the workflow's name in the certificate itself, whole, since some versions of `gh` compare only its
+beginning. One file that fails any of these, and nothing is published.
+
+A signature asked for and not made is a release not made: `publish` runs after a green `sign`, or after a
+skipped one when `attest` is not set, and its script refuses by itself when `attest` is set and there is no
+attestation.
+
+- A dry run, a test tag (`-ci-test`) and a run off the tag sign nothing. What a release could not use is refused
+  there already.
+- A repository that is not public is refused by `guard`, in a dry run too.
+- No released file may be named `attestation.json`, and a release has 1024 files at most, the checksums file
+  among them: `check` refuses others.
+
+Anyone can check a file they downloaded: `gh attestation verify <file> --repo <owner>/<repo> --signer-workflow
+birdtable/ci/.github/workflows/go-release.yml --source-ref refs/tags/<tag>`.
 
 ## A dry run
 
@@ -214,7 +255,7 @@ What differs from a tag run:
 - **start** runs here alone: a Windows program that was built on Linux is started on Windows ([a Windows program must
   start](#a-windows-program-must-start)). A red one makes the dry run red, and stops no other job.
 - **check** compares the two builds' checksums files as for a tag, stages no notes, and uploads `release-dry-run` for 3 days.
-- **publish** is skipped: guard's `publish` is `false`.
+- **sign** and **publish** are skipped: guard's `sign` and `publish` are `false`.
 
 ## Rows built once on a tag
 
@@ -811,14 +852,15 @@ caller's code only through validate-sha at the tag's commit, with `on-main: true
 | `install <os>` | `build` is green and `install` is not empty | `release-build` into `dist`, then `install-command` with the matrix's `ARCHIVE`; on a runner of `install-digest`, `go-lib/release-digest.sh record` and the digest uploaded as `install-digest-<os>`. |
 | `os <os>` | `verdict` is green and `os` is not empty | setup-go with no cache, then `prepare` when named, then user namespaces on a GitHub-hosted Ubuntu runner ([go-lib.md](go-lib.md#user-namespaces-on-ubuntu)), then `os-command`, within `os-timeout-minutes`. |
 | `check` | `build` and `rebuild` are green, and `install` and `os` are green or not asked for; on a dry run, `build` and `rebuild` are green, so a red `install` or `os` does not hide whether the two builds are the same | `go-lib/release-check.sh`: each engine's two passes the same, but for a row `guard`'s plan says was built once, which it names; the two checksums files the same, build's files held to it, each asset named in it; with `install-digest` set, `go-lib/release-digest.sh compare` after it; then `assets/` and `notes.md` (the notes without their heading) uploaded as `release-<tag>`. |
-| `publish` | the run is on the tag itself, and `guard`, `verdict` and `check` are green, whatever was skipped before them (a `modules` with no `private-modules`) | with `contents: write` alone: `release-<tag>` downloaded, then `go-lib/release-publish.sh hold` (the proved commit on main, by validate-sha's check run again, and `<notes-dir>/<version>.md` a file at it, unless `notes-command` wrote it; the tag still at that commit; no release of it yet, the files `check` staged, each held to the checksums file), `create` (`gh release create --verify-tag --draft`, a pre-release for a candidate), `read` (GitHub's draft read back) and `public` (a release tag's draft read back again and the tag checked, made public by its id, and read back not a draft; a test tag's stays a draft). |
+| `sign` | `attest` is set, the run is on a release's tag itself, and `guard`, `verdict` and `check` are green | with `contents: read`, `id-token: write` and `attestations: write`: `release-<tag>` downloaded, then `actions/attest` over its assets and checksums file; uploads the attestation as `release-attestation` ([a signed release](#a-signed-release)). |
+| `publish` | the run is on the tag itself, `guard`, `verdict` and `check` are green, whatever was skipped before them (a `modules` with no `private-modules`), and `sign` is green, or skipped with no signature asked for | with `contents: write` alone: `release-<tag>` downloaded, and `release-attestation` after a green `sign`, then `go-lib/release-publish.sh hold` (the proved commit on main, by validate-sha's check run again, and `<notes-dir>/<version>.md` a file at it, unless `notes-command` wrote it; the tag still at that commit; no release of it yet, the files `check` staged, each held to the checksums file and, with `attest`, to its signature), `create` (`gh release create --verify-tag --draft`, a pre-release for a candidate), `read` (GitHub's draft read back) and `public` (a release tag's draft read back again and the tag checked, made public by its id, and read back not a draft; a test tag's stays a draft). |
 
 `engine`, `build`, `rebuild`, `install` and `os` each need `modules` green, or skipped with
 `private-modules` empty, and after setup-go take `release-modules` through
 `go-lib/release-modules.sh use`. Each job that downloads an artifact holds it to the digest the job before
 gave, before anything reads it: [artifacts and their digests](#artifacts-and-their-digests).
 
-There is no gate: a red job is red on its own, and `publish` needs `guard`, `verdict` and `check`.
+There is no gate: a red job is red on its own, and `publish` needs `guard`, `verdict`, `check` and `sign`.
 
 ## Failure messages
 
@@ -889,6 +931,13 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 | `go-release: publish: <tag> is at <sha>, not <sha>, the commit verdict proved: the tag moved` | the tag was moved after the run started, or between `create` and `read` | Release from a run on the tag as it is now. |
 | `go-release: publish: a release of <tag> already exists: delete it to publish <tag> again` | a run of this tag published it already, or someone made it by hand. A reason after `exists` names what keeps a draft from being this run's own | Delete the release if it is to be made again, and run again. |
 | `go-release: publish: the artifact holds <files>, not the <files> check staged` · `<file> does not hold to <checksums>` | the downloaded artifact is not what `check` uploaded | Run again; report it if it repeats. |
+| `go-release: refused: attest is set, but the repository is '<visibility>', not public: ...` | `attest: true` in a private or internal repository | Take `attest` out of the call. |
+| `go-release: refused: attest is '<value>', not true or false` · `go-release: publish: attest is ...` | go-release.yml gave the script something it does not take | Report it. |
+| `go-release: check: the release has a file named attestation.json, ...` · `the release has <n> files: attest signs 1024 at most, ...` | `attest` is set, and `assets` takes in a file with the signature's name, or too many | Name the file otherwise, or release fewer. |
+| `go-release: publish: attest asked for a signature on <tag>'s files and there is none: ...` | `sign` made no attestation, and `publish` ran | Read `sign`'s log, and run the whole release again; report it if it repeats. |
+| `go-release: publish: <file> is not signed by <workflow> at <sha> for <repo>, <tag> at <sha>: <gh's error>` · `<file> is signed by <names>, not by <workflow>` | the attestation is not of these bytes, or was not made by this workflow for this tag | Do not publish the files by hand. Run the whole release again; report it if it repeats. |
+| `go-release: publish: check's assets is not a JSON list of names without attestation.json, ...` · `no workflow to hold the signature to: ...` · `no commit to hold the signature's workflow to: ...` | go-release.yml gave the script something it does not take | Report it. |
+| `go-release: publish: gh release upload <tag> failed: <GitHub's error>` | GitHub refused a file of the draft an earlier attempt left | Read GitHub's error, and run the failed job again. |
 | `go-release: publish: the artifact holds no notes for <tag>` | `notes.md` is empty | As guard's notes messages. |
 | `go-release: publish: gh release create <tag> failed: <GitHub's error>` | GitHub refused the release | Read GitHub's error; delete any half-made release, and run again. |
 | `go-release: publish: GitHub has <n> releases of <tag>, not 1` · `the release of <tag> is titled ...` · `has draft ...` · `has pre-release ...` · `does not hold the notes check staged` · `holds <files>, not the <files> check staged` · `holds assets not uploaded: <files>` | the release read back is not the one asked for; before `public` it is still a draft, which no one but the repository's writers sees | Delete the release, and run again; report it if it repeats. |
@@ -910,16 +959,25 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 `go-lib/rules.sh` reads go-release.yml by go-lib.yml's rules
 ([go-lib.md](go-lib.md#the-workflows-own-rules)), with these differences:
 
-- `permissions` holds `contents: read` and `actions: read`, once, at the top, and only `publish`
-  sets its own: `contents: write`, and nothing else. A write anywhere else is red;
+- `permissions` holds `contents: read` and `actions: read`, once, at the top, and only `publish` and `sign`
+  set their own: `publish` `contents: write`, and nothing else; `sign` `contents: read`, `id-token: write` and
+  `attestations: write`, and nothing else. A write anywhere else is red;
+- `sign` is what the rule holds, word for word: its `needs:` and `if:`, `engine`'s first four steps, `check`'s release
+  held to its digest, `actions/attest` given the folder of its assets alone, the upload of the attestation, and the
+  two steps of the API call count. So an `environment:`, a cache, a secret, a checkout or a command of the
+  caller's in it is red. `actions/attest` is at a full commit, and in no other job;
+- `guard`, `check` and `publish` are given `ATTEST` from the input, and `publish` runs
+  `go-lib/release-publish.sh` `hold`, `create`, `read` and `public` in that order, each step word for word: `hold` is given
+  the workflow to hold a signature to, written in the file and never an input, and the commit the run used;
 - only `modules-app-id` and `modules-app-key` are declared as secrets, and only `modules` reads them
   or a minted token; it mints one token, once, with `permission-contents: read` alone, for
   `github.repository_owner` and the repositories of `private-modules`;
-- `publish` needs `[guard, verdict, check]`, and its `if:` is exactly
-  `${{ !cancelled() && needs.guard.outputs.publish == 'true' && needs.guard.result == 'success' && needs.verdict.result == 'success' && needs.check.result == 'success' }}`:
-  off the tag it is skipped, and after a red `verdict` it is skipped. canary.yml proves it on a pull
+- `publish` needs `[guard, verdict, check, sign]`, and its `if:` is exactly
+  `${{ !cancelled() && needs.guard.outputs.publish == 'true' && needs.guard.result == 'success' && needs.verdict.result == 'success' && needs.check.result == 'success' && (needs.sign.result == 'success' || (needs.sign.result == 'skipped' && needs.guard.outputs.sign != 'true')) }}`:
+  off the tag it is skipped, after a red `verdict` it is skipped, and so it is after a `sign` that is red, or
+  that was asked for and did not run. canary.yml proves it on a pull
   request through [the publish fixture](canary.md#the-publish-fixture), which has it word for word, and
-  the `needs:` and `if:` of `install` and `check` too;
+  the `needs:` and `if:` of `install`, `check` and `sign` too, but for one term of `sign`'s;
 - a job with an `if:` whose needs, however far back, hold a job with an `if:` (one that can be
   skipped) starts its own `if:` with `!cancelled()` or `always()`: with no status function GitHub adds
   `success()`, which skips the job whenever any job before it was skipped. A job with no `if:` is not
@@ -949,11 +1007,12 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
   engine held to its digest, `go-lib/release-start-windows.sh` given `TARGET` and `ENGINE` alone, and after it the two
   steps of the API call count and nothing else. So it checks out nothing of the caller's, and uploads nothing that `check`,
   `build` or `publish` reads;
-- the eleven jobs are `guard`, `verdict`, `modules`, `engine`, `start`, `build`, `rebuild`, `install`, `os`,
-  `check` and `publish`, and their needs are: `verdict` needs `guard`; `modules` `[guard, verdict]`;
+- the twelve jobs are `guard`, `verdict`, `modules`, `engine`, `start`, `build`, `rebuild`, `install`, `os`,
+  `check`, `sign` and `publish`, and their needs are: `verdict` needs `guard`; `modules` `[guard, verdict]`;
   `engine` `[guard, verdict, modules]`; `start` `[guard, engine]`; `build` and `rebuild` `[guard, verdict, engine, modules]`;
   `install` `[guard, build, modules]`; `os` `[guard, verdict, modules]`; `check`
-  `[guard, engine, build, rebuild, install, os]`; `publish` `[guard, verdict, check]`;
+  `[guard, engine, build, rebuild, install, os]`; `sign` `[guard, verdict, check]`; `publish`
+  `[guard, verdict, check, sign]`;
 - each download keeps its zip (`skip-decompress: true`, and a `path:` of its own under
   `${{ runner.temp }}/artifacts/`), and the next step, on the same `if:` and with `env:` and `run:` alone,
   is the one that holds it: `go-lib/release-artifacts.sh`, given the output of the job that made it. An
@@ -983,7 +1042,9 @@ and tree-proof's ([tree-proof.md](tree-proof.md#failure-messages)).
 
 ## Tests
 
-`tests/release` holds the cases of [a Windows row built on Linux](#a-windows-row-built-on-linux): `settings-windows-linux-tag` (built on a tag, and in the job `start`'s matrix in a dry run alone), `check-elsewhere` (what `check` says of it on a tag), `artifacts-start` (the engine `start` takes, held to its digest), `rules-start` (the job `start` as the workflow rules hold it), `start-windows-exit`, `start-windows-running`, `start-windows-answer` and `start-windows-programs` (`release-start-windows.sh` with PowerShell stubbed: a Windows error code, a program still running, no answer that can be read, and which files are programs), `settings-windows-linux` (which rows have MinGW's image), `cgo-windows-linux` (its flags, and the runners and containers it refuses), and `windows-linux` and `windows-linux-*`, which run `release-container.sh` with `docker` stubbed by a script that runs what the container would: the record; no token among the container's variables; no apt with `system-packages` set; another sha256; servers that do not answer; no Windows program, or one that cannot be read; a DLL of MinGW's that is not there; each protection missing; another thread model, C library or image; a bad `mingw.txt`; and `engine-check.sh` for the row; of `windows-linux-security*`: a package of the security archive is taken from it alone, a wrong sum there, its path without its date, and a main package never asked for there. `tests/go-lib`'s `mingw-look` and `mingw-look-*` run `mingw-look.sh` over planted answers: nothing newer, a newer package in the release, one in the security archive alone, a newer image, no answer and an answer that cannot be read. canary's `engine-windows-build` and `engine-windows` run it for real, and `engine-windows` starts programs of each kind on Windows, one that lacks a DLL and one that never ends among them ([canary.md](canary.md)). It holds `cgo` (a cgo row's environment per system, the runner it must run on, and a real
+`tests/release` holds the cases of [a signed release](#a-signed-release), over a real attestation of a public release that another project's workflow made: `attest-byte` (a changed byte), `attest-signer` (another workflow signed it), `attest-signer-prefix` (the workflow asked for is only the beginning of the one that signed, with a `gh` that compares the beginning alone), `attest-none` (no signature), `attest-ref` (the right workflow at another ref) and `attest-commit` (the right workflow at the tag while it named another commit) are each refused; `attest-draft` (the attestation is in the draft under its one name, and a second attempt puts its own in place of the last one's, and nothing else); `settings-attest`, `guard-attest`, `check-attest` and `check-attest-many` (the value and a repository that is not public, which run signs, and the names and number of files); and `rules-sign` (`sign` as the workflow rules hold it, and its scopes planted elsewhere).
+
+It holds the cases of [a Windows row built on Linux](#a-windows-row-built-on-linux): `settings-windows-linux-tag` (built on a tag, and in the job `start`'s matrix in a dry run alone), `check-elsewhere` (what `check` says of it on a tag), `artifacts-start` (the engine `start` takes, held to its digest), `rules-start` (the job `start` as the workflow rules hold it), `start-windows-exit`, `start-windows-running`, `start-windows-answer` and `start-windows-programs` (`release-start-windows.sh` with PowerShell stubbed: a Windows error code, a program still running, no answer that can be read, and which files are programs), `settings-windows-linux` (which rows have MinGW's image), `cgo-windows-linux` (its flags, and the runners and containers it refuses), and `windows-linux` and `windows-linux-*`, which run `release-container.sh` with `docker` stubbed by a script that runs what the container would: the record; no token among the container's variables; no apt with `system-packages` set; another sha256; servers that do not answer; no Windows program, or one that cannot be read; a DLL of MinGW's that is not there; each protection missing; another thread model, C library or image; a bad `mingw.txt`; and `engine-check.sh` for the row; of `windows-linux-security*`: a package of the security archive is taken from it alone, a wrong sum there, its path without its date, and a main package never asked for there. `tests/go-lib`'s `mingw-look` and `mingw-look-*` run `mingw-look.sh` over planted answers: nothing newer, a newer package in the release, one in the security archive alone, a newer image, no answer and an answer that cannot be read. canary's `engine-windows-build` and `engine-windows` run it for real, and `engine-windows` starts programs of each kind on Windows, one that lacks a DLL and one that never ends among them ([canary.md](canary.md)). It holds `cgo` (a cgo row's environment per system, the runner it must run on, and a real
 program built in two folders to the same bytes, which loses `-buildid=` when its build passes its own
 `-ldflags`; go-release.yml's own default adds no darwin linker flag; `ENGINE_BUILD_ID` on darwin is the
 same in two checkouts of one tree and another for another tree, version, target or flag, and empty elsewhere), `engine-check` (`engine-check.sh` with `docker` and `go` stubbed: a cgo target's flags reach the container in one step, an unset setting has go-release.yml's default and one set empty is empty, a target without cgo gets none of the job's own cgo environment, and `engine-command`'s exit status is the check's; refused: no target or a darwin one, no command, an image that is empty or not by digest, another architecture's runner, and an input with no default; it needs `yq`), `start-uuid`, `start-signal`,

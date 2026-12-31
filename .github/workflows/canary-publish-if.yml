@@ -1,14 +1,17 @@
 # canary-publish-if: go-release.yml's job graph cut to its shape, with the needs: and if: of install,
-# check and publish word for word (go-lib/rules.sh holds them to go-release.yml's), so canary.yml can
-# prove those if:s as GitHub reads them, on a pull request and with no tag. publish needs a run on a real
+# check, sign and publish word for word (go-lib/rules.sh holds them to go-release.yml's), but for one term
+# of sign's, so canary.yml can prove those if:s as GitHub reads them, on a pull request and with no tag.
+# publish needs a run on a real
 # tag in go-release.yml itself, and no pull_request run holds the contents: write its call asks for. Its
 # page: docs/canary.md, "The publish fixture".
 #
 # guard says publish=true and a run with install and os, verdict is green, and modules and engine are
 # skipped, as a call with no private-modules and no engine-targets skips them. build, rebuild and os
 # follow as go-release's do. install must run after the skipped modules, and check after the skipped
-# engine, red when check-red is set. publish says it ran, which it does only when both did. Nothing is
-# checked out and nothing runs but echo: the token has no permission.
+# engine, red when check-red is set. sign runs when the input sign asks for it, and signs nothing here:
+# green, red, or skipped by the one term go-release's does not have. publish says it ran, which it does
+# only when both install and check did, and sign did or was not asked for. Nothing is checked out and
+# nothing runs but echo: the token has no permission.
 name: canary-publish-if
 
 on:
@@ -18,6 +21,11 @@ on:
       check-red:
         type: boolean
         default: false
+      # sign is what becomes of go-release's sign job: off, nobody asked for it; green, it ran; red, it
+      # failed; skipped, it was asked for and did not run. publish must run after the first two alone.
+      sign:
+        type: string
+        default: "off"
       # dry-run is go-release's, which check's if: reads: false, as on a tag.
       dry-run:
         type: boolean
@@ -36,9 +44,17 @@ jobs:
     outputs:
       publish: ${{ steps.guard.outputs.publish }}
       run: ${{ steps.guard.outputs.run }}
+      sign: ${{ steps.guard.outputs.sign }}
     steps:
       - id: guard
+        env:
+          SIGN: ${{ inputs.sign }}
         run: |
+          case "$SIGN" in
+            off) echo "sign=false" >> "$GITHUB_OUTPUT" ;;
+            green | red | skipped) echo "sign=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error title=canary-publish-if::sign is '$SIGN', not off, green, red or skipped"; exit 1 ;;
+          esac
           echo "publish=true" >> "$GITHUB_OUTPUT"
           echo 'run={"modules":false,"engine":false,"install":true,"os":true}' >> "$GITHUB_OUTPUT"
 
@@ -115,9 +131,21 @@ jobs:
           echo "canary-publish-if: check ran, after a skipped engine; red: $CHECK_RED"
           [ "$CHECK_RED" != true ]
 
-  publish:
+  sign:
     needs: [guard, verdict, check]
-    if: ${{ !cancelled() && needs.guard.outputs.publish == 'true' && needs.guard.result == 'success' && needs.verdict.result == 'success' && needs.check.result == 'success' }}
+    if: ${{ !cancelled() && needs.guard.outputs.sign == 'true' && needs.guard.result == 'success' && needs.verdict.result == 'success' && needs.check.result == 'success' && inputs.sign != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          SIGN: ${{ inputs.sign }}
+        run: |
+          echo "canary-publish-if: sign ran: $SIGN"
+          [ "$SIGN" = green ]
+
+  publish:
+    needs: [guard, verdict, check, sign]
+    if: ${{ !cancelled() && needs.guard.outputs.publish == 'true' && needs.guard.result == 'success' && needs.verdict.result == 'success' && needs.check.result == 'success' && (needs.sign.result == 'success' || (needs.sign.result == 'skipped' && needs.guard.outputs.sign != 'true')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:

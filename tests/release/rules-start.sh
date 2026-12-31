@@ -89,8 +89,8 @@ $begin"
 ' start-renamed.yml
   rules start-renamed.yml
   want_exit 1
-  want_says 'the release has eleven jobs'
+  want_says 'the release has twelve jobs'
 }
 break_file=go-lib/rules.sh
-break_from='if (jobhead["start"] startsteps != startwant())'
-break_to='if (jobhead["start"] startsteps == "")'
+break_from='if (jobhead["start"] laststeps["start"] != startwant())'
+break_to='if (jobhead["start"] laststeps["start"] == "")'
