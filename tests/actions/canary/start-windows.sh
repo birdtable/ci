@@ -241,9 +241,10 @@ folder callback
 stored "$made" 'D:(A;OICI;FA;;;BA)(XA;;FR;;;WD;(Member_of {SID(BA)}))'
 refused "$made has an access entry of type 9"
 
-folder unread
-stored "$made" 'D:P(D;;RC;;;OW)(D;;RC;;;BA)(A;OICI;FA;;;BA)'
-refused "$made cannot be read: "
+# No list can keep this job from reading: an entry that denies it does not stop the read here. So a copy of the script
+# asks for the audit list too, which its handle may not read.
+copy unread '      GetKernelObjectSecurity(h, 5, null, 0, out needed);' '      GetKernelObjectSecurity(h, 13, null, 0, out needed);'
+refused 'C:\ cannot be read: '
 
 folder target
 rm -rf "$(cygpath -u "$ours\\junction")"
