@@ -9,8 +9,9 @@
 # {version} for the tag without its v), INSTALL_COMMAND, INSTALL_DIGEST (JSON list of install's runners);
 # OS (JSON list of runner labels), OS_COMMAND, OS_TIMEOUT_MINUTES; PRIVATE_MODULES (JSON list of
 # repository names), VISIBILITY (the repository's: private-modules needs private).
-# Out: run={"modules", "engine", "install", "os", "digest"}, engine (a row for each pass of each target; a target
-# built once has its build row alone, with "once": true), install (each row with archive filled
+# Out: run={"modules", "engine", "start", "install", "os", "digest"}, engine (a row for each pass of each target; a target
+# built once has its build row alone, with "once": true; the build row of a windows_* target whose runner is not
+# a windows-* one has "elsewhere": true), start (in a dry run, a row for each of those), install (each row with archive filled
 # and digest true for a runner install-digest names; both with the row's slot) and os (each a matrix's
 # include list), and upload (the paths build uploads, one a line) to $GITHUB_OUTPUT; one line saying what runs; exit 1
 # on a setting it refuses.
@@ -133,15 +134,10 @@ modules=$(jq length <<<"$PRIVATE_MODULES")
 
 # A windows_amd64 cgo row on a hosted Ubuntu runner builds there with MinGW, in go-lib/mingw.txt's image. The
 # -arm labels and ubuntu-slim, which has no Docker, are not among them: release-cgo.sh refuses such a row.
-# Nothing starts its program on Windows yet, so a tag, which publishes it, refuses the row.
 mingw_row='(.target == "windows_amd64" and .cgo == true and (.os | test("^ubuntu-(latest|[0-9]{2}\\.[0-9]{2})$")))'
 mingw_image=
 mingw_os=$(jq -r "[.[] | select($mingw_row) | .os] | .[0] // \"\"" <<<"$ENGINE_TARGETS")
-if [ -n "$mingw_os" ]; then
-  [ "${DRY_RUN:-false}" = true ] ||
-    refuse "engine-targets: windows_amd64 with cgo on $mingw_os builds on Linux, which is for a dry run alone: nothing starts its program on Windows before it is published. Name a windows-* runner for a tag"
-  mingw_read
-fi
+[ -z "$mingw_os" ] || mingw_read
 
 # container: engine-image for a linux_* row, MinGW's image for a row built with it on Linux, and empty for any
 # other row or a linux_* one with engine-image empty. slot: the
@@ -149,19 +145,26 @@ fi
 # install-digest names has one, and any other row 0.
 # once: whether a row is built once is decided here alone: its rebuild is "dry-run", and this is no dry run. Its
 # build row then says so to every job that reads the matrix, and its rebuild row is dropped: that slot stays empty.
+# elsewhere: whether a windows_* target is built on a runner that cannot start it is decided here alone too, by the
+# runner's label. A dry run starts what the build row made in the job start; on a tag, check says it was not started.
 engine=$(jq -c --arg image "${ENGINE_IMAGE:-}" --arg mingw "$mingw_image" --argjson dry "${DRY_RUN:-false}" '[.[] as $t | ("build", "rebuild") | {pass: ., target: $t.target, os: $t.os, cgo: ($t.cgo // false),
-  container: (if ($t.target | startswith("linux_")) then $image elif ($t | '"$mingw_row"') then $mingw else "" end), once: ($t.rebuild == "dry-run" and ($dry | not))}]
-  | to_entries | map(.value + {slot: (.key + 1)}) | map(select((.once and .pass == "rebuild") | not) | if .once then . else del(.once) end)' <<<"$ENGINE_TARGETS")
+  container: (if ($t.target | startswith("linux_")) then $image elif ($t | '"$mingw_row"') then $mingw else "" end), once: ($t.rebuild == "dry-run" and ($dry | not)),
+  elsewhere: (. == "build" and ($t.target | startswith("windows_")) and ($t.os | startswith("windows-") | not))}]
+  | to_entries | map(.value + {slot: (.key + 1)}) | map(select((.once and .pass == "rebuild") | not) | if .once then . else del(.once) end
+  | if .elsewhere then . else del(.elsewhere) end)' <<<"$ENGINE_TARGETS")
 once=$(jq -r '[.[] | select(.once) | .target] | join(" ")' <<<"$engine")
+start=$(jq -c --argjson dry "${DRY_RUN:-false}" '[.[] | select($dry and .elsewhere) | {target}]' <<<"$engine")
+started=$(jq -r '[.[].target] | join(" ")' <<<"$start")
 # {version} is the tag without its v, as GoReleaser's .Version names it in an archive's name.
 install=$(jq -c --arg v "$version" --argjson d "$INSTALL_DIGEST" \
   '[.[] | {os, archive: (.archive | gsub("\\{version\\}"; $v)), digest: (.os as $o | $d | index($o) != null)}]
   | [foreach .[] as $r (0; if $r.digest then . + 1 else . end; $r + {slot: (if $r.digest then . else 0 end)})]' <<<"$INSTALL")
 os=$(jq -c '[.[] | {os: .}]' <<<"$OS")
-run=$(jq -n -c --argjson m "$modules" --argjson e "$engines" --argjson i "$installs" --argjson o "$oses" --argjson g "$digests" \
-  '{modules: ($m > 0), engine: ($e > 0), install: ($i > 0), os: ($o > 0), digest: ($g > 0)}')
+run=$(jq -n -c --argjson m "$modules" --argjson e "$engines" --argjson s "$start" --argjson i "$installs" --argjson o "$oses" --argjson g "$digests" \
+  '{modules: ($m > 0), engine: ($e > 0), start: ($s != []), install: ($i > 0), os: ($o > 0), digest: ($g > 0)}')
 out run "$run"
 out engine "$engine"
+out start "$start"
 out install "$install"
 out os "$os"
 # upload: one path a line, as upload-artifact's path reads it
@@ -171,4 +174,4 @@ out os "$os"
   echo "$DIST/$CHECKSUMS"
   echo "RELEASE_UPLOAD_EOF"
 } >>"${GITHUB_OUTPUT:-/dev/stdout}"
-echo "release-settings: ${TAG:-a dry run}; private modules $(jq -r 'if length > 0 then join(" ") else "none" end' <<<"$PRIVATE_MODULES"); engine $(jq -r 'if length > 0 then [.[].target] | join(" ") else "off" end' <<<"$ENGINE_TARGETS"); install $(jq -r 'if length > 0 then [.[].os] | join(" ") else "off" end' <<<"$INSTALL"); install digest $(jq -r 'if length > 0 then join(" ") else "off" end' <<<"$INSTALL_DIGEST"); os $(jq -r 'if length > 0 then join(" ") else "off" end' <<<"$OS"); assets ${globs[*]} and $CHECKSUMS in $DIST; engine image ${ENGINE_IMAGE:-off}${mingw_os:+; windows_amd64 built on Linux ($mingw_os) in $mingw_image}${once:+; engine built once: $once}"
+echo "release-settings: ${TAG:-a dry run}; private modules $(jq -r 'if length > 0 then join(" ") else "none" end' <<<"$PRIVATE_MODULES"); engine $(jq -r 'if length > 0 then [.[].target] | join(" ") else "off" end' <<<"$ENGINE_TARGETS"); install $(jq -r 'if length > 0 then [.[].os] | join(" ") else "off" end' <<<"$INSTALL"); install digest $(jq -r 'if length > 0 then join(" ") else "off" end' <<<"$INSTALL_DIGEST"); os $(jq -r 'if length > 0 then join(" ") else "off" end' <<<"$OS"); assets ${globs[*]} and $CHECKSUMS in $DIST; engine image ${ENGINE_IMAGE:-off}${mingw_os:+; windows_amd64 built on Linux ($mingw_os) in $mingw_image}${once:+; engine built once: $once}${started:+; the job start takes: $started}"

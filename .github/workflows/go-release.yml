@@ -6,11 +6,13 @@
 # release (vX.Y.Z or vX.Y.Z-rc.N, annotated, on main, with its change notes, the latest); verdict
 # asks tree-proof for the green whole-tree run of the tag's tree among the caller's runs; engine
 # builds what the caller names on each system's own runner, twice, but for a Mac or Windows row the
-# caller has built once on a tag; build and rebuild each build the release on a runner of their own,
-# and build checks what it made; install runs what build made on each runner named; os runs the
-# caller's test command on each runner named; and check holds the two builds to the same bytes, names
-# each row built once, and stages the assets and the notes as one artifact; and publish, on the tag
-# alone, creates the release from that artifact and reads it back.
+# caller has built once on a tag; start, in a dry run alone, starts on Windows what a Windows row built
+# on another system; build and rebuild each build the release on a runner of their own, and build
+# checks what it made; install runs what build made on each runner named; os runs the caller's test
+# command on each runner named; and check holds the two builds to the same bytes, names each row built
+# once and, on a tag, each Windows program not started on Windows, and stages the assets and the notes
+# as one artifact; and publish, on the tag alone, creates the release from that artifact and reads it
+# back.
 #
 # publish is the one job that writes, and the only write in birdtable/ci's shared workflows: its
 # token is GITHUB_TOKEN with contents: write, which the caller grants on its calling job, and no
@@ -240,6 +242,7 @@ jobs:
       ci-sha: ${{ steps.commit.outputs.sha }}
       run: ${{ steps.plan.outputs.run }}
       engine: ${{ steps.plan.outputs.engine }}
+      start: ${{ steps.plan.outputs.start }}
       install: ${{ steps.plan.outputs.install }}
       os: ${{ steps.plan.outputs.os }}
       upload: ${{ steps.plan.outputs.upload }}
@@ -727,6 +730,79 @@ jobs:
         if: always()
         env:
           JOB: engine ${{ matrix.os }}
+        run: |
+          [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
+      - name: keep the API call count
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-calls-${{ job.check_run_id }}
+          path: ${{ runner.temp }}/api-calls-out/count
+          if-no-files-found: ignore
+          retention-days: 1
+
+  # In a dry run, each windows_* row whose runner is not a Windows one (guard's matrix start names them): what its
+  # build pass made starts on Windows, before a tag publishes the same build. The engine it takes is held to the
+  # digest its engine job gave. The program is not confined, and has no more reach than engine-command has: no
+  # secret, a token that reads, and a runner that nothing else of the run uses. It is the job's last act but for the
+  # API call count, and nothing the job uploads is read by another job. No job needs this one: a tag never waits for it,
+  # and a red one leaves check's comparison to be read, and the dry run red.
+  start:
+    name: start ${{ matrix.target }}
+    needs: [guard, engine]
+    if: ${{ !cancelled() && inputs.dry-run && needs.engine.result == 'success' && fromJSON(needs.guard.outputs.run).start }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.guard.outputs.start) }}
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: name go-lib's own commit
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [ "$WORKFLOW_REPOSITORY" != birdtable/ci ] || ! [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=go-lib::go-lib cannot name its own commit: job.workflow_repository is '$WORKFLOW_REPOSITORY' and job.workflow_sha is '$WORKFLOW_SHA'"
+            exit 1
+          fi
+          echo "birdtable/ci at $WORKFLOW_SHA"
+      - name: check out go-lib at its own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .birdtable-ci
+          persist-credentials: false
+      - name: move go-lib out of the caller's tree
+        run: mv .birdtable-ci "$RUNNER_TEMP/birdtable-ci"
+      - name: count API calls
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" start
+      - name: this row's engine, from build's pass
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: engine-build-${{ matrix.target }}
+          path: ${{ runner.temp }}/artifacts/engine
+          skip-decompress: true
+      - name: the engine, held to the digest its engine job gave
+        env:
+          ROWS: ${{ needs.guard.outputs.engine }}
+          OUTPUTS: ${{ toJSON(needs.engine.outputs) }}
+          TARGET: ${{ matrix.target }}
+          FROM: ${{ runner.temp }}/artifacts/engine
+          TO: ${{ runner.temp }}/engine
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-artifacts.sh" start
+      - name: the Windows program starts
+        env:
+          TARGET: ${{ matrix.target }}
+          ENGINE: ${{ runner.temp }}/engine
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/release-start-windows.sh"
+      - name: report API calls
+        if: always()
+        env:
+          JOB: start
         run: |
           [ -f "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" ] && bash "$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh" report || true
       - name: keep the API call count

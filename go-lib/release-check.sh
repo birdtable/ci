@@ -9,7 +9,8 @@
 #
 # In (environment): BUILT (build's files), REBUILT (rebuild's checksums file's folder), ENGINES (empty,
 # or the folder of engine-<pass>-<target>/: each target's two passes are compared first), ROWS (with
-# ENGINES: the engine matrix as release-settings.sh wrote it, which says what is built once), CHECKSUMS,
+# ENGINES: the engine matrix as release-settings.sh wrote it, which says what is built once and what is a Windows
+# program built elsewhere), CHECKSUMS,
 # ASSETS (one glob a line), NOTES_DIR, VERSION, TAG, STAGE, DRY_RUN (true: no notes).
 # Out: asset-count and assets (a JSON list of file names, the checksums file with them) to
 # $GITHUB_OUTPUT; exit 1 on the first fault.
@@ -26,10 +27,14 @@ sum256() { # $1 file -> its sha256
 # Each engine target built twice: the same files (a cgo target's binary included), or the target
 # is named. ENGINES holds engine-<pass>-<target>/ for each pass and target. A target built once has no
 # rebuild to compare, and ROWS declares it: a rebuild that is missing undeclared is red.
-once=''
+once='' elsewhere=''
 if [ -n "${ENGINES:-}" ]; then
   once=$(jq -rs 'if length == 1 and (.[0] | type == "array") then [.[0][] | select(.once == true) | .target] | join(" ") else error("no matrix") end' \
     <<<"${ROWS:-}" 2>/dev/null) || refuse "ROWS is not the matrix release-settings.sh wrote"
+  # A dry run starts them in its job start, whose own result says how that went.
+  if [ "${DRY_RUN:-false}" != true ]; then
+    elsewhere=$(jq -r '.[] | select(.elsewhere == true) | "\(.target) \(.os)"' <<<"$ROWS")
+  fi
   tree_sum() { # $1 folder -> one digest of its files' names and bytes
     local f
     (cd "$1" && find . -type f | LC_ALL=C sort | while IFS= read -r f; do printf '%s %s\n' "$(sum256 "$f")" "$f"; done) |
@@ -137,3 +142,13 @@ for t in $once; do
   echo "check: engine $t: built once; the nightly dry run builds it twice"
   summary "check: engine $t: built once; the nightly dry run builds it twice"
 done
+# Nor was a Windows program built elsewhere started on Windows in this run: it is named, and what starts it.
+while read -r t on; do
+  [ -n "$t" ] || continue
+  if is_macos "$on"; then on=macOS; else on=Linux; fi
+  line="check: engine $t: built on $on, not started on Windows here; the nightly dry run starts it"
+  # The dry run's Windows runner is x64.
+  [ "$t" != windows_arm64 ] || line="check: engine $t: built on $on, not started on Windows here, nor in a dry run"
+  echo "$line"
+  summary "$line"
+done <<<"$elsewhere"

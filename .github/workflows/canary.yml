@@ -19,7 +19,8 @@
 #                 go-release's default engine-image, on amd64 and arm64: a static cgo engine built twice to
 #                 the same bytes, with system-packages
 #   engine-windows  this head's go-lib/engine-check.sh for windows_amd64 on two Linux runners, with MinGW in
-#                 go-lib/mingw.txt's image: the same bytes, which start on Windows
+#                 go-lib/mingw.txt's image: the same bytes, which start on Windows by this head's
+#                 go-lib/release-start-windows.sh; it refuses a program that lacks a DLL and one that never ends
 #   engine-darwin this head's go-lib/release-cgo.sh and release-start.sh on macOS, at go-release's default
 #                 flags: a cgo engine built twice, in temporary folders of two lengths, to the same bytes,
 #                 which holds LC_UUID and starts; and one linked with -Wl,-no_uuid, which
@@ -807,24 +808,30 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # The two builds are the same bytes, and the program starts on Windows.
+  # The two builds are the same bytes, and the program starts on Windows by release-start-windows.sh, as go-release's
+  # job start runs it in a dry run. tests/actions/canary/start-windows.sh then gives that script programs it must refuse,
+  # and has the controls: tests/release has its cases with PowerShell stubbed, on Linux.
   engine-windows:
     needs: engine-windows-build
     runs-on: windows-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: canary-engine-windows-*
           path: engines
-      - name: the same bytes from both runners, and a program that starts
+      - name: the same bytes from both runners
         shell: bash
         run: |
           a=engines/canary-engine-windows-ubuntu-latest/threads.exe b=engines/canary-engine-windows-ubuntu-22.04/threads.exe
           sha256sum "$a" "$b"
           cmp "$a" "$b" || { echo "::error title=canary::engine-windows: the builds on two runners differ"; exit 1; }
-          said=$("$a") || { echo "::error title=canary::engine-windows: the program exits $? on Windows: '$said'"; exit 1; }
-          [ "$said" = "windows-fixture: 4 threads counted 40000" ] || { echo "::error title=canary::engine-windows: the program says '$said'"; exit 1; }
+      - name: a program that starts, and programs that do not
+        shell: bash
+        run: bash tests/actions/canary/start-windows.sh engines/canary-engine-windows-ubuntu-latest
 
   # A darwin cgo row of go-release on a macOS runner, at go-release.yml's own defaults: release-cgo.sh's
   # flags, then tests/cgo-fixture/cmd/engine built twice, the same bytes both times, and release-start.sh,
