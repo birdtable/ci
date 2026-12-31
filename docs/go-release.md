@@ -393,7 +393,15 @@ A `windows_*` row whose runner is not a Windows one cannot start what it builds.
 `go-lib/release-start-windows.sh` runs each program (an `.exe` by its header, whatever its name) in it with `--version`,
 in an empty folder and with no input.
 
-- **Its environment** is `PATH`, `SystemRoot`, and `USERPROFILE`, `TEMP` and `TMP`, which name one empty folder. `PATH` is
+- **Its profile** is a new, empty folder in `Temp` below the account's local application data, which the job asks Windows
+  for, and the log names it. It is not below `RUNNER_TEMP`: other accounts may change names on that drive, and a program
+  may refuse to keep its files below such a name. Just before the start, every name from the top of the drive down to the
+  folder is judged by the rule of `birdtable/go-files`' package `trust`: only the runner's account, the system, the
+  administrators and TrustedInstaller may own or change them (to add a folder beside the next name is no change), and a
+  link, a junction, a missing or unreadable list and an entry that is neither allow nor deny are refused. A red one names
+  the folder, the account and the rights, and the program is not started. The folder is removed afterwards, following no
+  link; one that could not be removed is a warning.
+- **Its environment** is `PATH`, `SystemRoot`, and `USERPROFILE`, `TEMP` and `TMP`, which name that folder. `PATH` is
   `%SystemRoot%\System32` and `%SystemRoot%` and nothing else: a hosted runner's own `PATH` has a MinGW on it, whose DLLs
   would hide that a program lacks them. There is no secret and no token in it.
 - **It did not start** when Windows refused to run it, when it was still running after 30 seconds, or when it ended with a
