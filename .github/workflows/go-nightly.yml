@@ -1797,7 +1797,9 @@ jobs:
 
   # Each fuzz target of each module for fuzztime, on Linux. In a run of a private or internal repository the
   # log has go test's whole output, and a red uploads testdata/fuzz as fuzz-inputs. In any other run the log
-  # has the lines go-lib/fuzz.sh names, a red says whether go test saved an input, and no input is uploaded.
+  # has the lines go-lib/fuzz.sh names, and a red says whether go test saved an input. In a public run of
+  # birdtable's own, a red on a target uploads fuzz-inputs-sealed, one file encrypted to the public key in
+  # go-lib/fuzz-recipient.txt (go-lib/fuzz-seal.sh); in every other such run no input is uploaded.
   fuzz:
     needs: changes
     if: needs.changes.result == 'success' && fromJSON(needs.changes.outputs.run).fuzz
@@ -1874,6 +1876,7 @@ jobs:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/userns.sh"
       - name: fuzz
+        id: fuzz
         env:
           MODULES: ${{ needs.changes.outputs.modules }}
           FUZZTIME: ${{ matrix.fuzztime }}
@@ -1888,6 +1891,23 @@ jobs:
           path: '**/testdata/fuzz/**'
           if-no-files-found: ignore
           retention-days: 30
+      # 342701058 is birdtable's number as an owner: a name can change hands, a number cannot.
+      - name: seal the failing inputs
+        id: seal
+        if: failure() && steps.fuzz.outputs.failed-targets != '' && github.event.repository.visibility == 'public' && github.repository_owner_id == '342701058'
+        env:
+          FAILED_TARGETS: ${{ steps.fuzz.outputs.failed-targets }}
+          REPOSITORY: ${{ inputs.target-repository || github.repository }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/fuzz-seal.sh"
+      - name: the sealed inputs
+        if: failure() && steps.seal.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-inputs-sealed-${{ job.check_run_id }}
+          path: ${{ runner.temp }}/fuzz-sealed/fuzz-inputs.age
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
       - name: cleanup
         if: always() && inputs.cleanup != ''
         env:
