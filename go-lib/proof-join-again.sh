@@ -23,6 +23,8 @@ why=$(jq -r --argjson first "$first" "$run_rules"'
      elif .run_attempt != $first.attempt then "it is at attempt \(.run_attempt | shown), and attempt \($first.attempt) was read: it was started again"
      elif .status != "completed" or .conclusion != "success" then "it is \(.status | shown), \(.conclusion | shown)"
      elif .head_sha != $first.head then "it ran \(.head_sha | shown), not \($first.head)"
-     else "" end' --arg repo "$REPO" <<<"$body" 2>/dev/null) || refuse "GitHub's answer for run $id could not be read"
-[ -z "$why" ] || refuse "run $id is no longer the run that was read: $why"
+     else "same" end' --arg repo "$REPO" <<<"$body" 2>/dev/null) || refuse "GitHub's answer for run $id could not be read"
+# jq ends 0 on an empty text too, and prints nothing: only its own word says that nothing moved.
+[ -n "$why" ] || refuse "GitHub's answer for run $id is empty"
+[ "$why" = same ] || refuse "run $id is no longer the run that was read: $why"
 say "run $id is still at attempt $(jq -r '.attempt' <<<"$first"), and green"

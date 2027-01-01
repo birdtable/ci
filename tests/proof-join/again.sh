@@ -1,6 +1,6 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2119,SC2154
 # The second look at the run is green when nothing moved, and red when it was started again while its artifacts were read,
-# or is no longer green.
+# or is no longer green. An empty answer is red too, though gh ended well.
 # shellcheck source=tests/proof-join/common.sh
 . "$root/tests/proof-join/common.sh"
 check() {
@@ -21,6 +21,10 @@ check() {
   again
   want_exit 1
   want_says 'run 900 is no longer the run that was read: it is queued, null'
+  : | answer "$looked"
+  again
+  want_exit 1
+  want_says "GitHub's answer for run 900 is empty"
   down "$looked"
   again
   want_exit 1

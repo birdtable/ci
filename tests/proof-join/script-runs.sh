@@ -4,7 +4,7 @@
 . "$root/tests/proof-join/common.sh"
 check() {
   handed
-  put join.sh 'if env | grep -E "^GITHUB_(OUTPUT|ENV|PATH|STATE)="; then exit 3; fi' 'if read -r _; then exit 4; fi' \
+  put join.sh 'if env | grep -E "^GITHUB_(OUTPUT|ENV|PATH|STATE|STEP_SUMMARY)="; then exit 3; fi' 'if read -r _; then exit 4; fi' \
     '[ -z "$(ls -A "$PROOF_OUT")" ] || exit 5' '[ "$(jq -r .source "$PROOF_RUN")" = "$PROOF_SOURCE" ] || exit 6' \
     "[ \"\$PROOF_SOURCE\" = $S ] || exit 7" 'cat "$PROOF_PARTS"/race-*/race.json >"$PROOF_OUT/cells.txt"'
   commit_work one >/dev/null

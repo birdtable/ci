@@ -1,6 +1,7 @@
 # shellcheck shell=bash
 # The one rule for a script a caller names in a setting: a file git tracks in the repository, named from its root.
-# Sourced by content/prepare.sh and go-lib/proof-join-source.sh, and run from the root of the caller's checkout.
+# Sourced by content/prepare.sh, go-lib/proof-join-source.sh and go-lib/proof-join-script.sh, and run from the root of
+# the caller's checkout.
 #
 # script_path_refusal <the setting's name> <path> returns 0 when the path is such a file. It prints why and returns 1
 # when the path is absolute, climbs out with .., holds a character outside [A-Za-z0-9._/-], or is not a tracked

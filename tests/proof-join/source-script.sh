@@ -5,7 +5,7 @@
 . "$root/tests/proof-join/common.sh"
 check() {
   put pick.sh 'echo "source=${PROOF_SOURCE_FILE:-none}"' "echo 'printed 2222222222222222222222222222222222222222'" \
-    'env | grep "^GITHUB_\(OUTPUT\|ENV\|PATH\|STATE\)=" && exit 3' 'read -r line && exit 4' "echo $S >\"\$PROOF_SOURCE_FILE\""
+    'env | grep "^GITHUB_\(OUTPUT\|ENV\|PATH\|STATE\|STEP_SUMMARY\)=" && exit 3' 'read -r line && exit 4' "echo $S >\"\$PROOF_SOURCE_FILE\""
   commit_work one >/dev/null
   run go-lib/proof-join-source.sh JOB=source SOURCE_SCRIPT=pick.sh "DEFAULT_SOURCE=$X" GITHUB_ENV=e GITHUB_PATH=p GITHUB_STATE=s
   want_exit 0

@@ -25,8 +25,8 @@ else
   dir=$(mktemp -d "${RUNNER_TEMP:?}/proof-join-source.XXXXXX") || refuse "could not make a folder for the answer"
   answer=$dir/commit
   say "running $script"
-  env -u GITHUB_OUTPUT -u GITHUB_ENV -u GITHUB_PATH -u GITHUB_STATE PROOF_SOURCE_FILE="$answer" \
-    bash "./$script" </dev/null || refuse "$script failed"
+  env -u GITHUB_OUTPUT -u GITHUB_ENV -u GITHUB_PATH -u GITHUB_STATE -u GITHUB_STEP_SUMMARY \
+    PROOF_SOURCE_FILE="$answer" bash "./$script" </dev/null || refuse "$script failed"
   if [ ! -f "$answer" ] || [ -L "$answer" ]; then
     refuse "$script wrote no plain file at \$PROOF_SOURCE_FILE"
   fi

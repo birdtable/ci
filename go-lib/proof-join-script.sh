@@ -25,7 +25,7 @@ source=$(jq -r '.source' "$run" 2>/dev/null)
 hex40 "$source" || refuse "proof-run.json names no commit"
 dir=$(mktemp -d "${RUNNER_TEMP:?}/proof-join-out.XXXXXX") || refuse "could not make a folder for the joined file"
 say "running $script"
-env -u GITHUB_OUTPUT -u GITHUB_ENV -u GITHUB_PATH -u GITHUB_STATE \
+env -u GITHUB_OUTPUT -u GITHUB_ENV -u GITHUB_PATH -u GITHUB_STATE -u GITHUB_STEP_SUMMARY \
   PROOF_PARTS="$PARTS" PROOF_RUN="$run" PROOF_SOURCE="$source" PROOF_OUT="$dir" \
   bash "./$script" </dev/null || refuse "$script failed"
 say "$script ended green; what it left in \$PROOF_OUT is checked next"
