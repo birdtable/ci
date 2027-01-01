@@ -1458,7 +1458,16 @@ new_repo
 mkdir "$r/got"; echo hello >"$r/got/a"
 expect fetched-moved 0 "" -- env JOB=j FETCHED=got SHA256="$hello" GITHUB_OUTPUT="$r/out" bash "$here/content/artifact-fetched.sh"
 moved=$(sed -n 's/^file=//p' "$r/out")
-case $moved in "$scratch"/artifact.*/a) [ -f "$moved" ] && [ ! -e "$r/got/a" ] && pass content/fetched-moved-path || fail content/fetched-moved-path "the file is not moved" ;; *) fail content/fetched-moved-path "the output is $moved" ;; esac
+case $moved in
+  "$scratch"/artifact.*/a)
+    if [ -f "$moved" ] && [ ! -e "$r/got/a" ]; then
+      pass content/fetched-moved-path
+    else
+      fail content/fetched-moved-path "the file is not moved"
+    fi
+    ;;
+  *) fail content/fetched-moved-path "the output is $moved" ;;
+esac
 
 # extra-check.sh hands the script CI_INPUT_FILE when it is set, and not at all when it is empty.
 new_repo
