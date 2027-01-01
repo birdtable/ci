@@ -85,7 +85,9 @@ env:
   want_exit 1
   want_says 'job gate: step 2: a checkout keeps its credential'
 
-  mutate 'osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932' 'osv-scanner-action@v2.7.1' tag.yml
+  local pin
+  pin=$(grep -oE -m1 'osv-scanner-action@[0-9a-f]{40}' "$CI/$wf") || fail "no pin of osv-scanner-action by a full commit in $wf"
+  mutate "$pin" 'osv-scanner-action@v2.7.1' tag.yml
   rules tag.yml
   want_exit 1
   want_says 'is not pinned by a full commit'
