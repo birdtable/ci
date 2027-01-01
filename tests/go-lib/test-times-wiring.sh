@@ -18,6 +18,14 @@ check() {
     has "$f" '          TEST_TIMES: ${{ runner.temp }}/go-lib-test-times/tests.json
         run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/split.sh"'
   done
+  # The parts job restores main's last entries where it then writes, so a runner it does not take keeps its own.
+  for f in times test-times; do
+    has go-nightly.yml "          path: \${{ runner.temp }}/go-lib-$f
+          key: go-lib-$f-v1-\${{ github.run_id }}
+          restore-keys: go-lib-$f-v1-"
+  done
+  [ "$(grep -c "^      - name: main's test times.*, to keep a runner's own\$" "$CI/.github/workflows/go-nightly.yml")" = 2 ] ||
+    fail 'go-nightly.yml: the parts job does not restore both entries'
   has go-nightly.yml '          TESTS_OUT: ${{ runner.temp }}/go-lib-test-times/tests.json'
   has go-nightly.yml '          path: ${{ runner.temp }}/go-lib-test-times
           key: go-lib-test-times-v1-${{ github.run_id }}-${{ github.run_attempt }}'

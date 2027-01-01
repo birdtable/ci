@@ -79,6 +79,8 @@ leaves the tags pushed and the records pull request unopened. own-ci is red on a
 | Input | Type | Default | Notes |
 |---|---|---|---|
 | `tasks` | string | required | The Taskfile tasks to run, in order, one name a line. A name is letters, digits, and `:` `.` `_` `-`, and does not start with a dash. |
+| `input-artifact` | string | empty | The name of an artifact of the same run, whose one file the tasks get ([input-artifact](#input-artifact)). |
+| `input-sha256` | string | empty | The sha256 of that file. Set both or neither. |
 | `records` | string | empty | The files the tasks wrote that the caller keeps, relative paths, one a line. Each is a path inside the repository: no `..`, no leading `/`, no `.git`, no link in the path. Empty opens no pull request. |
 | `records-tag` | string | empty | A shell pattern, such as `v[0-9]*`, for a run that makes several tags: the one made tag it matches names the records branch and commit, where the text below says `<first tag>`. `*` matches a `/` too, so `v*` also takes a tag such as `vendor/x/v1`. At most 100 characters of `A-Z a-z 0-9 . _ + / - * ? [ ]`. No match, or more than one, is red. Empty takes the first tag by name. |
 | `source` | string | the run's `github.sha` | The full commit sha the tasks run at and every tag must descend from. It must be on the remote: a branch or tag there holds it. |
@@ -86,6 +88,22 @@ leaves the tags pushed and the records pull request unopened. own-ci is red on a
 | `task-vars` | string | empty | Variables for every task of `tasks` and `verify-tasks`, one `NAME=value` a line, at most 16, passed to each task as `task <name> NAME=value`. `NAME` is a capital letter, then capitals, digits and `_`, and none twice. A value is `A-Z a-z 0-9 . _ / @ + , ~ -` and does not start with a dash, or is empty: no space, quote, `$`, backtick, `;` or line break. Read before the caller's code is fetched. See "Re-running one plugin". |
 | `verify-tasks` | string | empty | Taskfile tasks to run after the tags are pushed, in the `verify` job, one name a line, named like `tasks`. Empty runs no `verify` job. |
 | `secrets-config` | a slash path below the repository's top | `.gitleaks.toml` | The rules file `make`'s leak scan reads on the default branch alone, as go-lib.yml's ([go-lib.md](go-lib.md#inputs)). A tag or a record that changes it is red, alone or not: no reviewer reads one here. |
+
+## input-artifact
+
+`input-artifact` and `input-sha256` give the tasks of `make` one file of an artifact of the same run,
+under the rules of content.yml's fields of the same names ([content.md](content.md#input-artifact)):
+
+- the name is 1 to 200 of `[A-Za-z0-9._-]`, the first a letter, a digit or `_`; the sha256 is 64
+  lowercase hex digits; one input alone, or another value, is refused before anything of the caller's is
+  fetched;
+- the artifact holds exactly one plain file, no folder and no link, of at most 100 MiB (104857600 bytes),
+  with that sha256;
+- it comes from an earlier job of the caller's: the calling job `needs` the one that hands it out.
+
+The file is downloaded and checked right before "the caller's tasks", and each of them gets its path in
+`CI_INPUT_FILE`, in a new folder below `RUNNER_TEMP`. `verify` does not get it. With both empty nothing
+is downloaded. **In a public repository an artifact is public.**
 
 ## Re-running one plugin
 
@@ -181,6 +199,8 @@ commit of birdtable/ci it runs, and the checkouts keep no credential (`persist-c
 | `source` that is not a full sha, or not on the remote | `make` | `source is '...', not a full commit sha`, `source ... is not on the remote` |
 | a `task-vars` line that is not `NAME=value`, a name or value that is not plain, a name twice, or more than 16 | `make` | `the task-vars name '...' is not a name`, `the task-vars value of <NAME> is not plain`, `the task-vars name <NAME> is named twice`, `task-vars names more than 16 variables` |
 | a `verify-tasks` name that is not plain | `make` | `the task '...' of verify-tasks is not a task name` |
+| one of `input-artifact` and `input-sha256` alone, a name that is not plain, or a digest that is not a sha256 | `make` | `input-artifact and input-sha256 ... one is set alone`, `input-artifact is not a plain artifact name`, `input-sha256 is not a sha256` |
+| no artifact of that name, or one that is not one plain file of at most 100 MiB with that sha256 | `make` | the download step's own error, or `artifact: make: the fetched artifact ...` |
 | a task that fails | `make` | `task <name> failed` |
 | a task of `verify-tasks` that fails, or a pushed tag the clone lacks | `verify` | `task <name> failed`, `the tag <t> pushed is not in the clone` |
 | no tag made | `make` | `no tag made` |

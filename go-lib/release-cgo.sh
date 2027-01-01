@@ -3,7 +3,8 @@
 # readies the row's own runner for a CGO_ENABLED=1 build and puts the reproducible flags in the
 # environment of the steps after it. Its page: docs/go-release.md, "cgo rows".
 #
-# The row builds on its own system (cgo does not cross-compile here): TARGET's os must be RUNNER_OS's.
+# The row builds on its own system: TARGET's os must be RUNNER_OS's. One row alone cross-compiles:
+# windows_amd64 on a Linux X64 runner, in go-lib/mingw.txt's image, where release-container.sh installs MinGW.
 # linux: a C compiler is on the runner, and its glibc version is printed (the floor the row gives: a
 #   binary needs a glibc as new as the one it linked against). darwin: a C compiler. windows: a MinGW
 #   gcc, which is installed when the image lacks one, so the row's engine-command runs under
@@ -18,6 +19,9 @@
 # GITHUB_ENV, and CONTAINER (the row's engine-image, empty when it builds on the runner).
 # Out: CGO_ENABLED, GOFLAGS, CGO_CFLAGS, CGO_LDFLAGS, SOURCE_DATE_EPOCH and ENGINE_BUILD_ID to
 # $GITHUB_ENV, and a line for each; exit 1 on a runner that is not the target's or has no C compiler.
+# A windows_amd64 row built on Linux has LDFLAGS_WINDOWS in CGO_LDFLAGS_FOR_TARGET (LDFLAGS_IN before it)
+# and not in CGO_LDFLAGS: engine-command may build tools for the runner first, and Linux's linker refuses
+# a flag that is for Windows alone.
 #
 # ENGINE_BUILD_ID is the Go build id a darwin row links with, 64 hex digits; it is empty on linux and
 # windows. go makes a Mach-O program's LC_UUID from a build id that is not empty. With an empty one the
@@ -30,6 +34,8 @@
 set -uo pipefail
 # shellcheck source=go-lib/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+# shellcheck source=go-lib/mingw.sh
+. "$(dirname "${BASH_SOURCE[0]}")/mingw.sh"
 
 refuse() { red "go-release: cgo: ${TARGET:-?}: $*"; }
 case ${TARGET:-} in
@@ -38,6 +44,12 @@ darwin_*) os=darwin want_runner=macOS ;;
 windows_*) os=windows want_runner=Windows ;;
 *) refuse "the target's os is not linux, darwin or windows" ;;
 esac
+on_linux=
+if [ "$TARGET" = windows_amd64 ] && [ -n "${CONTAINER:-}" ]; then
+  mingw_read
+  [ "$CONTAINER" = "$mingw_image" ] || refuse "its container is $CONTAINER, not $mingw_image, the one go-lib/mingw.txt names"
+  on_linux=1 want_runner=Linux
+fi
 [ "${RUNNER_OS:-}" = "$want_runner" ] ||
   refuse "its runner is ${RUNNER_OS:-unknown}, not $want_runner: a cgo row builds on the target's own system"
 case ${TARGET#*_} in
@@ -87,8 +99,12 @@ if [ "$os" = windows ] && command -v cygpath >/dev/null 2>&1; then
   cflags="$cflags ${CFLAGS_IN//'${WORKSPACE}'/$(cygpath -w "${WORKSPACE:-}")}"
 fi
 case $os in darwin) extra=${LDFLAGS_DARWIN:-} ;; windows) extra=${LDFLAGS_WINDOWS:-} ;; *) extra= ;; esac
-ldflags="${LDFLAGS_IN:-} $extra"
-ldflags=$(printf '%s' "$ldflags" | tr -s ' ' | sed 's/^ //; s/ $//') # single-spaced and trimmed
+one_line() { printf '%s' "$1" | tr -s ' ' | sed 's/^ //; s/ $//'; } # single-spaced and trimmed
+ldflags=$(one_line "${LDFLAGS_IN:-} $extra")
+if [ -n "$on_linux" ]; then
+  target_ldflags=$ldflags
+  ldflags=$(one_line "${LDFLAGS_IN:-}")
+fi
 
 epoch=${EPOCH_IN:-}
 [ -n "$epoch" ] || epoch=$(git -C "$ws" log -1 --format=%ct HEAD 2>/dev/null)
@@ -110,6 +126,7 @@ goflags=${GOFLAGS_IN//'${ENGINE_BUILD_ID}'/$build_id}
 [ -n "${GITHUB_ENV:-}" ] || refuse "no GITHUB_ENV"
 vars=(CGO_ENABLED=1 "GOFLAGS=$goflags" "CGO_CFLAGS=$cflags" "CGO_LDFLAGS=$ldflags" "SOURCE_DATE_EPOCH=$epoch"
   "ENGINE_BUILD_ID=$build_id")
+[ -z "$on_linux" ] || vars+=("CGO_LDFLAGS_FOR_TARGET=$target_ldflags")
 for v in "${vars[@]}"; do
   [[ $v != *$'\n'* ]] || refuse "${v%%=*} holds a newline"
   printf '%s\n' "$v" >>"$GITHUB_ENV"

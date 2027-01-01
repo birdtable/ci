@@ -1,0 +1,16 @@
+{
+  "why": "a race report filed under a test that passed, in a package where another test failed",
+  "exit": 1,
+  "says": "failed (1): example.invalid/tc/passed TestFails",
+  "counts": "tests: 1 passed, 1 failed, 0 skipped, 0 unfinished",
+  "prints": [
+    "WARNING: DATA RACE",
+    "Write at 0x00c0000128 by goroutine 8:",
+    "      /tmp/tc/passed/passed_test.go:12 +0x44",
+    "      /tmp/tc/passed/passed_test.go:13 +0xa8"
+  ],
+  "break": {
+    "from": "or (.Action == \"output\" and $state.now)",
+    "to": "or false"
+  }
+}

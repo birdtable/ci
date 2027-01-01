@@ -32,7 +32,7 @@
 #   changes           the changes action's fixtures (tests/run.sh changes): every case green, and
 #                     each case's planted break red.
 #   script-tests      tests/run.sh's verdict, test-counts, validate-sha, tree-proof, actions, callers,
-#                     make-lib and ref-against-base suites:
+#                     make-lib, ref-against-base and proof-join suites:
 #                     verdict's rules over each fixture of tests/verdict, test-counts' over each
 #                     stream of tests/test-counts, validate-sha's over each case of
 #                     tests/validate-sha, tree-proof's over each case of tests/tree-proof (GitHub's
@@ -44,20 +44,29 @@
 #                     make-lib's over make-lib.yml's scripts and its own rules (tests/make-lib), with
 #                     the runner's own jq and the yq it fetches: every case green, each planted break red.
 #                     ref-against-base's over ref-against-base.yml's inputs, table and rules
-#                     (tests/ref-against-base): every case green, each planted break red. The git-env
+#                     (tests/ref-against-base): every case green, each planted break red.
+#                     proof-join's over proof-join.yml's scripts and its own rules, on recorded answers and
+#                     archives made by zip (tests/proof-join), the same. The git-env
 #                     suite: the GIT_* variables of a repository never reach a suite (tests/git-env).
 #                     And mac-units' over tools/mac-units and the workflows it reads (tests/mac-units).
 #                     fetch-limit's: every checkout here is under git's low speed limit, and git gives up a
 #                     server that sends nothing (tests/fetch-limit).
-#   go-lib-scripts    go-lib's scripts (tests/run.sh go-lib, deadline, proof and os): every case green,
-#                     and each case's planted break red. And tests/parts-real.sh: parts=N on the
-#                     runner's own go.
-#   go-preset-scripts  the scripts of the other Go presets and of tag-push.yml (tests/run.sh nightly,
-#                     release-proof, release, flake-hunt, module-live, golden and tagpush): every case
-#                     green, and each case's planted break red. release's offline case and
-#                     module-live's install and fetch run the runner's own go and zip, offline.
+#   go-lib-scripts    go-lib's scripts (tests/run.sh deadline, proof and os, and one half of go-lib's cases):
+#                     every case green, and each case's planted break red. And tests/parts-real.sh:
+#                     parts=N on the runner's own go.
+#   go-lib-scripts-2  the other half of go-lib's cases (tests/run.sh go-lib 2/2).
+#   go-preset-scripts  the scripts of the other Go presets, of tag-push.yml and of npm-release.yml
+#                     (tests/run.sh nightly, release-proof, release, flake-hunt, module-live, golden,
+#                     tagpush and npm-release): every case green, and each case's planted break red.
+#                     release's offline case and module-live's install and fetch run the runner's
+#                     own go and zip, offline.
 #                     And tests/fuzz-real.sh: go-nightly's fuzz script on Go 1.27.5, and tests/hunt-real.sh:
 #                     what a hunt shows, on the same Go.
+#   fuzz-sealed       go-nightly's sealed inputs (go-lib/fuzz-seal.sh) on Go 1.27.5 and age: a small module's
+#                     failing input is sealed and uploaded as go-nightly.yml uploads it
+#                     (tests/fuzz-sealed-real.sh seal). The page: docs/go-nightly.md.
+#   fuzz-sealed-opened  the artifact of fuzz-sealed has its one size, opens and holds the input; that job's log
+#                     and the run's other artifacts do not (tests/fuzz-sealed-real.sh open).
 #   content           content.yml's scripts (tests/run.sh content), green and red, with lychee,
 #                     gitleaks and hatch fetched at their pins by content/tools.sh. The page:
 #                     docs/content.md.
@@ -84,7 +93,8 @@
 # the new release's line from its checksums file, or the asset's digest on its release page.
 #
 # It holds no secret, and its token reads contents alone: validate-sha's compare call needs no more.
-# tree-proof's job alone also reads actions, to list runs, their jobs and their artifacts.
+# tree-proof's job and fuzz-sealed-opened alone also read actions: the one to list runs, their jobs and their
+# artifacts, the other for this run's own log and artifacts.
 #
 # Its page: SPEC.md, section 11, how the standard tests itself; each job's unit has its own.
 name: standard-test
@@ -707,7 +717,7 @@ jobs:
           YQ: ${{ runner.temp }}/bin/yq
         run: |
           red=0
-          for suite in verdict test-counts validate-sha tree-proof actions own-ci callers make-lib ref-against-base git-env mac-units fetch-limit; do
+          for suite in verdict test-counts validate-sha tree-proof actions own-ci callers make-lib ref-against-base proof-join git-env mac-units fetch-limit; do
             bash tests/run.sh "$suite" || red=1
           done
           [ "$red" = 0 ]
@@ -716,8 +726,9 @@ jobs:
   # tests/go-lib (counts, settings, plan, gate, the cache, the budget and the workflow's own rules),
   # tests/deadline, tests/proof and tests/os. A case that runs go test runs a stub of go, so no Go is
   # fetched here; tests/parts-real.sh alone runs the runner's own. Every suite runs, and so does
-  # parts-real.sh after a red one, and the job is red when any one is. tests/verdict/lib.sh reads the
-  # suites a job runs from this loop's exact form.
+  # parts-real.sh after a red one, and the job is red when any one is. tests/go-lib is in two shares, one here
+  # and one in go-lib-scripts-2: tests/cases.sh deals each case to one of them. tests/verdict/lib.sh reads the
+  # suites and the shares a job runs from the exact form of these steps, and is red on a case in no share.
   go-lib-scripts:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -725,11 +736,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: tests/run.sh, each suite
+      - name: tests/run.sh go-lib, the first share
+        shell: bash
+        run: bash tests/run.sh go-lib 1/2
+      - name: tests/run.sh, each other suite
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
           red=0
-          for suite in go-lib deadline proof os; do
+          for suite in deadline proof os; do
             bash tests/run.sh "$suite" || red=1
           done
           [ "$red" = 0 ]
@@ -738,13 +753,25 @@ jobs:
         shell: bash
         run: bash tests/parts-real.sh
 
+  # The second share of tests/go-lib: see go-lib-scripts.
+  go-lib-scripts-2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: tests/run.sh go-lib, the second share
+        shell: bash
+        run: bash tests/run.sh go-lib 2/2
+
   # The scripts of the other Go presets, each suite's cases green and each case's planted break red:
   # tests/nightly (go-nightly.yml's scripts and rules), tests/release-proof (go-release-proof.yml's),
   # tests/release (go-release.yml's scripts and rules), tests/flake-hunt (go-flake-hunt.yml's plan, gate
   # and rules), tests/module-live (go-module-live.yml's settings, install and fetch), tests/golden
-  # (go-golden-update.yml's inputs, head, tree, changed files and rules) and tests/tagpush
-  # (tag-push.yml's scripts and rules). A case that runs go test runs a stub of go, so no Go is fetched
-  # for one; the offline cases of release and module-live run the runner's own go and zip. tests/fuzz-real.sh
+  # (go-golden-update.yml's inputs, head, tree, changed files and rules), tests/tagpush
+  # (tag-push.yml's scripts and rules) and tests/npm-release (npm-release.yml's script and rules).
+  # A case that runs go test runs a stub of go, so no Go is fetched for one; the offline cases of release and module-live run the runner's own go and zip. tests/fuzz-real.sh
   # alone fetches a Go, 1.27.5, through the runner's own. Every suite runs, and so does fuzz-real.sh after a
   # red one, and the job is red when any one is.
   go-preset-scripts:
@@ -758,7 +785,7 @@ jobs:
         shell: bash
         run: |
           red=0
-          for suite in nightly release-proof release flake-hunt module-live golden tagpush; do
+          for suite in nightly release-proof release flake-hunt module-live golden tagpush npm-release; do
             bash tests/run.sh "$suite" || red=1
           done
           [ "$red" = 0 ]
@@ -770,6 +797,69 @@ jobs:
         if: ${{ !cancelled() }}
         shell: bash
         run: bash tests/hunt-real.sh
+
+  # go-nightly.yml's sealed inputs, from a red target to an artifact: fuzz.sh and fuzz-seal.sh on a small module
+  # with a target that fails, on the Go callers pin and age at the script's pin. The file is sealed by the script
+  # as it is, to a public key of the real kind that is age's own test key; then by a copy, to a key made in the
+  # job, and that one is uploaded, by the same action with the same settings as go-nightly.yml's step.
+  fuzz-sealed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      job: ${{ job.check_run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: fuzz and seal
+        run: bash tests/fuzz-sealed-real.sh seal
+      - name: the sealed inputs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-inputs-sealed-${{ job.check_run_id }}
+          path: ${{ runner.temp }}/fuzz-sealed/fuzz-inputs.age
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+      # A key made for this run, which opens the file above and no other. It is kept 1 day: after that,
+      # fuzz-sealed-opened passes in a rerun of all jobs, not in one of the failed jobs alone.
+      - name: the test's own key
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-sealed-test-key
+          path: ${{ runner.temp }}/test-key/key.txt
+          if-no-files-found: error
+          retention-days: 1
+
+  # What fuzz-sealed uploaded, opened with that key: the input is in it, and in nothing else of the run that a
+  # reader can fetch.
+  fuzz-sealed-opened:
+    needs: fuzz-sealed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: fuzz-inputs-sealed-${{ needs.fuzz-sealed.outputs.job }}
+          path: ${{ runner.temp }}/got
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: fuzz-sealed-test-key
+          path: ${{ runner.temp }}/test-key
+      - name: open it, and look for the input elsewhere
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          SEAL_JOB: ${{ needs.fuzz-sealed.outputs.job }}
+          ARTIFACT: fuzz-inputs-sealed-${{ needs.fuzz-sealed.outputs.job }}
+        run: bash tests/fuzz-sealed-real.sh open
 
   # content.yml's scripts (tests/run.sh content) with the tools content.yml fetches, each by
   # content/tools.sh at its pin: lychee, gitleaks, and hatch built from its module with the pinned
@@ -1008,7 +1098,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fixture: [all-green, allowed-skip, allowed-skip-other-system, allowed-skip-unlisted, listed-skip-gone, refused-allowed-skips, build-failure, chosen-tests,command-in-output, empty, exit-status, failure, forged-name, goroutine-panic, later-round-hang, no-passing-test, no-test-files, not-a-stream, os-exit, over-line, over-line-default, over-line-runner,refused-every-package, refused-exit-status, refused-no-test-packages, refused-package-line, skip, subtest-skip, testmain-exit, three-rounds, timeout-after-open-line, timeout-under-ended, truncated, under-line, under-line-runner, zero-passes]
+        fixture: [all-green, allowed-skip, allowed-skip-other-system, allowed-skip-unlisted, listed-skip-gone, refused-allowed-skips, build-failure, chosen-tests,command-in-output, empty, exit-status, failure, forged-name, goroutine-panic, later-round-hang, no-passing-test, no-test-files, not-a-stream, os-exit, over-line, over-line-default, over-line-runner, race-no-closing, race-two-packages, race-two-reports, race-under-failed, race-under-none, race-under-passed,refused-every-package, refused-exit-status, refused-no-test-packages, refused-package-line, skip, subtest-skip, testmain-exit, three-rounds, timeout-after-open-line, timeout-under-ended, truncated, under-line, under-line-runner, zero-passes]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1163,7 +1253,7 @@ jobs:
   # may be skipped. tests/verdict/lib.sh checks that needs names every job.
   verdict:
     if: ${{ always() }}
-    needs: [mac-units, public-text-test, go-proc, shared-tools, wrong-sha, other-sha, actionlint, shellcheck, zizmor, writes, changes, script-tests, content, docs, verdict-fixtures, verdict-planted, verdict-own-ci, test-counts-fixtures, validate-sha, tree-proof, go-lib-scripts, go-preset-scripts]
+    needs: [mac-units, public-text-test, go-proc, shared-tools, wrong-sha, other-sha, actionlint, shellcheck, zizmor, writes, changes, script-tests, content, docs, verdict-fixtures, verdict-planted, verdict-own-ci, test-counts-fixtures, validate-sha, tree-proof, go-lib-scripts, go-lib-scripts-2, go-preset-scripts, fuzz-sealed, fuzz-sealed-opened]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

@@ -21,13 +21,15 @@ reader who has never seen the repositories that call it.
 - `.github/workflows/go-nightly.yml`: the go-lib preset's nightly. It runs the whole tree on every runner, with race over every package, shuffle, fuzz and the vulnerability scan, and is skipped when main has not moved, except for the scan. Its page: `docs/go-nightly.md`.
 - `actions/nightly-report/`: the nightly's red nights on one standing issue, and the keeper of its schedule. It is called at `@main` and checks it was loaded at main, or at a full commit. Its page: `docs/nightly-report.md`.
 - `.github/workflows/go-release-proof.yml`: the go-lib preset's release proof. It runs validate-sha on main, tree-proof for the tag's tree and `os-proof`, then build and api, with no test run and nothing written. Its page: `docs/go-release-proof.md`.
-- `.github/workflows/go-release.yml`: a Go program's release build from a tag. It runs validate-sha on main and tree-proof for the tag's tree, builds the release twice to the same bytes (a macOS or Windows engine the caller declares is built once on a tag, and twice in the caller's nightly dry run), runs it on each system named, and hands the assets and the notes back as one artifact. On the tag itself, once every job before it is green, its `publish` job creates the release from them and reads it back: the one write in the shared workflows (section 9). Its scripts are `go-lib/release-*.sh`. Its page: `docs/go-release.md`.
+- `.github/workflows/go-release.yml`: a Go program's release build from a tag. It runs validate-sha on main and tree-proof for the tag's tree, builds the release twice to the same bytes (a macOS or Windows engine the caller declares is built once on a tag, and twice in the caller's nightly dry run), runs it on each system named (a Windows engine built on Linux is started on Windows in a dry run alone, and a tag's `check` says so), and hands the assets and the notes back as one artifact. Where the caller sets `attest`, its `sign` job signs the assets on a release's tag, and nothing is published unsigned. On the tag itself, once every job before it is green, its `publish` job creates the release from them and reads it back (section 9 says what each may write). Its scripts are `go-lib/release-*.sh`. Its page: `docs/go-release.md`.
 - `.github/workflows/go-golden-update.yml`: a Go program's golden files, written by hand at a branch's head on Linux. It refuses a branch, package or pattern that is not plain, resolves the branch on the caller's repository to exactly one commit, runs `go test -count=1 -run <pattern> <package> -update` there, and uploads each changed file and one diff as an artifact. It pushes nothing: `contents: read`, and no credential kept. Its scripts are `go-lib/golden-*.sh`. Its page: `docs/go-golden-update.md`.
 - `.github/workflows/go-tools.yml`: a Go repository's shared tools, written to its cache on Linux by a push to main that changed a pin, so the pull requests after it need not build them until the night. It runs the caller's `prepare` and nothing else of its code, only when the entry is a miss, with `contents: read`, and never writes the Go cache. Its page: `docs/go-tools.md`.
 - `.github/workflows/standard-test.yml`: this repository's own tests and lint, and its `verdict`.
 - `.github/workflows/canary.yml`: this repository's shared units, as a pull request leaves them, run against the public callers at their main. Its page: `docs/canary.md`.
 - `.github/workflows/tag-push.yml`: the tags a caller's Taskfile tasks made, pushed without the tasks holding a write token. `make` runs the tasks with `contents: read` and bundles the tags they made (and the records files the caller names) with each artifact's sha256 as an output; `push` checks the digest, that each tag is at the source or past it and not on the remote, and pushes `refs/tags/<tag>` alone, no force; `records-pr` puts the records on a new branch and opens a pull request, never pushing the default branch. It refuses a `pull_request` run. The caller carries the `concurrency:` block (section 9). Its scripts are `go-lib/tag-push-*.sh`. Its page: `docs/tag-push.md`.
-- `.github/workflows/canary-release.yml`: this repository's go-release.yml on a tag it never has, and tag-push.yml on a source it never has, on a push to main and by hand, never on a pull request, since its call grants `contents: write`. Its page: `docs/canary.md`.
+- `.github/workflows/proof-join.yml`: the files a commit's own green run proved it with, joined into one file for a release, so the release does not run the proof again. `source` names the commit, by a script of the caller's or as the run's own; `fetch` finds the one run that proves it (the pull request's, when its head had the commit's tree and base, or one by hand on the commit), takes the artifacts the caller names, each held to the sha256 GitHub recorded, and runs none of the caller's code; `join` holds the files to the sums `fetch` gave out and runs the caller's script, which leaves one file, handed on with its sha256. It refuses a `pull_request` run. Its scripts are `go-lib/proof-join-*.sh`. Its page: `docs/proof-join.md`.
+- `.github/workflows/npm-release.yml`: a release's npm packages, published by npm's trusted publishing with no stored secret. `guard` holds the inputs, then the run to the tag, the tag to the run's commit and its GitHub release to a public one; `pack` runs the caller's command with `contents: read` and no cache; `publish`, the one job with `id-token: write`, runs in the caller's environment, holds the archives to `pack`'s digest and runs the caller's command. Its script is `go-lib/npm-release.sh`. Its page: `docs/npm-release.md`.
+- `.github/workflows/canary-release.yml`: this repository's go-release.yml on a tag it never has, tag-push.yml on a source it never has, and npm-release.yml as a dry run, on a push to main and by hand, never on a pull request, since its calls grant writes. Its page: `docs/canary.md`.
 
 ## Contents
 
@@ -68,8 +70,9 @@ The reference pages: [selection.md](docs/selection.md) (the `changes` action), [
 - **Callers use `main`,** for every workflow and action, the ones that write or take a secret included. A
   change merged here reaches every caller on its next run. So main is protected (section 9), a change that
   would break callers ships behind a setting, and rollback is a revert. A full commit of main works the same.
-- **No secret and no write token in a shared workflow, at any ref,** but the two exceptions of section 9:
-  go-release.yml's `publish` job, and its `modules` job.
+- **No secret and no write token in a shared workflow, at any ref,** but the exceptions of section 9:
+  go-release.yml's `publish`, `sign` and `modules` jobs, tag-push.yml's `push` and `records-pr`, and
+  npm-release.yml's `publish`.
 - **Every setting is in a file a pull request can review.** No organisation or repository variable is read.
 
 ## 2. Stages
@@ -264,7 +267,7 @@ setting, job or artifact, with the test that proves it.
 | `os-proof` | At a tag, what the results of the other systems mean: `require` (a green run of each system of the nightly on this tree is a condition of the tag), `report` (they are looked up and printed, never a condition) or `off` (not looked up). Default `report`; `require` only where a repository sets it. | Fixture `tests/release-proof/os-proof`: recorded answers with a red macOS leg on the tag's tree; `report` passes and prints it, `require` is red naming the leg, `off` prints nothing. |
 | The nightly's `vuln` output | `go-nightly.yml` exposes `vuln` (the vulnerability scan's conclusion, `success` · `failure`) and `vuln-sha` (the commit it read). The scan runs every night, whether or not main moved, so a release can ask for a green scan of a recent night. With `cgo: true` and `vuln-goos`, each system is scanned on its own runner with cgo on, and `vuln` is `success` only when every one of those jobs was. | Fixture `tests/nightly/vuln`: a nightly over an unmoved main still writes `vuln` and `vuln-sha`; with a failing scan, `vuln=failure`. |
 | `deadline-scale` | On hosted macOS, `test-timeout` is multiplied by this number. A test that runs past the scaled deadline is reported as `deadline` with its own reason line, not as a test failure. | Fixture `tests/deadline/scale`: a recorded `go test -json` stream that ends in a timeout panic is reported as `unit: deadline: …`, and the scaled timeout is printed (`10m × 2 on macos-latest`). |
-| Tagging | Creating the tag stays the caller's own job. Publishing a Go program's release is go-release.yml's `publish` job, the one write in the shared workflows: on the tag alone, after a green `verdict`, with GITHUB_TOKEN. | `tests/release/publish.sh`, `tests/release/guard.sh` and the go-release rules: see section 9. |
+| Tagging | Creating the tag stays the caller's own job. Publishing a Go program's release is go-release.yml's `publish` job, the one job of the shared workflows that writes a release: on the tag alone, after a green `verdict`, with GITHUB_TOKEN. | `tests/release/publish.sh`, `tests/release/guard.sh` and the go-release rules: see section 9. |
 
 Inside a reusable workflow, `github.workflow` and the run's workflow path are the caller's. So the caller
 keeps its own workflow file name, and anything that looks a run up by that path keeps working after the move.
@@ -282,15 +285,26 @@ These are rules, and each shared workflow's tests hold them:
   here may be named `main`, and a tag ruleset refuses one: GitHub runs a tag's workflow in place of a
   branch's of the same name. own-ci accepts `main`, exactly as written, or a 40-hex commit of main, and is
   red on any other ref: a branch, a tag, `Main`, a short sha.
-- **The one exception is go-release.yml's `publish` job.** It alone sets its own permissions,
+- **The first exception is go-release.yml's `publish` job.** It sets its own permissions,
   `contents: write` and nothing else; it runs only when the run is on the tag itself and `guard`, `verdict`
-  and `check` are green; its token is GITHUB_TOKEN and it reads no other secret; it creates the release
+  and `check` are green, and `sign` too where the caller asked for a signature; its token is GITHUB_TOKEN and it reads no other secret; it creates the release
   from `.changes/<v>.md` and the assets `check` staged as a draft, and reads it back, red on any mismatch,
   before it makes a release tag's draft public and reads it back again. A job may
-  not ask for more than its caller grants, so a caller grants `contents: write` on its one calling job
+  not ask for more than its caller grants, so a caller grants `contents: write`, and the two scopes of
+  `sign` below, on its one calling job
   and nowhere else. The go-release rules (`go-lib/rules.sh`) are red
-  on a write anywhere else, on more than `contents: write` in `publish`, and on a `publish` that runs off
-  the tag or past a red `verdict`.
+  on a write anywhere else but in `sign`, on more than `contents: write` in `publish`, and on a `publish` that runs off
+  the tag, past a red `verdict`, or past a signature that was asked for and not made.
+- **The one `attestations: write` is go-release.yml's `sign` job,** and it is the second `id-token: write`,
+  beside npm-release.yml's. It sets `contents: read`, `id-token: write` and `attestations: write` and nothing
+  else. It runs only where the caller sets `attest`, on a release's tag, in a public repository, once
+  `guard`, `verdict` and `check` are green. It takes `check`'s files, held to the digest `check` gave, and
+  signs them with `actions/attest` at a full commit. It has no `environment:`, no cache, no build step, no
+  secret, and neither a checkout nor a command of the caller's, so nothing of the caller's runs beside that
+  right. `publish`, which holds neither scope, checks each file against the attestation before anything is
+  public. The go-release rules are red on either scope in another job or at the top, and on a `sign` that
+  is not that job word for word; own-ci is red when a file whose call grants them runs on
+  anything but `push`, `schedule` and `workflow_dispatch`.
 - **The other write is tag-push.yml's, in two jobs.** `push` sets `contents: write` and nothing else, and
   pushes `refs/tags/<tag>` for the tags `make` bundled, once their digest, their place at or past the source
   and the remote's lack of them are checked; `records-pr` sets `contents: write` and `pull-requests: write`
@@ -300,6 +314,17 @@ These are rules, and each shared workflow's tests hold them:
   one calling job, never runs it on `pull_request`, and
   carries the standard concurrency block, which never cancels a run that is pushing (`docs/tag-push.md`).
   The tag-push rules (`go-lib/rules.sh`) are red on a write anywhere else.
+- **proof-join.yml reads other runs, in one job, and writes nothing.** `fetch` sets `actions: read`,
+  `contents: read` and `pull-requests: read`; `source` and `join`, which run the caller's scripts, hold
+  `contents: read`. `fetch` never checks the caller out, its token reaches three steps as `GH_TOKEN` in `env:`,
+  and the step that opens what it downloaded has none. `tests/proof-join/rules.sh` is red on any other right,
+  token or order of steps.
+- **The other `id-token: write` is npm-release.yml's `publish` job.** It sets `contents: read` and
+  `id-token: write` and nothing else, and runs only when the run is on the tag, the tag's release is public
+  and `pack` is green, in the environment the caller names, on GitHub's own runner. It holds the archives to
+  the digest `pack` gave, and has no setup action, no cache, no install and no token in any `env:`. The
+  caller's `publish-command` runs beside that right. A caller grants it on its one calling job and nowhere
+  else. `tests/npm-release/rules.sh` is red on it anywhere else.
 - **The one secret is go-release.yml's private modules app.** A caller whose `go.mod` requires a private
   repository of its organization sets `private-modules` and passes `modules-app-id` and `modules-app-key`
   by name, never `secrets: inherit`, and only from a private repository: `guard` and `modules` refuse
@@ -318,7 +343,7 @@ These are rules, and each shared workflow's tests hold them:
   with its anchors and aliases expanded) grants no write anywhere: no scope at
   `write` in its top level or a job, and no `write-all`. A pull request that edits a workflow runs its own
   edit, so a write there would be in the hands of the pull request's head. canary-release.yml, which grants
-  go-release.yml `contents: write` and tag-push.yml `contents: write` and `pull-requests: write`, runs on a push to main and by hand alone. `tests/writes/check.sh` holds
+  go-release.yml `contents: write`, `id-token: write` and `attestations: write`, tag-push.yml `contents: write` and `pull-requests: write` and npm-release.yml `id-token: write`, runs on a push to main and by hand alone. `tests/writes/check.sh` holds
   the rule, in standard-test's `writes` job.
 - **Anything else that writes stays in the caller.** That covers creating a tag. A shared action that writes runs as a step of the caller's own job, with the
   caller's token, and is called at `@main` or a full 40-hex commit; its first step checks the ref it was
@@ -380,7 +405,7 @@ to fail is not counted as a check. The fixtures live in `tests/`, and `tests/run
 | loaded ref | A writing action's first step, over recorded `github.action_path` values: another branch, a tag, an empty segment, a ref other than `github.action_ref`. Each stops the step; only `@main` and a full commit pass. |
 | docs | A key of a workflow or action that its page does not document, and a key a page documents that no unit has: red, naming each. A workflow or action whose header names no page, two, or one outside `docs/` and SPEC.md: red. An example caller whose fence names no fixture, that differs from its fixture by a byte, or whose fixture actionlint or shellcheck refuses, and a fixture no page names: red. A relative link or anchor that names nothing, and a web link that does not answer: red. |
 | every workflow | actionlint, zizmor and shellcheck with nothing switched off; the permission rules of section 9; then the canary runs, required before merge. A tool pinned in several jobs of standard-test.yml has one version and one sha256 in every copy: a copy that differs is red, naming the pin. |
-| read-only rule | A copy of a shared workflow with `contents: write` planted in one job (any job but go-release's `publish` and tag-push's `push` and `records-pr`), and one with a secret read: the section 9 check is red, naming the job and the scope. Built with the workflow-rules check go-lib.yml brings. |
+| read-only rule | A copy of a shared workflow with `contents: write` planted in one job (any job but go-release's `publish` and `sign`, tag-push's `push` and `records-pr` and npm-release's `publish`), and one with a secret read: the section 9 check is red, naming the job and the scope. Built with the workflow-rules check go-lib.yml brings. |
 | pull_request write rule | Every workflow of this repository that a pull request starts, read by `tests/writes/check.sh`: a scope at `write` in its top level, in a job or in a calling job, and `write-all`, each red, naming the file and the grant; so is each of the five triggers, a trigger or a grant behind a YAML alias, canary-release.yml with a `pull_request` trigger added, and a folder with no workflow. The tree must count at least 3 workflows a pull request starts, so a match that finds none is red. A write in a workflow started by a push or a dispatch, or in a `workflow_call` file, is green. Suite `tests/writes`, in standard-test's `writes` job. |
 | fetch limit | Every `actions/checkout` step of this repository's workflows and actions, read by `tests/fetch-limit/check.sh`: a workflow or an action without `GIT_HTTP_LOW_SPEED_LIMIT: 1000` or `GIT_HTTP_LOW_SPEED_TIME: 60`, or with another value, a new checkout in a workflow that had none, a job or a `run:` that sets git's low speed again, a script's fetch that lifts it, and a push in any spelling (`git push`, `git -C x push`, `git -c a=b push`) without `GIT_HTTP_LOW_SPEED_LIMIT=0` before it, in a `run:` or in a `*.sh` of any top-level folder but `tests/` and `tools/`: each red, naming the file. Git itself, with `go-lib.yml`'s lines and a time of 2 seconds, gives up a server that sends nothing and one that sends 5 bytes a second, and hears a slow one that goes on sending to its end; without either line it still waits. [presets.md](docs/presets.md#a-fetch-that-stalls). Suite `tests/fetch-limit`, in standard-test's `script-tests` job. |
 | loaded commit | A copy of a shared workflow whose job checks out `github.sha` (or the default ref) for its scripts instead of `job.workflow_sha`, and one whose first log line is not that commit: the check is red, naming the job. |

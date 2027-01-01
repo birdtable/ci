@@ -8,15 +8,19 @@
 # DIST), CHECKSUMS (a file name inside DIST); INSTALL (JSON list of {os, archive}, an archive holding
 # {version} for the tag without its v), INSTALL_COMMAND, INSTALL_DIGEST (JSON list of install's runners);
 # OS (JSON list of runner labels), OS_COMMAND, OS_TIMEOUT_MINUTES; PRIVATE_MODULES (JSON list of
-# repository names), VISIBILITY (the repository's: private-modules needs private).
-# Out: run={"modules", "engine", "install", "os", "digest"}, engine (a row for each pass of each target; a target
-# built once has its build row alone, with "once": true), install (each row with archive filled
+# repository names), VISIBILITY (the repository's: private-modules needs private, attest public); ATTEST
+# (true or false: the release's files are to be signed).
+# Out: run={"modules", "engine", "start", "install", "os", "digest"}, engine (a row for each pass of each target; a target
+# built once has its build row alone, with "once": true; the build row of a windows_* target whose runner is not
+# a windows-* one has "elsewhere": true), start (in a dry run, a row for each of those), install (each row with archive filled
 # and digest true for a runner install-digest names; both with the row's slot) and os (each a matrix's
 # include list), and upload (the paths build uploads, one a line) to $GITHUB_OUTPUT; one line saying what runs; exit 1
 # on a setting it refuses.
 set -uo pipefail
 # shellcheck source=go-lib/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+# shellcheck source=go-lib/mingw.sh
+. "$(dirname "${BASH_SOURCE[0]}")/mingw.sh"
 
 refuse() { red "go-release: refused: $*"; }
 
@@ -125,28 +129,53 @@ oses=$(jq length <<<"$OS")
 
 why=$(private_modules_refusal "${PRIVATE_MODULES:-}") || refuse "$why"
 modules=$(jq length <<<"$PRIVATE_MODULES")
+# attest: a public repository's signature is checked by anyone from GitHub's public record of them. In
+# any other repository it is refused, in a dry run too, so that no tag is the first to say so.
+case ${ATTEST:-false} in
+true)
+  [ "${VISIBILITY:-}" = public ] ||
+    refuse "attest is set, but the repository is '${VISIBILITY:-}', not public: only a public repository's release is signed"
+  ;;
+false) ;;
+*) refuse "attest is '$ATTEST', not true or false" ;;
+esac
 # The modules job uploads their source as a run artifact, which a public repository's run serves to anyone.
 [ "$modules" -eq 0 ] || [ "${VISIBILITY:-}" = private ] ||
   refuse "private-modules is set, but the repository is '${VISIBILITY:-}', not private: the modules' copy is a run artifact, and a public repository's run serves its artifacts to anyone"
 
-# container: engine-image for a linux_* row, empty for any other row or with engine-image empty. slot: the
+# A windows_amd64 cgo row on a hosted Ubuntu runner builds there with MinGW, in go-lib/mingw.txt's image. The
+# -arm labels and ubuntu-slim, which has no Docker, are not among them: release-cgo.sh refuses such a row.
+mingw_row='(.target == "windows_amd64" and .cgo == true and (.os | test("^ubuntu-(latest|[0-9]{2}\\.[0-9]{2})$")))'
+mingw_image=
+mingw_os=$(jq -r "[.[] | select($mingw_row) | .os] | .[0] // \"\"" <<<"$ENGINE_TARGETS")
+[ -z "$mingw_os" ] || mingw_read
+
+# container: engine-image for a linux_* row, MinGW's image for a row built with it on Linux, and empty for any
+# other row or a linux_* one with engine-image empty. slot: the
 # job output slot-<n> in which the row gives its artifacts' digests, one a row; in install a runner
 # install-digest names has one, and any other row 0.
 # once: whether a row is built once is decided here alone: its rebuild is "dry-run", and this is no dry run. Its
 # build row then says so to every job that reads the matrix, and its rebuild row is dropped: that slot stays empty.
-engine=$(jq -c --arg image "${ENGINE_IMAGE:-}" --argjson dry "${DRY_RUN:-false}" '[.[] as $t | ("build", "rebuild") | {pass: ., target: $t.target, os: $t.os, cgo: ($t.cgo // false),
-  container: (if ($t.target | startswith("linux_")) then $image else "" end), once: ($t.rebuild == "dry-run" and ($dry | not))}]
-  | to_entries | map(.value + {slot: (.key + 1)}) | map(select((.once and .pass == "rebuild") | not) | if .once then . else del(.once) end)' <<<"$ENGINE_TARGETS")
+# elsewhere: whether a windows_* target is built on a runner that cannot start it is decided here alone too, by the
+# runner's label. A dry run starts what the build row made in the job start; on a tag, check says it was not started.
+engine=$(jq -c --arg image "${ENGINE_IMAGE:-}" --arg mingw "$mingw_image" --argjson dry "${DRY_RUN:-false}" '[.[] as $t | ("build", "rebuild") | {pass: ., target: $t.target, os: $t.os, cgo: ($t.cgo // false),
+  container: (if ($t.target | startswith("linux_")) then $image elif ($t | '"$mingw_row"') then $mingw else "" end), once: ($t.rebuild == "dry-run" and ($dry | not)),
+  elsewhere: (. == "build" and ($t.target | startswith("windows_")) and ($t.os | startswith("windows-") | not))}]
+  | to_entries | map(.value + {slot: (.key + 1)}) | map(select((.once and .pass == "rebuild") | not) | if .once then . else del(.once) end
+  | if .elsewhere then . else del(.elsewhere) end)' <<<"$ENGINE_TARGETS")
 once=$(jq -r '[.[] | select(.once) | .target] | join(" ")' <<<"$engine")
+start=$(jq -c --argjson dry "${DRY_RUN:-false}" '[.[] | select($dry and .elsewhere) | {target}]' <<<"$engine")
+started=$(jq -r '[.[].target] | join(" ")' <<<"$start")
 # {version} is the tag without its v, as GoReleaser's .Version names it in an archive's name.
 install=$(jq -c --arg v "$version" --argjson d "$INSTALL_DIGEST" \
   '[.[] | {os, archive: (.archive | gsub("\\{version\\}"; $v)), digest: (.os as $o | $d | index($o) != null)}]
   | [foreach .[] as $r (0; if $r.digest then . + 1 else . end; $r + {slot: (if $r.digest then . else 0 end)})]' <<<"$INSTALL")
 os=$(jq -c '[.[] | {os: .}]' <<<"$OS")
-run=$(jq -n -c --argjson m "$modules" --argjson e "$engines" --argjson i "$installs" --argjson o "$oses" --argjson g "$digests" \
-  '{modules: ($m > 0), engine: ($e > 0), install: ($i > 0), os: ($o > 0), digest: ($g > 0)}')
+run=$(jq -n -c --argjson m "$modules" --argjson e "$engines" --argjson s "$start" --argjson i "$installs" --argjson o "$oses" --argjson g "$digests" \
+  '{modules: ($m > 0), engine: ($e > 0), start: ($s != []), install: ($i > 0), os: ($o > 0), digest: ($g > 0)}')
 out run "$run"
 out engine "$engine"
+out start "$start"
 out install "$install"
 out os "$os"
 # upload: one path a line, as upload-artifact's path reads it
@@ -156,4 +185,4 @@ out os "$os"
   echo "$DIST/$CHECKSUMS"
   echo "RELEASE_UPLOAD_EOF"
 } >>"${GITHUB_OUTPUT:-/dev/stdout}"
-echo "release-settings: ${TAG:-a dry run}; private modules $(jq -r 'if length > 0 then join(" ") else "none" end' <<<"$PRIVATE_MODULES"); engine $(jq -r 'if length > 0 then [.[].target] | join(" ") else "off" end' <<<"$ENGINE_TARGETS"); install $(jq -r 'if length > 0 then [.[].os] | join(" ") else "off" end' <<<"$INSTALL"); install digest $(jq -r 'if length > 0 then join(" ") else "off" end' <<<"$INSTALL_DIGEST"); os $(jq -r 'if length > 0 then join(" ") else "off" end' <<<"$OS"); assets ${globs[*]} and $CHECKSUMS in $DIST; engine image ${ENGINE_IMAGE:-off}${once:+; engine built once: $once}"
+echo "release-settings: ${TAG:-a dry run}; private modules $(jq -r 'if length > 0 then join(" ") else "none" end' <<<"$PRIVATE_MODULES"); engine $(jq -r 'if length > 0 then [.[].target] | join(" ") else "off" end' <<<"$ENGINE_TARGETS"); install $(jq -r 'if length > 0 then [.[].os] | join(" ") else "off" end' <<<"$INSTALL"); install digest $(jq -r 'if length > 0 then join(" ") else "off" end' <<<"$INSTALL_DIGEST"); os $(jq -r 'if length > 0 then join(" ") else "off" end' <<<"$OS"); assets ${globs[*]} and $CHECKSUMS in $DIST; engine image ${ENGINE_IMAGE:-off}${mingw_os:+; windows_amd64 built on Linux ($mingw_os) in $mingw_image}${once:+; engine built once: $once}${started:+; the job start takes: $started}"

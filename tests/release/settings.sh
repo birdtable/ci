@@ -9,7 +9,7 @@
 check() {
   settings
   want_exit 0
-  want_out run '{"modules":false,"engine":true,"install":true,"os":true,"digest":false}'
+  want_out run '{"modules":false,"engine":true,"start":false,"install":true,"os":true,"digest":false}'
   want_out engine '[{"pass":"build","target":"linux_amd64","os":"ubuntu-latest","cgo":false,"container":"buildpack-deps:jammy@sha256:7b731556cb32e12f5fb5b1a312c7c7b98f5adeb869a37800d7a89623164f6a18","slot":1},{"pass":"rebuild","target":"linux_amd64","os":"ubuntu-latest","cgo":false,"container":"buildpack-deps:jammy@sha256:7b731556cb32e12f5fb5b1a312c7c7b98f5adeb869a37800d7a89623164f6a18","slot":2},{"pass":"build","target":"darwin_arm64","os":"macos-15","cgo":false,"container":"","slot":3},{"pass":"rebuild","target":"darwin_arm64","os":"macos-15","cgo":false,"container":"","slot":4}]'
   want_out install '[{"os":"ubuntu-latest","archive":"skein_linux_amd64.tar.gz","digest":false,"slot":0},{"os":"macos-latest","archive":"skein_darwin_arm64.tar.gz","digest":false,"slot":0}]'
   want_out os '[{"os":"macos-latest"}]'
@@ -19,7 +19,7 @@ check() {
 
   settings ENGINE_TARGETS='[]' INSTALL='[]' OS='[]' ENGINE_COMMAND= INSTALL_COMMAND= OS_COMMAND= NODE_VERSION=
   want_exit 0
-  want_out run '{"modules":false,"engine":false,"install":false,"os":false,"digest":false}'
+  want_out run '{"modules":false,"engine":false,"start":false,"install":false,"os":false,"digest":false}'
   want_out engine '[]'
   want_says 'release-settings: v1.4.0; private modules none; engine off; install off; install digest off; os off;'
 

@@ -1,0 +1,2 @@
+{"exit": 1, "says": "bundle.yml: its on: is not birdtable/ci's test caller's (actions/verdict/test-caller.yml, on)",
+ "break": {"from": " or .workflow_dispatch == null", "to": " or true"}}

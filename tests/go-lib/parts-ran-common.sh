@@ -26,7 +26,7 @@ legs='[{"runner":"macos-latest","domain":"time","part":1,"parts":1,"packed":true
 job() { # $@ NAME=value more
   put a/a_test.go 'package a'
   stub_cmd go "$go_stub"
-  run go-lib/test.sh PART=1 PARTS=1 PACKED=true 'SHARES=[]' POLL=1 PART_KIND=os-leg PART_RUNNER=macos-latest \
+  run go-lib/test.sh PART=1 PARTS=1 PACKED=true 'SHARES=[]' POLL=0.1 PART_KIND=os-leg PART_RUNNER=macos-latest \
     CI_DOMAIN=time CI_PKGS=./a "CI_TEST_JSON=$work/ev.json" "CI_PARTS_JSON=$work/rec/1.json" "$@"
   want_exit 0
 }

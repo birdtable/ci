@@ -514,14 +514,15 @@ first test, and on a small change that step is most of the run.
   ([why](go-nightly.md#the-cache)).
 - `cache: off` builds cold, for a library that suspects its cache.
 - **Test times** for [split](#split-a-systems-legs-on-a-basis)'s `time` basis are a separate entry,
-  `go-lib-times-v1-…`: the nightly's `parts` job writes each runner's test time a package from a green run
-  of main by schedule or dispatch, and the `changes` job reads the newest when a system splits by `time`. A
+  `go-lib-times-v1-…`: the nightly's `parts` job writes each runner's test time a package from a run
+  of main by schedule or dispatch, new for a runner whose own jobs passed
+  ([which](go-nightly.md#the-cache)), and the `changes` job reads the newest when a system splits by `time`. A
   stale or missing entry only makes the jobs less even; the `parts` job still checks that every test ran once.
   The entry is data, never code: split takes it only as a JSON object of runner to `./folder` to a
   non-negative number of seconds, at most 1 MiB. Any other is ignored whole, `time` weighs by size, and a
   line in the reason output says why.
 - **The times of single tests** are one more entry, `go-lib-test-times-v1-…`, written and read by the same
-  rules: for each runner and `./folder`, `tests`, the seconds of each top-level test of 1 s and more, and
+  rules: for each runner and `./folder`, `tests`, the seconds of each top-level test of 1 s and more, its parallel subtests' included, and
   `rest`, the sum of the shorter ones. split deals a cut package's tests by it. A stale or missing entry, or one
   that is ignored for its size or shape, leaves the dealing to the hash.
 
@@ -618,7 +619,7 @@ split: '{"macos": {"by": "time", "parts": 4}}'
 | Basis | Takes | Its jobs |
 |---|---|---|
 | `domains` | `jobs`, optional: an object from a job name to a list of domains | One job a domain, as now; a domain's `parts=N` still splits it. `jobs` puts listed domains in one job, which takes the most parts of its domains; a domain no job lists runs alone. |
-| `time` | `parts`, 1 to 20 | The reached packages packed by test time into `parts` jobs of near-equal weight. The time is each package's on main's last green nightly, kept for a runner whose nightly jobs run split or in parts (see [the cache](#the-cache)), so a caller sets the same `split` on its nightly; a package with none weighs its size, scaled to time by the packages that have both. |
+| `time` | `parts`, 1 to 20 | The reached packages packed by test time into `parts` jobs of near-equal weight. The time is each package's from main's last nightly that kept that runner's times, which it does for a runner whose nightly jobs passed and run split or in parts (see [the cache](#the-cache)), so a caller sets the same `split` on its nightly; a package with none weighs its size, scaled to time by the packages that have both. With no entry of main's for a runner, a line in the `changes` job's summary says what it was split by instead. An Intel macOS runner has no times, as `os-report` uploads no record, so the line shows on each of its runs. |
 | `size` | `parts`, 1 to 20 | As `time`, by the bytes of each package's `_test.go` files. |
 | `packages` | `parts`, 1 to 20 | As `time`, each package weighing one. |
 | `folders` | `groups`: an object from a job name to a list of paths, as the domains file writes them (`eng/...` a folder and those under it, `eng` the one package) | One job a group, holding each reached package whose folder the group's paths hold longest (the domains file's rule). A reached package no group holds runs in a job named `rest`. |

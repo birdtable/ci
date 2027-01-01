@@ -1,0 +1,2 @@
+{"exit": 1, "says": "test.yml: ci: asks to write: id-token",
+ "break": {"from": "npm-release\\\\.yml\" + at", "to": "[a-z-]+\\\\.yml\" + at"}}

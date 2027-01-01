@@ -5,7 +5,7 @@
 # to write anywhere but publish's contents: write, drops a need of check, checks the caller out but
 # through validate-sha, or runs no tree-proof in verdict is red, naming the rule. So is a publish
 # that runs off the tag (no tag: skipped) or past a red verdict (red verdict: skipped), asks for more
-# than contents: write or for none, or a job besides publish that sets permissions or publishes. So is
+# than contents: write or for none, or a job besides publish and sign that sets permissions, or besides publish that publishes. So is
 # a secret declared besides modules-app-id and modules-app-key, secrets read by index or whole, a secret or the app token read outside
 # job modules, a token asking more than contents: read or not scoped to private-modules, a
 # building job that does not need modules, a guard or modules job that does not
@@ -20,33 +20,9 @@
 # on its line too, and a [...] of several lines. So is a build or a rebuild without the
 # engine condition, which keeps a refused engine out of the release, or with a way round it. So is a
 # check that runs past a red install or os on a release, or that does not run past one on a dry run.
-wf=.github/workflows/go-release.yml
-# rules.sh reads every workflow beside the one it is given, so each copy is alone in work: a rule that names an
-# earlier copy would answer for this one.
-alone() { mkdir -p "$work" && find "$work" -maxdepth 1 -name '*.yml' -delete; }
-mutate() { # $1 text of the file (its first place), $2 what it becomes, $3 the copy's name in work
-  alone
-  FROM=$1 TO=$2 perl -0777 -ne '$i = index($_, $ENV{FROM}); exit 1 if $i < 0;
-    substr($_, $i, length $ENV{FROM}) = $ENV{TO}; print' "$CI/$wf" >"$work/$3" ||
-    fail "mutate: '$1' is not in $wf"
-  cp "$CI/.github/workflows/canary-publish-if.yml" "$work/"
-}
-mutate_again() { # $1 a copy mutate made, $2 text of it (its first place), $3 what it becomes
-  FROM=$2 TO=$3 perl -0777 -i -pe '$i = index($_, $ENV{FROM}); die "not in the copy\n" if $i < 0; substr($_, $i, length $ENV{FROM}) = $ENV{TO}' "$work/$1" ||
-    fail "mutate_again: '$2' is not in $1"
-}
-mutate_job() { # $1 job, $2 text in it (its first place there), $3 what it becomes, $4 the copy's name in work
-  alone
-  JOB=$1 FROM=$2 TO=$3 perl -0777 -ne '$j = index($_, "\n  $ENV{JOB}:\n"); exit 1 if $j < 0;
-    $i = index($_, $ENV{FROM}, $j); exit 1 if $i < 0; substr($_, $i, length $ENV{FROM}) = $ENV{TO}; print' "$CI/$wf" >"$work/$4" ||
-    fail "mutate_job: '$2' is not in job $1 of $wf"
-  cp "$CI/.github/workflows/canary-publish-if.yml" "$work/"
-}
-fold_fixture() { # $1 text of canary-publish-if.yml in work, $2 what it becomes
-  FROM=$1 TO=$2 perl -0777 -i -pe '$i = index($_, $ENV{FROM}); die "not in the fixture\n" if $i < 0; substr($_, $i, length $ENV{FROM}) = $ENV{TO}' "$work/canary-publish-if.yml" ||
-    fail "fold_fixture: '$1' is not in canary-publish-if.yml"
-}
-rules() { run go-lib/rules.sh WORKFLOW="$1" PROFILE=go-release; }
+# rules-start.sh holds the start job, rules-sign.sh the signature.
+# shellcheck source=tests/release/rules-common.sh
+. "$suite_dir/rules-common.sh"
 check() {
   run go-lib/rules.sh "WORKFLOW=$CI/$wf"
   want_exit 0
@@ -89,7 +65,7 @@ check() {
   actions: read' write.yml
   rules write.yml
   want_exit 1
-  want_says "a write permission besides publish's contents: write; publish alone writes"
+  want_says "a write permission besides publish's contents: write and sign's id-token: write and attestations: write; publish alone writes, and sign alone signs"
 
   mutate '    needs: [guard, engine, build, rebuild, install, os]' '    needs: [guard, engine, build, rebuild]' needs.yml
   rules needs.yml
@@ -115,13 +91,13 @@ check() {
   want_says 'job os: checks out a commit other than through validate-sha'
 
   # No tag: skipped. publish's if: must ask guard whether the run is on the tag.
-  mutate "needs.guard.outputs.publish == 'true' && needs.guard.result" "needs.guard.result" no-tag.yml
+  mutate_job publish "needs.guard.outputs.publish == 'true' && needs.guard.result" "needs.guard.result" no-tag.yml
   rules no-tag.yml
   want_exit 1
   want_says "job publish: if: is not \${{ !cancelled() && needs.guard.outputs.publish == 'true' && needs.guard.result == 'success' && needs.verdict.result == 'success' && needs.check.result == 'success'"
 
   # Red verdict: skipped. publish's if: must ask for a green verdict.
-  mutate " && needs.verdict.result == 'success' && needs.check.result" " && needs.check.result" verdict-red.yml
+  mutate_job publish " && needs.verdict.result == 'success' && needs.check.result" " && needs.check.result" verdict-red.yml
   rules verdict-red.yml
   want_exit 1
   want_says 'job publish: if: is not'
@@ -132,10 +108,10 @@ check() {
   want_exit 1
   want_says 'job publish: if: is not'
 
-  mutate '    needs: [guard, verdict, check]' '    needs: [guard, check]' publish-needs.yml
+  mutate_job publish '    needs: [guard, verdict, check, sign]' '    needs: [guard, check, sign]' publish-needs.yml
   rules publish-needs.yml
   want_exit 1
-  want_says 'job publish: needs is not [guard, verdict, check]'
+  want_says 'job publish: needs is not [guard, verdict, check, sign]'
 
   # A skipped modules (no private-modules): publish must still run, so its if: starts with !cancelled(),
   # and so does every job after a job that can be skipped. canary-publish-if.yml keeps publish's text.
@@ -160,9 +136,9 @@ check() {
 
   # A folded if: is read whole: publish's text folded onto a second line is still publish's, and with a
   # line added it is not, though canary-publish-if.yml is folded the same way.
-  one="    if: \${{ !cancelled() && needs.guard.outputs.publish == 'true' && needs.guard.result == 'success' && needs.verdict.result == 'success' && needs.check.result == 'success' }}"
+  one="    if: \${{ !cancelled() && needs.guard.outputs.publish == 'true' && needs.guard.result == 'success' && needs.verdict.result == 'success' && needs.check.result == 'success' && (needs.sign.result == 'success' || (needs.sign.result == 'skipped' && needs.guard.outputs.sign != 'true')) }}"
   first="\${{ !cancelled() && needs.guard.outputs.publish == 'true' &&"
-  rest="needs.guard.result == 'success' && needs.verdict.result == 'success' && needs.check.result == 'success'"
+  rest="needs.guard.result == 'success' && needs.verdict.result == 'success' && needs.check.result == 'success' && (needs.sign.result == 'success' || (needs.sign.result == 'skipped' && needs.guard.outputs.sign != 'true'))"
   folded="    if: >-
       $first
       $rest }}"
@@ -249,7 +225,7 @@ check() {
 ' publish-all.yml
   rules publish-all.yml
   want_exit 1
-  want_says 'job publish: permissions is not contents: write alone'
+  want_says 'job publish: permissions is not a block of its own'
 
   mutate '    permissions:
       contents: write
@@ -265,7 +241,7 @@ check() {
 ' check-write.yml
   rules check-write.yml
   want_exit 1
-  want_says 'a job sets its own permissions; publish alone does'
+  want_says 'a job sets its own permissions; publish and sign alone do'
 
   # check's two forms: a release asks for install and os, a dry run for build and rebuild alone.
   local dry="(inputs.dry-run || ((needs.install.result == 'success'" checkbad='job check: if: is not !cancelled()'
@@ -536,7 +512,7 @@ ${upload}        with:
   want_not_says "$order"
 
   # Nor in any other job, on a step or on the job.
-  for job in guard verdict modules build rebuild install os publish; do
+  for job in guard verdict modules build rebuild install os sign publish; do
     mutate_job "$job" "      - name: name go-lib's own commit
 " "      - name: name go-lib's own commit
         continue-on-error: true
@@ -694,7 +670,7 @@ ${upload}        with:
   want_says 'job build: uploads an artifact whose digest is no output of the job'
 
   # Nothing else is downloaded once release-check.sh has compared the builds.
-  hold=$(perl -0777 -ne '($j) = /^  check:\n(.*?)(?=^  publish:\n)/ms; print $1 if $j =~ /(      - uses: actions\/download-artifact.*?release-artifacts\.sh" one\n)/s' "$CI/$wf"; echo .)
+  hold=$(perl -0777 -ne '($j) = /^  check:\n(.*?)(?=^  sign:\n)/ms; print $1 if $j =~ /(      - uses: actions\/download-artifact.*?release-artifacts\.sh" one\n)/s' "$CI/$wf"; echo .)
   hold=${hold%.}
   mutate_job check "$hold" '' download-late.yml
   mutate_again download-late.yml "$fetched" "$hold$fetched"

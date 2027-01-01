@@ -7,6 +7,12 @@
       "path": "explorer/NOTICES.md",
       "sha256": "9c01ef3c4e53ed288a5772b9c337d72422a9b4c4faaa688156fae3d02263431a",
       "reason": "Licence texts of the packages the explorer ships, word for word as their publishers wrote them. The e-mail addresses in them are copyright and credit lines of outside authors."
+    },
+    {
+      "repo": "birdtable/gragas-plugins",
+      "path": "plugins/ast-grep/5.0.1/testdata/untouched/request.json",
+      "sha256": "6e3f6aa2fff9aff502da2e47fc50d39698a0a99a194eff1b137666d5039d7d9c",
+      "reason": "Rule names of the public birdtable/rulebook, as keys of a recorded request. gitleaks reads twelve of them as an API key."
     }
   ]
 }

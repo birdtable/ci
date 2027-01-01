@@ -14,8 +14,20 @@ fail() { echo "FAIL $1: $2"; fails=$((fails + 1)); }
 # <name>.want says the exit, an ::error line it must print ("says"),
 # and the counts line, which must be in the log and the summary; an empty counts line is an input
 # refused before anything is read, so no counts line and no output may be written; and, when set, a line
-# or a list of lines, each of which the log must hold once ("prints"). A red run's log must stop workflow
-# commands before any test's output and resume them at the end.
+# or a list of lines, each of which the log must hold once ("prints"), and a list of texts it must not hold
+# ("hides"). A red run's log must stop workflow commands before any test's output and resume them at the end.
+# A .want with "break": {"from", "to"} is run again on a copy of run.sh with that text replaced, once, and
+# must then miss a line of "prints" or hold a text of "hides": the planted break proves the case can go red.
+
+# Prints each rule of "prints" and "hides" that the log $1 does not hold to.
+unmet() { # $1 the log, $2 the .want
+  jq -r '.prints // empty | if type == "array" then .[] else . end' "$2" | while IFS= read -r l; do
+    [ "$(grep -cxF -- "$l" "$1")" = 1 ] || echo "not once: '$l'"
+  done
+  jq -r '.hides // [] | .[]' "$2" | while IFS= read -r l; do
+    ! grep -qF -- "$l" "$1" || echo "there: '$l'"
+  done
+}
 for f in tests/test-counts/*.jsonl; do
   name=$(basename "$f" .jsonl)
   want=tests/test-counts/$name.want
@@ -34,9 +46,7 @@ for f in tests/test-counts/*.jsonl; do
   want_exit=$(jq -r '.exit' "$want")
   says=$(jq -r '.says' "$want")
   counts=$(jq -r '.counts' "$want")
-  lacks=$(jq -r '.prints // empty | if type == "array" then .[] else . end' "$want" | while IFS= read -r l; do
-    [ "$(grep -cxF -- "$l" "$out")" = 1 ] || echo "'$l'"
-  done)
+  lacks=$(unmet "$out" "$want")
   warns=$(jq -r '.warns // ""' "$want")
   warned=$(sed -n 's/^::warning title=test-counts:://p' "$out")
   record=$(jq -c '.record // empty' "$want")
@@ -51,7 +61,7 @@ for f in tests/test-counts/*.jsonl; do
   elif [ "$warned" != "$warns" ]; then
     fail "test-counts/$name" "warnings '$warned', want '$warns'"
   elif [ -n "$lacks" ]; then
-    fail "test-counts/$name" "not in the log once: $lacks"
+    fail "test-counts/$name" "the log: $lacks"
   elif [ -z "$counts" ]; then
     if [ "$want_exit" != 1 ] || [ -s "$gho" ] || [ -s "$ghs" ] || grep -q '^tests: ' "$out"; then
       fail "test-counts/$name" "a refused input, yet it read the stream: $(tr '\n' ' ' <"$out")"
@@ -70,6 +80,40 @@ for f in tests/test-counts/*.jsonl; do
   fi
   rm -f "$out" "$gho" "$ghs" "$rec"
 done
+
+# The planted breaks. A copy stands where run.sh does, beside go-lib, whose names.sh it reads.
+tree=$(mktemp -d)
+mkdir -p "$tree/actions/test-counts"
+cp -R go-lib "$tree/go-lib"
+broken=$tree/actions/test-counts/run.sh
+script=$(cat actions/test-counts/run.sh; printf x)
+script=${script%x}
+for want in tests/test-counts/*.want; do
+  jq -e 'has("break")' "$want" >/dev/null || continue
+  name=$(basename "$want" .want)
+  from=$(jq -r '.break.from' "$want")
+  to=$(jq -r '.break.to' "$want")
+  rest=${script#*"$from"}
+  if [[ $script != *"$from"* || $rest == *"$from"* ]]; then
+    fail "test-counts/$name break" "the break's text is not in run.sh once"
+    continue
+  fi
+  printf '%s' "${script%%"$from"*}$to$rest" >"$broken"
+  out=$(mktemp)
+  status=0
+  JSON=tests/test-counts/$name.jsonl GITHUB_OUTPUT=/dev/null GITHUB_STEP_SUMMARY=/dev/null \
+    bash "$broken" >"$out" 2>&1 || status=$?
+  # Still the case's own exit, so it is the rules on the log that the break turns red, not a script
+  # that no longer runs.
+  why=$(unmet "$out" "$want")
+  if [ "$status" = "$(jq -r .exit "$want")" ] && [ -n "$why" ]; then
+    pass "test-counts/$name red under its break: $(head -1 <<<"$why")"
+  else
+    fail "test-counts/$name break" "exit $status, ${why:-the rules still hold}"
+  fi
+  rm -f "$out"
+done
+rm -rf "$tree"
 
 # The line's planted break: with the comparison gone, over-line's stream goes green.
 # The copy stands where run.sh does, beside go-lib, whose names.sh it reads.

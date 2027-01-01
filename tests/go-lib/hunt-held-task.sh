@@ -9,7 +9,7 @@ check() {
 echo $word >&2
 echo $word >>\"\$GITHUB_STEP_SUMMARY\"
 exit 1"
-  run go-lib/test.sh TASK=hunt POLL=1 HUNT_VISIBILITY=public CI_TEST_JSON="$work/e.jsonl"
+  run go-lib/test.sh TASK=hunt POLL=0.1 HUNT_VISIBILITY=public CI_TEST_JSON="$work/e.jsonl"
   want_status 0
   want_out status 1
   no_word

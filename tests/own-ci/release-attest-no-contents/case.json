@@ -1,0 +1,8 @@
+{
+  "exit": 1,
+  "says": "test.yml: release: asks to write: id-token, attestations",
+  "break": {
+    "from": "($w | sort) == [\"attestations\", \"contents\", \"id-token\"]",
+    "to": "($w - [\"attestations\", \"contents\", \"id-token\"]) == []"
+  }
+}

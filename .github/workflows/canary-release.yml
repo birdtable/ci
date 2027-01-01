@@ -5,9 +5,10 @@
 # Its page: docs/canary.md.
 #
 # The call grants contents: write, since go-release.yml's publish job asks for it and GitHub refuses
-# a call whose job asks for more than its caller grants. No pull_request run holds contents: write,
-# so this is not a leg of canary.yml: it runs on a push to main, and by hand (gh workflow run
-# canary-release.yml), never on a pull request. publish runs on the tag alone, after a green guard,
+# a call whose job asks for more than its caller grants. It grants id-token: write and attestations: write
+# too, for its sign job, for the same reason: the call does not set attest, so sign is skipped, and GitHub
+# asks for the grant all the same. No pull_request run holds a write, so this is not a leg of canary.yml: it runs on a push to main, and
+# by hand (gh workflow run canary-release.yml), never on a pull request. publish runs on the tag alone, after a green guard,
 # and this run is on a branch with a tag guard refuses, so nothing is written. It holds no secret,
 # and no checkout keeps a credential.
 # It also calls this head's tag-push.yml on a source no repository has: red at make, nothing pushed.
@@ -15,6 +16,9 @@
 # canary.yml either: twice with one header on the pull request this commit belongs to (or the
 # dispatch's pr), first with a body and then with an artifact's, and once with no body, red by design.
 # One comment must hold the header, the token's, edited to the second body, and none the refused one's.
+# And it calls this head's npm-release.yml as a dry run, which packs a small package of tests/npm-release and
+# publishes nothing: the call must grant id-token: write, which no pull request's run of ours gets, so it is
+# here too. publish is skipped, and its command is exit 1.
 name: canary-release
 
 on:
@@ -36,13 +40,16 @@ permissions:
   contents: read
 
 jobs:
-  # This head's go-release.yml, red by design: GitHub names no commit for the tag. It is the one
-  # job here that grants a write, and the job below is the check.
+  # This head's go-release.yml, red by design: GitHub names no commit for the tag. The job below is the
+  # check.
   release-no-tag:
     name: release-no-tag, red by design
     # contents: write for publish, which never runs here: the run is not on the tag, and guard is red.
+    # id-token: write and attestations: write for sign, which never runs here either.
     permissions:
       contents: write
+      id-token: write
+      attestations: write
       actions: read
     uses: ./.github/workflows/go-release.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
     with:
@@ -107,6 +114,45 @@ jobs:
           echo "canary-release: tag-push on a missing source: $RESULT, tags '$TAGS', pull request '$PR_URL'"
           if [ "$RESULT" != failure ] || [ -n "$TAGS" ] || [ -n "$PR_URL" ]; then
             echo "::error title=canary-release::tag-push on a missing source: want refused by make (failure, no tags, no pull request)"
+            exit 1
+          fi
+
+  # This head's npm-release.yml, a dry run: guard takes this run's commit, pack packs one small package with
+  # plain npm pack, and publish is skipped. It grants what publish asks for, since GitHub refuses a call whose
+  # job asks for more than its caller grants.
+  npm-dry-run:
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/npm-release.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+    with:
+      dry-run: true
+      go-version-file: ''
+      pack-command: |
+        mkdir "$RUNNER_TEMP/npm-archives"
+        npm pack ./tests/npm-release/package --pack-destination "$RUNNER_TEMP/npm-archives"
+      publish-command: exit 1
+
+  # npm-release green, with the one archive handed on. Its publish would have been red.
+  npm:
+    if: ${{ always() }}
+    needs: [npm-dry-run]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ needs.npm-dry-run.result == 'success' }}
+        with:
+          name: npm-release-npm-archives
+          path: ${{ runner.temp }}/npm
+      - name: packed, and nothing published
+        env:
+          RESULT: ${{ needs.npm-dry-run.result }}
+        run: |
+          made=$(find "$RUNNER_TEMP/npm" -type f 2>/dev/null | while IFS= read -r f; do echo "${f##*/}"; done)
+          echo "canary-release: npm-release on a dry run: $RESULT, packed '$made'"
+          if [ "$RESULT" != success ] || [ "$made" != birdtable-ci-canary-0.0.0.tgz ]; then
+            echo "::error title=canary-release::npm-release on a dry run: want success, and birdtable-ci-canary-0.0.0.tgz alone packed"
             exit 1
           fi
 

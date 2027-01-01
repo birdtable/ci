@@ -40,7 +40,7 @@ job() { # $1 the job's number, $2... NAME=value more
   local i=$1
   shift
   rm -f "$work/calls$i"
-  run go-lib/test.sh PART="$i" PARTS=2 PACKED=true POLL=1 PART_KIND=os-leg PART_RUNNER=macos-latest CI_DOMAIN=size \
+  run go-lib/test.sh PART="$i" PARTS=2 PACKED=true POLL=0.1 PART_KIND=os-leg PART_RUNNER=macos-latest CI_DOMAIN=size \
     "CI_PKGS=$(jq -r --argjson i "$i" '.[$i - 1].pkgs' <<<"$legs" | tr -d '\r')" \
     "SHARES=$(jq -c --argjson i "$i" '.[$i - 1].shares' <<<"$legs" | tr -d '\r')" \
     "CI_TEST_JSON=$work/ev$i.json" "CI_PARTS_JSON=$work/rec/$i.json" "TESTS=$work/tests" "CALLS=$work/calls$i" "$@"

@@ -35,6 +35,8 @@ preset by the workflow it calls, and writes down only what differs.
 | Tag | release proof | `go-release.yml`, then the repository's own `publish` job | dispatch-only release | package and verify | none | none: callers use main |
 | Module live (after a tag) | [`go-module-live.yml`](go-module-live.md), on the tag | `go-module-live.yml`, after `publish` | none: private | none | none | none |
 | Tags made by tasks | [`tag-push.yml`](tag-push.md), where a repository's tasks make tags | `tag-push.yml`, then nothing of its own | dispatch or tag push only, never a pull request | none | none | none: callers use main |
+| A release from a green run's files | [`proof-join.yml`](proof-join.md), before the job that builds the release | the same | dispatch or tag push only, never a pull request | none | none | none: callers use main |
+| npm packages of a release | [`npm-release.yml`](npm-release.md), after the job that makes the release public | `npm-release.yml`, then nothing of its own | release tag only, never a pull request | none | none | none: callers use main |
 | A test against its base | [`ref-against-base.yml`](ref-against-base.md), then [`sticky-comment.yml`](sticky-comment.md), by label or by hand | the same | the same | none | none | none |
 | `os-proof` (at the tag) | `report` | `report` | not used | not used | not used | not used |
 | Required checks | `verdict`, `public-text / public-text` | `verdict`, `public-text / public-text` | none on GitHub | `verdict`, `public-text / public-text` | `verdict`, `public-text / public-text` | `verdict`, `public-text / public-text` |

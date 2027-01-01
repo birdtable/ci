@@ -34,7 +34,7 @@ parts() { # the three parts, then the parts job
   rm -rf "$work/rec"
   : >"$work/calls"
   for i in 1 2 3; do
-    run go-lib/test.sh TASK=ci PART=$i PARTS=3 POLL=1 PART_KIND=unit PART_RUNNER=ubuntu-latest CI_DOMAIN=all \
+    run go-lib/test.sh TASK=ci PART=$i PARTS=3 POLL=0.1 PART_KIND=unit PART_RUNNER=ubuntu-latest CI_DOMAIN=all \
       "CI_TEST_JSON=$work/ev$i.json" "CI_PARTS_JSON=$work/rec/$i.json" "TESTS=$work/tests" "CALLS=$work/calls" "$@"
     want_exit 0
   done

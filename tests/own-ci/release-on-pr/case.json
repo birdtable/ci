@@ -1,0 +1,2 @@
+{"says": "own-ci: green",
+ "break": {"from": "def signs: attested and (writes | sort) == [\"attestations\", \"contents\", \"id-token\"]", "to": "def signs: attested"}}

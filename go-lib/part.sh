@@ -21,8 +21,8 @@
 # PART_MAX, the most bytes one go test's packages and -run take (20000 on Windows, whose whole command line
 # holds 32767 characters; 100000 on any other system: Linux takes 131072 bytes in one argument).
 # Out: the events in CI_TEST_JSON; the record, {kind, runner, domain, part, parts, packed, pkgs, times (seconds a
-# package), tests (seconds a top-level test of each package, the mean of its -count rounds), listed, ran, rounds,
-# again, passed, failed, skipped}, in CI_PARTS_JSON, for the parts job; empty=true to $GITHUB_OUTPUT when no test
+# package), tests (seconds a top-level test of each package with its parallel subtests, the mean of its -count
+# rounds), listed, ran, rounds, again, passed, failed, skipped}, in CI_PARTS_JSON, for the parts job; empty=true to $GITHUB_OUTPUT when no test
 # of this part's is among the domain's reached packages, and nothing ran. ran holds a test once for each time it
 # ran over the COUNT rounds (rounds), so a second run in one job is seen, and again holds [package, test, runs]
 # for each test run more often than that. A task's count is not known, so there ran holds each test once.
@@ -236,7 +236,9 @@ part_task() {
   return "$status"
 }
 
-# part_record writes this part's record from its plan, $1, and the events.
+# part_record writes this part's record from its plan, $1, and the events. Go stops a test's clock while its
+# parallel subtests run, so theirs are added to it; the clock of a test that is not parallel runs on, and holds
+# them already. Not counted twice over: the few seconds of a parallel subtest before its t.Parallel.
 part_record() {
   [ -n "${CI_PARTS_JSON:-}" ] || return 0
   mkdir -p "$(dirname "$CI_PARTS_JSON")"
@@ -245,17 +247,25 @@ part_record() {
     --argjson packed "$([ "${PACKED:-false}" = true ] && echo true || echo false)" \
     --argjson rounds "${COUNT:-1}" --arg task "${TASK:-}" '
     def ended($a): map(select(.Action == $a) | [.Package, .Test]) | unique | length;
+    def names($a): map(select(.Action == $a) | {key: ([.Package, .Test] | tojson), value: true}) | from_entries;
     [inputs | fromjson? | select(type == "object")] as $all
     | [$all[] | select(.Test != null)] as $t
     | ($plan[0].dirs // {}) as $dirs
+    | ($t | names("run")) as $started
+    | ($t | names("pause")) as $paused
     | [$t[] | select(.Action == "run" and (.Test | contains("/") | not)) | [.Package, .Test]] as $runs
     | {kind: $kind, runner: $runner, domain: $domain, part: $part, parts: $parts, packed: $packed,
        pkgs: ([$dirs[]] | unique),
        times: ([$all[] | select(.Test == null and (.Action == "pass" or .Action == "fail") and .Elapsed != null)
          | {key: ($dirs[.Package] // .Package), value: .Elapsed}] | group_by(.key) | map({key: .[0].key, value: (map(.value) | add)}) | from_entries),
-       tests: ([$t[] | select((.Action == "pass" or .Action == "fail" or .Action == "skip") and .Elapsed != null and (.Test | contains("/") | not))
-         | {pkg: ($dirs[.Package] // .Package), test: .Test, s: .Elapsed}] | group_by([.pkg, .test])
-         | map({pkg: .[0].pkg, test: .[0].test, s: (map(.s) | add / length)}) | group_by(.pkg)
+       tests: ([$t[] | select((.Action == "pass" or .Action == "fail" or .Action == "skip") and .Elapsed != null)
+         | . as $e | (.Test | split("/")) as $n
+         # A subtest is added when it called t.Parallel, and so did every test between it and the top-level one.
+         | select(($n | length) == 1 or ($paused[[$e.Package, $e.Test] | tojson]
+             and all(range(2; $n | length) | [$e.Package, ($n[0:.] | join("/"))] | tojson; $paused[.] or ($started[.] | not))))
+         | {pkg: ($dirs[.Package] // .Package), test: $n[0], s: .Elapsed, top: (($n | length) == 1)}] | group_by([.pkg, .test])
+         | map(select(any(.[]; .top)) | {pkg: .[0].pkg, test: .[0].test, s: ((map(.s) | add) / (map(select(.top)) | length))})
+         | group_by(.pkg)
          | map({key: .[0].pkg, value: (map({key: .test, value: .s}) | from_entries)}) | from_entries),
        listed: $plan[0].listed,
        ran: ($runs

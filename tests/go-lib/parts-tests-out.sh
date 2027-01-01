@@ -5,7 +5,7 @@
 # output tests says whether the file holds a time (the nightly's save reads it). split.sh takes the file as it is.
 record() { # $1 the record's number, $2 kind, $3 domain, $4 part, $5 the domain's listed tests, $6 its own tests' seconds
   put "rec/$1.json" "$(jq -n -c --arg kind "$2" --arg domain "$3" --argjson part "$4" --argjson listed "$5" --argjson tests "$6" '
-    {kind: $kind, runner: "ubuntu-latest", domain: $domain, part: $part, parts: 2, packed: false, tests: $tests, listed: $listed,
+    {kind: $kind, state: "success", runner: "ubuntu-latest", domain: $domain, part: $part, parts: 2, packed: false, tests: $tests, listed: $listed,
      ran: [$tests | to_entries[] | .key as $p | .value | keys[] | [$p, .]], passed: 1, failed: 0, skipped: 0}')"
 }
 unit='[{"runner":"ubuntu-latest","domain":"all","part":1,"parts":2},{"runner":"ubuntu-latest","domain":"all","part":2,"parts":2},{"runner":"ubuntu-latest","domain":"more","part":1,"parts":2},{"runner":"ubuntu-latest","domain":"more","part":2,"parts":2}]'

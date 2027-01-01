@@ -23,7 +23,7 @@ check() {
   stub_cmd task "$task_stub"
   : >"$work/calls"
   for i in 1 2; do
-    run go-lib/test.sh TASK=ci PART=$i PARTS=2 POLL=1 CI_TEST_JSON="$work/ev.json" CALLS="$work/calls"
+    run go-lib/test.sh TASK=ci PART=$i PARTS=2 POLL=0.1 CI_TEST_JSON="$work/ev.json" CALLS="$work/calls"
     want_exit 0
   done
   grep -qx 'CI_PKGS=./a' "$work/calls" && [ "$(grep -c . "$work/calls")" = 1 ] || fail "want the task handed ./a, got '$(tr '\n' '|' <"$work/calls")'"

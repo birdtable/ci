@@ -137,7 +137,9 @@ The file, and nothing else: no secret, no token, no permission.
 
 The output of each test that made the run red is printed to the log, and after a timeout the package's
 output from `panic: test timed out after` on, whichever test `go test -json` files it under, and also when the panic
-follows a line a test left with no end, such as a prompt. It stands between `::stop-commands::`
+follows a line a test left with no end, such as a prompt. Each race detector's report is printed whole, from
+`WARNING: DATA RACE` to its closing line of `=`, or to the end of the package's output when it has none,
+whichever test it is filed under. It stands between `::stop-commands::`
 and its resume line, with a random token, so a line a test prints cannot act as a workflow command.
 That includes `::add-mask::`, `::error` and the rest. Every test and package name in an `::error`
 line or the summary is shown as printable ASCII, with each other character as `?`. So a name in a
@@ -179,7 +181,9 @@ Each message is an `::error title=test-counts::` line. A list names at most ten,
 the exit, the `::error` line and the counts line, and the inputs `exit-status`, `every-package` and
 `no-test-packages`, `package-line` and `runner` when the case sets them. `over-line`, `under-line`,
 `over-line-default`, `over-line-runner`, `under-line-runner` and `refused-package-line` are short streams written by hand,
-with the package's time set, and the suite takes out the comparison to see `over-line` turn green. All
+with the package's time set, and the suite takes out the comparison to see `over-line` turn green. The six
+`race-*` cases are written by hand in the form of a race detector's report; each names a `break` of
+`run.sh` under which the suite sees it turn red, and `hides` what the log must not hold. All
 the others but `truncated`, `forged-name`, `later-round-hang`, `timeout-under-ended`, `timeout-after-open-line`, `three-rounds`, `no-passing-test`, `chosen-tests` and `exit-status` are go 1.27.4's own output from a small module, with paths cut to
 `/tmp/tc` and `/usr/local/go`. `no-passing-test` (and `chosen-tests`, the same stream with
 `every-package: false`) is `skip`'s passing package followed by `zero-passes`' package under another

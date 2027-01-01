@@ -32,6 +32,7 @@ own token.
 - [Outputs](#outputs)
 - [Jobs](#jobs)
 - [What the fuzz job shows](#what-the-fuzz-job-shows)
+- [The Intel legs](#the-intel-legs)
 - [The cache](#the-cache)
 - [Failure messages](#failure-messages)
 - [The workflow's own rules](#the-workflows-own-rules)
@@ -108,7 +109,8 @@ matches all of these:
 - it ran this repository's own code, at this same commit;
 - its unit jobs finished, green or red.
 
-That run tested this commit already. An unmoved night runs deps alone, so the vulnerability scan
+That run tested this commit already. An unmoved night runs deps alone (with the Intel legs, when it is
+their [day](#the-intel-legs)), so the vulnerability scan
 still runs every day. It names no proof tree. Its green says nothing of the tree, so the caller's
 report passes `moved` to nightly-report, which writes nothing on the standing issue for it: a red
 night's issue stays open until a night tests a moved main.
@@ -145,7 +147,7 @@ differ or are the nightly's own:
 | Input | Type | Default | Notes |
 |---|---|---|---|
 | `os-pr` | JSON list | `["ubuntu-latest", "windows-latest"]` | The pull request's runners; the night runs these and `os-extra`. |
-| `os-extra` | JSON list | `["macos-latest", "macos-15-intel", "ubuntu-24.04-arm", "windows-11-arm"]` | The night's other runners. An Intel macOS runner's legs are report-only (`os-report`). |
+| `os-extra` | JSON list | `["macos-latest", "macos-15-intel", "ubuntu-24.04-arm", "windows-11-arm"]` | The night's other runners. An Intel macOS runner's legs are report-only (`os-report`) and run [once a week](#the-intel-legs). |
 | `split` | JSON object | `''` | As go-lib.yml's ([split](go-lib.md#split-a-systems-legs-on-a-basis)), over the night's runners. |
 | `fuzztime` | Go duration or `off` | `1m` | How long each fuzz target runs. `off` runs no fuzz. |
 | `fuzz-minutes` | whole number, 10 to 180 | `60` | The `fuzz` job's limit in minutes, set-up included. No target starts that would end past it. Raise it when the summary names targets not reached. |
@@ -174,6 +176,8 @@ differ or are the nightly's own:
 | `fetch-depth` | number of commits, `0` for all | `1` | As go-lib.yml's: a library whose tests read history or tags sets `0`, for each checkout of the caller. |
 | `deadline-scale` | number | `1` | As go-lib.yml's. |
 | `count` | `1`, `2` or `3` | `1` | Each test runs this many times in a shuffled order (`go test -shuffle=on -count=N`). `test-timeout` covers all N runs of a package, so raise it with `count`. Not with `task`: a task runs its own tests, so `count` above 1 with a `task` is refused. |
+| `intel-day` | `sunday` to `saturday`, or `every` | `sunday` | The day, by the UTC date, whose scheduled night runs the [Intel legs](#the-intel-legs); `every` is each scheduled night of a moved main. Any other word is refused. |
+| `intel-now` | boolean | `false` | Runs the Intel legs in this run, whatever the event and the day. A caller wires it to an input of its own dispatch when it wants one. |
 | `macos-max-parallel` | number, 1 or more | `2` | At most this many macOS runners in one night at once, across all its jobs, so a night of many domains leaves the organization's other macOS runners to other work ([macOS runners](#macos-runners)). `0` is refused. |
 | `live-tags` | comma-separated tags | `live` | As go-lib.yml's. |
 
@@ -228,7 +232,7 @@ Without `cgo`, or with `vuln-goos` empty, `deps` scans in its own job and no leg
 | `parts` | moved, and a domain has `parts=N` | As go-lib.yml's: a domain a `domains-file` line gives `parts=N` runs in N jobs on each of its unit, os-leg and race jobs, and this job checks that between them they ran every test once ([go-lib.md](go-lib.md#parts-a-domain-in-n-jobs)). With `count`, a test that ran N times in its part counts once. It checks a system's [split](go-lib.md#split-a-systems-legs-on-a-basis) jobs as one, and on a green night of main by schedule or dispatch keeps each runner's test time a package for split's `time` basis. |
 | `live` | moved, and live tests exist | The live tests. |
 | `extra-check <task> <runner>` | moved, and `extra-checks` names a task | Each task of `extra-checks` on each of its systems, as in go-lib.yml (the checkout, Go and tools, the cache read, `prepare`, the task under the entry's `timeout`, `cleanup`). An unmoved main runs none. |
-| `fuzz` | moved, and `fuzztime` is not `off` | Each `Fuzz<Name>` target of each module, alone, for `fuzztime`, on Linux. What it shows and uploads goes by the repository's visibility ([what the fuzz job shows](#what-the-fuzz-job-shows)). Targets the job's limit, `fuzz-minutes`, would cut are named in the summary, not red. |
+| `fuzz` | moved, and `fuzztime` is not `off` | Each `Fuzz<Name>` target of each module, alone, for `fuzztime`, on Linux. What it shows and uploads goes by the repository's visibility and owner ([what the fuzz job shows](#what-the-fuzz-job-shows)). Targets the job's limit, `fuzz-minutes`, would cut are named in the summary, not red. |
 | `deps leg <goos>` | every night, with `cgo: true` and `vuln-goos` | govulncheck of each module for one system, on its runner, with cgo on ([a module that needs cgo](#a-module-that-needs-cgo)). |
 | `deps` | every night | Checksums, tidiness and govulncheck of each module, once for each system of `vuln-goos` (with `cgo: true`, by joining the legs' results); outputs `vuln` and `vuln-sha`. |
 | `cache-write` | moved | Warms and writes the cache entry each pull request's test job reads ([the cache](#the-cache)). |
@@ -244,6 +248,7 @@ changes it.
 | go test's output, stdout and stderr | all of it, as it comes | once the target ends, the lines that are, whole, of a form below |
 | the red line | names the target and the folder go test wrote the input to | names the target, and says whether go test saved an input |
 | the artifact `fuzz-inputs` | the modules' `testdata/fuzz` folders, on a red | none |
+| the artifact `fuzz-inputs-sealed-<check run id>` | none | in a public repository of birdtable's, on a red of a target: [the sealed inputs](#the-sealed-inputs); in any other, none |
 
 The forms, `<pkg>` being the target's own package:
 
@@ -257,6 +262,38 @@ The forms, `<pkg>` being the target's own package:
 In both, a target is red by go test's own exit status, and what `go list` prints is shown. `go-lib/fuzz.sh`
 holds the forms, as Go 1.27.5 prints them: a line another Go words differently is not shown.
 
+### The sealed inputs
+
+When a target fails in a public repository that birdtable owns, the job uploads one file, `fuzz-inputs.age`, as
+the artifact `fuzz-inputs-sealed-<check run id>`, kept 14 days. It is encrypted with [age](https://age-encryption.org)
+to the public key in `go-lib/fuzz-recipient.txt`, and has the same size, 8392353 bytes, whether go test saved an
+input or not. The holder of the private key opens it. The log gains the two steps' own lines: their settings, among
+them how many targets failed, what the upload prints, and one line that says the file was made. None tells more of
+an input than the failing target's own lines do.
+
+Inside is a tar, filled with zeros to 8388608 bytes:
+
+- `manifest.json`: `repository` and `commit`, the ones fuzzed, and `inputs`, a list. Each entry has a failing
+  target's `package` and `target`, and a `state`: `saved`, with go test's `name` for the input and the `file` it is
+  here; `too large`, with its `name`, for an input that did not fit and is left out whole; or `no input`;
+- `0001.input`, `0002.input` and so on: each saved input, whole. Only regular files that go test added to the
+  target's own `testdata/fuzz` folder while it ran are taken.
+
+`go-lib/fuzz-seal.sh` makes the file, with age 1.4.0 at a sha256 the script holds. If any part fails, nothing is
+uploaded and the script prints one line, always the same.
+
+`go-lib/rules.sh` holds the script whole, by its sha256. After a change to the script, its comments too, read the
+change for what it does with the key and the inputs, then compute the sum again and put it in `seal_sum` there:
+
+    sha256sum go-lib/fuzz-seal.sh
+
+On macOS it is `shasum -a 256`.
+
+A repository of another owner gets no such file, and the same log: the step runs only for the owner whose number is
+in the workflow, and no input, secret or variable names another owner or key. A fork of this repository can put its
+own owner's number in `go-nightly.yml` and in `go-lib/rules.sh`, and its own key, of the kind `age1tagpq1`, in
+`go-lib/fuzz-recipient.txt`.
+
 ## macOS runners
 
 An organization has few macOS runners (five on the hosted plan), and a night of many domains has a macOS
@@ -265,7 +302,7 @@ night holds at once, across all its jobs. The rest wait their turn, and the orga
 runners stay free for other work. A night with many macOS jobs takes longer.
 
 `strategy.max-parallel` bounds one job, so the night runs its macOS rows in a chain of jobs, one job after
-another, each capped at `macos-max-parallel`:
+another, each capped at `macos-max-parallel` (`os-report` at 1, whatever that says):
 
 1. `deps-leg-macos`
 2. `cache-write-macos`
@@ -288,6 +325,27 @@ runners.
   cap, and refuses a job outside the chain that reads a list with macOS rows whole.
 - **Who checks what:** `gate` judges the chain's jobs as it judged their sources. `parts` checks
   `os-leg-macos` and `race-macos` with the rest.
+
+## The Intel legs
+
+An Intel macOS runner's legs (`os-report`) are reports: they never fail the night, and `gate` does not read
+them. They take the organization's Macs for long, so they don't run every night.
+
+- **A schedule** runs them on one day of the week, `intel-day` (`sunday`), by the UTC date when `changes`
+  runs. On that day they run whether main has moved or not, since a library whose main moved and was
+  tested on another day would be unmoved on theirs; `scan-only` still runs none. The output `moved` and all
+  else about an unmoved night stay as they are. With `intel-day: every` an unmoved main runs none on a
+  schedule, since the day comes again the next night.
+- **A dispatch, the canary's call and any other event** run none, unless `intel-now` is true.
+- **One Mac at a time:** `os-report` has `max-parallel: 1`.
+- **On the other runs** the Intel runners are out of the output `os`, which says what the run tested on, and
+  the `changes` job's summary says which legs were left out and which day they run. Under `race: all` an
+  Intel runner stays: it has `race` legs, which `gate` reads, and those run on every night main has moved.
+
+A night whose only macOS runner is an Intel one tests no macOS on the other six days. Nothing turns red:
+such a night proves no tree on any day, and `unused-skips` counts no `os-report` leg.
+
+**What it costs:** a break on Intel Macs alone can stay unseen for up to a week.
 
 ## The cache
 
@@ -322,7 +380,7 @@ legs read the entry too, and no pull request read so far has an Intel leg. The s
 a tool one of its tests builds (449 s), would not be in the entry: `cache-write` builds the packages and their
 tests, not what a test builds as it runs.
 
-The `parts` job writes one more entry, `go-lib-times-v1-<run>-<attempt>`: each runner's test time a package, summed over its parts, from main's own commit by schedule or dispatch when the unit and os-leg jobs did not fail and the check wrote a time (its output `times`: `hashFiles` sees no file in the runner's temp folder). It is not setup-go-lib's key, so no test job reads it; the `changes` job of go-lib.yml and of this workflow reads the newest for [split](go-lib.md#split-a-systems-legs-on-a-basis)'s `time` basis. On the same terms, with the output `tests`, it writes `go-lib-test-times-v1-<run>-<attempt>`: each runner's seconds of every top-level test of 1 s and more, a package, and the sum of the shorter ones, by which `time` deals the tests of a package it cuts. A test that two domains ran has the mean. `go-lib/rules.sh` holds every other save to `cache-write`.
+The `parts` job writes one more entry, `go-lib-times-v1-<run>-<attempt>`: each runner's test time a package, summed over its parts, from main's own commit by schedule or dispatch when the check passed. It is kept a runner: a runner whose every unit and os-leg job passed gets this run's times, whatever the other systems, race, fuzz and the extra checks did; any other keeps the times of main's last entry, which `parts` restores first, or is not in the entry when that has none. Each unit and os-leg job writes its own state into its record as its last step, and a job with no parts uploads a record only when it did not pass, or on a re-run. Not seen: a job with no parts that ended before go-lib was checked out, or whose record could not be uploaded; its runner's times are then taken from its other jobs. The save runs when a time of this run went into the entry (the check's output `times`: `hashFiles` sees no file in the runner's temp folder), so a run in which no runner passed saves nothing. It is not setup-go-lib's key, so no test job reads it; the `changes` job of go-lib.yml and of this workflow reads the newest for [split](go-lib.md#split-a-systems-legs-on-a-basis)'s `time` basis. On the same terms, with the output `tests`, it writes `go-lib-test-times-v1-<run>-<attempt>`: each runner's seconds of every top-level test of 1 s and more, its parallel subtests' included, a package, and the sum of the shorter ones, by which `time` deals the tests of a package it cuts. A test that two domains ran has the mean. `go-lib/rules.sh` holds every other save to `cache-write`.
 
 ## Failure messages
 
@@ -340,6 +398,7 @@ nightly adds:
 | `fuzz: <pkg> <Name> failed: the input is above, and go test wrote it to <pkg>'s testdata/fuzz/<Name>` | a fuzz target failed, in a private or internal repository | Download `fuzz-inputs`, add the input to the package's `testdata/fuzz`, fix the code. |
 | `fuzz: <pkg> <Name> failed: an input was saved; go test's other output is not shown` | a fuzz target failed on an input go test found, in any other repository | Run the target in a checkout: `go test -run '^$' -fuzz '^<Name>$' -fuzztime <time> <pkg>`, with a longer time than the night's if it stays green. It prints the failure and writes the input to the package's `testdata/fuzz/<Name>`. Fix the code, and add the input with the fix. |
 | `fuzz: <pkg> <Name> failed: no input was saved; go test's other output is not shown` | the same, and go test wrote no input: the package does not build, a seed or an input already in `testdata/fuzz` fails, or the run itself failed | Run `go test -run '^<Name>$' <pkg>` in a checkout, which builds the package and runs the seeds; if it is green, run the target as above. |
+| `fuzz: the inputs could not be sealed, and none is uploaded` | in a public repository of birdtable's, a target failed and [the sealed file](#the-sealed-inputs) was not made: age could not be fetched, or a check of the script failed | Run the target in a checkout, as for the target's own line above. Run the job again if the fetch may have failed; report it if it stays. |
 | `fuzz: no forms` | in a repository that is not private or internal, the script could not make the forms it shows lines by, so it stopped before the target | Run the job again; report it if it stays. |
 | `fuzz: module <m>: go list failed, as above` | the module does not list | Read the log above. |
 | `deps: govulncheck: module <m>: the findings are above` · `… GOOS=<goos>: the findings are above` | a known vulnerability is reachable | Update the dependency, or the Go version. |
@@ -357,9 +416,14 @@ with these differences:
 - a cache save is allowed in `cache-write` and `cache-write-macos`, which must save with `setup-go-lib/save`,
   and in `parts`, whose two saves keep the test times, each under its own key and on a passed check of main's
   own commit ([The cache](#the-cache));
+- each unit and os-leg job writes its state into its record, and uploads it, as its last steps before the
+  API calls' report, which decides whose times those saves take;
 - a job that reads the cache asks for a scope that `go-lib/plan.sh` gives `cache-write`, or is on the rule's
   list of jobs that start cold ([The cache](#the-cache)). A name on that list whose scope is written, or that
   reads no cache, is red too;
+- the `fuzz` job's two steps that seal and upload the failing inputs are held word for word, no other line names their
+  script, file or key, the script has the sha256 the rule holds, and `go-lib/fuzz-recipient.txt` is one line, a
+  public key of the kind `age1tagpq1` that is not age's own test key ([The sealed inputs](#the-sealed-inputs));
 - `gate` needs `changes`, `unit`, `os-leg`, `race`, `live`, `fuzz`, `deps-leg`, `deps` and `cache-write`,
   and the macOS chain's jobs;
 - the file's first lines point to this page.
@@ -376,7 +440,9 @@ takes it from a run of the library's nightly workflow on main, started by schedu
 holds `vuln` to `success`.
 
 `tests/nightly` holds the nightly's cases, each green on the repository and red under its planted
-break: `moved`, `moved-pages`, `moved-page-fails`, `moved-not-whole`, `plan`, `fuzz`, `fuzz-forms`, `fuzz-no-forms`, `fuzz-stderr`, `fuzz-status`, `fuzz-saved`, `fuzz-same-red`, `fuzz-visibility`, `fuzz-upload`, `settings`, `vuln`, `unmoved-proof`, `rules`, `cache-scopes`, `vuln-record`, `plan-vuln-legs`, `settings-vuln-cgo`, `settings-fuzz-minutes`, `plan-fuzz-minutes`, `rules-proof-in-gate`, `rules-proof-env`, `rules-test-times`, `extra-systems`, `scan-only`, `scan-only-proof`, `scan-only-next`, `scan-only-refused` and `scan-first`:
+break: `moved`, `moved-pages`, `moved-page-fails`, `moved-not-whole`, `plan`, `fuzz`, `fuzz-forms`, `fuzz-no-forms`, `fuzz-stderr`, `fuzz-status`, `fuzz-saved`, `fuzz-same-red`, `fuzz-visibility`, `fuzz-upload`, `fuzz-notes`, `fuzz-seal`, `fuzz-seal-room`, `fuzz-seal-fails`, `fuzz-seal-size`, `fuzz-seal-sum`, `fuzz-seal-key`, `fuzz-seal-links`, `fuzz-seal-notes`, `fuzz-seal-unread`, `fuzz-seal-cut-note`, `fuzz-seal-when`, `rules-fuzz-sealed`, `rules-fuzz-script`, `rules-fuzz-key`, `rules-fuzz-test-key`, `settings`, `vuln`, `unmoved-proof`, `rules`, `cache-scopes`, `vuln-record`, `plan-vuln-legs`, `settings-vuln-cgo`, `settings-fuzz-minutes`, `plan-fuzz-minutes`, `rules-proof-in-gate`, `rules-proof-env`, `rules-test-times`, `extra-systems`, `scan-only`, `scan-only-proof`, `scan-only-next`, `scan-only-refused` and `scan-first`:
 `bash tests/run.sh nightly`. standard-test runs them, and `tests/fuzz-real.sh`, which runs `go-lib/fuzz.sh` with
-Go 1.27.5 on a small module whose targets fail. The canary calls go-nightly.yml on go-run's
+Go 1.27.5 on a small module whose targets fail. Its jobs `fuzz-sealed` and `fuzz-sealed-opened` run
+`tests/fuzz-sealed-real.sh`: a failing input is sealed and uploaded, and the next job opens the artifact with a key
+made for the run, finds the input in it, and finds it neither in the first job's log nor in another artifact. The canary calls go-nightly.yml on go-run's
 main ([canary.md](canary.md)).

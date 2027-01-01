@@ -10,11 +10,13 @@
 # What the job shows goes by VISIBILITY, the visibility of the repository the run is in. private or
 # internal: go test's whole output, as it comes, and the job uploads testdata/fuzz on a red. Anything
 # else, empty too: once a target ends, the lines of go test's output that are, whole, of a form below;
-# and on a red, whether go test saved an input.
+# and on a red, whether go test saved an input. Of each such red the script notes, for the job's next step
+# (fuzz-seal.sh), the package, the target and the files go test added, in RUNNER_TEMP/fuzz-notes.jsonl, and
+# gives the step's output failed-targets, how many there are. Neither is shown.
 #
 # In (environment): MODULES (JSON list), FUZZTIME (a Go duration), MINUTES (the job's
 # timeout-minutes), JOB_START (the epoch second the job started), VISIBILITY, and RUNNER_TEMP, which
-# holds go test's output while its target runs. Run from the caller's checkout.
+# holds go test's output while its target runs, and the notes. Run from the caller's checkout.
 # Out: one line per target, a red line per failing target, each starting "fuzz:", and exit 1 on any.
 set -uo pipefail
 # shellcheck source=go-lib/lib.sh
@@ -46,6 +48,16 @@ inputs() {
   [ ! -d "$1" ] || find "$1" -type f | LC_ALL=C sort
 }
 
+# note adds one line of JSON to the notes: package $1, target $2 and the files $3, one a line, that go test
+# added. It counts every call, so a note that was not written is missed by the step that reads them.
+noted=0
+note() {
+  noted=$((noted + 1))
+  jq -cn --arg package "$1" --arg target "$2" --arg files "$3" \
+    '{$package, $target, files: ($files | split("\n") | map(select(. != "")))}' >>"$notes"
+  [ -z "${GITHUB_OUTPUT:-}" ] || out failed-targets "$noted"
+} 2>/dev/null
+
 # fuzz_whole fuzzes target $3 of package $2 in module $1 and shows go test's output as it comes.
 fuzz_whole() {
   (cd "$1" && go test -run '^$' -fuzz "^$3\$" -fuzztime "$fuzztime" "$2") ||
@@ -57,7 +69,7 @@ fuzz_whole() {
 # holds nothing up. The file is read as bytes, and a NUL as a byte no form has, since a grep may end a
 # line at one. A grep that fails shows nothing.
 fuzz_forms() {
-  local out status=0 before after shown saved=no
+  local out status=0 before after added shown saved=no
   # An empty pattern matches every line.
   shown=$(forms "$2")
   [ -n "$shown" ] || red "fuzz: no forms"
@@ -68,10 +80,14 @@ fuzz_forms() {
   tr '\0' '\1' <"$out" | LC_ALL=C grep -aE -e "$shown"
   rm -f "$out"
   [ "$status" -ne 0 ] || return 0
-  [ -z "$(LC_ALL=C comm -13 <(printf '%s\n' "$before") <(printf '%s\n' "$after"))" ] || saved=an
+  added=$(LC_ALL=C comm -13 <(printf '%s\n' "$before") <(printf '%s\n' "$after"))
+  [ -z "$added" ] || saved=an
+  note "$2" "$3" "$added"
   bad "fuzz: $2 $3 failed: $saved input was saved; go test's other output is not shown"
 }
 
+notes=${RUNNER_TEMP:-}/fuzz-notes.jsonl
+[ -z "${RUNNER_TEMP:-}" ] || rm -f "$notes" 2>/dev/null
 found=0 ran=0 missed=()
 while IFS= read -r m; do
   if ! listing=$(cd "$m" && go list -f '{{.ImportPath}}{{"\t"}}{{.Dir}}' ./...); then

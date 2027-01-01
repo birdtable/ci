@@ -6,12 +6,15 @@
 #          tag that is not vX.Y.Z or vX.Y.Z-rc.N (a test tag adds -ci-test or -ci-test.N), or that is
 #          lightweight, and names its commit. publish is true only when the run is on the tag itself
 #          (REF_TYPE tag, REF_NAME the tag): a run on a branch builds and proves, and publishes nothing.
-#          In: TAG, REPO, GH_TOKEN, REF_TYPE, REF_NAME. Out: sha, version, mode (release or test),
-#          prerelease, publish.
+#          sign is true only when publish is, the tag is a release's and ATTEST is true; with ATTEST
+#          true and nothing to sign, a line says why.
+#          In: TAG, REPO, GH_TOKEN, REF_TYPE, REF_NAME, ATTEST. Out: sha, version, mode (release or
+#          test), prerelease, publish, sign.
 #   dry-run
 #          a dry run's stand-in for tag: no tag and no GitHub call. The commit is the run's own
-#          (GIT_SHA), the version 0.0.0-dry.<its first 7 characters>, the mode dry-run, publish false.
-#          In: GIT_SHA. Out: sha, version, mode, prerelease, publish.
+#          (GIT_SHA), the version 0.0.0-dry.<its first 7 characters>, the mode dry-run, publish and
+#          sign false.
+#          In: GIT_SHA, ATTEST. Out: sha, version, mode, prerelease, publish, sign.
 #   notes  at the tag's commit, which validate-sha checked out on main: refuses a version with no
 #          <notes-dir>/<version>.md, with notes that are only a heading, or that is not the latest
 #          version the notes folder holds.
@@ -28,6 +31,8 @@
 set -uo pipefail
 # shellcheck source=go-lib/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+# shellcheck source=go-lib/release-tag-lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/release-tag-lib.sh"
 
 refuse() { red "go-release: guard: refused: $*"; }
 
@@ -63,6 +68,12 @@ semkey() {
   printf '%09d.%09d.%09d.%09d\n' "$((10#${BASH_REMATCH[1]}))" "$((10#${BASH_REMATCH[2]}))" "$((10#${BASH_REMATCH[3]}))" "$((10#$rc))"
 }
 
+# unsigned gives sign false and, where the caller asked for a signature, says why there is none: $1.
+unsigned() {
+  out sign false
+  [ "${ATTEST:-false}" != true ] || echo "guard: attest is set, but $1: nothing is signed"
+}
+
 step=${1:-${STEP:-}}
 case $step in
 dry-run)
@@ -72,26 +83,13 @@ dry-run)
   out mode dry-run
   out prerelease false
   out publish false
+  unsigned "this is a dry run"
   echo "guard: a dry run of $GIT_SHA as 0.0.0-dry.${GIT_SHA:0:7}: it builds and proves, and publishes nothing"
   summary "guard: a dry run: publish is skipped"
   ;;
 tag)
-  mode=release
-  ver=$TAG
-  case $TAG in *-ci-test | *-ci-test.*)
-    mode='test'
-    ver=${TAG%%-ci-test*}
-    ;;
-  esac
-  [[ $ver =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] && [[ ${TAG#"$ver"} =~ ^(-ci-test(\.[0-9]+)?)?$ ]] ||
-    refuse "$TAG is not vX.Y.Z or vX.Y.Z-rc.N (a test tag: vX.Y.Z-ci-test)"
-  prerelease=false
-  case $ver in *-rc.*) prerelease=true ;; esac
-  ref=$(gh api "repos/$REPO/git/ref/tags/$TAG" 2>&1) || refuse "GitHub has no tag $TAG in $REPO: $ref"
-  type=$(jq -r '.object.type // empty' <<<"$ref" 2>/dev/null)
-  [ "$type" = tag ] || refuse "$TAG is a lightweight tag: a release is an annotated tag (git tag -a)"
-  sha=$(gh api "repos/$REPO/commits/refs/tags/$TAG" --jq .sha 2>&1) || refuse "GitHub names no commit for $TAG: $sha"
-  [[ $sha =~ ^[0-9a-f]{40}$ ]] || refuse "GitHub names no commit for $TAG: '$sha'"
+  tag_form "$TAG"
+  tag_commit "$REPO" "$TAG"
   out sha "$sha"
   out version "$ver"
   out mode "$mode"
@@ -100,10 +98,19 @@ tag)
   if [ "${REF_TYPE:-}" = tag ] && [ "${REF_NAME:-}" = "$TAG" ]; then
     out publish true
     echo "guard: the run is on the tag $TAG: publish runs once every job before it is green"
+    if [ "$mode" != release ]; then
+      unsigned "$TAG is a test tag"
+    elif [ "${ATTEST:-false}" = true ]; then
+      out sign true
+      echo "guard: attest is set: sign signs the release's files before publish"
+    else
+      unsigned ""
+    fi
   else
     on="${REF_TYPE:+$REF_TYPE }${REF_NAME:-}"
     out publish false
     echo "guard: the run is on ${on:-no ref}, not on the tag $TAG: publish is skipped; the run builds and proves"
+    unsigned "the run is not on the tag $TAG"
     summary "guard: the run is on ${on:-no ref}, not on the tag $TAG: publish is skipped"
   fi
   ;;

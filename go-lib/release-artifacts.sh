@@ -11,13 +11,14 @@
 #                 TO/<artifact>/. rebuild's pass is given every engine of the run and holds each one, then puts
 #                 in TO its own and, for a row the matrix says is built once ("once": true), build's.
 # runner-image    each engine pass's runner image, in TO/<artifact>/.
+# start           the engine of the one target TARGET, build's pass, in TO.
 # install-digest  the digest line of each runner install-digest names, in TO/<artifact>/.
 #
 # In (environment): FROM, the folder the zips were downloaded to; TO, the folder the files go in. one:
 # NAME, the artifact, and DIGEST, the digest its job gave. The others: ROWS, the job's matrix as
 # release-settings.sh wrote it, and OUTPUTS, the job's outputs as JSON, where slot-<n> is what the row
 # with slot n gave: "<engine digest> <runner image digest>", or an install digest's. engine: PASS,
-# build, rebuild or both.
+# build, rebuild or both. start: TARGET.
 # Out: one line for each artifact held; exit 1 on the first fault, naming the artifact: no digest from
 # its job, one that is not a digest, an artifact that is not there, one more than the rows name, a zip
 # with another digest, one that does not unpack, and one with an entry that is neither a file nor a folder.
@@ -113,10 +114,11 @@ engine)
   esac
   ;;
 runner-image) field=2 fields=2 rows='.[] | "runner-image-\(.pass)-\(.target) \(.slot)"' ;;
+start) fields=2 merged=yes rows='.[] | select(.pass == "build" and .target == $target) | "engine-build-\(.target) \(.slot)"' ;;
 install-digest) rows='.[] | select(.digest) | "install-digest-\(.os) \(.slot)"' ;;
-*) refuse "release-artifacts.sh takes one, engine, runner-image or install-digest, not '$what'" ;;
+*) refuse "release-artifacts.sh takes one, engine, runner-image, start or install-digest, not '$what'" ;;
 esac
-wanted=$(jq -r --arg pass "${PASS:-}" "$rows" <<<"${ROWS:-}" 2>/dev/null) || refuse "ROWS is not the matrix release-settings.sh wrote"
+wanted=$(jq -r --arg pass "${PASS:-}" --arg target "${TARGET:-}" "$rows" <<<"${ROWS:-}" 2>/dev/null) || refuse "ROWS is not the matrix release-settings.sh wrote"
 wanted=${wanted//$'\r'/}
 [ -n "$wanted" ] || refuse "ROWS names no $what artifact"
 jq -e 'type == "object"' >/dev/null 2>&1 <<<"${OUTPUTS:-}" || refuse "OUTPUTS is not the outputs of a job"

@@ -28,14 +28,14 @@ none .github/actionlint.yaml .github/dependabot.yml
 none .github/workflows/api-calls-sweep.yml .github/workflows/canary-publish-if.yml .github/workflows/canary-release.yml
 none .github/workflows/content.yml .github/workflows/go-flake-hunt.yml .github/workflows/go-golden-update.yml
 none .github/workflows/go-module-live.yml .github/workflows/go-release-proof.yml .github/workflows/go-tools.yml
-none .github/workflows/own-ci-sweep.yml
+none .github/workflows/npm-release.yml .github/workflows/own-ci-sweep.yml .github/workflows/proof-join.yml
 none .github/workflows/public-text-cancel.yml .github/workflows/public-text-pr.yml .github/workflows/public-text.yml
 none .github/workflows/ref-against-base.yml .github/workflows/sticky-comment.yml .github/workflows/tag-push.yml
 
 # The suites of tests/run.sh, which run on Linux.
-none tests/run.sh tests/cases.sh tests/git-env.sh tests/parts-real.sh tests/fuzz-real.sh
+none tests/run.sh tests/cases.sh tests/git-env.sh tests/parts-real.sh tests/fuzz-real.sh tests/fuzz-sealed-real.sh tests/fuzz-sealed/**
 none tests/actions/** tests/callers/** tests/changes/** tests/content/** tests/deadline/** tests/docs/** tests/fetch-limit/** tests/flake-hunt/**
 none tests/git-env/** tests/go-lib/** tests/golden/** tests/mac-units/** tests/make-lib/** tests/module-live/**
-none tests/nightly/** tests/os/** tests/own-ci/** tests/proof/** tests/ref-against-base/** tests/release/**
+none tests/nightly/** tests/npm-release/** tests/os/** tests/own-ci/** tests/proof/** tests/proof-join/** tests/ref-against-base/** tests/release/**
 none tests/release-proof/** tests/tagpush/** tests/test-counts/** tests/tree-proof/** tests/validate-sha/**
-none tests/verdict/** tests/writes/** tests/cgo-vuln-fixture/** tests/hunt-task-fixture/** tests/userns-fixture/**
+none tests/verdict/** tests/writes/** tests/cgo-vuln-fixture/** tests/hunt-task-fixture/** tests/userns-fixture/** tests/windows-fixture/**

@@ -9,8 +9,10 @@
 #
 # In (environment): BUILT (build's files), REBUILT (rebuild's checksums file's folder), ENGINES (empty,
 # or the folder of engine-<pass>-<target>/: each target's two passes are compared first), ROWS (with
-# ENGINES: the engine matrix as release-settings.sh wrote it, which says what is built once), CHECKSUMS,
-# ASSETS (one glob a line), NOTES_DIR, VERSION, TAG, STAGE, DRY_RUN (true: no notes).
+# ENGINES: the engine matrix as release-settings.sh wrote it, which says what is built once and what is a Windows
+# program built elsewhere), CHECKSUMS,
+# ASSETS (one glob a line), NOTES_DIR, VERSION, TAG, STAGE, DRY_RUN (true: no notes), ATTEST (true: no
+# file may take the signature's own name, and one signature must hold them all).
 # Out: asset-count and assets (a JSON list of file names, the checksums file with them) to
 # $GITHUB_OUTPUT; exit 1 on the first fault.
 set -uo pipefail
@@ -26,10 +28,14 @@ sum256() { # $1 file -> its sha256
 # Each engine target built twice: the same files (a cgo target's binary included), or the target
 # is named. ENGINES holds engine-<pass>-<target>/ for each pass and target. A target built once has no
 # rebuild to compare, and ROWS declares it: a rebuild that is missing undeclared is red.
-once=''
+once='' elsewhere=''
 if [ -n "${ENGINES:-}" ]; then
   once=$(jq -rs 'if length == 1 and (.[0] | type == "array") then [.[0][] | select(.once == true) | .target] | join(" ") else error("no matrix") end' \
     <<<"${ROWS:-}" 2>/dev/null) || refuse "ROWS is not the matrix release-settings.sh wrote"
+  # A dry run starts them in its job start, whose own result says how that went.
+  if [ "${DRY_RUN:-false}" != true ]; then
+    elsewhere=$(jq -r '.[] | select(.elsewhere == true) | "\(.target) \(.os)"' <<<"$ROWS")
+  fi
   tree_sum() { # $1 folder -> one digest of its files' names and bytes
     local f
     (cd "$1" && find . -type f | LC_ALL=C sort | while IFS= read -r f; do printf '%s %s\n' "$(sum256 "$f")" "$f"; done) |
@@ -127,6 +133,13 @@ cp "$BUILT/$CHECKSUMS" "$STAGE/assets/"
 
 count=$(find "$STAGE/assets" -type f | wc -l | tr -d ' ')
 names=$(cd "$STAGE/assets" && find . -type f | sed 's|^\./||' | sort | jq -R . | jq -s -c .)
+# attest: publish adds the signature to the release as attestation.json, and one attestation names 1024
+# files at most. A dry run signs nothing, but says it here, before a tag does.
+if [ "${ATTEST:-false}" = true ]; then
+  [ ! -e "$STAGE/assets/attestation.json" ] ||
+    refuse "the release has a file named attestation.json, the name attest gives the signature: name it otherwise"
+  [ "$count" -le 1024 ] || refuse "the release has $count files: attest signs 1024 at most, in one attestation"
+fi
 out asset-count "$count"
 out assets "$names"
 # Both builds packed the one engine of a target built once, so their comparison says nothing of it: it is named.
@@ -137,3 +150,13 @@ for t in $once; do
   echo "check: engine $t: built once; the nightly dry run builds it twice"
   summary "check: engine $t: built once; the nightly dry run builds it twice"
 done
+# Nor was a Windows program built elsewhere started on Windows in this run: it is named, and what starts it.
+while read -r t on; do
+  [ -n "$t" ] || continue
+  if is_macos "$on"; then on=macOS; else on=Linux; fi
+  line="check: engine $t: built on $on, not started on Windows here; the nightly dry run starts it"
+  # The dry run's Windows runner is x64.
+  [ "$t" != windows_arm64 ] || line="check: engine $t: built on $on, not started on Windows here, nor in a dry run"
+  echo "$line"
+  summary "$line"
+done <<<"$elsewhere"

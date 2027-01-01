@@ -3,7 +3,8 @@
 # lines go test -fuzz prints and where it saves an input. A small module with a green target and two that
 # fail on an input holding one word, by t.Fatalf and by a panic, and that print the word on stdout and
 # stderr as they start. In a public run the word is not in the log or the summary, nor is a saved file's
-# name or sha256; a second run fails on the saved inputs, and saves none. In a private run the word is in
+# name or sha256, and the notes for the job's next step name each saved input; a second run fails on the
+# saved inputs, and saves none. In a private run the word is in
 # the log, so the targets do print it. standard-test's go-preset-scripts job runs it, on Linux.
 set -euo pipefail
 # The Go callers pin, whose lines fuzz.sh names; the runner's own go fetches it.
@@ -96,7 +97,10 @@ for name in FuzzInput FuzzPanic; do
   grep -qF "$word" "$saved" || die "want the word in the input saved for $name"
   holds_no "$(basename "$saved")" "$(sha256sum "$saved" | cut -d' ' -f1)"
 done
-[ -z "$(ls -A "$tmp/runner")" ] || die "want nothing left in RUNNER_TEMP"
+[ "$(ls -A "$tmp/runner")" = fuzz-notes.jsonl ] || die "want the notes alone left in RUNNER_TEMP"
+[ "$(jq -r '[.target, .files[]] | join(" ")' "$tmp/runner/fuzz-notes.jsonl")" = "$(for name in FuzzInput FuzzPanic; do
+  echo "$name $(find "$PWD/a/testdata/fuzz/$name" -type f)"
+done)" ] || die "want each failing target and its saved input in the notes"
 
 fuzz public
 holds_no "$word"
@@ -105,6 +109,7 @@ for name in FuzzInput FuzzPanic; do
 done
 
 fuzz private
+[ -z "$(ls -A "$tmp/runner")" ] || die "want nothing left in RUNNER_TEMP in a private run"
 says "$word"
 says "a_test\.go:[0-9]+: input "
 says "panic: "

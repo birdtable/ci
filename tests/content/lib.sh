@@ -188,8 +188,8 @@ else
   commit looser
   expect secrets-rules-changed red "change the rules file .gitleaks.toml, which is read at the base alone, and no reviewer reads this range" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
 
-  # With no rules at the base, a .gitleaks.toml the head adds is refused: its allow-list would drop the
-  # planted token. secrets.sh refuses it by name, as hatch lets a root one by.
+  # With no rules at the base, a .gitleaks.toml the head adds is refused where no reviewer reads it: its allow-list
+  # would drop the planted token. secrets.sh refuses it by name, as hatch lets a root one by.
   new_repo
   printf 'base\n' >"$r/a.txt"
   commit base
@@ -388,6 +388,92 @@ token = $token"
     commit package-lock
     expect "secrets-lockfile-all ($rules)" 0 "" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
   done
+
+  # A whole Go checksum line in a Go checksum file is no generic-api-key (content/gosum-allowance.toml), and
+  # nothing else is let by. gosum_set holds the whole set of findings, each <path>:<rule>:<line>, to the ones
+  # wanted, so a finding lost and one too many are both red. Real checksum lines whose module path holds auth
+  # or api, which the rule reads as a key, are built from their fields, so this file holds none whole; each
+  # key is made here. The lines other/go.sum wants are two other rules', aws-access-token's in a module path.
+  gosum_set() { # gosum_set <case> <base> <head> <findings wanted, sorted, one a line, or empty>
+    local out status=0 got
+    out=$(cd "$r" && RUNNER_TEMP="$scratch" EVENT=pull_request BASE="$2" HEAD="$3" bash "$sec" "$hatch" "$gitleaks" "$base_rules" 2>&1) || status=$?
+    got=$(grep -oE ':[^ :]+:[a-z-]+:[0-9]+' <<<"$out" | cut -c2- | LC_ALL=C sort -u) || true
+    if [ "$got" != "$4" ]; then fail "content/$1" "found '$(tr '\n' ' ' <<<"$got")', want '$(tr '\n' ' ' <<<"$4")': $(tail -c 600 <<<"$out" | tr '\n' ' ')"
+    elif { [ -z "$4" ] && [ "$status" != 0 ]; } || { [ -n "$4" ] && [ "$status" = 0 ]; }; then fail "content/$1" "exit $status: $(tail -c 600 <<<"$out" | tr '\n' ' ')"
+    else pass "content/$1"; fi
+  }
+  sum() { printf '%s %s h1:%s' "$1" "$2" "$3"; }
+  auth1=$(sum golang.org/x/oauth2 v0.37.0 "JUlcxA8oAtauLfiH8FX2/FkAWHAdi0QtGCGc+hofE98=")
+  auth2=$(sum cloud.google.com/go/auth v0.24.0 "UYMbF8otPZnLAkNJ5/LYQYOq0ARcJS1P4JqTeMKbCYU=")
+  api=$(sum google.golang.org/api v0.126.0 "q4GJq+cAdMAC7XP7njvQ4tvohGLiSlytuL4BQxbIZ+o=")
+  gomod=$(sum golang.org/x/oauth2 v0.37.0/go.mod "IxwZNxUULJmpBFf9K/9NTMSIfZZuvuTy1gGxhigP/58=")
+  key=$(for i in 1 2 3; do printf 'content gosum fixture %s' "$i" | git hash-object --stdin; done | tr -d '\n' | cut -c1-40 | tr 0-9a-f 'gH7jK2mNpQ4rStV9')
+  id="AK""IA$(printf 'content gosum id' | git hash-object --stdin | cut -c1-16 | tr 0-9a-f 'A2B3C4D5E6F7GHIJ')"
+  name="api""_key"
+  keyline="$name = \"$key\""
+  hash=${auth1##*h1:}
+  # A key and its name in base64, as long as a checksum: gitleaks decodes it, and the decoded line is no
+  # checksum line. These 22 characters of the key are over the rule's entropy floor of 3.5; its first 22 are not.
+  coded=$(printf '%s="%s"' "$name" "${key:18:22}" | base64)
+  if [ "${#key}" = 40 ] && [ "${#id}" = 20 ] && [ "${#coded}" = 44 ]; then pass content/secrets-gosum-made; else fail content/secrets-gosum-made "the made-up values are ${#key}, ${#id} and ${#coded} characters, not 40, 20 and 44"; fi
+  for rules in none useDefault own; do
+    new_repo
+    printf 'base\n' >"$r/a.txt"
+    case $rules in
+    useDefault) printf '[extend]\nuseDefault = true\n' >"$r/.gitleaks.toml" ;;
+    # A repository's own global allowance, and its own allowance on the same rule.
+    own) printf "[extend]\nuseDefault = true\n\n[allowlist]\nregexes = ['''own-fixture''']\n\n[[rules]]\nid = \"generic-api-key\"\n[[rules.allowlists]]\nregexes = ['''own-other-fixture''']\n" >"$r/.gitleaks.toml" ;;
+    esac
+    commit base
+    base=$c
+    # Green: a checksum line first, in the middle and last, and alone with no newline at its end.
+    mkdir -p "$r/mod" "$r/tools" "$r/one"
+    for p in go.sum go.work.sum mod/go.sum tools/hatch.sum; do printf '%s\n' "$auth1" "$gomod" "$api" "$auth2" >"$r/$p"; done
+    printf '%s' "$auth1" >"$r/one/go.sum"
+    commit sums
+    gosum_set "secrets-gosum-green ($rules)" "$base" "$c" ""
+    # Red, in a checksum file: a key on a line of its own, before and after a checksum on its line, after a
+    # lone carriage return, in the module field and the version field, and in the checksum's place, encoded; a
+    # last line with no newline; and another rule's secrets.
+    git -C "$r" reset -q --hard "$base"
+    mkdir -p "$r/own" "$r/before" "$r/after" "$r/cr" "$r/module" "$r/version" "$r/coded" "$r/last" "$r/other"
+    printf '%s\n' "$keyline" "$auth1" "$keyline" "$auth2" "$keyline" >"$r/own/go.sum"
+    printf '%s %s\n' "$keyline" "$auth1" >"$r/before/go.sum"
+    printf '%s %s\n' "$auth1" "$keyline" >"$r/after/go.sum"
+    printf '%s\r%s\n' "$auth1" "$keyline" >"$r/cr/go.sum"
+    printf '%s\n' "$(sum "$name=$key" v0 "$hash")" >"$r/module/go.sum"
+    printf '%s\n' "$(sum example.com/m "v0.1.0:$name=$key" "$hash")" >"$r/version/go.sum"
+    printf '%s\n' "$(sum example.com/m v0.1.0 "$coded")" >"$r/coded/go.sum"
+    printf '%s\n%s' "$auth1" "$keyline" >"$r/last/go.sum"
+    printf '%s\n' "$(sum "example.com/$id" v1.0.0 "$hash")" "token = \"$token\"" >"$r/other/go.sum"
+    commit keys
+    gosum_set "secrets-gosum-keys ($rules)" "$base" "$c" "after/go.sum:generic-api-key:1
+before/go.sum:generic-api-key:1
+coded/go.sum:generic-api-key:1
+cr/go.sum:generic-api-key:1
+last/go.sum:generic-api-key:2
+module/go.sum:generic-api-key:1
+other/go.sum:aws-access-token:1
+other/go.sum:github-pat:2
+own/go.sum:generic-api-key:1
+own/go.sum:generic-api-key:3
+own/go.sum:generic-api-key:5
+version/go.sum:generic-api-key:1"
+    # Red, for the path: the same checksum lines in a file that is no Go checksum file.
+    git -C "$r" reset -q --hard "$base"
+    mkdir -p "$r/docs" "$r/tools/a" "$r/x/tools"
+    for p in docs/x.sum go.sum.txt sums.go tools/a/x.sum x/tools/hatch.sum xgo.sum; do printf '%s\n' "$auth1" "$api" "$auth2" >"$r/$p"; done
+    commit paths
+    gosum_set "secrets-gosum-paths ($rules)" "$base" "$c" "$(for p in docs/x.sum go.sum.txt sums.go tools/a/x.sum x/tools/hatch.sum xgo.sum; do printf "$p:generic-api-key:%s\n" 1 2 3; done)"
+  done
+  # Red: the same line in a commit's message, which is no file.
+  new_repo
+  printf 'a\n' >"$r/a.txt"
+  commit base
+  base=$c
+  printf 'b\n' >"$r/a.txt"
+  commit "$auth1"
+  expect secrets-gosum-message red "rule generic-api-key in commit $c" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
 
   # What could take gitleaks's own rules other than by `[extend] useDefault = true` is refused: an
   # [extend] path, a dotted or inline extend key, a key spelled with an escape, and a key hidden
@@ -633,7 +719,8 @@ token = $token"
   rules_pr rules-base-rules-merged-in 0 "with the rules of gate/leaks.toml at $base"
   sum_has rules-base-rules-merged-in-diff '    +description = "looser"'
 
-  # The file is changed in place: never added, renamed, deleted, put back after that, or made a link.
+  # The file is changed in place: never renamed, deleted, put back after that, or made a link. A named one is never
+  # added either: a named file must be at the base. The first root .gitleaks.toml is below, at rules-first.
   git -C "$r" reset -q --hard "$base"
   git -C "$r" mv gate/leaks.toml gate/rules.toml
   commit renamed
@@ -736,14 +823,167 @@ token = $token"
   ln -sf a.txt "$r/.gitleaks.toml"
   commit linked
   rules_pr rules-root-linked red "$c does not hold it as a regular file" SECRETS_CONFIG=.gitleaks.toml
-  # Added alone, it is red as a named one is: no rules of the repository's own read the range.
-  new_repo
-  printf 'base\n' >"$r/a.txt"
-  commit base
-  base=$c
-  loosen_root
+
+  # The first root .gitleaks.toml of a repository: a range that adds it and nothing else is green where a reviewer
+  # reads it. It is scanned by gitleaks's own rules, never by the file it adds, whose own rule finds a line of it here.
+  bare_repo() { # bare_repo: a repository whose base holds no rules file
+    new_repo
+    printf 'base\n' >"$r/a.txt"
+    commit base
+    base=$c
+  }
+  first_rules() { # first_rules: the rules file, with a rule of its own and an allowance for the planted token
+    printf "[extend]\nuseDefault = true\n\n[[rules]]\nid = \"content-canary\"\nregex = '''%s[0-9]{8}'''\n\n[[allowlists]]\ndescription = \"first\"\nregexes = ['''%s''']\n# %s12345678\n" "$word" "$token_re" "$word" >"$r/.gitleaks.toml"
+  }
+  token_re="gh""p_[0-9a-f]{36}"
+  first() { rules_pr "$@" SECRETS_CONFIG=.gitleaks.toml; }
+  bare_repo
+  first_rules
   commit added
-  rules_pr rules-root-added-alone red "the rules file .gitleaks.toml is not at $base" SECRETS_CONFIG=.gitleaks.toml
+  first rules-first 0 "::warning title=secrets rules::$root"
+  sum_has rules-first-summary "$root"
+  sum_has rules-first-diff '    +description = "first"'
+  first rules-first-by-the-defaults 0 "there is no .gitleaks.toml at $base"
+  first rules-first-unread red "and no reviewer reads this range" RULES_ALONE=
+  sum_empty rules-first-unread-summary
+  expect rules-first-push 0 "there is no .gitleaks.toml at $base" -- env EVENT=push BEFORE="$base" SHA="$c" RULES_ALONE=reviewed bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  expect rules-first-push-no-before red "the push names no earlier commit" -- env EVENT=push BEFORE=0000000000000000000000000000000000000000 SHA="$c" RULES_ALONE=reviewed bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  printf '# more\n' >>"$r/.gitleaks.toml"
+  commit more
+  first rules-first-two-commits 0 "::warning title=secrets rules::$root"
+
+  # That the base holds none is git's own answer: each read of the base's tree that fails is red, and so is a
+  # base whose tree is gone. With no read made to fail, the same git is green.
+  # hatch gives git an environment of its own, so the stub holds its values in its text.
+  mkdir -p "$scratch/failgit"
+  real_git=$(command -v git)
+  for nth in 0 1 2 3; do
+    : >"$scratch/fail-count"
+    printf '%s\n' '#!/usr/bin/env bash' \
+      "if [ \"\$1 \$2\" = 'ls-tree $base' ]; then" \
+      "  echo x >>'$scratch/fail-count'" \
+      "  [ \"\$(grep -c x '$scratch/fail-count')\" != $nth ] || exit 128" \
+      'fi' \
+      "exec '$real_git' \"\$@\"" >"$scratch/failgit/git"
+    chmod +x "$scratch/failgit/git"
+    want=red says="the tree of $base cannot be read"
+    [ "$nth" != 0 ] || want=0 says="there is no .gitleaks.toml at $base"
+    first "rules-first-base-unread ($nth)" "$want" "$says" PATH="$scratch/failgit:$PATH"
+  done
+  tree=$(git -C "$r" rev-parse "$base^{tree}")
+  mv "$r/.git/objects/${tree:0:2}/${tree:2}" "$scratch/tree-away"
+  first rules-first-base-gone red "cannot be listed"
+  mv "$scratch/tree-away" "$r/.git/objects/${tree:0:2}/${tree:2}"
+
+  # A secret in the file, or in the commit's message, which the file's own allowance would let by.
+  printf '# %s\n' "$token" >>"$r/.gitleaks.toml"
+  commit secret
+  first rules-first-secret red "rule github-pat at .gitleaks.toml:"
+  sum_empty rules-first-secret-summary
+  bare_repo
+  first_rules
+  commit "added $token"
+  first rules-first-secret-message red "rule github-pat in commit $c"
+
+  # Any other path in the range: in the same commit, in a later one, taken out again, and in an earlier one.
+  bare_repo
+  first_rules
+  printf 'x\n' >"$r/x.txt"
+  commit both
+  first rules-first-and-file red "changed beside the rules file: x.txt"
+  git -C "$r" reset -q --hard "$base"
+  first_rules
+  commit added
+  printf 'x\n' >"$r/x.txt"
+  commit file
+  first rules-first-and-file-later red "changed beside the rules file: x.txt"
+  expect rules-first-and-file-push red "changed beside the rules file: x.txt" -- env EVENT=push BEFORE="$base" SHA="$c" RULES_ALONE=reviewed bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  git -C "$r" rm -q x.txt
+  commit file-out
+  first rules-first-and-file-out red "changed beside the rules file: x.txt"
+  git -C "$r" reset -q --hard "$base"
+  first_rules
+  git -C "$r" add -A
+  git -C "$r" mv .gitleaks.toml rules.txt
+  commit other-name
+  git -C "$r" mv rules.txt .gitleaks.toml
+  commit renamed
+  first rules-first-renamed-in red "changed beside the rules file: rules.txt"
+
+  # Added and deleted, and put back after that; added after a commit that lacks it; a link; a folder of that name.
+  git -C "$r" reset -q --hard "$base"
+  first_rules
+  commit added
+  git -C "$r" rm -q .gitleaks.toml
+  commit deleted
+  deleted=$c
+  first rules-first-deleted red "$deleted does not hold it as a regular file"
+  first_rules
+  commit put-back
+  first rules-first-put-back red "$deleted does not hold it as a regular file"
+  git -C "$r" reset -q --hard "$base"
+  commit empty
+  empty=$c
+  first_rules
+  commit added
+  first rules-first-after-empty red "$empty does not hold it as a regular file"
+  git -C "$r" reset -q --hard "$base"
+  ln -s a.txt "$r/.gitleaks.toml"
+  commit linked
+  first rules-first-linked red "$c does not hold it as a regular file"
+  git -C "$r" reset -q --hard "$base"
+  mkdir "$r/.gitleaks.toml"
+  printf 'x\n' >"$r/.gitleaks.toml/x.toml"
+  commit folder
+  first rules-first-folder red "$c does not hold it as a regular file"
+
+  # The file by another name is no rules file: one that holds gitleaks.toml is refused by hatch.
+  for name in gitleaks.toml gate/.gitleaks.toml .gitleaks.toml.txt; do
+    bare_repo
+    first_rules
+    mkdir -p "$r/gate"
+    mv "$r/.gitleaks.toml" "$r/$name"
+    commit other-name
+    first "rules-first-other-name ($name)" red "holds gitleaks.toml"
+    sum_empty "rules-first-other-name-summary ($name)"
+  done
+
+  # Rules the next scan could not read are red now.
+  for new in 'extend|[extend]\npath = "x.toml"|is not useDefault = true or false' 'escape|title = "\\u0041"|it holds \u, \U or \x' \
+    'toml|x = [|gitleaks cannot load the rules file .gitleaks.toml' "regex|[[rules]]\\nid = \"y\"\\nregex = \"(\"|gitleaks cannot load the rules file .gitleaks.toml"; do
+    IFS='|' read -r name text says <<<"$new"
+    bare_repo
+    printf '%b\n' "$text" >"$r/.gitleaks.toml"
+    commit unreadable
+    first "rules-first-unreadable ($name)" red "$says"
+    sum_empty "rules-first-unreadable-summary ($name)"
+  done
+
+  # A base that got a rules file of its own since the branch left it is not replaced unread.
+  bare_repo
+  git -C "$r" switch -q -c topic
+  first_rules
+  commit added
+  topic=$c
+  git -C "$r" switch -q main
+  loosen_root
+  commit base-rules
+  base=$c
+  c=$topic
+  first rules-first-base-has-one red "and the base changed it too since this branch left it"
+  # Merging in a main that only moved on brings nothing beside the file.
+  bare_repo
+  git -C "$r" switch -q -c topic
+  first_rules
+  commit added
+  git -C "$r" switch -q main
+  printf 'more\n' >"$r/later.txt"
+  commit later
+  base=$c
+  git -C "$r" switch -q topic
+  merge topic-takes-main main
+  first rules-first-base-merged-in 0 "::warning title=secrets rules::$root"
+
   # Beside a named rules file it is refused, also when only a merge commit writes it.
   cfg_repo
   git -C "$r" switch -q -c topic
@@ -774,6 +1014,14 @@ token = $token"
   git -C "$r" -c user.name=t -c user.email=t@example.invalid tag -a v1 -m v1
   expect rules-alone-leaks 0 "$alone" -- env -u RULES_ALONE EVENT=pull_request BASE="$base" HEAD="$c" SECRETS_CONFIG=gate/leaks.toml bash "$scratch/ci/go-lib/leaks.sh" "$scratch/tools"
   expect rules-alone-tag-push red "and no reviewer reads this range" -- env RULES_ALONE=reviewed DEFAULT_BRANCH=main TAGS='["v1"]' RECORDS_DIR="$scratch/records" SECRETS_CONFIG=gate/leaks.toml TOOLS="$scratch/tools" bash "$scratch/ci/go-lib/tag-push-leaks.sh"
+  # The first .gitleaks.toml, through the same callers.
+  bare_repo
+  git -C "$r" update-ref refs/remotes/origin/main "$base"
+  first_rules
+  commit added
+  git -C "$r" -c user.name=t -c user.email=t@example.invalid tag -a v1 -m v1
+  expect rules-first-leaks 0 "$root" -- env -u RULES_ALONE -u SECRETS_CONFIG EVENT=pull_request BASE="$base" HEAD="$c" bash "$scratch/ci/go-lib/leaks.sh" "$scratch/tools"
+  expect rules-first-tag-push red "and no reviewer reads this range" -- env -u SECRETS_CONFIG RULES_ALONE=reviewed DEFAULT_BRANCH=main TAGS='["v1"]' RECORDS_DIR="$scratch/records" TOOLS="$scratch/tools" bash "$scratch/ci/go-lib/tag-push-leaks.sh"
 
   # An annotated tag's own text, with the real tools: a token in it is red and not shown, on a commit main
   # holds and on one it does not, and in a tag it names; clean text is green. The token is made here.
@@ -845,23 +1093,103 @@ token = $token"
 fi
 
 # gitleaks-base.toml is gitleaks's own config/gitleaks.toml, as tools.sh fetched it beside, with lines
-# only taken out: every rule still there, and no allowance by path left outside a comment.
+# taken out and one entry put in: every rule still there, and no allowance by path left outside a comment
+# but that entry's. The entry is written here from public-text's two expressions, so the copy in
+# content/gosum-allowance.toml is red when either differs from them by a character.
 default_rules="$(dirname "${base_rules:-.}")/gitleaks-default.toml"
+gosum_path=$(sed -n 's,^export const gosumPath = /\(.*\)/;$,\1,p' public-text/check.mjs)
+gosum_line=$(sed -n "s,^regexes = \\['''\\(.*\\)'''\\]\$,\\1,p" public-text/gitleaks-gosum.toml)
+{
+  printf '%s\n' '[[rules.allowlists]]' 'description = "one whole Go checksum line in a go.sum, go.work.sum or tools .sum file"' 'condition = "AND"' 'regexTarget = "line"'
+  printf "%s = ['''%s''']\n" paths "$gosum_path" regexes "$gosum_line"
+} >"$scratch/gosum.want"
+grep -v '^#' content/gosum-allowance.toml >"$scratch/gosum.got" || true
+if [ -n "$gosum_path" ] && [ -n "$gosum_line" ] && cmp -s "$scratch/gosum.want" "$scratch/gosum.got"; then pass content/secrets-gosum-same
+else fail content/secrets-gosum-same "content/gosum-allowance.toml is not public-text's path and line under one AND: $(diff "$scratch/gosum.want" "$scratch/gosum.got" | tr '\n' ' ')"; fi
+
+# base_less <rules>: the rules less that entry, taken out once, by its exact text, under generic-api-key alone.
+base_less() {
+  awk 'FNR == NR { want = want $0 "\n"; wants++; next }
+    { line[++n] = $0 }
+    END {
+      for (i = 1; i <= n; i++) {
+        if (line[i] == "[[rules]]") id = ""
+        if (line[i] ~ /^id = /) id = line[i]
+        text = ""
+        if (!done && id == "id = \"generic-api-key\"") for (j = i; j < i + wants; j++) text = text line[j] "\n"
+        if (text == want && line[i + wants] ~ /^(\[.*)?$/) { done = 1; i += wants - 1 } else print line[i]
+      }
+    }' "$scratch/gosum.want" "$1"
+}
+# The three guards, each green (0) on rules that hold that entry and no other: tools.sh's own, that no line but
+# it is added to gitleaks's, and that no allowance by path but it is left.
+guard_tools() { awk -f content/gitleaks-base-check.awk content/gosum-allowance.toml "$1"; }
+guard_deletions() {
+  base_less "$1" >"$scratch/less"
+  # diff to a file: diff is 1 when the two differ, which they do, and grep -q on a pipe can end it early.
+  diff "$default_rules" "$scratch/less" >"$scratch/base.diff" || true
+  ! grep -q '^>' "$scratch/base.diff"
+}
+guard_paths() {
+  base_less "$1" >"$scratch/less"
+  ! awk '!/^#/ && /paths/ { found = 1 } END { exit !found }' "$scratch/less"
+}
 if [ -z "$base_rules" ] || [ ! -f "$base_rules" ] || [ ! -f "$default_rules" ]; then
   fail content/secrets-base "no gitleaks-base.toml with gitleaks-default.toml beside it: run content/tools.sh <dir> gitleaks"
 else
-  # diff to a file: diff is 1 when the two differ, which they do, and grep -q on a pipe can end it early.
-  diff "$default_rules" "$base_rules" >"$scratch/base.diff" || true
-  if grep -q '^>' "$scratch/base.diff"; then
-    fail content/secrets-base-deletions "gitleaks-base.toml holds a line gitleaks's own rules do not"
-  else pass content/secrets-base-deletions; fi
+  if guard_tools "$base_rules" >/dev/null; then pass content/secrets-base-check; else fail content/secrets-base-check "$(guard_tools "$base_rules" | tr '\n' ' ')"; fi
+  if guard_deletions "$base_rules"; then pass content/secrets-base-deletions
+  else fail content/secrets-base-deletions "gitleaks-base.toml holds a line gitleaks's own rules do not, other than the checksum line's allowance"; fi
   if [ "$(grep -c '^\[\[rules\]\]$' "$base_rules")" = "$(grep -c '^\[\[rules\]\]$' "$default_rules")" ] && [ "$(grep -c '^\[\[rules\]\]$' "$base_rules")" -gt 0 ]; then
     pass content/secrets-base-all-rules
   else fail content/secrets-base-all-rules "gitleaks-base.toml does not hold each of gitleaks's own rules"; fi
-  if awk '!/^#/ && /paths/ { found = 1 } END { exit !found }' "$base_rules"; then
-    fail content/secrets-base-no-paths "gitleaks-base.toml holds a paths allowance"
-  else pass content/secrets-base-no-paths; fi
+  if guard_paths "$base_rules"; then pass content/secrets-base-no-paths
+  else fail content/secrets-base-no-paths "gitleaks-base.toml holds a paths allowance other than the checksum line's"; fi
+
+  # Each guard is red on the entry with a second one beside it, with its condition gone, with one more path in
+  # its list, with one more line in it, and under another rule. want is that entry as one string.
+  base_break() { # base_break <case> <awk program over the rules, want the entry, less the rules without it>
+    awk -v wantfile="$scratch/gosum.want" 'BEGIN { while ((getline l < wantfile) > 0) want = want l "\n" } '"$2" "$3" >"$scratch/broken.toml"
+    if cmp -s "$scratch/broken.toml" "$base_rules"; then fail "content/secrets-base-broken ($1)" "the break changed nothing"; return; fi
+    local g
+    for g in guard_tools guard_deletions guard_paths; do
+      if "$g" "$scratch/broken.toml" >/dev/null; then fail "content/secrets-base-broken ($1, $g)" "green on rules that hold it"
+      else pass "content/secrets-base-broken ($1, $g)"; fi
+    done
+  }
+  base_less "$base_rules" >"$scratch/without.toml"
+  second="[[rules.allowlists]]\\npaths = ['''second''']"
+  base_break second-entry '{ print } /^regexes = .*h1:/ { print "'"$second"'" }' "$base_rules"
+  base_break no-condition '/^condition = "AND"$/ { next } { print }' "$base_rules"
+  base_break second-path "/^paths = / { sub(/'''\\]\$/, \"''', '''second''']\") } { print }" "$base_rules"
+  base_break second-line "{ print } /^regexes = .*h1:/ { print \"paths = ['''second''']\" }" "$base_rules"
+  base_break other-rule '/^\[\[rules\]\]$/ && ++n == 2 { printf "%s\n", want } { print }' "$scratch/without.toml"
+  # An entry that is gone or there twice is red in tools.sh's guard.
+  for g in without twice; do
+    if [ "$g" = twice ]; then awk -v wantfile="$scratch/gosum.want" 'BEGIN { while ((getline l < wantfile) > 0) want = want l "\n" } { print } /^regexes = .*h1:/ { printf "%s", want }' "$base_rules" >"$scratch/twice.toml"; fi
+    if guard_tools "$scratch/$g.toml" >/dev/null; then fail "content/secrets-base-check ($g)" "green"; else pass "content/secrets-base-check ($g)"; fi
+  done
+
+  # gitleaks-base.awk writes nothing and is red when generic-api-key is not there exactly once, with an
+  # allowance to put the entry before, or the entry is not given.
+  base_refused() { # base_refused <case> <allowance> <gitleaks's rules>
+    local status=0
+    awk -f content/gitleaks-base.awk "$2" "$3" >"$scratch/refused.toml" 2>"$scratch/refused.err" || status=$?
+    if [ "$status" != 0 ] && [ ! -s "$scratch/refused.toml" ] && grep -qF 'no rules written' "$scratch/refused.err"; then pass "content/secrets-base-refused ($1)"
+    else fail "content/secrets-base-refused ($1)" "exit $status, $(wc -l <"$scratch/refused.toml") lines written"; fi
+  }
+  sed 's/^id = "generic-api-key"$/id = "another"/' "$default_rules" >"$scratch/d-none.toml"
+  { cat "$default_rules"; printf '\n[[rules]]\nid = "generic-api-key"\nregex = "x"\n'; } >"$scratch/d-twice.toml"
+  printf '[[rules]]\nid = "generic-api-key"\nregex = "x"\n\n[[rules]]\nid = "b"\nregex = "y"\n[[rules.allowlists]]\nregexes = ["z"]\n' >"$scratch/d-bare.toml"
+  printf '# a comment\n' >"$scratch/none.toml"
+  base_refused no-rule content/gosum-allowance.toml "$scratch/d-none.toml"
+  base_refused two-rules content/gosum-allowance.toml "$scratch/d-twice.toml"
+  base_refused no-place content/gosum-allowance.toml "$scratch/d-bare.toml"
+  base_refused no-entry "$scratch/none.toml" "$default_rules"
 fi
+# tools.sh writes the rules by the one script and holds them to the other, each red when it is.
+if [ "$(grep -c '^		awk -f "$here/gitleaks-base.*\.awk" "$here/gosum-allowance.toml" .*||$' content/tools.sh)" = 2 ]; then pass content/secrets-base-tools
+else fail content/secrets-base-tools "content/tools.sh does not run gitleaks-base.awk and gitleaks-base-check.awk, each with a refusal"; fi
 
 # ---------------------------------------------------------------------------------------------------
 # plan.sh: secrets runs on every change, even when changes says skip; only secrets-range turns it off.
@@ -1013,6 +1341,140 @@ artifact_case link-to-nothing red "a link to nothing" 'mkdir -p out/a; echo 2 >o
 artifact_case sibling-prefix red "a link that leads out of it" 'mkdir -p out/a out/ab; echo 1 >out/ab/1; echo 2 >out/a/2; ln -s ../ab/1 out/a/x'
 artifact_case git-inside red "a repository's own folder or file" 'mkdir -p out/a/r/.git; echo 1 >out/a/r/.git/config'
 artifact_case pipe red "is not a file, a folder or a link" 'mkdir -p out/a; echo 1 >out/a/1; mkfifo out/a/p'
+
+# input-artifact and input-sha256: both or neither, a plain name, 64 lowercase hex digits; refused before a
+# job runs. The row of an entry that takes a file carries both.
+sum=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+extra_case plan-extra-input "true [{\"task\":\"a\",\"run\":\"\",\"runner\":\"ubuntu-latest\",\"minutes\":10,\"job-minutes\":20,\"go\":\"\",\"node\":\"\",\"input-artifact\":\"proofs\",\"input-sha256\":\"$sum\"},{\"task\":\"b\",\"run\":\"\",\"runner\":\"ubuntu-latest\",\"minutes\":10,\"job-minutes\":20,\"go\":\"\",\"node\":\"\"}]" SKIP=false LINKS=true SECRETS=true VALIDATE=v EXTRA_CHECKS="[{\"task\":\"a\",\"input-artifact\":\"proofs\",\"input-sha256\":\"$sum\"},\"b\"]" CHECKS='{}'
+expect extra-input-ok 0 "" -- env -u GITHUB_OUTPUT EXTRA_CHECKS="[{\"task\":\"a\",\"input-artifact\":\"extra-x.sh-ubuntu-latest\",\"input-sha256\":\"$sum\"},{\"run\":\"b.sh\",\"input-artifact\":\"extra-x.sh-ubuntu-latest\",\"input-sha256\":\"$sum\"}]" bash "$extra"
+for one in '"input-artifact":"p"' "\"input-sha256\":\"$sum\""; do
+  expect "extra-input-alone (${one%%:*})" red "content: refused: extra-checks holds an entry with one of input-artifact and input-sha256 alone" -- env EXTRA_CHECKS="[{\"task\":\"a\",$one}]" bash "$extra"
+done
+for bad in '""' '"."' '".."' '"-a"' '"a/b"' '"a b"' '"a*"' '"a\nb"' 7 null; do
+  expect "extra-input-name ($bad)" red "content: refused: extra-checks holds an input-artifact, " -- env EXTRA_CHECKS="[{\"task\":\"a\",\"input-artifact\":$bad,\"input-sha256\":\"$sum\"}]" bash "$extra"
+done
+for bad in '""' "\"${sum%?}\"" "\"${sum}0\"" "\"${sum%?}A\"" "\"${sum%?}g\"" "\"sha256:$sum\"" 7; do
+  expect "extra-input-sha ($bad)" red "content: refused: extra-checks holds an input-sha256, " -- env EXTRA_CHECKS="[{\"task\":\"a\",\"input-artifact\":\"p\",\"input-sha256\":$bad}]" bash "$extra"
+done
+# One task's fields are one entry's: two entries of a task are refused, so neither takes the other's file.
+expect extra-input-one-task red "content: refused: extra-checks names a task twice on one system" -- \
+  env EXTRA_CHECKS="[{\"task\":\"a\",\"input-artifact\":\"p\",\"input-sha256\":\"$sum\"},\"a\"]" bash "$extra"
+for night in false true; do
+  expect "extra-input-go-lib (nightly $night)" red "go-lib: refused: extra-checks holds input-artifact or input-sha256, which only content.yml takes" -- \
+    env NIGHTLY="$night" OS_PR='["ubuntu-latest"]' CHECKS_OS='["ubuntu-latest"]' EXTRA_CHECKS="[{\"task\":\"a\",\"input-artifact\":\"p\",\"input-sha256\":\"$sum\"}]" bash "$here/go-lib/settings.sh"
+done
+
+# validate-artifact and validate-artifact-name, and one name twice in a call.
+expect validate-artifact-ok 0 "" -- env -u GITHUB_OUTPUT VALIDATE_ARTIFACT=dist/out VALIDATE_ARTIFACT_NAME=proofs EXTRA_CHECKS='[{"task":"a","artifact":"x"}]' bash "$extra"
+expect validate-artifact-no-name red "content: refused: validate-artifact and validate-artifact-name are set together or not at all" -- env VALIDATE_ARTIFACT=out bash "$extra"
+expect validate-artifact-no-folder red "content: refused: validate-artifact and validate-artifact-name are set together or not at all" -- env VALIDATE_ARTIFACT_NAME=p bash "$extra"
+for bad in /a ../a a/.git . 'a b'; do
+  expect "validate-artifact-path ($bad)" red "content: refused: validate-artifact is not a folder" -- env VALIDATE_ARTIFACT="$bad" VALIDATE_ARTIFACT_NAME=p bash "$extra"
+done
+for bad in -a a/b 'a b' .; do
+  expect "validate-artifact-name ($bad)" red "content: refused: validate-artifact-name is not a plain artifact name" -- env VALIDATE_ARTIFACT=out VALIDATE_ARTIFACT_NAME="$bad" bash "$extra"
+done
+expect validate-artifact-one-name red "content: refused: validate-artifact-name and an extra-check's artifact would have one name, extra-a-ubuntu-latest" -- \
+  env VALIDATE_ARTIFACT=out VALIDATE_ARTIFACT_NAME=extra-a-ubuntu-latest EXTRA_CHECKS='[{"task":"a","artifact":"x"}]' bash "$extra"
+
+# A jq that fails is a refusal. The functions are called by themselves, so go-lib's reader, which runs jq
+# first in extra.sh, stops nothing here. The jq that fails is the call numbered $1, every other one the real
+# jq's, so that each of artifact_refusal's reads is reached.
+# jq_fails_case <case> <failing call> <function> <arguments...>
+jq_fails_case() {
+  local name=$1 at=$2
+  shift 2
+  new_repo
+  # shellcheck disable=SC2016 # the inner shell's own
+  expect "jq-fails-$name" red "the artifact settings could not be read" -- bash -c '
+    . "$1/content/artifact.sh"
+    at=$2
+    shift 2
+    jq() {
+      echo >>calls
+      [ "$(grep -c "" calls)" != "$at" ] || return 5
+      command jq "$@"
+    }
+    "$@"' _ "$here" "$at" "$@"
+}
+jq_fails_case input 1 input_refusal 'a*' x
+jq_fails_case validate-artifact 1 validate_artifact_refusal .. 'a*'
+for read in 1 2 3 4; do
+  jq_fails_case "fields-$read" "$read" artifact_refusal '[{"task":"a","artifact":"x"}]' v
+done
+
+# artifact-fetched.sh: what was downloaded, read before the script that takes it.
+# fetched_case <case> <want: 0 or red> <line> <sha256, or - for that of "hello"> <script that fills the folder got>
+hello=$(printf 'hello\n' | sha256sum 2>/dev/null || printf 'hello\n' | shasum -a 256)
+hello=${hello%% *}
+fetched_case() {
+  local s=$4
+  [ "$s" != - ] || s=$hello
+  new_repo
+  (cd "$r" && bash -c "$5")
+  expect "fetched-$1" "$2" "$3" -- env -u GITHUB_OUTPUT JOB=j FETCHED=got SHA256="$s" bash "$here/content/artifact-fetched.sh"
+}
+fetched_case file 0 "6 bytes, sha256 $hello" - 'mkdir got; echo hello >got/a'
+fetched_case hidden 0 "6 bytes, sha256 $hello" - 'mkdir got; echo hello >got/.a'
+fetched_case no-artifact red "is not there" - ':'
+fetched_case empty red "holds 0 entries" - 'mkdir got'
+fetched_case two-files red "holds 2 entries" - 'mkdir got; echo hello >got/a; echo hello >got/b'
+fetched_case file-and-hidden red "holds 2 entries" - 'mkdir got; echo hello >got/a; echo x >got/.b'
+fetched_case link red "which is a link" - 'mkdir got; echo hello >a; ln -s ../a got/a'
+fetched_case folder red "which is not a plain file" - 'mkdir -p got/d; echo hello >got/d/a'
+fetched_case control-name red "a name with a control character" - 'mkdir got; echo hello >"got/$(printf "a\\nb")"'
+fetched_case folder-is-link red "is not there" - 'mkdir real; echo hello >real/a; ln -s real got'
+fetched_case other-sha red "with sha256 $hello, not $sum" "$sum" 'mkdir got; echo hello >got/a'
+# With no argument an empty or missing SHA256 is red, and never the second way.
+fetched_case empty-sha red "SHA256 is not 64 lowercase hex digits" '' 'mkdir got; echo hello >got/a'
+new_repo
+mkdir "$r/got"; echo hello >"$r/got/a"
+expect fetched-missing-sha red "SHA256 is not 64 lowercase hex digits" -- env -u SHA256 -u GITHUB_OUTPUT JOB=j FETCHED=got bash "$here/content/artifact-fetched.sh"
+# --print-sha256: the same checks with no digest to hold to, and the one found is given.
+printed() { env -u SHA256 JOB=j FETCHED=got GITHUB_OUTPUT="$r/out" bash "$here/content/artifact-fetched.sh" --print-sha256; }
+expect fetched-print 0 "6 bytes, sha256 $hello" -- printed
+if grep -qxF "sha256=$hello" "$r/out" && grep -q '^file=' "$r/out"; then pass content/fetched-print-output; else fail content/fetched-print-output "the outputs are $(cat "$r/out")"; fi
+new_repo
+mkdir "$r/got"; echo hello >"$r/got/a"; echo x >"$r/got/b"
+expect fetched-print-two-files red "holds 2 entries" -- printed
+new_repo
+mkdir "$r/got"; ln -s ../a "$r/got/a"
+expect fetched-print-link red "which is a link" -- printed
+new_repo
+mkdir -p "$r/got/d"
+expect fetched-print-folder red "which is not a plain file" -- printed
+new_repo
+mkdir "$r/got"; dd if=/dev/null of="$r/got/a" bs=1 seek=104857601 2>/dev/null
+expect fetched-print-over-limit red "over the limit of 104857600" -- printed
+new_repo
+mkdir "$r/got"; echo hello >"$r/got/a"
+expect fetched-print-with-sha red "and SHA256 is set" -- env -u GITHUB_OUTPUT JOB=j FETCHED=got SHA256="$hello" bash "$here/content/artifact-fetched.sh" --print-sha256
+expect fetched-other-argument red "not by: --any" -- env -u GITHUB_OUTPUT JOB=j FETCHED=got SHA256="$hello" bash "$here/content/artifact-fetched.sh" --any
+# A file of zeros at the limit is taken as far as its sha256, and one byte more is refused for its size.
+fetched_case at-limit red "with sha256 " "$sum" 'mkdir got; dd if=/dev/null of=got/a bs=1 seek=104857600 2>/dev/null'
+fetched_case over-limit red "of 104857601 bytes, over the limit of 104857600" "$sum" 'mkdir got; dd if=/dev/null of=got/a bs=1 seek=104857601 2>/dev/null'
+# The checked file is moved into a new folder of its own below RUNNER_TEMP, and its path is the output.
+new_repo
+mkdir "$r/got"; echo hello >"$r/got/a"
+expect fetched-moved 0 "" -- env JOB=j FETCHED=got SHA256="$hello" GITHUB_OUTPUT="$r/out" bash "$here/content/artifact-fetched.sh"
+moved=$(sed -n 's/^file=//p' "$r/out")
+case $moved in
+  "$scratch"/artifact.*/a)
+    if [ -f "$moved" ] && [ ! -e "$r/got/a" ]; then
+      pass content/fetched-moved-path
+    else
+      fail content/fetched-moved-path "the file is not moved"
+    fi
+    ;;
+  *) fail content/fetched-moved-path "the output is $moved" ;;
+esac
+
+# extra-check.sh hands the script CI_INPUT_FILE when it is set, and not at all when it is empty.
+new_repo
+printf '#!/usr/bin/env bash\necho "input ${CI_INPUT_FILE-unset}"\n' >"$r/s.sh"
+chmod +x "$r/s.sh"
+expect input-file-given 0 "input /tmp/f" -- env RUN_FILE=s.sh TASK=s.sh CI_INPUT_FILE=/tmp/f bash "$here/go-lib/extra-check.sh"
+expect input-file-unset 0 "input unset" -- env RUN_FILE=s.sh TASK=s.sh CI_INPUT_FILE= bash "$here/go-lib/extra-check.sh"
 
 # toolchain.sh: each file is a regular file git tracks, and holds a version.
 # shellcheck disable=SC2016 # the inner shells' own $1 and $2
@@ -1292,25 +1754,87 @@ if [ "$(grep -c 'actions/cache/save@' "$wf")" = 2 ] && [ "$(grep -c "^        if
 if grep -qF 'retention-days: 3' "$wf" && grep -qF 'if: failure()' "$wf"; then pass content/wf-log-kept-3-days; else fail content/wf-log-kept-3-days "the failed leg's log is not kept three days"; fi
 if grep -qF "pull_request | push | workflow_dispatch) ;;" "$wf"; then pass content/wf-dispatch-accepted; else fail content/wf-dispatch-accepted "workflow_dispatch is refused"; fi
 
-# The upload runs only for an entry that names a folder, after the check of it, and only when all before it is green.
-upload=$(awk '/^      - name: the artifact folder$/ { on = 1 } on && /^$/ { exit } on' "$wf" | grep -vE '^ *#')
-want='      - name: the artifact folder
-        if: matrix.artifact != '"''"'
+# The steps that hand out and take an artifact, each as it should be in its job. A fetch and an upload run only
+# with their names set, so a call without the fields uploads and downloads nothing.
+# job_steps <workflow> <job> <first step's name> <last step's name>: those steps' lines, comments left out, each
+# action's commit written <sha>.
+job_steps() {
+  awk -v job="  $2:" -v first="      - name: $3" -v last="      - name: $4" '
+    /^  [a-z][a-z0-9-]*:$/ { in_job = ($0 == job) }
+    !in_job { next }
+    $0 == first { on = 1 }
+    on && /^      - / && done { exit }
+    $0 == last { done = 1 }
+    on' "$1" | grep -vE '^ *(#|$)' | sed -E 's/@[0-9a-f]{40} # v.*/@<sha>/'
+}
+wired() { # <case> <want> <workflow> <job> <first> <last>
+  local got
+  got=$(job_steps "$3" "$4" "$5" "$6")
+  if [ "$got" = "$2" ]; then pass "content/$1"; else fail "content/$1" "the steps are not as they should be: $got"; fi
+}
+upload_steps() { # <if> <job's name> <folder> <artifact's name>
+  printf '%s\n' "      - name: the artifact folder
+        if: $1
         env:
-          JOB: extra-check ${{ matrix.task }} ${{ matrix.runner }}
-          ARTIFACT: ${{ matrix.artifact }}
-        run: bash "$RUNNER_TEMP/birdtable-ci/content/artifact-check.sh"
+          JOB: $2
+          ARTIFACT: $3
+        run: bash \"\$RUNNER_TEMP/birdtable-ci/content/artifact-check.sh\"
       - name: upload the artifact
-        if: matrix.artifact != '"''"'
+        if: $1
         uses: actions/upload-artifact@<sha>
         with:
-          name: ${{ matrix.artifact-name }}
-          path: ${{ matrix.artifact }}
+          name: $4
+          path: $3
           retention-days: 7
           overwrite: true
           if-no-files-found: error
-          include-hidden-files: true'
-if [ "$(sed -E 's/@[0-9a-f]{40} # v.*/@<sha>/' <<<"$upload")" = "$want" ]; then pass content/wf-artifact; else fail content/wf-artifact "the artifact's two steps are not as they should be: $upload"; fi
+          include-hidden-files: true"
+}
+fetch_steps() { # <the name's expression> <the sha256's> <job's name>
+  printf '%s\n' "      - name: a folder for the artifact to fetch
+        id: fetch-folder
+        if: $1 != ''
+        run: |
+          folder=\$(mktemp -d \"\$RUNNER_TEMP/fetched.XXXXXX\")
+          echo \"folder=\$folder\" >>\"\$GITHUB_OUTPUT\"
+      - name: fetch the artifact
+        if: $1 != ''
+        uses: actions/download-artifact@<sha>
+        with:
+          name: \${{ $1 }}
+          path: \${{ steps.fetch-folder.outputs.folder }}
+      - name: the fetched artifact
+        id: input
+        if: $1 != ''
+        env:
+          JOB: $3
+          FETCHED: \${{ steps.fetch-folder.outputs.folder }}
+          SHA256: \${{ $2 }}
+        run: bash \"\$RUNNER_TEMP/birdtable-ci/content/artifact-fetched.sh\""
+}
+wired wf-artifact "$(upload_steps "matrix.artifact != ''" 'extra-check ${{ matrix.task }} ${{ matrix.runner }}' '${{ matrix.artifact }}' '${{ matrix.artifact-name }}')" \
+  "$wf" extra-check 'the artifact folder' 'upload the artifact'
+wired wf-validate-artifact "$(upload_steps "inputs.validate-artifact != '' && inputs.validate-artifact-name != ''" validate '${{ inputs.validate-artifact }}' '${{ inputs.validate-artifact-name }}')" \
+  "$wf" validate 'the artifact folder' 'upload the artifact'
+wired wf-input "$(fetch_steps matrix.input-artifact matrix.input-sha256 'extra-check ${{ matrix.task }} ${{ matrix.runner }}')" \
+  "$wf" extra-check 'a folder for the artifact to fetch' 'the fetched artifact'
+wired wf-tag-push-input "$(fetch_steps inputs.input-artifact inputs.input-sha256 make)" \
+  "$here/.github/workflows/tag-push.yml" make 'a folder for the artifact to fetch' 'the fetched artifact'
+# Right before the script: after prepare and before the check, and before the caller's tasks, with no step between.
+order() { # <case> <workflow> <job> <the names, in order, joined by |>
+  local got
+  got=$(awk -v job="  $3:" '/^  [a-z][a-z0-9-]*:$/ { in_job = ($0 == job) } in_job && /^      - name: / { sub(/^      - name: /, ""); print }' "$2" | paste -sd '|' -)
+  case "$got|" in *"|$4|"*) pass "content/$1" ;; *) fail "content/$1" "the steps are $got" ;; esac
+}
+order wf-input-order "$wf" extra-check 'prepare|a folder for the artifact to fetch|fetch the artifact|the fetched artifact|the check'
+order wf-tag-push-order "$here/.github/workflows/tag-push.yml" make "a folder for the artifact to fetch|fetch the artifact|the fetched artifact|the caller's tasks"
+if grep -qF 'CI_INPUT_FILE: ${{ steps.input.outputs.file }}' <<<"$(job_steps "$wf" extra-check 'the check' 'the check')"; then pass content/wf-input-file; else fail content/wf-input-file "the check is not given the fetched file"; fi
+for v in 'VALIDATE_ARTIFACT: ${{ inputs.validate-artifact }}' 'VALIDATE_ARTIFACT_NAME: ${{ inputs.validate-artifact-name }}'; do
+  if grep -qF -- "$v" "$wf"; then pass "content/wf-extra-given (${v%%:*})"; else fail "content/wf-extra-given (${v%%:*})" "changes does not pass $v"; fi
+done
+# validate's checkout of birdtable/ci holds what artifact-check.sh reads, and is moved out of the tree with or without prepare.
+co=$(awk '/^  validate:$/ { on = 1 } /^  links:$/ { on = 0 } on' "$wf")
+if [ "$(grep -cF "if: inputs.prepare != '' || inputs.validate-artifact != ''" <<<"$co")" = 2 ] && grep -qE '^            go-lib$' <<<"$co"; then pass content/wf-validate-checkout; else fail content/wf-validate-checkout "validate's checkout of birdtable/ci is not there for the artifact"; fi
 
 echo "$fails failed"
 [ "$fails" = 0 ]

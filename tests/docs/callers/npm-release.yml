@@ -1,0 +1,47 @@
+# .github/workflows/release.yml: a Go program's release, and then its npm packages, by birdtable/ci.
+# What each job does and every setting: birdtable/ci docs/go-release.md and docs/npm-release.md
+name: release
+on:
+  push:
+    tags: ['v*']
+# birdtable/ci's standard concurrency block, skein's: a newer run of a drain's ready pull request, or of
+# a pull request labelled ci:full, cancels the older one; no other run is ever cancelled, and each
+# group starts with this file's name. What it reads: birdtable/ci docs/own-ci.md
+concurrency:
+  group: >-
+    ${{ github.event_name != 'pull_request' && github.ref_type == 'tag' && format('release-release-{0}', github.ref_name)
+    || github.event_name != 'pull_request' && format('release-{0}', github.run_id)
+    || github.event.action == 'labeled' && !contains(fromJSON('["ci:full","ci:os","ci:race-all"]'), github.event.label.name) && format('release-label-{0}', github.run_id)
+    || github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.body && format('release-unread-{0}', github.run_id)
+    || startsWith(github.head_ref, 'drain-') && (github.event.pull_request.draft != true && github.event.action != 'synchronize' || contains(github.event.pull_request.labels.*.name, 'ci:full')) && format('release-{0}', github.ref)
+    || !startsWith(github.head_ref, 'drain-') && contains(github.event.pull_request.labels.*.name, 'ci:full') && format('release-ci-full-{0}', github.ref)
+    || format('release-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && (startsWith(github.head_ref, 'drain-') || contains(github.event.pull_request.labels.*.name, 'ci:full')) }}
+permissions:
+  contents: read
+  actions: read
+jobs:
+  release:
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      actions: read
+    uses: birdtable/ci/.github/workflows/go-release.yml@main
+    with:
+      tag: ${{ github.ref_name }}
+      workflow-paths: '[".github/workflows/test.yml"]'
+      build-command: goreleaser release --clean --skip=publish
+  # The packages, once the release is public. npm's trust entry names this file, release.yml, and the
+  # environment npm, which takes v* tags alone. This job's id-token: write is for npm; the release job's
+  # is for go-release.yml's sign job, which has no environment.
+  npm:
+    needs: release
+    permissions:
+      contents: read
+      id-token: write
+    uses: birdtable/ci/.github/workflows/npm-release.yml@main
+    with:
+      tag: ${{ github.ref_name }}
+      pack-command: bash npm/pack.sh "$RUNNER_TEMP/npm-archives"
+      publish-command: bash npm/publish.sh "$RUNNER_TEMP/npm-archives"

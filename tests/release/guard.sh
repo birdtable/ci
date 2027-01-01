@@ -188,6 +188,6 @@ check() {
   want_exit 1
   want_says "go-release: guard: no step 'publish'"
 }
-break_file=go-lib/release-guard.sh
+break_file=go-lib/release-tag-lib.sh
 break_from='[ "$type" = tag ]'
 break_to='[ -n "$type" ]'

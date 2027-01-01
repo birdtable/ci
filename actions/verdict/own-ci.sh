@@ -4,16 +4,16 @@
 # Every job of every file in .github/workflows is a call (a job-level uses: of
 # birdtable/ci/.github/workflows/) or one of the standard's two jobs, whose steps are each a uses: of
 # birdtable/ci/actions/verdict or actions/nightly-report. Anything with steps of its own is red. So
-# is a permission to write, but for a call of go-release.yml (contents), a call of tag-push.yml
-# (contents, pull-requests), which never runs on a pull_request, a call of sticky-comment.yml
-# (pull-requests), whose file at the ref called is read and is red when a job of it that writes checks
-# out, runs a script or asks more, and the nightly's report job (issues, actions). Every call and action
-# of birdtable/ci is at main, exactly as written, or at a 40-hex commit of main; any other ref is red
-# (SPEC section 9 says what protects main). The two jobs hold no other key (an env: would reach the
-# action's shell), a file has no env: or defaults:, states its permissions, and has the standard
-# concurrency block of concurrency.yml, named for the file. No expression reads a secret, but those a
-# call's secrets: may pass, each held to its value. A test caller (a call of go-lib.yml or
-# content.yml) has the on: and if:s of test-caller.yml, but in a private repository (PRIVATE=true) and in
+# is a permission to write, but for a call of go-release.yml (contents alone, or the three contents,
+# id-token and attestations, in a file that never runs on a pull_request), a call of tag-push.yml (contents, pull-requests), which never runs on a
+# pull_request, a call of sticky-comment.yml (pull-requests), whose file at the ref called is read and is red when a job of it that writes checks
+# out, runs a script or asks more, a call of npm-release.yml (id-token), and the nightly's report job
+# (issues, actions). Every call and action of birdtable/ci is at main, exactly as written, or at a
+# 40-hex commit of main; any other ref is red (SPEC section 9 says what protects main). The two
+# jobs hold no other key (an env: would reach the action's shell), a file has no env: or defaults:,
+# states its permissions, and has the standard concurrency block of concurrency.yml, named for the file.
+# No expression reads a secret, but those a call's secrets: may pass, each held to its value.
+# A test caller (a call of go-lib.yml or content.yml) has the on: and if:s of test-caller.yml, but in a private repository (PRIVATE=true) and in
 # a file of content.yml calls run by dispatch alone, and a long run starts on a schedule or by dispatch
 # alone. An on: that still has labeled is taken too, and a verdict step's other-label: is red on every
 # caller. Red too on anything it cannot read.
@@ -170,6 +170,12 @@ report=$(jq -r --argjson exc "$excepted" --argjson std "$std" --argjson tc "$tc"
   # nothing more, and the file it names is read at the ref called below.
   # Its path as written: GitHub runs a path case and all, and the file judged below is this one.
   def sticky: (.uses // "") | tostring | test("^birdtable/ci/\\.github/workflows/sticky-comment\\.yml" + at);
+  # npm-release.yml publishes to npm by the run'\''s own identity: it may ask id-token: write and nothing
+  # more that writes. Its path as written too, since GitHub runs a path case and all.
+  def npmrelease: (.uses // "") | tostring | test("^birdtable/ci/\\.github/workflows/npm-release\\.yml" + at);
+  # A call of go-release.yml may ask for a second set, contents, id-token and attestations, all three and
+  # nothing more: its job sign attests a release'\''s files by the run'\''s own identity. Its path as written too.
+  def attested: (.uses // "") | tostring | test("^birdtable/ci/\\.github/workflows/go-release\\.yml" + at);
   # go-lib.yml takes them too, for its private-modules, as go-release.yml does.
   def lib: uses | test("^birdtable/ci/\\.github/workflows/go-lib\\.yml" + at);
   # Each is held to its value, from one app'\''s pair: birdtable'\''s own, or the one docs/private-callers.md
@@ -210,6 +216,8 @@ report=$(jq -r --argjson exc "$excepted" --argjson std "$std" --argjson tc "$tc"
         "calls tag-push.yml at a ref that is neither main nor a 40-hex commit"
       elif (uses | startswith("birdtable/ci/.github/workflows/sticky-comment.yml@")) and (sticky | not) then
         "calls sticky-comment.yml at a ref that is neither main nor a 40-hex commit, or by a path not spelled birdtable/ci/.github/workflows/sticky-comment.yml"
+      elif (uses | startswith("birdtable/ci/.github/workflows/npm-release.yml@")) and (npmrelease | not) then
+        "calls npm-release.yml at a ref that is neither main nor a 40-hex commit, or by a path not spelled birdtable/ci/.github/workflows/npm-release.yml"
       # GitHub reads a ref case and all: main is read as written, not lowercased as the path is.
       elif uses | test("^[^@]+" + at) | not then
         "calls birdtable/ci at a ref that is neither main nor a 40-hex commit"
@@ -233,21 +241,23 @@ report=$(jq -r --argjson exc "$excepted" --argjson std "$std" --argjson tc "$tc"
     writes as $w
     | if $w == [] then empty
       elif release and $w == ["contents"] then empty
+      elif attested and ($w | sort) == ["attestations", "contents", "id-token"] then empty
       elif tagpush and ($w - ["contents", "pull-requests"]) == [] then empty
       elif sticky and $w == ["pull-requests"] then empty
+      elif npmrelease and $w == ["id-token"] then empty
       elif steps_all("^birdtable/ci/actions/nightly-report" + at) and ($w - ["issues", "actions"]) == [] then empty
       else "asks to write: \($w | join(", "))"
       end;
   def test_call: uses | test("^birdtable/ci/\\.github/workflows/(go-lib|content)\\.yml@");
   def verdict_job: (has("uses") | not) and any(.steps[]?; uses | startswith("birdtable/ci/actions/verdict@"));
   # A file run by hand alone, for a release'\''s artifact (docs/content.md): workflow_dispatch with no
-  # inputs, and every job a call of content.yml with no if: and no name:, none with the id verdict. A
+  # inputs, and every job a call of content.yml or proof-join.yml with no if: and no name:, none with the id verdict. A
   # dispatch on a pull request'\''s branch reports its jobs at that head, and a skipped call under its own
   # name, as a pass: a call named verdict could stand for the required check with nothing tested. A file
   # that is not all of this is read as a test caller.
   def by_hand: events == ["workflow_dispatch"]
     and (.on | type != "object" or .workflow_dispatch == null)
-    and all(.jobs[]; uses | test("^birdtable/ci/\\.github/workflows/content\\.yml" + at))
+    and all(.jobs[]; uses | test("^birdtable/ci/\\.github/workflows/(content|proof-join)\\.yml" + at))
     and all(.jobs[]; has("if") or has("name") | not)
     and all(.jobs | keys[]; ascii_downcase != "verdict");
   # The test caller'\''s shape, read only where a job calls go-lib.yml or content.yml.
@@ -276,6 +286,13 @@ report=$(jq -r --argjson exc "$excepted" --argjson std "$std" --argjson tc "$tc"
   def tag_runs:
     select(any(.jobs[]; tag_call)) | select(events | any(. == "pull_request"))
     | "\(.file): calls tag-push.yml and runs on pull_request: a call that pushes tags starts on a push, a dispatch, a schedule or a release, never on a pull request";
+  # A call of go-release.yml with the set that signs starts on a push, a dispatch or a schedule alone, so no
+  # event of a pull request, and none GitHub adds, asks for the identity a release is signed by.
+  def signs: attested and (writes | sort) == ["attestations", "contents", "id-token"];
+  def sign_runs:
+    select(any(.jobs[]; signs))
+    | ([events[] | select(IN("push", "schedule", "workflow_dispatch") | not)] | map(if test("^[a-z_]+\\z") then . else "?" end)) as $other
+    | select($other != []) | "\(.file): calls go-release.yml with id-token: write and attestations: write and runs on \($other | join(", ")): a call that can sign a release starts on a push, a schedule or by workflow_dispatch alone";
   .file as $file
   | ($file | sub("\\.ya?ml\\z"; "")) as $stem
   | ($std | .group |= (split("@FILE@") | join($stem))) as $want
@@ -290,6 +307,7 @@ report=$(jq -r --argjson exc "$excepted" --argjson std "$std" --argjson tc "$tc"
     shape,
     long_runs,
     tag_runs,
+    sign_runs,
     (select(events | any(. == "pull_request_target" or . == "workflow_run")) |
       "\($file): runs on pull_request_target or workflow_run, which would run a fork'\''s change with the repository'\''s token"),
     ([secret_reads, secret_keys] | unique[] | "\($file): \(place): an expression reads a secret, and a caller reads one only in the secrets: of a call that takes it"),

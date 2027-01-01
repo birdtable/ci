@@ -11,8 +11,10 @@
 #                           go-flake-hunt.yml, and
 #                           contents: read with actions: read in the others, which read the
 #                           caller's runs; no job sets its own; no secret; no write. In
-#                           go-release.yml, publish alone sets its own, contents: write and
-#                           nothing more: the one write of the shared workflows. go-release.yml,
+#                           go-release.yml, two jobs alone set their own: publish, contents: write and
+#                           nothing more, the one write to a repository of the shared workflows, and sign,
+#                           contents: read, id-token: write and attestations: write and nothing more. No
+#                           other job, and not the top, has either of those two. go-release.yml,
 #                           go-lib.yml and go-release-proof.yml declare secrets, modules-app-id and
 #                           modules-app-key, and no other; in each, job modules alone reads them, as it
 #                           alone reads an app token. Job modules passes VISIBILITY,
@@ -29,8 +31,10 @@
 #                           job (and cache-write-macos), which saves and must, and its parts job, whose two saves keep the
 #                           test times: one under go-lib-times-v1- (a package) and one under
 #                           go-lib-test-times-v1- (a test), and only when the check passed,
-#                           on main's own commit by schedule or dispatch, unit, os-leg and os-leg-macos did not
-#                           fail and it wrote a time of that kind. go-release-proof.yml passes cache: off.
+#                           on main's own commit by schedule or dispatch, and it put a runner's time of that
+#                           kind in. Which runners' times are taken, parts.sh reads from each record's state,
+#                           which unit, os-leg and os-leg-macos write and upload as their last steps before
+#                           the API calls' report, word for word. go-release-proof.yml passes cache: off.
 #                           go-release.yml gives each setup-go cache: false and each setup-node
 #                           package-manager-cache: false.
 #   the cache's scopes      in go-lib.yml and go-nightly.yml, a job that reads the cache asks for a scope that
@@ -81,22 +85,41 @@
 #                           other, so no file of the caller's is run there. The outputs gate and proof-tree
 #                           are those two steps' own, and no step but the one that keeps the count has
 #                           continue-on-error.
+#   the sealed inputs       in go-nightly.yml, the steps seal and "the sealed inputs" of job fuzz follow "the failing
+#                           inputs" word for word: the owner's number, the visibility public, the one path and the
+#                           artifact's name. No other line of code there names fuzz-seal, fuzz-sealed or fuzz-recipient.
+#                           go-lib/fuzz-seal.sh, beside this script, has the sha256 below, comments too. The
+#                           fuzz-recipient.txt beside it is one line, age1tagpq1 and 2005 characters of bech32,
+#                           and not age's own test key, whose private half is public.
 #   the release proof       go-release-proof.yml runs no test.sh; its proof job runs validate-sha
 #                           before tree-proof, and no job checks out the caller but through
 #                           validate-sha. go-release.yml likewise, with verdict as that job.
 #   the release             go-release.yml's needs are verdict: guard; modules: guard, verdict;
-#                           engine: guard, verdict, modules; build and rebuild: guard, verdict,
+#                           engine: guard, verdict, modules; start: guard, engine; build and rebuild: guard, verdict,
 #                           engine, modules; install: guard, build, modules; os: guard, verdict, modules;
-#                           check: guard, engine, build, rebuild, install, os; publish:
-#                           guard, verdict, check. A run: script reads no ${{ }}: each input and
+#                           check: guard, engine, build, rebuild, install, os; sign: guard, verdict, check;
+#                           publish: guard, verdict, check, sign. A run: script reads no ${{ }}: each input and
 #                           each *-command reaches it through env:. Each job that runs
 #                           build-command sets GORELEASER_CURRENT_TAG to inputs.tag. publish runs
-#                           only on the tag and when guard, verdict and check are green (its if:,
+#                           only on the tag and when guard, verdict and check are green, and sign too, or
+#                           skipped where guard says nothing is to be signed (its if:,
 #                           word for word, starting with !cancelled()), and runs release-publish.sh,
 #                           which no other job runs; the file itself runs no gh release. A job with
 #                           an if: whose needs, however far back, hold a job with an if: starts its
 #                           own with !cancelled() or always(). canary-publish-if.yml, beside it, has
-#                           the needs: and if: of install, check and publish word for word.
+#                           the needs: and if: of install, check, sign and publish word for word, but for the
+#                           one term that lets the canary skip its sign.
+#   the signature           go-release.yml's sign job is, word for word but for its comments and the commits of its
+#                           actions, what signwant() below holds: the engine job's first four steps, check's
+#                           release held to its digest, actions/attest given the folder of its assets alone, the
+#                           upload of the attestation, and the API call count's two steps. So the one job that
+#                           holds the run's identity has no environment:, no cache, no secret, no checkout of the
+#                           caller's and no command but go-lib's. actions/attest is at a full commit, in sign
+#                           alone. guard and check are given ATTEST, the input attest, and publish runs
+#                           release-publish.sh hold, create, read and public in that order, word for word, with
+#                           ATTEST from the input too, not from guard, so its script refuses by itself; hold is
+#                           given SIGNER, this very workflow file, written there and never an input, and
+#                           SIGNER_SHA, the commit the run used.
 #   the engine image        go-release.yml's engine job keeps its container step (id: container,
 #                           if: matrix.container != '' word for word, running release-container.sh)
 #                           and the upload of its record (runner-image-${{ matrix.pass }}-${{
@@ -112,6 +135,12 @@
 #                           It refuses an engine that is uploaded already, so build and rebuild keep
 #                           their if: word for word: engine green, or skipped when no engine was planned.
 #                           No CI run goes through that wiring before a caller's release or dry run.
+#   the Windows start       go-release.yml's start job is, word for word but for its comments and the commits of its
+#                           actions, what startwant() below holds: a dry run alone, on windows-latest, with the engine
+#                           job's first four steps, build's engine held to its digest, and release-start-windows.sh
+#                           given TARGET and ENGINE alone, after which there are the API call count's two steps and no
+#                           other. So it checks out nothing of the caller's, uploads nothing that another job reads, and
+#                           cannot pass a red start by. No job needs it: each job's needs are pinned above.
 #   the release's check     go-release.yml's check job runs, once each and in this order, release-check.sh, the
 #                           download of install-digest-*, release-artifacts.sh install-digest, release-digest.sh
 #                           compare and the upload of the release. The first and the last have no if:, the three
@@ -205,13 +234,29 @@ function timesend(  t, need, i, miss, p, pair) {
   else if (timeskey != "none" && timeskeys[timeskey]++) bad(timessave, "job parts: a second cache save under the key of the test times")
   t = stepif; gsub(/[ \t]+/, " ", t)
   pair = "(github.event_name == \047schedule\047 || github.event_name == \047workflow_dispatch\047)"
-  split("steps.check.outcome == \047success\047;inputs.target-repository == \047\047;inputs.target-ref == \047\047;github.ref == \047refs/heads/main\047;" pair ";needs.unit.result != \047failure\047;needs.os-leg.result != \047failure\047;needs.os-leg-macos.result != \047failure\047;steps.check.outputs." (timeskey == "tests" ? "tests" : "times") " == \047true\047", need, ";")
+  split("steps.check.outcome == \047success\047;inputs.target-repository == \047\047;inputs.target-ref == \047\047;github.ref == \047refs/heads/main\047;" pair ";steps.check.outputs." (timeskey == "tests" ? "tests" : "times") " == \047true\047", need, ";")
   for (i = 1; i in need; i++) if (!index(t, need[i])) miss = 1
   p = index(t, pair)
   if (p) t = substr(t, 1, p - 1) substr(t, p + length(pair))
-  if (miss || t ~ /\|\|/ || t ~ /![^=]/) bad(timessave, "job parts: the test times are saved on another run than a passed check of main\047s own commit by schedule or dispatch, with unit, os-leg and os-leg-macos not failed and a time written")
+  if (miss || t ~ /\|\|/ || t ~ /![^=]/) bad(timessave, "job parts: the test times are saved on another run than a passed check of main\047s own commit by schedule or dispatch, with a time of a passed runner written")
   timessave = 0; timeskey = ""
 }
+# A step of unit, os-leg or os-leg-macos ends, in go-nightly.yml: the job\047s state goes into its record after
+# every step that can turn the job red, and the record is uploaded next. Only the two API call steps follow,
+# neither of which can. held is 1 after the state step, 2 after the upload, and -1 once said.
+function statestep(  t, kind, name, cond, st, up, report) {
+  kind = job == "unit" ? "unit" : "os-leg"
+  name = kind "-${{ matrix.runner }}-${{ matrix.domain }}-${{ matrix.part }}"
+  cond = "        if: always() && (matrix.parts || job.status != \047success\047 || github.run_attempt != \0471\047)\n"
+  st = "      - name: the job\047s state, in its record\n" cond "        env:\n          STATE: ${{ job.status }}\n          PART_KIND: " kind "\n          PART_RUNNER: ${{ matrix.runner }}\n          RECORD: ${{ runner.temp }}/go-lib-parts/" name ".json\n        run: bash \"$RUNNER_TEMP/birdtable-ci/go-lib/job-state.sh\"\n"
+  up = "      - name: keep this part\047s record\n" cond "        uses: actions/upload-artifact@\n        with:\n          name: go-lib-parts-${{ needs.changes.outputs.parts-id }}-" name "\n          path: ${{ runner.temp }}/go-lib-parts/\n          if-no-files-found: ignore\n          retention-days: 1\n          overwrite: true\n"
+  t = steptext; sub(/actions\/upload-artifact@[^ \n]+/, "actions/upload-artifact@", t)
+  report = index(t, "      - name: report API calls\n") == 1 && t ~ /\|\| true\n$/
+  if (!held[job] && t == st) held[job] = 1
+  else if (held[job] == 1 && t == up) held[job] = 2
+  else if (held[job] == 1 || (held[job] == 2 && t != akwant && !report)) { bad(stepline, statemsg()); held[job] = -1 }
+}
+function statemsg() { return "job " job ": the job\047s state is not written into its record and uploaded as its last steps before the API calls\047 report, word for word, so the times of a runner with a red job could be taken" }
 # The npm save of go-lib.yml ends: the npm cache, from the setup-node-npm step (id node) of its own job, only
 # on a push of the default branch of the caller, in its own run, when setup-node-npm read no exact entry.
 # The if: is those five conditions joined by && and nothing else.
@@ -291,6 +336,53 @@ function heldstep(ak, nt,  keys, low, i, pre, rest, id) {
     if (id == "" || !index(uploadids[job], " " id " ")) bad(stepline, "job " job ": uploads an artifact whose digest is no output of the job")
   }
 }
+# The start job, but for its first four steps, which are those of the engine job.
+function startwant() {
+  return "    name: start ${{ matrix.target }}\n    needs: [guard, engine]\n" \
+    "    if: ${{ !cancelled() && inputs.dry-run && needs.engine.result == \047success\047 && fromJSON(needs.guard.outputs.run).start }}\n" \
+    "    strategy:\n      fail-fast: false\n      matrix:\n        include: ${{ fromJSON(needs.guard.outputs.start) }}\n" \
+    "    runs-on: windows-latest\n    timeout-minutes: 10\n    steps:\n" \
+    "      - name: this row\047s engine, from build\047s pass\n        uses: actions/download-artifact@\n        with:\n" \
+    "          name: engine-build-${{ matrix.target }}\n          path: ${{ runner.temp }}/artifacts/engine\n          skip-decompress: true\n" \
+    "      - name: the engine, held to the digest its engine job gave\n        env:\n" heldenv["start:engine-build-${{ matrix.target }}"] \
+    "          FROM: ${{ runner.temp }}/artifacts/engine\n          TO: ${{ runner.temp }}/engine\n" \
+    "        run: bash \"$RUNNER_TEMP/birdtable-ci/go-lib/release-artifacts.sh\" start\n" \
+    "      - name: the Windows program starts\n        env:\n          TARGET: ${{ matrix.target }}\n          ENGINE: ${{ runner.temp }}/engine\n" \
+    "        run: bash \"$RUNNER_TEMP/birdtable-ci/go-lib/release-start-windows.sh\"\n" \
+    "      - name: report API calls\n        if: always()\n        env:\n          JOB: start\n        run: |\n" \
+    "          [ -f \"$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh\" ] && bash \"$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh\" report || true\n" \
+    akwant
+}
+# The sign job, but for its first four steps, which are those of the engine job.
+function signwant() {
+  return "    needs: [guard, verdict, check]\n    if: " signif "\n" \
+    "    runs-on: ubuntu-latest\n    timeout-minutes: 10\n" \
+    "    permissions:\n      contents: read\n      id-token: write\n      attestations: write\n" \
+    "    outputs:\n" uploadouts["sign"] "    steps:\n" \
+    "      - uses: actions/download-artifact@\n        with:\n          name: ${{ needs.check.outputs.artifact }}\n" \
+    "          path: ${{ runner.temp }}/artifacts/release\n          skip-decompress: true\n" \
+    "      - name: check\047s release, held to the digest check gave\n        env:\n" heldenv["${{ needs.check.outputs.artifact }}"] \
+    "          FROM: ${{ runner.temp }}/artifacts/release\n          TO: ${{ runner.temp }}/release\n" \
+    "        run: bash \"$RUNNER_TEMP/birdtable-ci/go-lib/release-artifacts.sh\" one\n" \
+    "      - name: sign the assets and the checksums file\n        id: attest\n        uses: actions/attest@\n        with:\n" \
+    "          subject-path: ${{ runner.temp }}/release/assets\n" \
+    "      - id: upload\n        uses: actions/upload-artifact@\n        with:\n          name: release-attestation\n" \
+    "          path: ${{ steps.attest.outputs.bundle-path }}\n          if-no-files-found: error\n          retention-days: 7\n" \
+    "      - name: report API calls\n        if: always()\n        env:\n          JOB: sign\n        run: |\n" \
+    "          [ -f \"$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh\" ] && bash \"$RUNNER_TEMP/birdtable-ci/go-lib/api-calls.sh\" report || true\n" \
+    akwant
+}
+# The publish job: the four steps that run release-publish.sh, each counted when it is, but for its name:, as it must be.
+function pubstep(  t, n, i, want) {
+  if (!index(steptext, "release-publish.sh")) return
+  t = steptext; sub(/^      - name: [^\n]*\n/, "", t)
+  split("hold create read public", want, " ")
+  for (i = 1; i <= 4; i++) if (t == (want[i] == "public" ? "        id: public\n" : "") \
+    "        env:\n          STAGE: ${{ runner.temp }}/release\n          BUNDLE: ${{ runner.temp }}/attestation/attestation.json\n" \
+    (want[i] == "hold" ? "          SIGNER: birdtable/ci/.github/workflows/go-release.yml\n          SIGNER_SHA: ${{ job.workflow_sha }}\n" : "") \
+    "        run: bash \"$RUNNER_TEMP/birdtable-ci/go-lib/release-publish.sh\" " want[i] "\n") n = i
+  puborder = puborder (n ? n : 9)
+}
 # The check job: each of its five steps that keep a wrong release back is counted when it is written as it must be.
 function checkstep(ak,  keys, digestif, n) {
   keys = stepkeys(steptext); sub(/^name /, "", keys)
@@ -305,6 +397,7 @@ function checkstep(ak,  keys, digestif, n) {
 }
 function endstep(  nt, ak, st) {
   timesend()
+  if (profile == "go-nightly" && (job == "unit" || job == "os-leg" || job == "os-leg-macos")) statestep()
   # The step that keeps the API call count, known by its name or its artifact, is that step word for word (the
   # commit of upload-artifact aside). In go-release.yml it alone has continue-on-error: any other step that
   # has it is red, one that takes its name or its artifact too.
@@ -312,6 +405,12 @@ function endstep(  nt, ak, st) {
   if ((index(steptext, "name: keep the API call count") || index(steptext, "name: api-calls-")) && ak != akwant) bad(stepline, "job " job ": the step that keeps the API call count is not if: always(), continue-on-error: true and the upload of api-calls-${{ job.check_run_id }}, word for word; without continue-on-error a count that cannot be uploaded turns the job red")
   if (coe && ak != akwant) bad(coe, coemsg())
   if (profile == "go-release" && job == "check") checkstep(ak)
+  if (profile == "go-release" && job == "publish") pubstep()
+  if (profile == "go-release" && steps && (job == "start" || job == "sign" || job == "engine" && steps <= 4)) {
+    st = steptext; sub(/uses: actions\/[a-z-]+@[^ \n]+/, "&\001", st); sub(/@[^ \n@]+\001/, "@", st)
+    if (steps <= 4) firstfour[job] = firstfour[job] st
+    else laststeps[job] = laststeps[job] st
+  }
   st = stepif; gsub(/[ \t]+/, " ", st); sub(/^ /, "", st); sub(/ $/, "", st)
   if (profile == "go-release") heldstep(ak, st)
   if (steptext ~ /(\n        |      - )uses:[^\n]*\/actions\/test-counts[ \t]*\n/ && !index(steptext, "\n          names: ${{ inputs.target-repository == \047\047 }}\n")) bad(stepline, "job " job ": its test-counts step does not have names: ${{ inputs.target-repository == \047\047 }}, which lists the tests by name but where another repository is tested")
@@ -375,17 +474,21 @@ BEGIN {
   tpverif = "needs.make.result == \047success\047 && needs.push.result == \047success\047 && inputs.verify-tasks != \047\047"
   readonly = profile == "go-lib" || profile == "go-flake-hunt" || gd || gt || tp
   proofjob = profile == "go-release" ? "verdict" : "proof"
-  split("guard|verdict|modules|engine|build|rebuild|install|os|check|publish", relorder, "|")
+  split("guard|verdict|modules|engine|start|build|rebuild|install|os|check|sign|publish", relorder, "|")
   relneeds["guard"] = ""
   relneeds["verdict"] = "guard"
   relneeds["modules"] = "[guard, verdict]"
   relneeds["engine"] = "[guard, verdict, modules]"
+  relneeds["start"] = "[guard, engine]"
   relneeds["build"] = "[guard, verdict, engine, modules]"
   relneeds["rebuild"] = "[guard, verdict, engine, modules]"
   relneeds["install"] = "[guard, build, modules]"
   relneeds["os"] = "[guard, verdict, modules]"
   relneeds["check"] = "[guard, engine, build, rebuild, install, os]"
-  relneeds["publish"] = "[guard, verdict, check]"
+  relneeds["sign"] = "[guard, verdict, check]"
+  relneeds["publish"] = "[guard, verdict, check, sign]"
+  # The lines that pass the input attest to a script, counted for each job that must.
+  attestwant["guard"] = 2; attestwant["check"] = 1
   # The artifacts a job of the release downloads, by name or pattern: the mode of release-artifacts.sh that holds each,
   # and the env: lines that say what its own job gave.
   heldone("release-modules", "release-modules", "needs.modules.outputs.digest")
@@ -393,22 +496,25 @@ BEGIN {
   heldone("release-rebuild", "release-rebuild", "needs.rebuild.outputs.digest")
   heldone("release-notes", "release-notes", "needs.guard.outputs.notes-digest")
   heldone("${{ needs.check.outputs.artifact }}", "${{ needs.check.outputs.artifact }}", "needs.check.outputs.digest")
+  heldone("release-attestation", "release-attestation", "needs.sign.outputs.digest")
   # The engines: build takes those of its own pass alone; rebuild and check take every one, each on a pass of its own. Each
   # line is keyed to its job, so no job takes the engines as another does.
   heldrows("build:engine-build-*", "engine", "engine", "          PASS: build\n")
   heldrows("rebuild:engine-*", "engine", "engine", "          PASS: rebuild\n")
   heldrows("check:engine-*", "engine", "engine", "          PASS: both\n")
+  heldrows("start:engine-build-${{ matrix.target }}", "start", "engine", "          TARGET: ${{ matrix.target }}\n")
   heldrows("runner-image-*", "runner-image", "engine", "")
   heldrows("install-digest-*", "install-digest", "install", "")
   # The ids of the uploads whose digests are outputs of their job, and those outputs, word for word.
   uploadids["guard"] = " notes-upload "; uploadouts["guard"] = "      notes-digest: ${{ steps.notes-upload.outputs.artifact-digest }}\n"
-  split("modules modules-upload build build-upload rebuild rebuild-upload check upload", idof, " ")
+  split("modules modules-upload build build-upload rebuild rebuild-upload check upload sign upload", idof, " ")
   for (i = 1; i in idof; i += 2) { uploadids[idof[i]] = " " idof[i + 1] " "; uploadouts[idof[i]] = "      digest: ${{ steps." idof[i + 1] ".outputs.artifact-digest }}\n" }
   uploadids["engine"] = " engine-upload image-upload "; uploadids["install"] = " digest-upload "
   for (i = 1; i <= 16; i++) uploadouts["engine"] = uploadouts["engine"] "      slot-" i ": ${{ matrix.slot == " i " && format(\047{0} {1}\047, steps.engine-upload.outputs.artifact-digest, steps.image-upload.outputs.artifact-digest) || \047\047 }}\n"
   for (i = 1; i <= 8; i++) uploadouts["install"] = uploadouts["install"] "      slot-" i ": ${{ matrix.slot == " i " && steps.digest-upload.outputs.artifact-digest || \047\047 }}\n"
   checkif = "!cancelled() && needs.build.result == \047success\047 && needs.rebuild.result == \047success\047 && (inputs.dry-run || ((needs.install.result == \047success\047 || (needs.install.result == \047skipped\047 && !fromJSON(needs.guard.outputs.run).install)) && (needs.os.result == \047success\047 || (needs.os.result == \047skipped\047 && !fromJSON(needs.guard.outputs.run).os))))"
-  pubif = "${{ !cancelled() && needs.guard.outputs.publish == \047true\047 && needs.guard.result == \047success\047 && needs.verdict.result == \047success\047 && needs.check.result == \047success\047 }}"
+  signif = "${{ !cancelled() && needs.guard.outputs.sign == \047true\047 && needs.guard.result == \047success\047 && needs.verdict.result == \047success\047 && needs.check.result == \047success\047 }}"
+  pubif = "${{ !cancelled() && needs.guard.outputs.publish == \047true\047 && needs.guard.result == \047success\047 && needs.verdict.result == \047success\047 && needs.check.result == \047success\047 && (needs.sign.result == \047success\047 || (needs.sign.result == \047skipped\047 && needs.guard.outputs.sign != \047true\047)) }}"
   buildif = "!cancelled() && needs.guard.result == \047success\047 && (needs.verdict.result == \047success\047 || (needs.verdict.result == \047skipped\047 && inputs.dry-run)) && (needs.engine.result == \047success\047 || (needs.engine.result == \047skipped\047 && !fromJSON(needs.guard.outputs.run).engine)) && (needs.modules.result == \047success\047 || (needs.modules.result == \047skipped\047 && !fromJSON(needs.guard.outputs.run).modules))"
   cachewant = profile == "go-release-proof" ? "off" : gt ? "read" : "${{ inputs.cache }}"
 }
@@ -455,9 +561,9 @@ app && job == "modules" && code ~ /^[ \t]+owner:[ \t]*\$\{\{ github\.repository_
 # private-modules needs a private repository: guard and modules each read its visibility.
 app && (job == "guard" || job == "modules") && code ~ /^          VISIBILITY:[ \t]*\$\{\{ github\.event\.repository\.visibility \}\}[ \t]*$/ { vis[job] = 1 }
 injobperms && code !~ /^[ \t]*$/ && code !~ /^      / { injobperms = 0 }
-{ pubgrant = (profile == "go-release" && job == "publish" && injobperms && code ~ /^      contents:[ \t]*write[ \t]*$/) || (tp && injobperms && ((job == "push" || job == "records-pr") && code ~ /^      contents:[ \t]*write[ \t]*$/ || job == "records-pr" && code ~ /^      pull-requests:[ \t]*write[ \t]*$/)) }
+{ pubgrant = (profile == "go-release" && injobperms && (job == "publish" && code ~ /^      contents:[ \t]*write[ \t]*$/ || job == "sign" && code ~ /^      (id-token|attestations):[ \t]*write[ \t]*$/)) || (tp && injobperms && ((job == "push" || job == "records-pr") && code ~ /^      contents:[ \t]*write[ \t]*$/ || job == "records-pr" && code ~ /^      pull-requests:[ \t]*write[ \t]*$/)) }
 code ~ /:[ \t]*write(-all)?[ \t]*$/ && !pubgrant {
-  bad(NR, profile == "go-release" ? "a write permission besides publish\047s contents: write; publish alone writes" : "a write permission; the token reads and never writes")
+  bad(NR, profile == "go-release" ? "a write permission besides publish\047s contents: write and sign\047s id-token: write and attestations: write; publish alone writes, and sign alone signs" : "a write permission; the token reads and never writes")
 }
 profile == "go-release" && code ~ /(^|[^a-z-])gh[ \t]+release/ { bad(NR, "gh release is run in the workflow; publish runs it through release-publish.sh alone") }
 code ~ /^permissions:/ { perms++; permline = NR; inperms = 1; next }
@@ -474,10 +580,10 @@ code ~ /^    permissions:/ {
     if (code !~ /^    permissions:[ \t]*$/) bad(NR, "job " job ": permissions is not a block of its own")
   } else if (tp) bad(NR, "job " job ": sets its own permissions; push and records-pr alone do")
   else
-  if (profile == "go-release" && job == "publish") {
+  if (profile == "go-release" && (job == "publish" || job == "sign")) {
     injobperms = 1
-    if (code !~ /^    permissions:[ \t]*$/) bad(NR, "job publish: permissions is not contents: write alone")
-  } else bad(NR, profile == "go-release" ? "a job sets its own permissions; publish alone does" : "a job sets its own permissions")
+    if (code !~ /^    permissions:[ \t]*$/) bad(NR, "job " job ": permissions is not a block of its own")
+  } else bad(NR, profile == "go-release" ? "a job sets its own permissions; publish and sign alone do" : "a job sets its own permissions")
 }
 tp && injobperms && code ~ /^      [a-z-]+:/ {
   if (code ~ /^      contents:[ \t]*write[ \t]*$/) tpwrite[job] = 1
@@ -485,7 +591,10 @@ tp && injobperms && code ~ /^      [a-z-]+:/ {
   else bad(NR, "job " job ": permissions holds more than " (job == "push" ? "contents: write" : "contents: write and pull-requests: write"))
   next
 }
-injobperms && code ~ /^      [a-z-]+:/ {
+injobperms && job == "sign" && code ~ /^      [a-z-]+:/ {
+  if (code !~ /^      (contents:[ \t]*read|(id-token|attestations):[ \t]*write)[ \t]*$/) bad(NR, "job sign: permissions holds more than contents: read, id-token: write and attestations: write")
+}
+injobperms && job == "publish" && code ~ /^      [a-z-]+:/ {
   if (code ~ /^      contents:[ \t]*write[ \t]*$/) pubwrite = 1
   else bad(NR, "job publish: permissions holds more than contents: write")
 }
@@ -510,6 +619,13 @@ injobs && job != "" {
     if (code ~ /run:[ \t]*[|>][-+]?[ \t]*$/) { inrun = 1; match(line, /^ */); runind = RLENGTH }
   }
   if (index(code, "GORELEASER_CURRENT_TAG: ${{ inputs.tag }}")) tagged[job] = 1
+  if (code == "          ATTEST: ${{ inputs.attest && \047true\047 || \047false\047 }}") attests[job]++
+  # The signing action, whatever the case it is written in, at a full commit and in sign alone.
+  if (profile == "go-release" && match(low, /actions\/attest[^@ \t]*(@[^ \t]*)?/)) {
+    v = substr(low, RSTART, RLENGTH)
+    if (job != "sign") bad(NR, "job " job ": uses actions/attest; sign alone does")
+    if (v !~ /^actions\/attest@[0-9a-f]+$/ || length(v) != 55) bad(NR, "job " job ": actions/attest is not at a full commit, 40 characters from [0-9a-f]")
+  }
   if (profile == "go-release" && index(code, "go-lib/release-publish.sh")) {
     if (job == "publish") publishes = 1
     else bad(NR, "job " job ": runs release-publish.sh; publish alone does")
@@ -641,6 +757,7 @@ END {
   if (!header) bad(1, "the header does not point to docs/" profile ".md")
   if (perms != 1 || !permok) bad(permline + 0, readonly ? "permissions is not contents: read, once, at the top" : "permissions is not contents: read and actions: read, once, at the top")
   if (!readonly && !actionsok) bad(permline + 0, "permissions does not hold actions: read, which the runs lookup needs")
+  if (profile == "go-nightly") for (i = split("unit os-leg os-leg-macos", sj, " "); i > 0; i--) { job = sj[i]; if (job in jobline && (!held[job] || held[job] == 1)) bad(jobline[job], statemsg()) }
   if (profile == "go-nightly" && !record) bad(jobline["deps"] + 0, "job deps does not upload the artifact vuln-<vuln-sha>, which a release reads")
   if (profile == "go-nightly" && !saves["cache-write"]) bad(jobline["cache-write"] + 0, "job cache-write does not write the cache with setup-go-lib/save")
   if (profile == "go-nightly" && ("cache-write-macos" in jobline) && !saves["cache-write-macos"]) bad(jobline["cache-write-macos"], "job cache-write-macos does not write the cache with setup-go-lib/save")
@@ -658,7 +775,16 @@ END {
     if (!treeproof) bad(jobline[proofjob] + 0, "job " proofjob " does not run tree-proof")
     if (validate && treeproof && validate > treeproof) bad(treeproof, "job " proofjob " runs tree-proof before validate-sha")
   }
-  if (profile == "go-release") for (i = 1; i in relorder; i++) if (!(relorder[i] in jobline)) bad(1, "no job " relorder[i] "; the release has ten jobs")
+  if (profile == "go-release") for (i = 1; i in relorder; i++) if (!(relorder[i] in jobline)) bad(1, "no job " relorder[i] "; the release has twelve jobs")
+  if (profile == "go-release" && ("start" in jobline)) {
+    if (firstfour["start"] != firstfour["engine"]) bad(jobline["start"], "job start: its first four steps are not those of job engine")
+    if (jobhead["start"] laststeps["start"] != startwant()) bad(jobline["start"], "job start: is not, word for word, a dry run\047s job on windows-latest that holds build\047s engine to its digest, runs release-start-windows.sh given TARGET and ENGINE alone, and after it does nothing but count its API calls")
+  }
+  if (profile == "go-release" && ("sign" in jobline)) {
+    if (firstfour["sign"] != firstfour["engine"]) bad(jobline["sign"], "job sign: its first four steps are not those of job engine")
+    if (jobhead["sign"] laststeps["sign"] != signwant()) bad(jobline["sign"], "job sign: is not, word for word, the job that holds check\047s release to its digest, signs its assets with actions/attest and uploads the attestation, with contents: read, id-token: write and attestations: write, and with no environment, no cache, no secret, no checkout of the caller\047s and no command of its own")
+  }
+  if (profile == "go-release") for (j in attestwant) if ((j in jobline) && attests[j] != attestwant[j]) bad(jobline[j], "job " j ": does not pass ATTEST: ${{ inputs.attest && \047true\047 || \047false\047 }} to " (j == "guard" ? "release-settings.sh and release-guard.sh" : "release-check.sh"))
   if (app && mints != 1) bad(jobline["modules"] + 0, "job modules does not mint the app token once")
   if (app && mints == 1 && !(scoperead && scoperepos && scopeowner)) bad(jobline["modules"], "job modules: the app token is not contents: read on the repositories of private-modules, of the caller organization")
   if (app) for (j = 1; j <= 2; j++) { vj = j == 1 ? "guard" : "modules"; if ((profile == "go-lib" || profile == "go-release-proof") && vj == "guard") continue; if (!vis[vj]) bad(jobline[vj] + 0, "job " vj " does not pass VISIBILITY: ${{ github.event.repository.visibility }}, which refuses private-modules in a repository that is not private") }
@@ -666,6 +792,8 @@ END {
     if (!pubwrite) bad(jobline["publish"], "job publish: permissions is not contents: write")
     if (ifs["publish"] != pubif) bad(ifline["publish"] ? ifline["publish"] : jobline["publish"], "job publish: if: is not " pubif)
     if (!publishes) bad(jobline["publish"], "job publish does not run release-publish.sh")
+    if (puborder != "1234") bad(jobline["publish"], "job publish: its steps are not, once each and in this order, release-publish.sh hold, create, read and public, each given STAGE and BUNDLE, and hold SIGNER: birdtable/ci/.github/workflows/go-release.yml and SIGNER_SHA: ${{ job.workflow_sha }}, word for word")
+    if (!index(jobhead["publish"], "\n      ATTEST: ${{ inputs.attest && \047true\047 || \047false\047 }}\n")) bad(jobline["publish"], "job publish: does not pass ATTEST: ${{ inputs.attest && \047true\047 || \047false\047 }}, from the input, so a signature asked for and not made would be published past")
   }
   # publish asks nothing of install and os itself, so check asks it for them on a release. A dry run publishes nothing.
   if (profile == "go-release" && ("check" in jobline) && ifs["check"] != checkif) bad(ifline["check"] ? ifline["check"] : jobline["check"], "job check: if: is not " checkif ", which keeps a red install or os from a release, and on a dry run still compares the two builds")
@@ -783,7 +911,8 @@ if [ "$profile" = go-tools ]; then
 fi
 
 # The macOS chain, in go-nightly.yml: one night holds at most macos-max-parallel macOS runners at once,
-# across all its jobs. The macOS rows run in the chain's jobs alone, one job after another, each capped:
+# across all its jobs. The macOS rows run in the chain's jobs alone, one job after another, each capped (os-report,
+# the Intel legs, at 1):
 # the first needs changes alone, each other [changes, the one before] and runs unless the night is
 # cancelled (the plan rule above holds that if:). os-leg, race, extra-check and cache-write read the
 # other rows; their -macos copies run their steps word for word, with their name (the check name),
@@ -811,7 +940,9 @@ if [ "$profile" = go-nightly ]; then
       if (needs[j] != want) bad(line[j], "job " j ": needs is not " substr(want, 12) ", its place in the macOS chain " chainlist)
       if (i > 1 && index(ifs[j], "    if: ${{ !cancelled() && ") != 1)
         bad(line[j], "job " j ": its if: does not start with !cancelled(), so a failed or skipped " chain[i - 1] " would skip it")
-      if (mp[j] != "      max-parallel: ${{ fromJSON(needs.changes.outputs.max-parallel) }}")
+      if (j == "os-report") {
+        if (mp[j] != "      max-parallel: 1") bad(line[j], "job " j ": strategy.max-parallel is not 1, one Intel Mac at a time")
+      } else if (mp[j] != "      max-parallel: ${{ fromJSON(needs.changes.outputs.max-parallel) }}")
         bad(line[j], "job " j ": strategy.max-parallel is not the plan\047s max-parallel")
     }
     split("os-leg:legs race:race extra-check:extra cache-write:cache deps-leg:vuln", src, " ")
@@ -930,9 +1061,11 @@ if [ "$profile" = go-flake-hunt ]; then
   }' "$f" || broken=1
 fi
 
-# The publish fixture, beside go-release.yml: canary.yml calls canary-publish-if.yml, whose install, check
-# and publish jobs have go-release's needs: and if: word for word, so the canary's two calls prove those
-# if:s as GitHub reads them: with modules and engine skipped, all three run; with check red, publish does not.
+# The publish fixture, beside go-release.yml: canary.yml calls canary-publish-if.yml, whose install, check,
+# sign and publish jobs have go-release's needs: and if: word for word, so the canary's calls prove those
+# if:s as GitHub reads them: with modules and engine skipped, install, check and publish run; with check red,
+# publish does not; and publish runs after a green sign and not after a red one, or one asked for and skipped.
+# For that last call the fixture's sign has one term more, taken out here before the two are compared.
 if [ "$profile" = go-release ]; then
   fx="$(dirname "$f")/canary-publish-if.yml"
   # jobif prints the needs: and if: lines of job $1 in file $2, and the lines of each that are indented
@@ -942,8 +1075,10 @@ if [ "$profile" = go-release ]; then
     echo "rules: $f:1: no canary-publish-if.yml beside it, the fixture that proves publish's if:"
     broken=1
   else
-    for job in install check publish; do
-      if [ "$(jobif "$job" "$fx")" != "$(jobif "$job" "$f")" ] || [ -z "$(jobif "$job" "$f")" ]; then
+    for job in install check sign publish; do
+      fxif=$(jobif "$job" "$fx")
+      [ "$job" != sign ] || fxif=${fxif/ && inputs.sign != \'skipped\' \}\}/ \}\}}
+      if [ "$fxif" != "$(jobif "$job" "$f")" ] || [ -z "$(jobif "$job" "$f")" ]; then
         echo "rules: $fx:1: job $job: its needs: and if: are not go-release.yml's, word for word"
         broken=1
       fi
@@ -1061,6 +1196,60 @@ go-lib | go-nightly)
   }' "$f" || broken=1
   ;;
 esac
+
+# The sealed inputs of job fuzz: who gets the file, what goes up, and whose key it is encrypted to.
+if [ "$profile" = go-nightly ]; then
+  IFS= read -r -d '' sealed <<'STEPS'
+      - name: seal the failing inputs
+        id: seal
+        if: failure() && steps.fuzz.outputs.failed-targets != '' && github.event.repository.visibility == 'public' && github.repository_owner_id == '342701058'
+        env:
+          FAILED_TARGETS: ${{ steps.fuzz.outputs.failed-targets }}
+          REPOSITORY: ${{ inputs.target-repository || github.repository }}
+        run: bash "$RUNNER_TEMP/birdtable-ci/go-lib/fuzz-seal.sh"
+      - name: the sealed inputs
+        if: failure() && steps.seal.outcome == 'success'
+        uses: actions/upload-artifact@
+        with:
+          name: fuzz-inputs-sealed-${{ job.check_run_id }}
+          path: ${{ runner.temp }}/fuzz-sealed/fuzz-inputs.age
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+      - name: cleanup
+STEPS
+  code=$(grep -vE '^[[:space:]]*(#|$)' "$f" | sed -E 's|(actions/upload-artifact@)[^ ]+( #.*)?$|\1|')
+  job=$(awk '/^  fuzz:$/ { on = 1; next } on && /^  [^ ]/ { exit } on' <<<"$code")
+  at=$(grep -n '^  fuzz:$' "$f" | head -n 1 | cut -d: -f1)
+  case $job in *"          retention-days: 30
+$sealed"*) ;; *)
+    echo "rules: $f:${at:-1}: job fuzz: the steps that seal and upload the failing inputs are not, word for word, the two after the failing inputs"
+    broken=1
+    ;;
+  esac
+  # The run: line of the one step and the path: line of the other.
+  n=$(grep -cE 'fuzz-(seal|recipient)' <<<"$code")
+  [ "$n" = 2 ] || { echo "rules: $f:${at:-1}: $n lines name fuzz-seal, fuzz-sealed or fuzz-recipient, want the 2 of job fuzz's two steps"; broken=1; }
+
+  lib=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+  sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | cut -c1-64; }
+  seal_sum=8e3a47de91a11473f4e61ded2b3362cb80e2550302bfac74ba6de6c0bf619fe9
+  [ "$(sha256 <"$lib/fuzz-seal.sh")" = "$seal_sum" ] ||
+    { echo "rules: go-lib/fuzz-seal.sh: it is not the script whose sha256 this rule holds (docs/go-nightly.md, \"The sealed inputs\")"; broken=1; }
+  key=$(cat "$lib/fuzz-recipient.txt" 2>/dev/null; printf x)
+  key=${key%x}
+  form=ok
+  case $key in age1tagpq1*$'\n') ;; *) form= ;; esac
+  key=${key%$'\n'}
+  [ "${#key}" = 2015 ] || form=
+  case ${key#age1tagpq1} in *[!qpzry9x8gf2tvdw0s3jn54khce6mua7l]*) form= ;; esac
+  [ -n "$form" ] ||
+    { echo "rules: go-lib/fuzz-recipient.txt: it is not one line that is a public key of the kind age1tagpq1, 2015 characters"; broken=1; }
+  # The line of tests/fuzz-sealed/tagtest-recipient.txt, by its sha256.
+  test_line_sum=11404e3a4fe748d46a94d0478ed9b22a2ba75cbf62fdd70a5ef5c93e8bcf8050
+  [ "$(printf '%s\n' "$key" | sha256)" != "$test_line_sum" ] ||
+    { echo "rules: go-lib/fuzz-recipient.txt: it is age's own test key: anyone can open a file encrypted to it"; broken=1; }
+fi
 
 # The uses: lines, in every shared workflow and every action: plain, so no rule misses one by how it is written.
 dir=$(dirname "$f")

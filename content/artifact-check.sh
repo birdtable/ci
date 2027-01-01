@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# content/artifact-check.sh: the folder an extra-check hands out (its entry's artifact), read after its
-# script ended green and before the upload, which follows links. Its page: docs/content.md, "artifact".
+# content/artifact-check.sh: the folder an extra-check hands out (its entry's artifact) or validate does
+# (validate-artifact), read after its script or command ended green and before the upload, which follows links. Its page: docs/content.md, "artifact".
 #
 # In (environment): JOB (the job's name, for the messages), ARTIFACT (the folder, a path from the
 # repository's root that artifact.sh checked as text). Runs at the root of the caller's checkout.
