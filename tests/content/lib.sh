@@ -188,8 +188,8 @@ else
   commit looser
   expect secrets-rules-changed red "change the rules file .gitleaks.toml, which is read at the base alone, and no reviewer reads this range" -- env EVENT=pull_request BASE="$base" HEAD="$c" bash "$sec" "$hatch" "$gitleaks" "$base_rules"
 
-  # With no rules at the base, a .gitleaks.toml the head adds is refused: its allow-list would drop the
-  # planted token. secrets.sh refuses it by name, as hatch lets a root one by.
+  # With no rules at the base, a .gitleaks.toml the head adds is refused where no reviewer reads it: its allow-list
+  # would drop the planted token. secrets.sh refuses it by name, as hatch lets a root one by.
   new_repo
   printf 'base\n' >"$r/a.txt"
   commit base
@@ -719,7 +719,8 @@ version/go.sum:generic-api-key:1"
   rules_pr rules-base-rules-merged-in 0 "with the rules of gate/leaks.toml at $base"
   sum_has rules-base-rules-merged-in-diff '    +description = "looser"'
 
-  # The file is changed in place: never added, renamed, deleted, put back after that, or made a link.
+  # The file is changed in place: never renamed, deleted, put back after that, or made a link. A named one is never
+  # added either: a named file must be at the base. The first root .gitleaks.toml is below, at rules-first.
   git -C "$r" reset -q --hard "$base"
   git -C "$r" mv gate/leaks.toml gate/rules.toml
   commit renamed
@@ -822,14 +823,167 @@ version/go.sum:generic-api-key:1"
   ln -sf a.txt "$r/.gitleaks.toml"
   commit linked
   rules_pr rules-root-linked red "$c does not hold it as a regular file" SECRETS_CONFIG=.gitleaks.toml
-  # Added alone, it is red as a named one is: no rules of the repository's own read the range.
-  new_repo
-  printf 'base\n' >"$r/a.txt"
-  commit base
-  base=$c
-  loosen_root
+
+  # The first root .gitleaks.toml of a repository: a range that adds it and nothing else is green where a reviewer
+  # reads it. It is scanned by gitleaks's own rules, never by the file it adds, whose own rule finds a line of it here.
+  bare_repo() { # bare_repo: a repository whose base holds no rules file
+    new_repo
+    printf 'base\n' >"$r/a.txt"
+    commit base
+    base=$c
+  }
+  first_rules() { # first_rules: the rules file, with a rule of its own and an allowance for the planted token
+    printf "[extend]\nuseDefault = true\n\n[[rules]]\nid = \"content-canary\"\nregex = '''%s[0-9]{8}'''\n\n[[allowlists]]\ndescription = \"first\"\nregexes = ['''%s''']\n# %s12345678\n" "$word" "$token_re" "$word" >"$r/.gitleaks.toml"
+  }
+  token_re="gh""p_[0-9a-f]{36}"
+  first() { rules_pr "$@" SECRETS_CONFIG=.gitleaks.toml; }
+  bare_repo
+  first_rules
   commit added
-  rules_pr rules-root-added-alone red "the rules file .gitleaks.toml is not at $base" SECRETS_CONFIG=.gitleaks.toml
+  first rules-first 0 "::warning title=secrets rules::$root"
+  sum_has rules-first-summary "$root"
+  sum_has rules-first-diff '    +description = "first"'
+  first rules-first-by-the-defaults 0 "there is no .gitleaks.toml at $base"
+  first rules-first-unread red "and no reviewer reads this range" RULES_ALONE=
+  sum_empty rules-first-unread-summary
+  expect rules-first-push 0 "there is no .gitleaks.toml at $base" -- env EVENT=push BEFORE="$base" SHA="$c" RULES_ALONE=reviewed bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  expect rules-first-push-no-before red "the push names no earlier commit" -- env EVENT=push BEFORE=0000000000000000000000000000000000000000 SHA="$c" RULES_ALONE=reviewed bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  printf '# more\n' >>"$r/.gitleaks.toml"
+  commit more
+  first rules-first-two-commits 0 "::warning title=secrets rules::$root"
+
+  # That the base holds none is git's own answer: each read of the base's tree that fails is red, and so is a
+  # base whose tree is gone. With no read made to fail, the same git is green.
+  # hatch gives git an environment of its own, so the stub holds its values in its text.
+  mkdir -p "$scratch/failgit"
+  real_git=$(command -v git)
+  for nth in 0 1 2 3; do
+    : >"$scratch/fail-count"
+    printf '%s\n' '#!/usr/bin/env bash' \
+      "if [ \"\$1 \$2\" = 'ls-tree $base' ]; then" \
+      "  echo x >>'$scratch/fail-count'" \
+      "  [ \"\$(grep -c x '$scratch/fail-count')\" != $nth ] || exit 128" \
+      'fi' \
+      "exec '$real_git' \"\$@\"" >"$scratch/failgit/git"
+    chmod +x "$scratch/failgit/git"
+    want=red says="the tree of $base cannot be read"
+    [ "$nth" != 0 ] || want=0 says="there is no .gitleaks.toml at $base"
+    first "rules-first-base-unread ($nth)" "$want" "$says" PATH="$scratch/failgit:$PATH"
+  done
+  tree=$(git -C "$r" rev-parse "$base^{tree}")
+  mv "$r/.git/objects/${tree:0:2}/${tree:2}" "$scratch/tree-away"
+  first rules-first-base-gone red "cannot be listed"
+  mv "$scratch/tree-away" "$r/.git/objects/${tree:0:2}/${tree:2}"
+
+  # A secret in the file, or in the commit's message, which the file's own allowance would let by.
+  printf '# %s\n' "$token" >>"$r/.gitleaks.toml"
+  commit secret
+  first rules-first-secret red "rule github-pat at .gitleaks.toml:"
+  sum_empty rules-first-secret-summary
+  bare_repo
+  first_rules
+  commit "added $token"
+  first rules-first-secret-message red "rule github-pat in commit $c"
+
+  # Any other path in the range: in the same commit, in a later one, taken out again, and in an earlier one.
+  bare_repo
+  first_rules
+  printf 'x\n' >"$r/x.txt"
+  commit both
+  first rules-first-and-file red "changed beside the rules file: x.txt"
+  git -C "$r" reset -q --hard "$base"
+  first_rules
+  commit added
+  printf 'x\n' >"$r/x.txt"
+  commit file
+  first rules-first-and-file-later red "changed beside the rules file: x.txt"
+  expect rules-first-and-file-push red "changed beside the rules file: x.txt" -- env EVENT=push BEFORE="$base" SHA="$c" RULES_ALONE=reviewed bash "$sec" "$hatch" "$gitleaks" "$base_rules"
+  git -C "$r" rm -q x.txt
+  commit file-out
+  first rules-first-and-file-out red "changed beside the rules file: x.txt"
+  git -C "$r" reset -q --hard "$base"
+  first_rules
+  git -C "$r" add -A
+  git -C "$r" mv .gitleaks.toml rules.txt
+  commit other-name
+  git -C "$r" mv rules.txt .gitleaks.toml
+  commit renamed
+  first rules-first-renamed-in red "changed beside the rules file: rules.txt"
+
+  # Added and deleted, and put back after that; added after a commit that lacks it; a link; a folder of that name.
+  git -C "$r" reset -q --hard "$base"
+  first_rules
+  commit added
+  git -C "$r" rm -q .gitleaks.toml
+  commit deleted
+  deleted=$c
+  first rules-first-deleted red "$deleted does not hold it as a regular file"
+  first_rules
+  commit put-back
+  first rules-first-put-back red "$deleted does not hold it as a regular file"
+  git -C "$r" reset -q --hard "$base"
+  commit empty
+  empty=$c
+  first_rules
+  commit added
+  first rules-first-after-empty red "$empty does not hold it as a regular file"
+  git -C "$r" reset -q --hard "$base"
+  ln -s a.txt "$r/.gitleaks.toml"
+  commit linked
+  first rules-first-linked red "$c does not hold it as a regular file"
+  git -C "$r" reset -q --hard "$base"
+  mkdir "$r/.gitleaks.toml"
+  printf 'x\n' >"$r/.gitleaks.toml/x.toml"
+  commit folder
+  first rules-first-folder red "$c does not hold it as a regular file"
+
+  # The file by another name is no rules file: one that holds gitleaks.toml is refused by hatch.
+  for name in gitleaks.toml gate/.gitleaks.toml .gitleaks.toml.txt; do
+    bare_repo
+    first_rules
+    mkdir -p "$r/gate"
+    mv "$r/.gitleaks.toml" "$r/$name"
+    commit other-name
+    first "rules-first-other-name ($name)" red "holds gitleaks.toml"
+    sum_empty "rules-first-other-name-summary ($name)"
+  done
+
+  # Rules the next scan could not read are red now.
+  for new in 'extend|[extend]\npath = "x.toml"|is not useDefault = true or false' 'escape|title = "\\u0041"|it holds \u, \U or \x' \
+    'toml|x = [|gitleaks cannot load the rules file .gitleaks.toml' "regex|[[rules]]\\nid = \"y\"\\nregex = \"(\"|gitleaks cannot load the rules file .gitleaks.toml"; do
+    IFS='|' read -r name text says <<<"$new"
+    bare_repo
+    printf '%b\n' "$text" >"$r/.gitleaks.toml"
+    commit unreadable
+    first "rules-first-unreadable ($name)" red "$says"
+    sum_empty "rules-first-unreadable-summary ($name)"
+  done
+
+  # A base that got a rules file of its own since the branch left it is not replaced unread.
+  bare_repo
+  git -C "$r" switch -q -c topic
+  first_rules
+  commit added
+  topic=$c
+  git -C "$r" switch -q main
+  loosen_root
+  commit base-rules
+  base=$c
+  c=$topic
+  first rules-first-base-has-one red "and the base changed it too since this branch left it"
+  # Merging in a main that only moved on brings nothing beside the file.
+  bare_repo
+  git -C "$r" switch -q -c topic
+  first_rules
+  commit added
+  git -C "$r" switch -q main
+  printf 'more\n' >"$r/later.txt"
+  commit later
+  base=$c
+  git -C "$r" switch -q topic
+  merge topic-takes-main main
+  first rules-first-base-merged-in 0 "::warning title=secrets rules::$root"
+
   # Beside a named rules file it is refused, also when only a merge commit writes it.
   cfg_repo
   git -C "$r" switch -q -c topic
@@ -860,6 +1014,14 @@ version/go.sum:generic-api-key:1"
   git -C "$r" -c user.name=t -c user.email=t@example.invalid tag -a v1 -m v1
   expect rules-alone-leaks 0 "$alone" -- env -u RULES_ALONE EVENT=pull_request BASE="$base" HEAD="$c" SECRETS_CONFIG=gate/leaks.toml bash "$scratch/ci/go-lib/leaks.sh" "$scratch/tools"
   expect rules-alone-tag-push red "and no reviewer reads this range" -- env RULES_ALONE=reviewed DEFAULT_BRANCH=main TAGS='["v1"]' RECORDS_DIR="$scratch/records" SECRETS_CONFIG=gate/leaks.toml TOOLS="$scratch/tools" bash "$scratch/ci/go-lib/tag-push-leaks.sh"
+  # The first .gitleaks.toml, through the same callers.
+  bare_repo
+  git -C "$r" update-ref refs/remotes/origin/main "$base"
+  first_rules
+  commit added
+  git -C "$r" -c user.name=t -c user.email=t@example.invalid tag -a v1 -m v1
+  expect rules-first-leaks 0 "$root" -- env -u RULES_ALONE -u SECRETS_CONFIG EVENT=pull_request BASE="$base" HEAD="$c" bash "$scratch/ci/go-lib/leaks.sh" "$scratch/tools"
+  expect rules-first-tag-push red "and no reviewer reads this range" -- env -u SECRETS_CONFIG RULES_ALONE=reviewed DEFAULT_BRANCH=main TAGS='["v1"]' RECORDS_DIR="$scratch/records" TOOLS="$scratch/tools" bash "$scratch/ci/go-lib/tag-push-leaks.sh"
 
   # An annotated tag's own text, with the real tools: a token in it is red and not shown, on a commit main
   # holds and on one it does not, and in a tag it names; clean text is green. The token is made here.
