@@ -22,7 +22,9 @@
 # scans, but a root .gitleaks.toml, which this script refuses when the rules are another file's. This script
 # refuses a range whose commits change the rules file, the root one too, but for one: a range that changes that file and nothing else, where a reviewer
 # reads it (RULES_ALONE=reviewed, which content.yml and go-lib/leaks.sh set, and tag-push does not).
-# That range is scanned by the rules it replaces, a push by those at BEFORE, and can be green. The job
+# That range is scanned by the rules it replaces, a push by those at BEFORE, and can be green. The first
+# root .gitleaks.toml of a repository comes in the same way: there is none to replace, so the range that adds
+# it is scanned by gitleaks's own rules less their allowances by path, never by the file it adds. The job
 # then says in a warning, and in its summary with the file's diff, that the rules change and need a
 # reviewer's verdict: this script does not hold such a change, only review does.
 # TAG_OBJECT, when set, is the full id of an annotated tag, whose stored text is scanned too, by the same
@@ -100,7 +102,8 @@ paths() {
 
 # A range that adds, changes, deletes or renames the rules file, or turns it or a folder above it into a
 # link, is red, but for one that changes that file and nothing else, for a reviewer to read. It is
-# scanned by the rules it replaces, and leaves a regular file at each commit.
+# scanned by the rules it replaces, and leaves a regular file at each commit. A range that adds the first
+# root .gitleaks.toml is held to the same, from its first commit on.
 rules_change=
 changed=$(paths ":(literal)$config") || refuse "the commits of $range cannot be listed"
 if [ -n "$changed" ]; then
@@ -129,7 +132,7 @@ if [ -n "$changed" ]; then
 		left=$(git ls-tree "$c" -- "$config") || refuse "the tree of $c cannot be read"
 		case $left in
 		"100644 blob "* | "100755 blob "*) ;;
-		*) refuse "$why, and $c does not hold it as a regular file: it is changed in place, never deleted, renamed or made a link" ;;
+		*) refuse "$why, and $c does not hold it as a regular file: each commit holds it, added or changed in place, never deleted, renamed or made a link" ;;
 		esac
 	done <<<"$commits"
 	rules_change=1
@@ -167,10 +170,12 @@ for p in "${parts[@]:0:${#parts[@]}-1}"; do
 	mode=$(git ls-tree "$rules_at" -- "$part" | cut -d' ' -f1) || refuse "the tree of $rules_at cannot be read"
 	[ -z "$mode" ] || [ "$mode" = 040000 ] || refuse "the rules file $config is under $part, which $rules_at holds as no folder (mode $mode): a link is never followed"
 done
+# None there is git's own answer, an empty listing from a read that did not fail, and gitleaks's own rules
+# then scan: for the root .gitleaks.toml alone, also when the range adds it. A named file must be there.
 listing=$(git ls-tree "$rules_at" -- "$config") || refuse "the tree of $rules_at cannot be read"
 case $listing in
 "100644 blob "* | "100755 blob "*) ;;
-"") [ "$config" = .gitleaks.toml ] && [ -z "$rules_change" ] || refuse "the rules file $config is not at $rules_at: the rules are the base's own, so a rules file the range adds is not read" ;;
+"") [ "$config" = .gitleaks.toml ] || refuse "the rules file $config is not at $rules_at: the rules are the base's own, so a rules file the range adds is not read" ;;
 *) refuse "the rules file $config is no regular file at $rules_at (mode ${listing%% *}): a link is never followed" ;;
 esac
 

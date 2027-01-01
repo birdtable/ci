@@ -160,9 +160,8 @@ reads that of each tag it is about to push ([tag-push.md](tag-push.md)).
 holds a NUL byte, past which git shows a reader nothing, on a
 `.gitleaksignore` anywhere in what it scans, and on any path holding `gitleaks.toml` but a root
 `.gitleaks.toml`. A pull request that changes the rules file, a root `.gitleaks.toml` or the one
-`secrets-config` names, is red but when it changes that file [alone, for review](#rules-change). A repository
-whose base has no `.gitleaks.toml` is red when a pull request adds one, alone too: land the rules under
-another name, and then name them by `secrets-config`.
+`secrets-config` names, is red but when it changes that file [alone, for review](#rules-change). A
+repository's first root `.gitleaks.toml` comes in [the same way](#rules-first).
 
 <a id="secrets-config"></a>**secrets-config: a rules file by another name.** A repository that keeps its
 rules elsewhere than a root `.gitleaks.toml` names the file, as `hatch leak --secrets-config` names
@@ -188,7 +187,7 @@ reviewer's verdict that names the file.
   counts for the paths where it differs from every parent, so merging in the base brings none; a merge that
   takes a file back to an older copy changes it.
 - The file is changed in place, and is a regular file at every commit: added, deleted, renamed or made a
-  link, it is red.
+  link, it is red, but for [the first root `.gitleaks.toml`](#rules-first).
 - The range is scanned by the rules it replaces. The push that lands it brings the same commits, so it is
   scanned by the rules at the commit the branch was at, and is red when the push names none or does not
   follow it. Land the change by itself: a push that brings another file too is red.
@@ -200,6 +199,13 @@ reviewer's verdict that names the file.
 - A green job says so in a warning, `the secrets rules change here, in <path>, ...`, and in its summary with
   the file's diff, shown only once the scan is green. A control character or a letter past ASCII in the
   diff is spelled out (`^M`, `M-b`), so nothing in it is hidden; a diff over 500000 bytes is cut, and says so.
+
+<a id="rules-first"></a>**The first `.gitleaks.toml`.** Where the base holds no root `.gitleaks.toml` and
+`secrets-config` names no other file, a range that adds it and nothing else can be green, on the same terms: a
+reviewer's verdict that names the file, no other path in any commit, and rules the next scan can read. Every
+commit of the range holds the file, so add it in the first one. The range is scanned by gitleaks's own rules,
+as every range there was until then, never by the file it adds. A file `secrets-config` names is not added this
+way: land it first, under its name, and then name it.
 
 go-lib.yml's `leaks` and make-lib.yml's `leaks` do the same. tag-push.yml's scan does not: no reviewer
 reads a tag there, so a tag whose commits change the rules file is red.
@@ -448,7 +454,7 @@ go-lib.yml. With neither set a run is as before.
 | `gitleaks cannot load the rules file <path> at <sha>, ...` | `secrets` | The new rules are no TOML, or hold a pattern gitleaks cannot compile: its error is the line above. |
 | a warning, `the secrets rules change here, in <path>, ...` | `secrets` | Nothing is wrong with the scan. The range changes the rules file alone: land it only on a reviewer's verdict that names the file. |
 | `secrets-config '<path>' ...`, `secrets-config is empty: ...` | `secrets` | The caller's `secrets-config` is no slash path below the top: name the file from the root, or leave the setting out for `.gitleaks.toml`. |
-| `the rules file <path> is not at <sha>: ...`, `... is no regular file at <sha> ...`, `... is under <folder>, which <sha> holds as no folder ...` | `secrets` | The base has no regular file at the name `secrets-config` gives, or reaches it through a link. Land the rules file first, as a regular file, under a name that is not `.gitleaks.toml`. |
+| `the rules file <path> is not at <sha>: ...`, `... is no regular file at <sha> ...`, `... is under <folder>, which <sha> holds as no folder ...` | `secrets` | The base has no regular file at the name `secrets-config` gives, or reaches it through a link. Land the rules file first, as a regular file, and then name it by `secrets-config`. |
 | `the rules file <path> at <sha> is refused, line <n>: ...` | `secrets` | The base's rules take rules some way other than `[extend] useDefault = true`: see "No allowance by path but the repository's own, and one for a Go checksum line" above. Reword the line. When `<sha>` is the range's head, that is the fix; when it is the base, no pull request can pass here until that line is gone from the base ([the way out](#rules-unreadable)). |
 | a finding in an image, a lockfile, `vendor/` or `node_modules/` | `secrets` | gitleaks's own rules skipped that path; this scan does not, but for [a whole Go checksum line](#gosum) in a Go checksum file. Revoke a real secret. For a false positive, add an allowance on the rule or the matched text to `.gitleaks.toml`, not a path. |
 | `tools.sh: ...` | `links`, `secrets` | A download did not match its pin, or failed: re-run, and if it stays, report it. Never move a pin to make it pass. |
@@ -465,7 +471,10 @@ go-lib.yml. With neither set a run is as before.
   - secrets green, and red on a token it plants at run time. The token is caught in a pull request,
     in a push, and in a push with no earlier commit; and, in a pull request or a push of several
     commits, after a later commit removes it. The scan uses the base's rules and not gitleaks's
-    alone, and is red on an added `.gitleaks.toml`, and on a changed one but alone and for review, as the named file below. With `secrets-config`, the named
+    alone, and is red on a `.gitleaks.toml` added or changed, but alone and for review, as the named file
+    below. The first one is scanned by gitleaks's own rules and not by itself, and is red with a token in it or in
+    its commit's message, beside another path in any commit, deleted again, as a link or a folder, under
+    another name, and when a read of the base fails. With `secrets-config`, the named
     file's rule and allowance apply and a token beside allowed text is red; a change to it, a change put
     back, a deletion, a folder above it turned into a link and the file added are red; a named file the
     base lacks, a link at the base (the file, a folder above it, a root `.gitleaks.toml`), and every bad
