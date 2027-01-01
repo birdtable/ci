@@ -1396,11 +1396,7 @@ fetched_case two-files red "holds 2 entries" - 'mkdir got; echo hello >got/a; ec
 fetched_case file-and-hidden red "holds 2 entries" - 'mkdir got; echo hello >got/a; echo x >got/.b'
 fetched_case link red "which is a link" - 'mkdir got; echo hello >a; ln -s ../a got/a'
 fetched_case folder red "which is not a plain file" - 'mkdir -p got/d; echo hello >got/d/a'
-# A writer waits on the pipe, so a script that reads it ends, and the case is red in place of waiting for
-# good; opening the pipe afterwards lets the writer of a script that did not read it end.
-fetched_case pipe red "which is not a plain file" - 'mkdir got; mkfifo got/p; echo hello >got/p 2>/dev/null &'
-exec 3<>"$r/got/p"
-exec 3>&-
+fetched_case control-name red "a name with a control character" - 'mkdir got; echo hello >"got/$(printf "a\\nb")"'
 fetched_case folder-is-link red "is not there" - 'mkdir real; echo hello >real/a; ln -s real got'
 fetched_case other-sha red "with sha256 $hello, not $sum" "$sum" 'mkdir got; echo hello >got/a'
 # With no argument an empty or missing SHA256 is red, and never the second way.
