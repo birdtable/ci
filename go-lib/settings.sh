@@ -136,6 +136,9 @@ if [ -n "${EXTRA_CHECKS:-}" ]; then
   if jq -e 'type == "array" and any(.[] | objects; has("artifact"))' <<<"$EXTRA_CHECKS" >/dev/null 2>&1; then
     refuse "extra-checks holds artifact, which only content.yml takes"
   fi
+  if jq -e 'type == "array" and any(.[] | objects; has("input-artifact") or has("input-sha256"))' <<<"$EXTRA_CHECKS" >/dev/null 2>&1; then
+    refuse "extra-checks holds input-artifact or input-sha256, which only content.yml takes"
+  fi
   # A setting of another shape names no label here: extra_checks_refusal says what is wrong with it.
   stranger=$(jq -r --argjson os "$allowed" '[.[] | objects | .systems | arrays | .[] | strings] - $os | first // empty | @json' \
     <<<"$EXTRA_CHECKS" 2>/dev/null) || stranger=''

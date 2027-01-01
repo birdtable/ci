@@ -12,7 +12,8 @@
 # to 90, 30 when unset), EXTRA_CHECKS (the setting, checked by extra.sh) and CHECKS (changes'
 # checks, an object of check -> true/false). Out ($GITHUB_OUTPUT, stdout when unset): validate, links,
 # secrets, extra-check (true or false), extra (a JSON list of {task, runner, minutes, job-minutes}, and artifact and
-# artifact-name for an entry that names an artifact: content/artifact.sh) and skipped (a
+# artifact-name for an entry that hands out a folder, input-artifact and input-sha256 for one that takes a
+# file: content/artifact.sh) and skipped (a
 # JSON list), js-check (true or false) and js (a JSON list of {leg, name, dir, command, minutes}: content/js.sh,
 # read from JS, the js setting), and one line of them in the log.
 set -euo pipefail
@@ -41,7 +42,9 @@ extra=$(extra_checks "$(artifact_less "${EXTRA_CHECKS:-[]}")" |
     | select(if .paths == [] then $code else $checks["extra-check:" + .task] != false end)
     | . as $row | {task, run, runner, minutes, "job-minutes", go, node}
       + ([$set[] | objects | select(has("artifact") and (.task // .run) == $row.task)
-        | {artifact, "artifact-name": artifact_name($row.task; $row.runner)}] | add // {})]')
+        | {artifact, "artifact-name": artifact_name($row.task; $row.runner)}] | add // {})
+      + ([$set[] | objects | select(has("input-artifact") and (.task // .run) == $row.task)
+        | {"input-artifact", "input-sha256"}] | add // {})]')
 extra_check=$(jq -r 'length > 0' <<<"$extra")
 [ "${SECRETS:-}" = true ] && secrets=true
 # js: the legs of the js setting that changes switched on, none when the setting is off or only non-code files changed.
