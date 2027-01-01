@@ -24,6 +24,13 @@ artifact_less() {
     printf '%s\n' "$1"
 }
 
+# artifact_unread is the refusal when jq itself fails: an empty answer of a check means "fine" only after jq
+# has run to its end.
+artifact_unread() {
+  echo "the artifact settings could not be read"
+  return 1
+}
+
 # input_refusal checks the pair input-artifact, $1, and input-sha256, $2, as a workflow's inputs: empty
 # is unset. Both or neither. It prints why not, returning 1, or prints nothing; it prints no value.
 input_refusal() {
@@ -33,7 +40,7 @@ input_refusal() {
     elif $n == "" or $s == "" then "input-artifact and input-sha256 are set together or not at all, and one is set alone"
     elif ($n | plain_name | not) then "input-artifact is not a plain artifact name: 1 to 200 of [A-Za-z0-9._-], not . or - first"
     elif ($s | digest | not) then "input-sha256 is not a sha256: 64 lowercase hex digits"
-    else empty end')
+    else empty end') || { artifact_unread; return 1; }
   [ -z "$why" ] || {
     echo "$why"
     return 1
@@ -49,7 +56,7 @@ validate_artifact_refusal() {
     elif $f == "" or $n == "" then "validate-artifact and validate-artifact-name are set together or not at all, and one is set alone"
     elif ($f | folder_ok | not) then "validate-artifact is not a folder\u0027s path from the repository\u0027s root of [A-Za-z0-9._/-], with no ., .. or .git part"
     elif ($n | plain_name | not) then "validate-artifact-name is not a plain artifact name: 1 to 200 of [A-Za-z0-9._-], not . or - first"
-    else empty end')
+    else empty end') || { artifact_unread; return 1; }
   [ -z "$why" ] || {
     echo "$why"
     return 1
@@ -62,7 +69,7 @@ validate_artifact_refusal() {
 # after the script, and a fetched file is artifact-fetched.sh's.
 artifact_refusal() {
   local bad
-  bad=$(jq -r "$artifact_jq"' first(.[] | objects | select(has("artifact")) | .artifact | select(folder_ok | not) | @json) // empty' <<<"$1")
+  bad=$(jq -r "$artifact_jq"' first(.[] | objects | select(has("artifact")) | .artifact | select(folder_ok | not) | @json) // empty' <<<"$1") || { artifact_unread; return 1; }
   [ -z "$bad" ] || {
     echo "extra-checks holds an artifact, $bad, that is not a folder's path from the repository's root of [A-Za-z0-9._/-], with no ., .. or .git part"
     return 1
@@ -71,19 +78,19 @@ artifact_refusal() {
     | if (has("input-artifact") and has("input-sha256")) | not then "an entry with one of input-artifact and input-sha256 alone: an entry sets both or neither"
       elif (."input-artifact" | plain_name | not) then "an input-artifact, \(."input-artifact" | @json), that is not a plain artifact name: 1 to 200 of [A-Za-z0-9._-], not . or - first"
       elif (."input-sha256" | digest | not) then "an input-sha256, \(."input-sha256" | @json), that is not a sha256: 64 lowercase hex digits"
-      else empty end) // empty' <<<"$1")
+      else empty end) // empty' <<<"$1") || { artifact_unread; return 1; }
   [ -z "$bad" ] || {
     echo "extra-checks holds $bad"
     return 1
   }
   bad=$(jq -r "$artifact_jq"' [.[] | objects | select(has("artifact")) | (.task // .run) as $t | (.systems // ["ubuntu-latest"])[] | artifact_name($t; .)]
-    | group_by(.) | first(.[] | select(length > 1) | .[0]) // empty' <<<"$1")
+    | group_by(.) | first(.[] | select(length > 1) | .[0]) // empty' <<<"$1") || { artifact_unread; return 1; }
   [ -z "$bad" ] || {
     echo "extra-checks holds two entries whose artifact would have one name, $bad: rename a task or a script"
     return 1
   }
   bad=$(jq -r --arg v "${2:-}" "$artifact_jq"' first(.[] | objects | select(has("artifact")) | (.task // .run) as $t
-    | (.systems // ["ubuntu-latest"])[] | artifact_name($t; .) | select(. == $v)) // empty' <<<"$1")
+    | (.systems // ["ubuntu-latest"])[] | artifact_name($t; .) | select(. == $v)) // empty' <<<"$1") || { artifact_unread; return 1; }
   [ -z "$bad" ] || {
     echo "validate-artifact-name and an extra-check's artifact would have one name, $bad: give validate's another"
     return 1
