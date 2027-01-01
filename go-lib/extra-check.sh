@@ -6,9 +6,10 @@
 # is a name), RUN_FILE (a script of the repository, content.yml's run, in its place), MINUTES (the timeout-minutes of the step that runs this),
 # CI_FULL and CI_TEST_TIMEOUT, which the task reads. CI_JOB_DEADLINE is exported for it: two minutes short of
 # MINUTES from now, the step's start, so a slow set-up before it takes nothing from the check. VERSION is
-# the release proof's tag; the task sees it when it is set and not empty, and unset otherwise.
+# the release proof's tag, and CI_INPUT_FILE the file of a content.yml entry's input-artifact; the task sees each when it is set and not empty, and unset otherwise.
 set -uo pipefail
 [ -n "${VERSION:-}" ] || unset VERSION
+[ -n "${CI_INPUT_FILE:-}" ] || unset CI_INPUT_FILE
 # shellcheck source=go-lib/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 

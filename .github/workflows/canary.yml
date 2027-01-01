@@ -25,6 +25,8 @@
 #                 flags: a cgo engine built twice, in temporary folders of two lengths, to the same bytes,
 #                 which holds LC_UUID and starts; and one linked with -Wl,-no_uuid, which
 #                 release-start.sh refuses
+#   content-handout, content-handout-digest, content-input, content-input-make
+#                 one file handed from a call of content.yml to a later job by name and sha256
 #   apt-sources   this head's setup-go-lib/packages.sh with real apt and a broken source planted (no
 #                 Release file: a plain update is red), on ubuntu-24.04, ubuntu-22.04, ubuntu-latest and in
 #                 the default engine-image: it installs, and a missing package is red
@@ -359,6 +361,80 @@ jobs:
           ALL: all
           NAMED: named
         run: bash tests/content/canary-artifact-check.sh
+
+  # An artifact handed from one job to a later one, through this head's content.yml: content-handout's
+  # validate hands out one file, content-handout-digest takes its sha256, and content-input's extra-check
+  # takes it by name and sha256. select is off, so no change leaves any of them out.
+  content-handout:
+    uses: ./.github/workflows/content.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+    with:
+      validate: mkdir -p out/handout && git rev-parse HEAD >out/handout/made
+      validate-artifact: out/handout
+      validate-artifact-name: canary-handout
+      select: "off"
+      links: false
+      secrets-range: false
+
+  content-handout-digest:
+    needs: [content-handout]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sha256: ${{ steps.digest.outputs.sha256 }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: canary-handout
+          path: handout
+      - name: the file's sha256
+        id: digest
+        run: |
+          sum=$(sha256sum handout/made)
+          echo "sha256=${sum%% *}" >>"$GITHUB_OUTPUT"
+
+  content-input:
+    needs: [content-handout-digest]
+    uses: ./.github/workflows/content.yml # zizmor: ignore[self-repository] actionlint 1.7.12 refuses $/
+    with:
+      validate: git rev-parse HEAD
+      select: "off"
+      links: false
+      secrets-range: false
+      extra-checks: >-
+        [{"run": "tests/content/canary-input.sh", "input-artifact": "canary-handout",
+          "input-sha256": "${{ needs.content-handout-digest.outputs.sha256 }}"}]
+
+  # The same file through the steps tag-push.yml's make fetches it with. tag-push.yml itself refuses a pull
+  # request, so it cannot be called here; tests/content and tests/tagpush pin its steps.
+  content-input-make:
+    needs: [content-handout-digest]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: a folder for the artifact to fetch
+        id: fetch-folder
+        run: |
+          folder=$(mktemp -d "$RUNNER_TEMP/fetched.XXXXXX")
+          echo "folder=$folder" >>"$GITHUB_OUTPUT"
+      - name: fetch the artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: canary-handout
+          path: ${{ steps.fetch-folder.outputs.folder }}
+      - name: the fetched artifact
+        id: input
+        env:
+          JOB: make
+          FETCHED: ${{ steps.fetch-folder.outputs.folder }}
+          SHA256: ${{ needs.content-handout-digest.outputs.sha256 }}
+        run: bash content/artifact-fetched.sh
+      - name: the file is there
+        env:
+          CI_INPUT_FILE: ${{ steps.input.outputs.file }}
+        run: test -f "$CI_INPUT_FILE"
 
   # This head's make-lib.yml, as a repository built with make calls it, on this pull request, with
   # the root Makefile's targets: make-lib's own suite on Linux, run as well when docs/make-lib.md alone
@@ -1103,7 +1179,7 @@ jobs:
   # empty one leaves may-skip to decide alone.
   canary:
     if: ${{ always() }}
-    needs: [mac-units, public-text-workflow, public-text-go-run, go-lib-private, cgo, cgo-nightly, cgo-vuln, engine-image, engine-windows-build, engine-windows, engine-darwin, apt-sources, go-run, go-lib, go-lib-lint-task, node-prepare, userns, go-nightly, go-flake-hunt, go-flake-hunt-task, release-proof, artifacts, publish-if, golden-update, go-tools, content-workflow, content-artifact, make-lib-workflow, table]
+    needs: [mac-units, public-text-workflow, public-text-go-run, go-lib-private, cgo, cgo-nightly, cgo-vuln, engine-image, engine-windows-build, engine-windows, engine-darwin, apt-sources, go-run, go-lib, go-lib-lint-task, node-prepare, userns, go-nightly, go-flake-hunt, go-flake-hunt-task, release-proof, artifacts, publish-if, golden-update, go-tools, content-workflow, content-artifact, content-handout, content-handout-digest, content-input, content-input-make, make-lib-workflow, table]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

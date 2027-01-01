@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # content/extra.sh: content.yml's extra-checks setting, refused before any job runs, and the globs of
 # the entries that name paths. The setting is go-lib's (docs/go-lib.md, "extra-checks"), read by the
-# same function, but a content run has one system, ubuntu-latest, and an entry may name an artifact, which
-# content/artifact.sh reads.
+# same function, but a content run has one system, ubuntu-latest, and an entry may name an artifact it hands out
+# or takes, which content/artifact.sh reads, with validate's pair.
 #
-# In (environment): EXTRA_CHECKS (the setting; empty or [] for none).
+# In (environment): EXTRA_CHECKS (the setting; empty or [] for none), VALIDATE_ARTIFACT and
+# VALIDATE_ARTIFACT_NAME (validate's folder and its artifact's name; empty for none).
 # Out ($GITHUB_OUTPUT, stdout when unset): extra-paths, the lines "extra-check:<task> <glob>" that the
 # changes action reads as whole-tree checks. Red on a setting it refuses, naming it.
 set -euo pipefail
@@ -17,7 +18,8 @@ set -euo pipefail
 less=$(artifact_less "$EXTRA_CHECKS")
 why=$(extra_checks_refusal "$less" '["ubuntu-latest"]' 'content.yml (ubuntu-latest alone)' toolchain) ||
   red "content: refused: $why"
-why=$(artifact_refusal "$EXTRA_CHECKS") || red "content: refused: $why"
+why=$(validate_artifact_refusal "${VALIDATE_ARTIFACT:-}" "${VALIDATE_ARTIFACT_NAME:-}") || red "content: refused: $why"
+why=$(artifact_refusal "$EXTRA_CHECKS" "${VALIDATE_ARTIFACT_NAME:-}") || red "content: refused: $why"
 lines=$(extra_checks "$less" |
   jq -r '[.[] | .task as $t | .paths[] | "extra-check:\($t) \(.)"] | unique | .[]' | tr -d '\r')
 [ -z "$lines" ] || printf 'extra-paths<<EXTRA_PATHS\n%s\nEXTRA_PATHS\n' "$lines" >>"${GITHUB_OUTPUT:-/dev/stdout}"
