@@ -28,10 +28,9 @@ here=$(dirname "${BASH_SOURCE[0]}")
 # shellcheck source=go-lib/tree-runs.sh
 . "$here/tree-runs.sh"
 
-max_runs=100        # of one commit, one page: more is red, never cut
-max_read=20         # runs whose jobs are read
-max_proofs=40       # entries of PROOFS
-max_archive=10485760 # bytes of one artifact's archive
+max_runs=100  # of one commit, one page: more is red, never cut
+max_read=20   # runs whose jobs are read
+max_proofs=40 # entries of PROOFS
 
 # ------------------------------------------------------------------------------------------------
 # The inputs.

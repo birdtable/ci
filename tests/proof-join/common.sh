@@ -102,3 +102,83 @@ refused() { # $1 a text of the log
   want_says "$1"
   [ ! -e "$state/proof-run.json" ] || fail "proof-run.json: want none after a refusal"
 }
+
+# ------------------------------------------------------------------------------------------------
+# What the proving run uploaded, and the steps after the run was found.
+
+new_folder() { mktemp -d "${work%/work}/$1.XXXXXX"; }
+aside() { [ ! -e "$1" ] || mv "$1" "$(new_folder aside)/"; } # $1 what an earlier try left, out of the way
+
+# new_archives gives the world's two artifacts an archive each, a zip with race.json, and the sha256 GitHub records.
+new_archives() {
+  local n
+  files=$(new_folder files) # to make archives from
+  zips=$(new_folder zips)   # the archives
+  for n in 1 2; do
+    echo "cells of race $n" >"$files/race.json"
+    pack "$n.zip" race.json
+    served "$n" "$zips/$n.zip"
+  done
+}
+pack() { # $1 the archive's name in zips, $2... names in files, or options of zip's; a link is packed as a link
+  (cd "$files" && zip -q -X -y "$zips/$1" "${@:2}") || fail "zip could not make $1"
+}
+renamed() { # $1 an archive in zips, $2 a text in it, $3 one as long that takes its place, $4 the new archive
+  FROM=$2 TO=$3 perl -0777 -pe 's/\Q$ENV{FROM}\E/$ENV{TO}/g' "$zips/$1" >"$zips/$4"
+  ! cmp -s "$zips/$1" "$zips/$4" || fail "$1 does not hold '$2'"
+}
+sum_of() { if command -v sha256sum >/dev/null 2>&1; then sha256sum <"$1"; else shasum -a 256 <"$1"; fi | cut -c1-64; }
+served() { # $1 1 or 2, $2 a file: what GitHub serves as the archive of race-1 or race-2, and records the sha256 of
+  answer "$R/actions/artifacts/900$1/zip" <"$2"
+  edit "$(artifact_of 900 "race-$1")" '.artifacts[0].digest = "sha256:" + $sum' --arg sum "$(sum_of "$2")"
+}
+
+take() {
+  aside "$state/archives"
+  run go-lib/proof-join-take.sh JOB=fetch REPO=octo/words GH_TOKEN=none "STATE=$state"
+}
+unpack() {
+  aside "$state/parts"
+  run go-lib/proof-join-unpack.sh JOB=fetch "STATE=$state"
+}
+hand() { run go-lib/proof-join-hand.sh JOB=fetch "STATE=$state"; }
+
+taken() { # the world, its run found and its archives downloaded
+  new_world
+  new_archives
+  find_run
+  proven_by 900
+  take
+  want_exit 0
+}
+unpack_red() { # $1 an archive in zips that takes race-1's place, $2 a text of the log
+  cp "$zips/$1" "$state/archives/race-1.zip"
+  unpack
+  want_exit 1
+  want_says "$2"
+}
+handed() { # the same, unpacked, and the files as the job join gets them, in parts, with their sums
+  taken
+  unpack
+  want_exit 0
+  hand
+  want_exit 0
+  sums=$(got sums)
+  parts=$(new_folder came)/parts
+  cp -R "$state/parts" "$parts"
+}
+held() { run go-lib/proof-join-parts.sh JOB=join "PARTS=$parts" "SUMS=$sums"; }
+joined_by() { # $1 a script of the caller's, $2... NAME=value
+  run go-lib/proof-join-script.sh JOB=join "JOIN_SCRIPT=$1" "PARTS=$parts" "${@:2}"
+}
+# left judges what the join-script left in PROOF_OUT with the workflow's own command. run passes a script no
+# argument, so this is a run of its own, and answer_of reads what it gave out.
+left() {
+  local folder
+  folder=$(got out)
+  : >"$out_dir/left"
+  status=0
+  env -i PATH="$PATH" HOME="${HOME:-/tmp}" TMPDIR="${TMPDIR:-/tmp}" GITHUB_OUTPUT="$out_dir/left" RUNNER_TEMP="$out_dir" \
+    JOB=join "FETCHED=$folder" bash "$CI/content/artifact-fetched.sh" --print-sha256 >"$out_dir/log" 2>&1 || status=$?
+}
+answer_of() { sed -n "s/^$1=//p" "$out_dir/left"; }

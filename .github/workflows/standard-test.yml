@@ -45,8 +45,8 @@
 #                     the runner's own jq and the yq it fetches: every case green, each planted break red.
 #                     ref-against-base's over ref-against-base.yml's inputs, table and rules
 #                     (tests/ref-against-base): every case green, each planted break red.
-#                     proof-join's over proof-join.yml's event, source and run scripts on recorded
-#                     answers, with the yq it fetches (tests/proof-join), the same. The git-env
+#                     proof-join's over proof-join.yml's scripts and its own rules, on recorded answers and
+#                     archives made by zip (tests/proof-join), the same. The git-env
 #                     suite: the GIT_* variables of a repository never reach a suite (tests/git-env).
 #                     And mac-units' over tools/mac-units and the workflows it reads (tests/mac-units).
 #                     fetch-limit's: every checkout here is under git's low speed limit, and git gives up a

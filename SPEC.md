@@ -27,6 +27,7 @@ reader who has never seen the repositories that call it.
 - `.github/workflows/standard-test.yml`: this repository's own tests and lint, and its `verdict`.
 - `.github/workflows/canary.yml`: this repository's shared units, as a pull request leaves them, run against the public callers at their main. Its page: `docs/canary.md`.
 - `.github/workflows/tag-push.yml`: the tags a caller's Taskfile tasks made, pushed without the tasks holding a write token. `make` runs the tasks with `contents: read` and bundles the tags they made (and the records files the caller names) with each artifact's sha256 as an output; `push` checks the digest, that each tag is at the source or past it and not on the remote, and pushes `refs/tags/<tag>` alone, no force; `records-pr` puts the records on a new branch and opens a pull request, never pushing the default branch. It refuses a `pull_request` run. The caller carries the `concurrency:` block (section 9). Its scripts are `go-lib/tag-push-*.sh`. Its page: `docs/tag-push.md`.
+- `.github/workflows/proof-join.yml`: the files a commit's own green run proved it with, joined into one file for a release, so the release does not run the proof again. `source` names the commit, by a script of the caller's or as the run's own; `fetch` finds the one run that proves it (the pull request's, when its head had the commit's tree and base, or one by hand on the commit), takes the artifacts the caller names, each held to the sha256 GitHub recorded, and runs none of the caller's code; `join` holds the files to the sums `fetch` gave out and runs the caller's script, which leaves one file, handed on with its sha256. It refuses a `pull_request` run. Its scripts are `go-lib/proof-join-*.sh`. Its page: `docs/proof-join.md`.
 - `.github/workflows/npm-release.yml`: a release's npm packages, published by npm's trusted publishing with no stored secret. `guard` holds the inputs, then the run to the tag, the tag to the run's commit and its GitHub release to a public one; `pack` runs the caller's command with `contents: read` and no cache; `publish`, the one job with `id-token: write`, runs in the caller's environment, holds the archives to `pack`'s digest and runs the caller's command. Its script is `go-lib/npm-release.sh`. Its page: `docs/npm-release.md`.
 - `.github/workflows/canary-release.yml`: this repository's go-release.yml on a tag it never has, tag-push.yml on a source it never has, and npm-release.yml as a dry run, on a push to main and by hand, never on a pull request, since its calls grant writes. Its page: `docs/canary.md`.
 
@@ -313,6 +314,11 @@ These are rules, and each shared workflow's tests hold them:
   one calling job, never runs it on `pull_request`, and
   carries the standard concurrency block, which never cancels a run that is pushing (`docs/tag-push.md`).
   The tag-push rules (`go-lib/rules.sh`) are red on a write anywhere else.
+- **proof-join.yml reads other runs, in one job, and writes nothing.** `fetch` sets `actions: read`,
+  `contents: read` and `pull-requests: read`; `source` and `join`, which run the caller's scripts, hold
+  `contents: read`. `fetch` never checks the caller out, its token reaches three steps as `GH_TOKEN` in `env:`,
+  and the step that opens what it downloaded has none. `tests/proof-join/rules.sh` is red on any other right,
+  token or order of steps.
 - **The other `id-token: write` is npm-release.yml's `publish` job.** It sets `contents: read` and
   `id-token: write` and nothing else, and runs only when the run is on the tag, the tag's release is public
   and `pack` is green, in the environment the caller names, on GitHub's own runner. It holds the archives to
