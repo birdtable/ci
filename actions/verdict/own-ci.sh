@@ -13,8 +13,9 @@
 # jobs hold no other key (an env: would reach the action's shell), a file has no env: or defaults:,
 # states its permissions, and has the standard concurrency block of concurrency.yml, named for the file.
 # No expression reads a secret, but those a call's secrets: may pass, each held to its value.
-# A test caller (a call of go-lib.yml or content.yml) has the on: and if:s of test-caller.yml, but in a private repository (PRIVATE=true) and in
-# a file of content.yml calls run by dispatch alone, and a long run starts on a schedule or by dispatch
+# A test caller (a call of go-lib.yml or content.yml) has the on: and if:s of test-caller.yml, but in a file of content.yml calls run by
+# dispatch alone, and in a private repository (PRIVATE=true): there, one that runs on a pull request or in the merge queue has no if: on its
+# call and always() alone on its verdict job, and any other is not read. A long run starts on a schedule or by dispatch
 # alone. An on: that still has labeled is taken too, and a verdict step's other-label: is red on every
 # caller. Red too on anything it cannot read.
 # A call that turns the secrets scan off or names it another rules file is not red: a warning and the
@@ -95,10 +96,9 @@ jq -e 'type == "object" and (.group | type == "string" and contains("@FILE@"))' 
 
 # The test caller's shape: test-caller.yml, beside this script. A file that calls go-lib.yml or
 # content.yml has its on: (on-tags: when it has a job named tag), its call's if: and its verdict job's
-# if:. The on: with labeled (on-old, on-tags-old) is taken too, under the same if:. A private
-# repository's test caller runs by workflow_dispatch alone (tools/callers), and the
-# if: would run nothing there, so PRIVATE=true (the verdict action passes the repository's own
-# visibility) leaves its shape unread.
+# if:. The on: with labeled (on-old, on-tags-old) is taken too, under the same if:. Both if:s
+# run nothing in a private repository, so with PRIVATE=true (the verdict action passes the repository's own
+# visibility) a test caller is not held to this shape but to private_shape's, below.
 tcfile=${TEST_CALLER_FILE:-${BASH_SOURCE[0]%/*}/test-caller.yml}
 tc=$(yq -o=json -I=0 '.' "$tcfile" 2>/dev/null) || red "cannot read the test caller's shape, $tcfile"
 jq -e 'type == "object" and all(.["on", "on-tags", "on-old", "on-tags-old"]; type == "object")
@@ -268,6 +268,17 @@ report=$(jq -r --argjson exc "$excepted" --argjson std "$std" --argjson tc "$tc"
       (.file as $f | .jobs | to_entries[] | .key as $id
         | (.value | select(test_call and .if != $tc["ci-if"]) | "\($f): \($id): its if: is not the test caller'\''s ci-if (actions/verdict/test-caller.yml), so it would run where skein'\''s does not, or not run where it does"),
           (.value | select(verdict_job and .if != $tc["verdict-if"]) | "\($f): \($id): its if: is not the test caller'\''s verdict-if (actions/verdict/test-caller.yml)"));
+  # A private repository'\''s test caller that runs on a pull request or in the merge queue: its call has no if:,
+  # and its verdict job has always() alone. The public if:s skip both jobs there, and GitHub takes a skipped
+  # required check for a pass. A file that runs on none of the three events is not read, nor is the on: of one
+  # that does. A verdict skipped in every run never gets here, since this check runs inside it.
+  def merges: events | any(IN("pull_request", "pull_request_target", "merge_group"));
+  def always_alone: tostring | test("^\\s*(always\\(\\)|\\$\\{\\{\\s*always\\(\\)\\s*\\}\\})\\s*\\z");
+  def private_shape:
+    select($private == "true" and merges and any(.jobs[]; test_call))
+    | .file as $f | .jobs | to_entries[] | .key as $id
+    | (.value | select(test_call and has("if")) | "\($f): \($id): has an if:, so a pull request could pass with this call skipped and nothing tested: in a private repository the call of a test caller that runs on a pull request or in the merge queue has no if:, so take it away"),
+      (.value | select(verdict_job and (.if | always_alone | not)) | "\($f): \($id): its if: is not always() alone, so it can be skipped, and GitHub takes a skipped required check for a pass: in a private repository the verdict job of a test caller that runs on a pull request or in the merge queue has if: ${{ always() }}, so write that");
   # The verdict action has no input other-label: a verdict step that passes it was written to let a label
   # pass with nothing run. Read in every file, a private repository'\''s too, and in any case of letters,
   # as GitHub reads an input'\''s name.
@@ -305,6 +316,7 @@ report=$(jq -r --argjson exc "$excepted" --argjson std "$std" --argjson tc "$tc"
     (select(.concurrency == null) | "\($file): has no concurrency:, so a superseded run is never cancelled: write birdtable/ci'\''s standard block (actions/verdict/concurrency.yml)"),
     (select(.concurrency != null and .concurrency != $want) | "\($file): its concurrency: is not birdtable/ci'\''s standard block (actions/verdict/concurrency.yml) with @FILE@ read as \($stem): write that block in its place"),
     shape,
+    private_shape,
     long_runs,
     tag_runs,
     sign_runs,
@@ -431,7 +443,7 @@ fi
 # A file that reports verdict is red too when a workflow_dispatch can start it, the file meant among them: a
 # run by hand at a pull request's head reports verdict there, beside the pull request's own. In a private
 # repository (PRIVATE=true) a file that runs on none of pull_request, pull_request_target and merge_group is left
-# out: its run by hand is its test run (tools/callers), and stands for no other.
+# out: its run by hand is its test run, and stands for no other.
 checks=$(jq -rs --arg private "${PRIVATE:-false}" '
   def events: (.on // empty) | if type == "string" then [.] elif type == "array" then . elif type == "object" then keys else [] end;
   def names: ((.name // "" | tostring | gsub("^\\s+|\\s+$"; "")) as $own | (if $own == "" then .id else $own end) | ascii_downcase) as $n

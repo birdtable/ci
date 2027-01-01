@@ -1,0 +1,1 @@
+{"says":"own-ci: green","break":{"from":"$private == \"true\" and merges","to":"merges"}}

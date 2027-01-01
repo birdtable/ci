@@ -1,0 +1,1 @@
+{"private":true,"exit":1,"says":"test.yml: ci: has an if:, so a pull request could pass with this call skipped and nothing tested","break":{"from":"\"pull_request_target\", \"merge_group\"));","to":"\"merge_group\"));"}}

@@ -1,0 +1,1 @@
+{"private":true,"says":"own-ci: green","break":{"from":"merges and any(.jobs[]; test_call)","to":"merges"}}

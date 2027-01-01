@@ -158,9 +158,23 @@ repository with any other:
 - The verdict job runs on every run but a push's. A green verdict on a pull request means the suite ran
   at that head: a pull request whose call is skipped is red ([verdict.md](verdict.md#inputs)).
 
-A private repository's test caller runs by `workflow_dispatch` alone, where the `if:` would run
-nothing, so it has none, and own-ci does not read its shape: the verdict action passes the
-repository's visibility as `PRIVATE`. A long run (`go-nightly.yml`, `go-flake-hunt.yml`) starts on its
+A private repository's test caller has a shape of its own (the verdict action passes the repository's
+visibility as `PRIVATE`). One that runs on `pull_request`, `pull_request_target` or `merge_group` is held to
+two rules:
+
+- a job that calls `go-lib.yml` or `content.yml` has no `if:`;
+- the verdict job has `if: ${{ always() }}`, or `always()` without the braces, and nothing beside it.
+
+Never copy the two `if:`s above into a private repository. Both start with
+`!github.event.repository.private`, so they skip the call and the verdict there, GitHub counts a skipped
+required check as a pass, and the pull request could merge with nothing tested. own-ci runs inside the
+verdict job, so it cannot catch a verdict that is skipped in every run: look at the pull request's checks once
+after the file is written, and see that `verdict` ran.
+
+The file's `on:` is not read, and a private file that runs on none of the three events is not read as a test
+caller at all. `tools/callers/generate.mjs --private` writes a test caller with `on: pull_request` alone.
+
+A long run (`go-nightly.yml`, `go-flake-hunt.yml`) starts on its
 schedule or by `workflow_dispatch`, never on a pull request, a label or a push.
 
 A file that makes a release's artifact by hand ([content.md](content.md#artifact)) is not read as a test
@@ -215,8 +229,8 @@ expression is red, in any job of any file, since it cannot be read. A file that 
 too. Give the second file's job a name of its own: `nightly-verdict` in a nightly.
 
 In a private repository, a file that runs on none of `pull_request`, `pull_request_target` and `merge_group` may
-have both a `workflow_dispatch` and a job `verdict`: its run by hand is its test run, and there is no pull
-request's run, nor a merge queue's, that it could stand for.
+have both a `workflow_dispatch` and a job `verdict`: it has no pull request's run, nor a merge queue's, that
+its run by hand could stand for.
 
 **The `verdict` read before a merge is the pull request's own run.** This rule stays for good, for the file that
 reports `verdict` as much as for a second one: before a pull request lands, check that its green `verdict` is
@@ -293,6 +307,8 @@ REPO=<owner>/<name> REF= bash actions/verdict/own-ci.sh
 | `<file>: has no top-level permissions:, …` | the token would have the repository's default | State them, `contents: read` first. |
 | `<file>: has no concurrency:, …` · `<file>: its concurrency: is not birdtable/ci's standard block … with @FILE@ read as <name>` | a superseded run would never be cancelled, or a run that must finish could be, or two files share a group | Write the block of "The concurrency block", or run `tools/callers/generate.mjs` again. |
 | `<file>: its on: is not birdtable/ci's test caller's …` · `<file>: <job>: its if: is not the test caller's ci-if …` · `… verdict-if …` | the test caller runs where skein's does not, or not where it does | Write the shape of "The test caller", or run `tools/callers/generate.mjs` again. |
+| `<file>: <job>: has an if:, so a pull request could pass with this call skipped …` | in a private repository, the call of a test caller that runs on a pull request or in the merge queue has an `if:` | Delete the call's `if:`: [above](#the-test-caller). |
+| `<file>: <job>: its if: is not always() alone, …` | in a private repository, the verdict job of such a test caller has another `if:`, or none, so it can be skipped, and a skipped required check passes | Write `if: ${{ always() }}`: [above](#the-test-caller). |
 | `<file>: <job>: passes other-label:, which the verdict action does not take: …` | the input does nothing, and the form it belonged to left a harmless label's run with no verdict, which blocks the merge | Delete the line, and `labeled` from `on:`. |
 | `<file>: calls a long run and runs on <events>: …` | a nightly or flake hunt would start on a pull request, a label or a push | Run it on `schedule` and `workflow_dispatch` alone. |
 | `cannot read the test caller's shape, …` · `the test caller's shape, …, lacks …` · `PRIVATE is …` | `test-caller.yml` is missing beside `own-ci.sh`, or broken | Run the verdict action at `@main`. |
