@@ -382,8 +382,9 @@ right before the script, with no other step between.
   `changes`, before a job runs. An entry that takes a file is its task's only entry.
 - **The artifact** holds exactly one plain file, no folder and no link, of at most 100 MiB (104857600
   bytes), whose sha256 is `input-sha256`. Anything else, and no such artifact, is red before the script.
-  `content/artifact-fetched.sh` makes these checks; with `--print-sha256`, which neither workflow here
-  passes, it holds the file to no digest and gives the one it found.
+  `content/artifact-fetched.sh` makes these checks; with `--print-sha256`, which
+  [proof-join.yml](proof-join.md) alone passes, for the file it joined, it holds the file to no digest and gives
+  the one it found.
 - **It comes from an earlier job of the caller's.** `validate` and the extra checks of one call run side
   by side, so a call cannot take its own `validate-artifact`: the job that takes it `needs` the one that
   hands it out. Where that job's `validate` was skipped there is no artifact: a check that wants it is

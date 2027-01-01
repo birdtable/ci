@@ -251,13 +251,13 @@ report=$(jq -r --argjson exc "$excepted" --argjson std "$std" --argjson tc "$tc"
   def test_call: uses | test("^birdtable/ci/\\.github/workflows/(go-lib|content)\\.yml@");
   def verdict_job: (has("uses") | not) and any(.steps[]?; uses | startswith("birdtable/ci/actions/verdict@"));
   # A file run by hand alone, for a release'\''s artifact (docs/content.md): workflow_dispatch with no
-  # inputs, and every job a call of content.yml with no if: and no name:, none with the id verdict. A
+  # inputs, and every job a call of content.yml or proof-join.yml with no if: and no name:, none with the id verdict. A
   # dispatch on a pull request'\''s branch reports its jobs at that head, and a skipped call under its own
   # name, as a pass: a call named verdict could stand for the required check with nothing tested. A file
   # that is not all of this is read as a test caller.
   def by_hand: events == ["workflow_dispatch"]
     and (.on | type != "object" or .workflow_dispatch == null)
-    and all(.jobs[]; uses | test("^birdtable/ci/\\.github/workflows/content\\.yml" + at))
+    and all(.jobs[]; uses | test("^birdtable/ci/\\.github/workflows/(content|proof-join)\\.yml" + at))
     and all(.jobs[]; has("if") or has("name") | not)
     and all(.jobs | keys[]; ascii_downcase != "verdict");
   # The test caller'\''s shape, read only where a job calls go-lib.yml or content.yml.

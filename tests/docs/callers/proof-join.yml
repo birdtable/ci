@@ -1,0 +1,60 @@
+# .github/workflows/release.yml: a release of this commit, built from the results its own green run left, and its
+# tags pushed. What each job does: birdtable/ci docs/proof-join.md and docs/tag-push.md
+name: release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: the version to release, as v1.2.3
+        required: true
+        type: string
+# birdtable/ci's standard concurrency block: a newer run replaces an older one for some pull requests alone, and a
+# run started by hand is never cancelled by it. What it reads: birdtable/ci docs/own-ci.md
+concurrency:
+  group: >-
+    ${{ github.event_name != 'pull_request' && github.ref_type == 'tag' && format('release-release-{0}', github.ref_name)
+    || github.event_name != 'pull_request' && format('release-{0}', github.run_id)
+    || github.event.action == 'labeled' && !contains(fromJSON('["ci:full","ci:os","ci:race-all"]'), github.event.label.name) && format('release-label-{0}', github.run_id)
+    || github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.body && format('release-unread-{0}', github.run_id)
+    || startsWith(github.head_ref, 'drain-') && (github.event.pull_request.draft != true && github.event.action != 'synchronize' || contains(github.event.pull_request.labels.*.name, 'ci:full')) && format('release-{0}', github.ref)
+    || !startsWith(github.head_ref, 'drain-') && contains(github.event.pull_request.labels.*.name, 'ci:full') && format('release-ci-full-{0}', github.ref)
+    || format('release-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && (startsWith(github.head_ref, 'drain-') || contains(github.event.pull_request.labels.*.name, 'ci:full')) }}
+permissions:
+  contents: read
+jobs:
+  # The one grant of actions: read and pull-requests: read. proof-join.yml's fetch job takes them, and runs
+  # nothing of this repository's.
+  results:
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    uses: birdtable/ci/.github/workflows/proof-join.yml@main
+    with:
+      workflow: .github/workflows/ci.yml
+      by-hand-workflow: .github/workflows/proofs.yml
+      join-script: .github/ci/join-results.sh
+      # Every job that has to be green, by its full name: a shard left out is red.
+      proofs: |
+        [{"job": "race (1) / validate", "artifact": "race-1", "file": "results.jsonl"},
+         {"job": "race (2) / validate", "artifact": "race-2", "file": "results.jsonl"},
+         {"job": "examples / validate", "artifact": "examples", "file": "results.jsonl"},
+         {"job": "docs / validate"}]
+  tags:
+    needs: [results]
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: birdtable/ci/.github/workflows/tag-push.yml@main
+    with:
+      # The name is written out, as in release-dry.yml: a sha256 that is missing is then red.
+      input-artifact: proof-joined
+      input-sha256: ${{ needs.results.outputs.sha256 }}
+      tasks: |
+        release
+      task-vars: |
+        VERSION=${{ inputs.version }}
+      records: |
+        records/release.json
+      pr-title: Record the release

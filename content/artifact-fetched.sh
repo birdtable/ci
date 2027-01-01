@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # content/artifact-fetched.sh: what was downloaded of an artifact of the run, checked before the script
-# that takes it: an extra-check's (content.yml) and the caller's tasks' (tag-push.yml). Its pages:
-# docs/content.md, "input-artifact", and docs/tag-push.md.
+# that takes it: an extra-check's (content.yml) and the caller's tasks' (tag-push.yml). proof-join.yml
+# checks the file its caller's script made with it. Its pages: docs/content.md, "input-artifact",
+# docs/tag-push.md and docs/proof-join.md.
 #
-# Called with no argument, which is how both workflows call it, it holds the file to SHA256, and an empty or
-# missing SHA256 is red. Called with --print-sha256, for a file no job has named a digest of yet, it makes
-# the same checks, takes no SHA256, and gives the one it found, as the output sha256.
+# Called with no argument, which is how content.yml and tag-push.yml call it, it holds the file to SHA256, and
+# an empty or missing SHA256 is red. Called with --print-sha256, for a file no job has named a digest of yet
+# (proof-join.yml), it makes the same checks, takes no SHA256, and gives the one it found, as the output sha256.
 #
 # In (environment): JOB (the job's name, for the messages), FETCHED (the folder the download filled),
 # SHA256 (the file's, 64 lowercase hex digits) and RUNNER_TEMP. Out ($GITHUB_OUTPUT, stdout when unset):

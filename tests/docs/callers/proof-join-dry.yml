@@ -1,0 +1,49 @@
+# .github/workflows/release-dry.yml: what a release of this commit would be, built from the results its own green
+# run left, and nothing pushed. What each job does: birdtable/ci docs/proof-join.md
+name: release-dry
+on:
+  workflow_dispatch:
+# birdtable/ci's standard concurrency block: a newer run replaces an older one for some pull requests alone, and a
+# run started by hand is never cancelled by it. What it reads: birdtable/ci docs/own-ci.md
+concurrency:
+  group: >-
+    ${{ github.event_name != 'pull_request' && github.ref_type == 'tag' && format('release-dry-release-{0}', github.ref_name)
+    || github.event_name != 'pull_request' && format('release-dry-{0}', github.run_id)
+    || github.event.action == 'labeled' && !contains(fromJSON('["ci:full","ci:os","ci:race-all"]'), github.event.label.name) && format('release-dry-label-{0}', github.run_id)
+    || github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.body && format('release-dry-unread-{0}', github.run_id)
+    || startsWith(github.head_ref, 'drain-') && (github.event.pull_request.draft != true && github.event.action != 'synchronize' || contains(github.event.pull_request.labels.*.name, 'ci:full')) && format('release-dry-{0}', github.ref)
+    || !startsWith(github.head_ref, 'drain-') && contains(github.event.pull_request.labels.*.name, 'ci:full') && format('release-dry-ci-full-{0}', github.ref)
+    || format('release-dry-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && (startsWith(github.head_ref, 'drain-') || contains(github.event.pull_request.labels.*.name, 'ci:full')) }}
+permissions:
+  contents: read
+jobs:
+  # The one grant of actions: read and pull-requests: read. proof-join.yml's fetch job takes them, and runs
+  # nothing of this repository's.
+  results:
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    uses: birdtable/ci/.github/workflows/proof-join.yml@main
+    with:
+      workflow: .github/workflows/ci.yml
+      by-hand-workflow: .github/workflows/proofs.yml
+      join-script: .github/ci/join-results.sh
+      # Every job that has to be green, by its full name: a shard left out is red.
+      proofs: |
+        [{"job": "race (1) / validate", "artifact": "race-1", "file": "results.jsonl"},
+         {"job": "race (2) / validate", "artifact": "race-2", "file": "results.jsonl"},
+         {"job": "examples / validate", "artifact": "examples", "file": "results.jsonl"},
+         {"job": "docs / validate"}]
+  build:
+    needs: [results]
+    uses: birdtable/ci/.github/workflows/content.yml@main
+    with:
+      validate: 'true'
+      links: false
+      # The artifact's name is written out, and its sha256 is the output. Where results gave none, the sha256 is
+      # empty beside a name, which is red; two empty values could read as no file wanted.
+      extra-checks: >-
+        [{"run": ".github/ci/build-release.sh", "artifact": "dist/release", "input-artifact": "proof-joined",
+          "input-sha256": "${{ needs.results.outputs.sha256 }}"}]
