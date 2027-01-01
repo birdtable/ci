@@ -167,7 +167,7 @@ A file that makes a release's artifact by hand ([content.md](content.md#artifact
 caller, in a public repository too, when all of this holds:
 
 - its `on:` is `workflow_dispatch` alone, with no `inputs`;
-- every job is a call of `content.yml`, so it has no verdict job;
+- every job is a call of `content.yml` or of `proof-join.yml`, so it has no verdict job;
 - no job has an `if:` or a `name:`, and no job's id is `verdict`.
 
 A dispatch on a pull request's branch reports its jobs at that head, and a skipped call is reported under

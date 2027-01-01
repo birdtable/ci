@@ -1,0 +1,2 @@
+{"exit": 0, "says": "own-ci: green",
+ "break": {"from": "(content|proof-join)", "to": "content"}}

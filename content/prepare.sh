@@ -19,16 +19,9 @@ refuse() {
 
 [ "$#" -eq 1 ] || refuse "usage: prepare.sh <path>"
 p=$1
-[[ $p =~ ^[A-Za-z0-9._/-]+$ ]] || refuse "the prepare setting holds a character outside [A-Za-z0-9._/-]: name a file from the repository's root"
-case /$p/ in
-//*) refuse "the prepare setting is an absolute path: name a file from the repository's root" ;;
-*/../* | */./*) refuse "the prepare setting holds a . or .. part: name a file from the repository's root" ;;
-esac
-# One index entry, a regular file's: a folder lists many, a symbolic link is 120000, an untracked
-# file none.
-mode=$(git ls-files -s -- "$p" | awk '{print $1}')
-case $mode in 100644 | 100755) ;; *) refuse "the prepare setting, $p, is not a file git tracks in the repository" ;; esac
-[ -f "$p" ] && [ ! -L "$p" ] || refuse "the prepare setting, $p, is not a regular file in the checkout"
+# shellcheck source=content/script-path.sh
+. "$(dirname "${BASH_SOURCE[0]}")/script-path.sh"
+why=$(script_path_refusal prepare "$p") || refuse "$why"
 
 echo "prepare: $p"
 bash "./$p"

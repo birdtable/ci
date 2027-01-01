@@ -91,7 +91,7 @@ for f in tests/tree-proof/*.json; do
   copy=$(mktemp -d)
   mkdir "$copy/actions" "$copy/go-lib"
   cp -R actions/tree-proof "$copy/actions/"
-  cp go-lib/run-jobs.sh "$copy/go-lib/"
+  cp go-lib/run-jobs.sh go-lib/tree-runs.sh "$copy/go-lib/"
   if jq -e 'has("given")' "$f" >/dev/null && ! edit "$f" given "$copy"; then
     why="its given's text is not in its file exactly once"
   else
