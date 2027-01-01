@@ -1377,6 +1377,32 @@ done
 expect validate-artifact-one-name red "content: refused: validate-artifact-name and an extra-check's artifact would have one name, extra-a-ubuntu-latest" -- \
   env VALIDATE_ARTIFACT=out VALIDATE_ARTIFACT_NAME=extra-a-ubuntu-latest EXTRA_CHECKS='[{"task":"a","artifact":"x"}]' bash "$extra"
 
+# A jq that fails is a refusal. The functions are called by themselves, so go-lib's reader, which runs jq
+# first in extra.sh, stops nothing here. The jq that fails is the call numbered $1, every other one the real
+# jq's, so that each of artifact_refusal's reads is reached.
+# jq_fails_case <case> <failing call> <function> <arguments...>
+jq_fails_case() {
+  local name=$1 at=$2
+  shift 2
+  new_repo
+  # shellcheck disable=SC2016 # the inner shell's own
+  expect "jq-fails-$name" red "the artifact settings could not be read" -- bash -c '
+    . "$1/content/artifact.sh"
+    at=$2
+    shift 2
+    jq() {
+      echo >>calls
+      [ "$(grep -c "" calls)" != "$at" ] || return 5
+      command jq "$@"
+    }
+    "$@"' _ "$here" "$at" "$@"
+}
+jq_fails_case input 1 input_refusal 'a*' x
+jq_fails_case validate-artifact 1 validate_artifact_refusal .. 'a*'
+for read in 1 2 3 4; do
+  jq_fails_case "fields-$read" "$read" artifact_refusal '[{"task":"a","artifact":"x"}]' v
+done
+
 # artifact-fetched.sh: what was downloaded, read before the script that takes it.
 # fetched_case <case> <want: 0 or red> <line> <sha256, or - for that of "hello"> <script that fills the folder got>
 hello=$(printf 'hello\n' | sha256sum 2>/dev/null || printf 'hello\n' | shasum -a 256)
