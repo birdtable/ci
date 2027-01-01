@@ -99,6 +99,8 @@ and the caller's `verdict` then needs `[ci, checkers]`, with `may-skip: '["check
 |---|---|---|---|
 | `validate` | string | required | The repository's validate command, run with `bash -c` from its root. Empty is refused. |
 | `validate-minutes` | number | `30` | The minutes the job `validate` may take, and no other job: a whole number from 1 to 90. Anything else is refused in `changes`, and the gate is red. |
+| `validate-artifact` | path | empty | A folder `validate` makes, which the job hands out once it has ended green ([validate-artifact](#validate-artifact)). |
+| `validate-artifact-name` | string | empty | That artifact's name. Set both or neither. |
 | `prepare` | string | empty | A script in the repository, run with `bash` before `validate`, on the same runner. It must be a regular file git tracks, named from the root with `[A-Za-z0-9._/-]` alone and no `.` or `..` part. Empty runs none. |
 | `links` | boolean | `true` | Check the relative links and anchors of every tracked Markdown file. A repository that tracks none sets `false`. |
 | `secrets-range` | boolean | `true` | Scan the commits the run brings for secrets. |
@@ -129,10 +131,10 @@ and the caller's `verdict` then needs `[ci, checkers]`, with `may-skip: '["check
 | Job | When | What it does | Runner |
 |---|---|---|---|
 | `changes` | the pull request is not a draft | Reads the diff, and decides which checks run. | `ubuntu-latest` |
-| `validate` | `skip` is false | Checks the repository out at the commit under test, with its whole history; runs `prepare`, then `validate`. `CI_BASE` is the commit the change is read against (a pull request's base, a push's earlier commit, or empty) and `CI_FULL` whether `changes` ran everything. | `ubuntu-latest`, `validate-minutes` (30) |
+| `validate` | `skip` is false | Checks the repository out at the commit under test, with its whole history; runs `prepare`, then `validate`, then hands out `validate-artifact`'s folder where it is set. `CI_BASE` is the commit the change is read against (a pull request's base, a push's earlier commit, or empty) and `CI_FULL` whether `changes` ran everything. | `ubuntu-latest`, `validate-minutes` (30) |
 | `links` | `skip` is false and `links` is true | lychee 0.24.2, `--offline --include-fragments`, over every Markdown file git tracks, each given as `./<path>` after `--`. A web link is not followed; a relative link must name a file that exists, and an anchor a heading or id in it. | `ubuntu-latest`, 10 minutes |
 | `secrets` | `secrets-range` is true, on every change, whatever `changes` answered | hatch v0.28.1's `secrets --range` with gitleaks 8.30.1, over what a pull request's commits add to files and over each commit's own text (its message, author and other headers), from its base to its head, or a push's from the earlier commit to the pushed one (the pushed commit alone when no earlier one is named). The rules are the rules file (`secrets-config`, `.gitleaks.toml` by default) of the base the pull request goes into, or gitleaks's own less their allowances by path, with one for a whole Go checksum line (`gitleaks-base.toml`, which `content/tools.sh` writes), when there is no `.gitleaks.toml`. | `ubuntu-latest`, 15 minutes |
-| `extra-check <task> ubuntu-latest` | `extra-checks` names a task, and `skip` is false (an entry with `paths`: a changed file matches one, `skip` or not) | The repository at the commit under test, the task runner from `tools.lock`, `prepare`, then the task, which has the entry's `timeout` in minutes (at most 10, default 10); the job has 10 more for its set-up. | `ubuntu-latest` |
+| `extra-check <task> ubuntu-latest` | `extra-checks` names a task, and `skip` is false (an entry with `paths`: a changed file matches one, `skip` or not) | The repository at the commit under test, the task runner from `tools.lock`, `prepare`, the entry's `input-artifact` fetched and checked where it has one, then the task, which has the entry's `timeout` in minutes (at most 10, default 10); the job has 10 more for its set-up. | `ubuntu-latest` |
 | `js <leg>` | `js` names the leg, `skip` is false, and `changes` switched the leg's check on (a leg of a run that is not narrowed always runs) | The repository at the commit under test with its whole history, the Node the setting's `node-version-file` names and the npm cache restored, by [setup-node-npm](setup-node-npm.md), then the leg ([js](#js)); the job's minutes are the setting's `timeout`. | `ubuntu-latest` |
 | `gate` | always | `actions/verdict` over the six: red unless each is green, or skipped where `changes` ordered it. On a draft, red with a message. | `ubuntu-latest`, 5 minutes |
 
@@ -354,6 +356,43 @@ file as it stands, and not with an input, an `if:`, a `name:` or a job of anothe
 
 go-lib.yml and go-nightly.yml refuse the field.
 
+### validate-artifact
+
+The inputs `validate-artifact` and `validate-artifact-name` hand out a folder of the job `validate`, as
+an entry's `artifact` does for an extra check. Set both or neither.
+
+- **The folder** is a path under the same rules as `artifact`'s, is read again after a green `validate`
+  in the same way, and is uploaded for 7 days, hidden files too.
+- **The name** is 1 to 200 of `[A-Za-z0-9._-]`, the first a letter, a digit or `_`. A re-run replaces the
+  artifact. A name that an entry's `artifact` of the same call comes to is refused.
+- `changes` refuses one input alone, another folder or another name before a job runs.
+
+### input-artifact
+
+An entry's `input-artifact` and `input-sha256` give its script one file of an artifact of the same run:
+
+- `input-artifact` is the artifact's name, as above;
+- `input-sha256` is the sha256 of the artifact's one file, 64 lowercase hex digits.
+
+The script gets the file's path in `CI_INPUT_FILE`. The file lies in a new folder below `RUNNER_TEMP`,
+outside the checkout, under the name the artifact gives it. It is downloaded after `prepare` and checked
+right before the script, with no other step between.
+
+- **Both or neither.** One alone is refused, and so is an empty value, another name or another digest, in
+  `changes`, before a job runs. An entry that takes a file is its task's only entry.
+- **The artifact** holds exactly one plain file, no folder and no link, of at most 100 MiB (104857600
+  bytes), whose sha256 is `input-sha256`. Anything else, and no such artifact, is red before the script.
+  `content/artifact-fetched.sh` makes these checks; with `--print-sha256`, which neither workflow here
+  passes, it holds the file to no digest and gives the one it found.
+- **It comes from an earlier job of the caller's.** `validate` and the extra checks of one call run side
+  by side, so a call cannot take its own `validate-artifact`: the job that takes it `needs` the one that
+  hands it out. Where that job's `validate` was skipped there is no artifact: a check that wants it is
+  red. A digest that a skipped job left empty is refused like any other.
+- go-lib.yml and go-nightly.yml refuse the fields.
+
+**In a public repository an artifact is public**: anyone who can read the run can fetch it for as long as
+it is kept, and no leak scan reads it.
+
 ## run and tools-file
 
 An entry names a script in place of a task: `{"run": "bin/check.sh", "paths": [...], "timeout": 5}`. `run` and `task` are exclusive. The path is written from the repository's root, as the toolchain files are (no `.` or `..` part, no leading `/` or `-`, no space, so no arguments and no inline shell), and the file must be tracked with the executable bit; the job runs it as `./<path>` and the task runner is not installed for it. The job is named by the path.
@@ -428,6 +467,11 @@ go-lib.yml. With neither set a run is as before.
 | `content: refused: tools-file, <path>, is not a path ...` · `tools-file is set, and extra-checks holds go-version-file or node-version-file` | `changes` | Write the path from the root; name the versions one way. |
 | `content: refused: extra-checks holds an artifact, <value>, that is not a folder's path ...` · `extra-checks holds two entries whose artifact would have one name, <name>: ...` | `changes` | Write the path from the root ([artifact](#artifact)); rename a task or a script. |
 | `content: extra-check <task> ubuntu-latest: the artifact folder, <path>, ...: nothing is uploaded` | `extra-check` | The script left no such folder or no file in it, or something in it leads elsewhere: the line says which ([artifact](#artifact)). |
+| `content: validate: the artifact folder, <path>, ...: nothing is uploaded` | `validate` | As above, for `validate-artifact`. |
+| `content: refused: validate-artifact and validate-artifact-name are set together or not at all` · `... validate-artifact is not a folder's path ...` · `... validate-artifact-name is not a plain artifact name ...` · `... would have one name, <name>: ...` | `changes` | Set both inputs as [validate-artifact](#validate-artifact) says, with a name no extra check's artifact has. |
+| `content: refused: extra-checks holds an entry with one of input-artifact and input-sha256 alone` · `... holds an input-artifact, <value>, that is not a plain artifact name ...` · `... holds an input-sha256, <value>, that is not a sha256 ...` · `extra-checks holds input-artifact or input-sha256, which only content.yml takes` | `changes` | Give the entry both fields ([input-artifact](#input-artifact)). An empty value is most often the output of a job that was skipped. |
+| the download step's own error, naming the artifact | `extra-check` | No artifact of that name is in the run: the job that hands it out did not run, or names it otherwise. |
+| `artifact: extra-check <task> ubuntu-latest: the fetched artifact ...` (is not there, holds another number of entries than one, a link, not a plain file, over the limit, with another sha256) | `extra-check` | The artifact is not the one file `input-sha256` names: read the line ([input-artifact](#input-artifact)). |
 | `content: run, <path>, is not an executable file` · `content: tools-file, <path>, has no top-level go key holding a version` (also `node`) | `extra-check` | Track the script with the executable bit; give the file both keys. |
 | `extra-checks holds go-version-file or node-version-file, which only content.yml takes` | `changes` | go-lib.yml pins its Go: drop the field. |
 | `extra-check <task> ubuntu-latest: task <task> failed: its output is above` | `extra-check` | The task failed: read its output. |
@@ -466,6 +510,7 @@ go-lib.yml. With neither set a run is as before.
 - `tests/content/lib.sh` (`bash tests/run.sh content`), standard-test's `content` job, runs the scripts
   with the real tools at their pins on repositories it builds. It covers:
   - prepare's refusals, and a script that runs, and one that fails;
+  - the artifact fields' refusals, and what `artifact-fetched.sh` takes and refuses;
   - links green, a missing file, a missing anchor, a file named like an option, an untracked file left
     unread, and no Markdown at all;
   - secrets green, and red on a token it plants at run time. The token is caught in a pull request,

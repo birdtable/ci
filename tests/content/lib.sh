@@ -1342,6 +1342,105 @@ artifact_case sibling-prefix red "a link that leads out of it" 'mkdir -p out/a o
 artifact_case git-inside red "a repository's own folder or file" 'mkdir -p out/a/r/.git; echo 1 >out/a/r/.git/config'
 artifact_case pipe red "is not a file, a folder or a link" 'mkdir -p out/a; echo 1 >out/a/1; mkfifo out/a/p'
 
+# input-artifact and input-sha256: both or neither, a plain name, 64 lowercase hex digits; refused before a
+# job runs. The row of an entry that takes a file carries both.
+sum=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+extra_case plan-extra-input "true [{\"task\":\"a\",\"run\":\"\",\"runner\":\"ubuntu-latest\",\"minutes\":10,\"job-minutes\":20,\"go\":\"\",\"node\":\"\",\"input-artifact\":\"proofs\",\"input-sha256\":\"$sum\"},{\"task\":\"b\",\"run\":\"\",\"runner\":\"ubuntu-latest\",\"minutes\":10,\"job-minutes\":20,\"go\":\"\",\"node\":\"\"}]" SKIP=false LINKS=true SECRETS=true VALIDATE=v EXTRA_CHECKS="[{\"task\":\"a\",\"input-artifact\":\"proofs\",\"input-sha256\":\"$sum\"},\"b\"]" CHECKS='{}'
+expect extra-input-ok 0 "" -- env -u GITHUB_OUTPUT EXTRA_CHECKS="[{\"task\":\"a\",\"input-artifact\":\"extra-x.sh-ubuntu-latest\",\"input-sha256\":\"$sum\"},{\"run\":\"b.sh\",\"input-artifact\":\"extra-x.sh-ubuntu-latest\",\"input-sha256\":\"$sum\"}]" bash "$extra"
+for one in '"input-artifact":"p"' "\"input-sha256\":\"$sum\""; do
+  expect "extra-input-alone (${one%%:*})" red "content: refused: extra-checks holds an entry with one of input-artifact and input-sha256 alone" -- env EXTRA_CHECKS="[{\"task\":\"a\",$one}]" bash "$extra"
+done
+for bad in '""' '"."' '".."' '"-a"' '"a/b"' '"a b"' '"a*"' '"a\nb"' 7 null; do
+  expect "extra-input-name ($bad)" red "content: refused: extra-checks holds an input-artifact, " -- env EXTRA_CHECKS="[{\"task\":\"a\",\"input-artifact\":$bad,\"input-sha256\":\"$sum\"}]" bash "$extra"
+done
+for bad in '""' "\"${sum%?}\"" "\"${sum}0\"" "\"${sum%?}A\"" "\"${sum%?}g\"" "\"sha256:$sum\"" 7; do
+  expect "extra-input-sha ($bad)" red "content: refused: extra-checks holds an input-sha256, " -- env EXTRA_CHECKS="[{\"task\":\"a\",\"input-artifact\":\"p\",\"input-sha256\":$bad}]" bash "$extra"
+done
+# One task's fields are one entry's: two entries of a task are refused, so neither takes the other's file.
+expect extra-input-one-task red "content: refused: extra-checks names a task twice on one system" -- \
+  env EXTRA_CHECKS="[{\"task\":\"a\",\"input-artifact\":\"p\",\"input-sha256\":\"$sum\"},\"a\"]" bash "$extra"
+for night in false true; do
+  expect "extra-input-go-lib (nightly $night)" red "go-lib: refused: extra-checks holds input-artifact or input-sha256, which only content.yml takes" -- \
+    env NIGHTLY="$night" OS_PR='["ubuntu-latest"]' CHECKS_OS='["ubuntu-latest"]' EXTRA_CHECKS="[{\"task\":\"a\",\"input-artifact\":\"p\",\"input-sha256\":\"$sum\"}]" bash "$here/go-lib/settings.sh"
+done
+
+# validate-artifact and validate-artifact-name, and one name twice in a call.
+expect validate-artifact-ok 0 "" -- env -u GITHUB_OUTPUT VALIDATE_ARTIFACT=dist/out VALIDATE_ARTIFACT_NAME=proofs EXTRA_CHECKS='[{"task":"a","artifact":"x"}]' bash "$extra"
+expect validate-artifact-no-name red "content: refused: validate-artifact and validate-artifact-name are set together or not at all" -- env VALIDATE_ARTIFACT=out bash "$extra"
+expect validate-artifact-no-folder red "content: refused: validate-artifact and validate-artifact-name are set together or not at all" -- env VALIDATE_ARTIFACT_NAME=p bash "$extra"
+for bad in /a ../a a/.git . 'a b'; do
+  expect "validate-artifact-path ($bad)" red "content: refused: validate-artifact is not a folder" -- env VALIDATE_ARTIFACT="$bad" VALIDATE_ARTIFACT_NAME=p bash "$extra"
+done
+for bad in -a a/b 'a b' .; do
+  expect "validate-artifact-name ($bad)" red "content: refused: validate-artifact-name is not a plain artifact name" -- env VALIDATE_ARTIFACT=out VALIDATE_ARTIFACT_NAME="$bad" bash "$extra"
+done
+expect validate-artifact-one-name red "content: refused: validate-artifact-name and an extra-check's artifact would have one name, extra-a-ubuntu-latest" -- \
+  env VALIDATE_ARTIFACT=out VALIDATE_ARTIFACT_NAME=extra-a-ubuntu-latest EXTRA_CHECKS='[{"task":"a","artifact":"x"}]' bash "$extra"
+
+# artifact-fetched.sh: what was downloaded, read before the script that takes it.
+# fetched_case <case> <want: 0 or red> <line> <sha256, or - for that of "hello"> <script that fills the folder got>
+hello=$(printf 'hello\n' | sha256sum 2>/dev/null || printf 'hello\n' | shasum -a 256)
+hello=${hello%% *}
+fetched_case() {
+  local s=$4
+  [ "$s" != - ] || s=$hello
+  new_repo
+  (cd "$r" && bash -c "$5")
+  expect "fetched-$1" "$2" "$3" -- env -u GITHUB_OUTPUT JOB=j FETCHED=got SHA256="$s" bash "$here/content/artifact-fetched.sh"
+}
+fetched_case file 0 "6 bytes, sha256 $hello" - 'mkdir got; echo hello >got/a'
+fetched_case hidden 0 "6 bytes, sha256 $hello" - 'mkdir got; echo hello >got/.a'
+fetched_case no-artifact red "is not there" - ':'
+fetched_case empty red "holds 0 entries" - 'mkdir got'
+fetched_case two-files red "holds 2 entries" - 'mkdir got; echo hello >got/a; echo hello >got/b'
+fetched_case file-and-hidden red "holds 2 entries" - 'mkdir got; echo hello >got/a; echo x >got/.b'
+fetched_case link red "which is a link" - 'mkdir got; echo hello >a; ln -s ../a got/a'
+fetched_case folder red "which is not a plain file" - 'mkdir -p got/d; echo hello >got/d/a'
+fetched_case control-name red "a name with a control character" - 'mkdir got; echo hello >"got/$(printf "a\\nb")"'
+fetched_case folder-is-link red "is not there" - 'mkdir real; echo hello >real/a; ln -s real got'
+fetched_case other-sha red "with sha256 $hello, not $sum" "$sum" 'mkdir got; echo hello >got/a'
+# With no argument an empty or missing SHA256 is red, and never the second way.
+fetched_case empty-sha red "SHA256 is not 64 lowercase hex digits" '' 'mkdir got; echo hello >got/a'
+new_repo
+mkdir "$r/got"; echo hello >"$r/got/a"
+expect fetched-missing-sha red "SHA256 is not 64 lowercase hex digits" -- env -u SHA256 -u GITHUB_OUTPUT JOB=j FETCHED=got bash "$here/content/artifact-fetched.sh"
+# --print-sha256: the same checks with no digest to hold to, and the one found is given.
+printed() { env -u SHA256 JOB=j FETCHED=got GITHUB_OUTPUT="$r/out" bash "$here/content/artifact-fetched.sh" --print-sha256; }
+expect fetched-print 0 "6 bytes, sha256 $hello" -- printed
+if grep -qxF "sha256=$hello" "$r/out" && grep -q '^file=' "$r/out"; then pass content/fetched-print-output; else fail content/fetched-print-output "the outputs are $(cat "$r/out")"; fi
+new_repo
+mkdir "$r/got"; echo hello >"$r/got/a"; echo x >"$r/got/b"
+expect fetched-print-two-files red "holds 2 entries" -- printed
+new_repo
+mkdir "$r/got"; ln -s ../a "$r/got/a"
+expect fetched-print-link red "which is a link" -- printed
+new_repo
+mkdir -p "$r/got/d"
+expect fetched-print-folder red "which is not a plain file" -- printed
+new_repo
+mkdir "$r/got"; dd if=/dev/null of="$r/got/a" bs=1 seek=104857601 2>/dev/null
+expect fetched-print-over-limit red "over the limit of 104857600" -- printed
+new_repo
+mkdir "$r/got"; echo hello >"$r/got/a"
+expect fetched-print-with-sha red "and SHA256 is set" -- env -u GITHUB_OUTPUT JOB=j FETCHED=got SHA256="$hello" bash "$here/content/artifact-fetched.sh" --print-sha256
+expect fetched-other-argument red "not by: --any" -- env -u GITHUB_OUTPUT JOB=j FETCHED=got SHA256="$hello" bash "$here/content/artifact-fetched.sh" --any
+# A file of zeros at the limit is taken as far as its sha256, and one byte more is refused for its size.
+fetched_case at-limit red "with sha256 " "$sum" 'mkdir got; dd if=/dev/null of=got/a bs=1 seek=104857600 2>/dev/null'
+fetched_case over-limit red "of 104857601 bytes, over the limit of 104857600" "$sum" 'mkdir got; dd if=/dev/null of=got/a bs=1 seek=104857601 2>/dev/null'
+# The checked file is moved into a new folder of its own below RUNNER_TEMP, and its path is the output.
+new_repo
+mkdir "$r/got"; echo hello >"$r/got/a"
+expect fetched-moved 0 "" -- env JOB=j FETCHED=got SHA256="$hello" GITHUB_OUTPUT="$r/out" bash "$here/content/artifact-fetched.sh"
+moved=$(sed -n 's/^file=//p' "$r/out")
+case $moved in "$scratch"/artifact.*/a) [ -f "$moved" ] && [ ! -e "$r/got/a" ] && pass content/fetched-moved-path || fail content/fetched-moved-path "the file is not moved" ;; *) fail content/fetched-moved-path "the output is $moved" ;; esac
+
+# extra-check.sh hands the script CI_INPUT_FILE when it is set, and not at all when it is empty.
+new_repo
+printf '#!/usr/bin/env bash\necho "input ${CI_INPUT_FILE-unset}"\n' >"$r/s.sh"
+chmod +x "$r/s.sh"
+expect input-file-given 0 "input /tmp/f" -- env RUN_FILE=s.sh TASK=s.sh CI_INPUT_FILE=/tmp/f bash "$here/go-lib/extra-check.sh"
+expect input-file-unset 0 "input unset" -- env RUN_FILE=s.sh TASK=s.sh CI_INPUT_FILE= bash "$here/go-lib/extra-check.sh"
+
 # toolchain.sh: each file is a regular file git tracks, and holds a version.
 # shellcheck disable=SC2016 # the inner shells' own $1 and $2
 tcs="$here/content/toolchain.sh"
@@ -1620,25 +1719,87 @@ if [ "$(grep -c 'actions/cache/save@' "$wf")" = 2 ] && [ "$(grep -c "^        if
 if grep -qF 'retention-days: 3' "$wf" && grep -qF 'if: failure()' "$wf"; then pass content/wf-log-kept-3-days; else fail content/wf-log-kept-3-days "the failed leg's log is not kept three days"; fi
 if grep -qF "pull_request | push | workflow_dispatch) ;;" "$wf"; then pass content/wf-dispatch-accepted; else fail content/wf-dispatch-accepted "workflow_dispatch is refused"; fi
 
-# The upload runs only for an entry that names a folder, after the check of it, and only when all before it is green.
-upload=$(awk '/^      - name: the artifact folder$/ { on = 1 } on && /^$/ { exit } on' "$wf" | grep -vE '^ *#')
-want='      - name: the artifact folder
-        if: matrix.artifact != '"''"'
+# The steps that hand out and take an artifact, each as it should be in its job. A fetch and an upload run only
+# with their names set, so a call without the fields uploads and downloads nothing.
+# job_steps <workflow> <job> <first step's name> <last step's name>: those steps' lines, comments left out, each
+# action's commit written <sha>.
+job_steps() {
+  awk -v job="  $2:" -v first="      - name: $3" -v last="      - name: $4" '
+    /^  [a-z][a-z0-9-]*:$/ { in_job = ($0 == job) }
+    !in_job { next }
+    $0 == first { on = 1 }
+    on && /^      - / && done { exit }
+    $0 == last { done = 1 }
+    on' "$1" | grep -vE '^ *(#|$)' | sed -E 's/@[0-9a-f]{40} # v.*/@<sha>/'
+}
+wired() { # <case> <want> <workflow> <job> <first> <last>
+  local got
+  got=$(job_steps "$3" "$4" "$5" "$6")
+  if [ "$got" = "$2" ]; then pass "content/$1"; else fail "content/$1" "the steps are not as they should be: $got"; fi
+}
+upload_steps() { # <if> <job's name> <folder> <artifact's name>
+  printf '%s\n' "      - name: the artifact folder
+        if: $1
         env:
-          JOB: extra-check ${{ matrix.task }} ${{ matrix.runner }}
-          ARTIFACT: ${{ matrix.artifact }}
-        run: bash "$RUNNER_TEMP/birdtable-ci/content/artifact-check.sh"
+          JOB: $2
+          ARTIFACT: $3
+        run: bash \"\$RUNNER_TEMP/birdtable-ci/content/artifact-check.sh\"
       - name: upload the artifact
-        if: matrix.artifact != '"''"'
+        if: $1
         uses: actions/upload-artifact@<sha>
         with:
-          name: ${{ matrix.artifact-name }}
-          path: ${{ matrix.artifact }}
+          name: $4
+          path: $3
           retention-days: 7
           overwrite: true
           if-no-files-found: error
-          include-hidden-files: true'
-if [ "$(sed -E 's/@[0-9a-f]{40} # v.*/@<sha>/' <<<"$upload")" = "$want" ]; then pass content/wf-artifact; else fail content/wf-artifact "the artifact's two steps are not as they should be: $upload"; fi
+          include-hidden-files: true"
+}
+fetch_steps() { # <the name's expression> <the sha256's> <job's name>
+  printf '%s\n' "      - name: a folder for the artifact to fetch
+        id: fetch-folder
+        if: $1 != ''
+        run: |
+          folder=\$(mktemp -d \"\$RUNNER_TEMP/fetched.XXXXXX\")
+          echo \"folder=\$folder\" >>\"\$GITHUB_OUTPUT\"
+      - name: fetch the artifact
+        if: $1 != ''
+        uses: actions/download-artifact@<sha>
+        with:
+          name: \${{ $1 }}
+          path: \${{ steps.fetch-folder.outputs.folder }}
+      - name: the fetched artifact
+        id: input
+        if: $1 != ''
+        env:
+          JOB: $3
+          FETCHED: \${{ steps.fetch-folder.outputs.folder }}
+          SHA256: \${{ $2 }}
+        run: bash \"\$RUNNER_TEMP/birdtable-ci/content/artifact-fetched.sh\""
+}
+wired wf-artifact "$(upload_steps "matrix.artifact != ''" 'extra-check ${{ matrix.task }} ${{ matrix.runner }}' '${{ matrix.artifact }}' '${{ matrix.artifact-name }}')" \
+  "$wf" extra-check 'the artifact folder' 'upload the artifact'
+wired wf-validate-artifact "$(upload_steps "inputs.validate-artifact != '' && inputs.validate-artifact-name != ''" validate '${{ inputs.validate-artifact }}' '${{ inputs.validate-artifact-name }}')" \
+  "$wf" validate 'the artifact folder' 'upload the artifact'
+wired wf-input "$(fetch_steps matrix.input-artifact matrix.input-sha256 'extra-check ${{ matrix.task }} ${{ matrix.runner }}')" \
+  "$wf" extra-check 'a folder for the artifact to fetch' 'the fetched artifact'
+wired wf-tag-push-input "$(fetch_steps inputs.input-artifact inputs.input-sha256 make)" \
+  "$here/.github/workflows/tag-push.yml" make 'a folder for the artifact to fetch' 'the fetched artifact'
+# Right before the script: after prepare and before the check, and before the caller's tasks, with no step between.
+order() { # <case> <workflow> <job> <the names, in order, joined by |>
+  local got
+  got=$(awk -v job="  $3:" '/^  [a-z][a-z0-9-]*:$/ { in_job = ($0 == job) } in_job && /^      - name: / { sub(/^      - name: /, ""); print }' "$2" | paste -sd '|' -)
+  case "$got|" in *"|$4|"*) pass "content/$1" ;; *) fail "content/$1" "the steps are $got" ;; esac
+}
+order wf-input-order "$wf" extra-check 'prepare|a folder for the artifact to fetch|fetch the artifact|the fetched artifact|the check'
+order wf-tag-push-order "$here/.github/workflows/tag-push.yml" make "a folder for the artifact to fetch|fetch the artifact|the fetched artifact|the caller's tasks"
+if grep -qF 'CI_INPUT_FILE: ${{ steps.input.outputs.file }}' <<<"$(job_steps "$wf" extra-check 'the check' 'the check')"; then pass content/wf-input-file; else fail content/wf-input-file "the check is not given the fetched file"; fi
+for v in 'VALIDATE_ARTIFACT: ${{ inputs.validate-artifact }}' 'VALIDATE_ARTIFACT_NAME: ${{ inputs.validate-artifact-name }}'; do
+  if grep -qF -- "$v" "$wf"; then pass "content/wf-extra-given (${v%%:*})"; else fail "content/wf-extra-given (${v%%:*})" "changes does not pass $v"; fi
+done
+# validate's checkout of birdtable/ci holds what artifact-check.sh reads, and is moved out of the tree with or without prepare.
+co=$(awk '/^  validate:$/ { on = 1 } /^  links:$/ { on = 0 } on' "$wf")
+if [ "$(grep -cF "if: inputs.prepare != '' || inputs.validate-artifact != ''" <<<"$co")" = 2 ] && grep -qE '^            go-lib$' <<<"$co"; then pass content/wf-validate-checkout; else fail content/wf-validate-checkout "validate's checkout of birdtable/ci is not there for the artifact"; fi
 
 echo "$fails failed"
 [ "$fails" = 0 ]
