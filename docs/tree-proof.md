@@ -111,7 +111,7 @@ reads `proved=false`, never an empty value.
 
 ### A dispatch as proof
 
-A private repository runs no CI of its own on a pull request or a push, so its whole tree is tested by
+In a private repository whose CI does not run on a push or in the merge queue, the whole tree is tested by
 a run someone starts by hand. `dispatch` lets that run prove the tree, and only when all of these hold:
 
 - **The repository is private**, as GitHub says (`repos/<repo>`), never as an input: a public

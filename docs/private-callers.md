@@ -42,7 +42,8 @@ private caller keeps to `ubuntu-latest`: `os-pr: '["ubuntu-latest"]'` and `macos
 A push to `ci/**` (a builder asking for a run), a push to main (the full run), and
 `workflow_dispatch`: never an ordinary branch push. `content.yml` takes `pull_request`, `push` and
 `workflow_dispatch`; on a dispatch `changes` runs everything and the secrets scan reads the commit
-dispatched.
+dispatched. A caller whose `verdict` a ruleset requires runs on `pull_request` instead, in the shape
+[own-ci.md](own-ci.md#the-test-caller) gives for a private repository.
 
 `concurrency` is per ref, and a newer push to a `ci/**` branch cancels the older run of it. A push to
 main is never cancelled (its group is the run's own): its run scans that push's commits for secrets, and a

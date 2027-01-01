@@ -85,7 +85,7 @@ required check counts as passed. `needs` names every other job of the workflow.
   ([own-ci.md](own-ci.md#the-test-caller)). A
   `merge_group` run never skips, and a skip on another event (a push) is judged as above. A drain
   that is not yet ready is a pull request, so it is red too: it is not landable until it is ready and
-  has run. A private repository's verdict does not run, so nothing changes there.
+  has run. In a private repository the call has no `if:` to skip it ([own-ci.md](own-ci.md#the-test-caller)).
 - `drain-needs-label`: for a caller whose call runs on a drain when it is marked ready,
   and on a later push only when the pull request has this label. A push to a ready drain without it
   skips the call, which `call-skipped` would pass as green, though nothing proved the new head. With

@@ -19,8 +19,9 @@
 // of its own, which the notes name where it differed. A pin is never moved: a call at a commit
 // keeps it, and a file written afresh takes the commit the repository's other birdtable/ci calls are
 // pinned at, or main where none is. --pending names an input that lands before the callers do: it counts as
-// present and is listed as owed. --private is for a private repository: its callers run only by
-// workflow_dispatch, with the file's inputs, and call each preset at --pin where it is given, or main.
+// present and is listed as owed. --private is for a private repository: its test caller runs
+// on pull_request alone, with no if: on its call and always() on its verdict job, every other caller only by
+// workflow_dispatch, with the file's inputs, and each calls its preset at --pin where it is given, or main.
 // The files a caller is written for:
 //
 //   the file that runs on pull_request          go-lib.yml (content.yml where it called content.yml)
@@ -454,8 +455,8 @@ const CARRIED = {
 };
 
 // A caller's on: block, from its file's own triggers: { text, blocks, lines }. A trigger the caller cannot
-// carry is a block, so the file stays as it is. A private repository's caller runs by workflow_dispatch
-// alone, with the file's inputs.
+// carry is a block, so the file stays as it is. A private repository's test caller runs on pull_request
+// alone, and any other caller of one by workflow_dispatch alone, with the file's inputs.
 // The preset's pull_request types, and any other type the file ran on: a caller but the test caller,
 // whose on: is skein's (actions/verdict/test-caller.yml), never drops a trigger.
 function prTypes(t, base) {
@@ -467,6 +468,16 @@ function triggersFor(file, kind, wf, priv) {
   const t = triggersOf(wf);
   const out = { text: 'on:\n', blocks: [], lines: [] };
   const dispatch = t.workflow_dispatch ?? null;
+  if (priv && (kind === 'go-lib' || kind === 'content')) {
+    // Its file ran on pull_request (kindOf), and it keeps that alone: own-ci refuses a run by hand beside a
+    // verdict on a pull request.
+    out.text += '  pull_request:\n';
+    const filters = Object.keys(t.pull_request ?? {});
+    if (filters.length) out.lines.push(`\`${file}\`: pull_request's ${list(filters)} ${filters.length === 1 ? 'is' : 'are'} not carried: the caller runs on every pull request, and ${kind}'s select picks what a change reaches.`);
+    const gone = Object.keys(t).filter((k) => k !== 'pull_request');
+    if (gone.length) out.lines.push(`\`${file}\`: ${list(gone)} ${gone.length === 1 ? 'is' : 'are'} not carried: a private repository's test caller runs on pull_request alone (birdtable/ci docs/own-ci.md).`);
+    return out;
+  }
   if (priv) {
     const gone = Object.keys(t).filter((k) => k !== 'workflow_dispatch');
     out.text += emit(2, 'workflow_dispatch', dispatch);
@@ -544,8 +555,8 @@ const TEST_ON = (() => {
 const actionPin = (wf, action, dflt) => Object.values(wf?.jobs ?? {}).flatMap((j) => j.steps ?? []).map((s) => /^birdtable\/ci\/actions\/([\w-]+)@([0-9a-f]{40})$/.exec(s.uses ?? "")).find((m) => m?.[1] === action)?.[2] ?? dflt;
 const verdictHas = (wf, key) => Object.values(wf?.jobs ?? {}).some((j) => (j.steps ?? []).some((s) => /actions\/verdict@/.test(s.uses ?? "") && String(s.with?.[key]) === "true"));
 
-function verdictJob(pins, needs, proof, ownCi, test = false) {
-  return `  verdict:\n    if: ${test ? TEST_CALLER('verdict-if') : 'always()'}\n    needs: [${needs.join(', ')}]\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n` +
+function verdictJob(pins, needs, proof, ownCi, cond = 'always()') {
+  return `  verdict:\n    if: ${cond}\n    needs: [${needs.join(', ')}]\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n` +
     `      - uses: birdtable/ci/actions/verdict${atRef(pins.verdict)}\n        with:\n          needs: \${{ toJSON(needs) }}\n` +
     (proof ? '          proof: true\n' : '') +
     (ownCi ? '          own-ci: true\n' : '');
@@ -624,14 +635,15 @@ function writtenWith(wf, preset) {
 const atRef = (ref) => `@${ref}${/^[0-9a-f]{40}$/.test(ref) ? ' # main' : ''}`;
 const usesOf = (preset, ref) => `birdtable/ci/.github/workflows/${preset}.yml${atRef(ref)}`;
 
-// A private repository's caller runs by hand, where skein's if: would run nothing, so it has none.
+// In a private repository skein's if:s would skip both jobs, and a skipped required check passes: there the
+// call has none, and the verdict job has always() alone.
 function goLibCaller(file, preset, wf, call, settings, pins, proof, on, priv) {
   const name = wf.name ?? file.replace(/\.ya?ml$/, '');
   return HEAD(file, preset) + `name: ${scalar(name)}\n` + on + concurrency(file) +
     'permissions:\n  contents: read\n' + (wf.permissions?.actions === 'read' ? '  actions: read\n' : '') +
     'jobs:\n  ci:\n' + (priv ? '' : '    if: ' + TEST_CALLER('ci-if') + '\n') +
     `    uses: ${usesOf(preset, call.ref)}\n` + withBlock(settings, writtenWith(wf, preset)) +
-    verdictJob({ ...pins, verdict: actionPin(wf, 'verdict', pins.verdict) }, ['ci'], proof, verdictHas(wf, "own-ci"), !priv);
+    verdictJob({ ...pins, verdict: actionPin(wf, 'verdict', pins.verdict) }, ['ci'], proof, verdictHas(wf, "own-ci"), priv ? '${{ always() }}' : TEST_CALLER('verdict-if'));
 }
 
 function nightlyCaller(file, wf, on, call, settings, pins) {

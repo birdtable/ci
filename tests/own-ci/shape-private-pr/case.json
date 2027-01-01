@@ -1,0 +1,1 @@
+{"private":true,"says":"own-ci: green","break":{"from":"|\\\\$\\\\{\\\\{\\\\s*always\\\\(\\\\)\\\\s*\\\\}\\\\})","to":")"}}

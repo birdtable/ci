@@ -1,0 +1,1 @@
+{"private":true,"exit":1,"says":"test.yml: verdict: its if: is not always() alone, so it can be skipped","break":{"from":"\"^\\\\s*(always","to":"\"(always"}}
