@@ -131,10 +131,10 @@ and the caller's `verdict` then needs `[ci, checkers]`, with `may-skip: '["check
 | Job | When | What it does | Runner |
 |---|---|---|---|
 | `changes` | the pull request is not a draft | Reads the diff, and decides which checks run. | `ubuntu-latest` |
-| `validate` | `skip` is false | Checks the repository out at the commit under test, with its whole history; runs `prepare`, then `validate`, then hands out `validate-artifact`'s folder where it is set. `CI_BASE` is the commit the change is read against (a pull request's base, a push's earlier commit, or empty) and `CI_FULL` whether `changes` ran everything. | `ubuntu-latest`, `validate-minutes` (30) |
+| `validate` | `skip` is false | Checks the repository out at the commit under test, with its whole history; runs `prepare`, then `validate`, then hands out `validate-artifact`'s folder where it is set. `CI_BASE` is the commit the change is read against (a pull request's base, a push's earlier commit, or empty) and `CI_FULL` whether `changes` ran everything; `CI_JOB_ID` is the id of the job's check run. | `ubuntu-latest`, `validate-minutes` (30) |
 | `links` | `skip` is false and `links` is true | lychee 0.24.2, `--offline --include-fragments`, over every Markdown file git tracks, each given as `./<path>` after `--`. A web link is not followed; a relative link must name a file that exists, and an anchor a heading or id in it. | `ubuntu-latest`, 10 minutes |
 | `secrets` | `secrets-range` is true, on every change, whatever `changes` answered | hatch v0.28.1's `secrets --range` with gitleaks 8.30.1, over what a pull request's commits add to files and over each commit's own text (its message, author and other headers), from its base to its head, or a push's from the earlier commit to the pushed one (the pushed commit alone when no earlier one is named). The rules are the rules file (`secrets-config`, `.gitleaks.toml` by default) of the base the pull request goes into, or gitleaks's own less their allowances by path, with one for a whole Go checksum line (`gitleaks-base.toml`, which `content/tools.sh` writes), when there is no `.gitleaks.toml`. | `ubuntu-latest`, 15 minutes |
-| `extra-check <task> ubuntu-latest` | `extra-checks` names a task, and `skip` is false (an entry with `paths`: a changed file matches one, `skip` or not) | The repository at the commit under test, the task runner from `tools.lock`, `prepare`, the entry's `input-artifact` fetched and checked where it has one, then the task, which has the entry's `timeout` in minutes (at most 10, default 10); the job has 10 more for its set-up. | `ubuntu-latest` |
+| `extra-check <task> ubuntu-latest` | `extra-checks` names a task, and `skip` is false (an entry with `paths`: a changed file matches one, `skip` or not) | The repository at the commit under test, the task runner from `tools.lock`, `prepare`, the entry's `input-artifact` fetched and checked where it has one, then the task, which has the entry's `timeout` in minutes (default 10; at most 10, or 60 in a run started by hand: [extra-checks](#extra-checks)); the job has 10 more for its set-up. | `ubuntu-latest` |
 | `js <leg>` | `js` names the leg, `skip` is false, and `changes` switched the leg's check on (a leg of a run that is not narrowed always runs) | The repository at the commit under test with its whole history, the Node the setting's `node-version-file` names and the npm cache restored, by [setup-node-npm](setup-node-npm.md), then the leg ([js](#js)); the job's minutes are the setting's `timeout`. | `ubuntu-latest` |
 | `gate` | always | `actions/verdict` over the six: red unless each is green, or skipped where `changes` ordered it. On a draft, red with a message. | `ubuntu-latest`, 5 minutes |
 
@@ -275,6 +275,11 @@ repository's own `tools.lock`, the file setup-go-lib reads, so there is one pin:
 `task linux amd64 <sha256> <https url>`, checked against its sha256 before it is opened. There is no Go here,
 so a line that builds `task` from source is refused. `prepare` runs first, as for `validate`. The task
 reads `CI_FULL`, `CI_JOB_DEADLINE` and the other variables of [go-lib.md](go-lib.md#variables-each-job-hands-to-the-repositorys-task).
+
+An entry's `timeout` is a whole number of minutes, 10 when it names none. The most is 10, since a pull request
+waits for its run, and 60 in a run started by hand (the caller's event is `workflow_dispatch`), which keeps none
+waiting. The check is made on every run, so a call that runs on a pull request or a push too cannot hold a
+`timeout` over 10 for those runs: they are refused.
 
 An entry may also name its toolchain, which the job installs before `prepare` and the task, so the
 repository's own steps install nothing: `go-version-file` (a go.mod: `actions/setup-go` at birdtable/ci's
@@ -459,7 +464,7 @@ go-lib.yml. With neither set a run is as before.
 | `validate-minutes is '<value>', which is not a whole number from 1 to 90` | `changes` | Set a whole number from 1 to 90, or leave the input out for 30. |
 | `the workflow cannot name its own commit: job.workflow_repository is '<repo>' and job.workflow_sha is '<sha>'` | any | content.yml was loaded from somewhere other than birdtable/ci, or GitHub gave no commit. Call `birdtable/ci/.github/workflows/content.yml`. |
 | `content.yml runs on pull_request, push and workflow_dispatch, and this run is <event>` | `changes` | Call it from a `pull_request`, `push` or `workflow_dispatch` workflow. |
-| `content: refused: extra-checks ...` (the messages of go-lib.yml's setting, with `names a system that content.yml (ubuntu-latest alone) does not list`) | `changes` | Fix the setting: read the message. |
+| `content: refused: extra-checks ...` (the messages of go-lib.yml's setting, with `names a system that content.yml (ubuntu-latest alone) does not list`) | `changes` | Fix the setting: read the message. On a pull request or a push, a `timeout` over 10 is refused: split the check, or run it by hand. |
 | `task.sh: no tools.lock: ...`, `... has no task line: ...`, `... builds task from source, which needs Go: ...` (a build line with no release binary for linux amd64), `... has no task line for linux amd64 ...` | `extra-check` | Pin `task linux amd64 <sha256> <url>` in `tools.lock`. |
 | `tools.lock:<n>: task for linux/amd64 is sha256 <got>, and the lock says <want>` | `extra-check` | The download is not the pin: take the sha256 from the release's checksums. |
 | `content: go-version-file, <path>, is not a regular file git tracks in the repository` (also `node-version-file`; `... in the checkout`; `... has no go line naming a version`; `... holds no version on its first line`) | `extra-check` | Commit the file, or fix the path; a go.mod needs a `go` line, a node file a version first. |

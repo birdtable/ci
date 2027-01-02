@@ -226,6 +226,7 @@ jobs:
           TOOLS_FILE: ${{ inputs.tools-file }}
           VALIDATE_ARTIFACT: ${{ inputs.validate-artifact }}
           VALIDATE_ARTIFACT_NAME: ${{ inputs.validate-artifact-name }}
+          EVENT_NAME: ${{ github.event_name }}
         run: bash "$RUNNER_TEMP/birdtable-ci/content/extra.sh"
       # The runner and max-jobs settings, refused here before a job runs.
       - name: runner and max-jobs
@@ -319,6 +320,7 @@ jobs:
           VALIDATE: ${{ inputs.validate }}
           CI_BASE: ${{ github.event.pull_request.base.sha || (github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || '' }}
           CI_FULL: ${{ needs.changes.outputs.full }}
+          CI_JOB_ID: ${{ job.check_run_id }}
         run: |
           bash -c "$VALIDATE"
       # validate's folder, when the call names one: read and uploaded as an extra check's is, after a green validate.

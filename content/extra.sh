@@ -2,10 +2,11 @@
 # content/extra.sh: content.yml's extra-checks setting, refused before any job runs, and the globs of
 # the entries that name paths. The setting is go-lib's (docs/go-lib.md, "extra-checks"), read by the
 # same function, but a content run has one system, ubuntu-latest, and an entry may name an artifact it hands out
-# or takes, which content/artifact.sh reads, with validate's pair.
+# or takes, which content/artifact.sh reads, with validate's pair. An entry's timeout is at most 10 minutes,
+# and 60 in a run started by hand (workflow_dispatch), which keeps no pull request waiting.
 #
-# In (environment): EXTRA_CHECKS (the setting; empty or [] for none), VALIDATE_ARTIFACT and
-# VALIDATE_ARTIFACT_NAME (validate's folder and its artifact's name; empty for none).
+# In (environment): EXTRA_CHECKS (the setting; empty or [] for none), EVENT_NAME (the run's event),
+# VALIDATE_ARTIFACT and VALIDATE_ARTIFACT_NAME (validate's folder and its artifact's name; empty for none).
 # Out ($GITHUB_OUTPUT, stdout when unset): extra-paths, the lines "extra-check:<task> <glob>" that the
 # changes action reads as whole-tree checks. Red on a setting it refuses, naming it.
 set -euo pipefail
@@ -16,7 +17,9 @@ set -euo pipefail
 
 [ -n "${EXTRA_CHECKS:-}" ] || EXTRA_CHECKS='[]'
 less=$(artifact_less "$EXTRA_CHECKS")
-why=$(extra_checks_refusal "$less" '["ubuntu-latest"]' 'content.yml (ubuntu-latest alone)' toolchain) ||
+most=10
+[ "${EVENT_NAME:-}" != workflow_dispatch ] || most=60
+why=$(extra_checks_refusal "$less" '["ubuntu-latest"]' 'content.yml (ubuntu-latest alone)' toolchain "$most") ||
   red "content: refused: $why"
 why=$(validate_artifact_refusal "${VALIDATE_ARTIFACT:-}" "${VALIDATE_ARTIFACT_NAME:-}") || red "content: refused: $why"
 why=$(artifact_refusal "$EXTRA_CHECKS" "${VALIDATE_ARTIFACT_NAME:-}") || red "content: refused: $why"
