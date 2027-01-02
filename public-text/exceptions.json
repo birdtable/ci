@@ -13,6 +13,12 @@
       "path": "plugins/ast-grep/5.0.1/testdata/untouched/request.json",
       "sha256": "6e3f6aa2fff9aff502da2e47fc50d39698a0a99a194eff1b137666d5039d7d9c",
       "reason": "Rule names of the public birdtable/rulebook, as keys of a recorded request. gitleaks reads twelve of them as an API key."
+    },
+    {
+      "repo": "birdtable/rulebook",
+      "path": "plugins/ast-grep/5.0.1/testdata/untouched/request.json",
+      "sha256": "6e3f6aa2fff9aff502da2e47fc50d39698a0a99a194eff1b137666d5039d7d9c",
+      "reason": "Rule names of the public birdtable/rulebook, as keys of a recorded request. gitleaks reads twelve of them as an API key."
     }
   ]
 }
