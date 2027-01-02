@@ -1266,7 +1266,23 @@ expect extra-paths 0 "extra-check:cross tools/**" -- env -u GITHUB_OUTPUT EXTRA_
 expect extra-not-a-list red "content: refused: extra-checks is not a JSON list" -- env EXTRA_CHECKS='lint' bash "$extra"
 expect extra-flag red "content: refused: extra-checks holds an entry that is not a task's name" -- env EXTRA_CHECKS='["--help"]' bash "$extra"
 expect extra-system red "content: refused: extra-checks names a system that" -- env EXTRA_CHECKS='[{"task":"a","systems":["windows-latest"]}]' bash "$extra"
-expect extra-timeout red "content: refused: extra-checks holds a timeout" -- env EXTRA_CHECKS='[{"task":"a","timeout":11}]' bash "$extra"
+expect extra-timeout red "content: refused: extra-checks holds a timeout" -- env EVENT_NAME= EXTRA_CHECKS='[{"task":"a","timeout":11}]' bash "$extra"
+# The most minutes: 60 in a run started by hand, 10 on any other event and on none.
+expect extra-timeout-by-hand 0 "" -- env -u GITHUB_OUTPUT EVENT_NAME=workflow_dispatch EXTRA_CHECKS='[{"task":"a","timeout":60}]' bash "$extra"
+expect extra-timeout-by-hand-over red "from 1 to 60" -- env EVENT_NAME=workflow_dispatch EXTRA_CHECKS='[{"task":"a","timeout":61}]' bash "$extra"
+for ev in pull_request push ''; do
+  expect "extra-timeout-event ($ev)" red "from 1 to 10" -- env EVENT_NAME="$ev" EXTRA_CHECKS='[{"task":"a","timeout":11}]' bash "$extra"
+done
+extra_case plan-extra-hour 'true [{"task":"a","run":"","runner":"ubuntu-latest","minutes":60,"job-minutes":70,"go":"","node":""}]' SKIP=false LINKS=true SECRETS=true VALIDATE=v EXTRA_CHECKS='[{"task":"a","timeout":60}]' CHECKS='{}'
+# content.yml: the step extra-checks is handed the event, and the step validate, and no other, its check run's id.
+env_lines() { # $1 the workflow
+  awk '/^  [a-z-]+:$/ { job = $1 } /^      - / { step = $0; sub(/^ +- /, "", step) }
+    /^        name: / && step ~ /^id: / { step = $0; sub(/^ +/, "", step) }
+    (/^ +EVENT_NAME:/ && step == "name: extra-checks") || /^ +CI_JOB_ID:/ { sub(/^ +/, ""); print job " " step " " $0 }' "$1"
+}
+want='changes: name: extra-checks EVENT_NAME: ${{ github.event_name }}
+validate: name: validate CI_JOB_ID: ${{ job.check_run_id }}'
+if [ "$(env_lines "$here/.github/workflows/content.yml")" = "$want" ]; then pass content/wf-event-and-job-id; else fail content/wf-event-and-job-id "the event and the check run's id are not handed over as they should be: $(env_lines "$here/.github/workflows/content.yml" | tr '\n' ' ')"; fi
 expect extra-toolchain-ok 0 "" -- env -u GITHUB_OUTPUT EXTRA_CHECKS="$tc" bash "$extra"
 for bad in '/etc/go.mod' '../go.mod' 'a/../go.mod' './go.mod' 'a//go.mod' 'a b/go.mod' '-x/go.mod' 'a/' ''; do
   [ -n "$bad" ] || continue
